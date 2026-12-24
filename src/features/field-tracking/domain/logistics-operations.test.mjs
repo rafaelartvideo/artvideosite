@@ -188,7 +188,7 @@ test("gestão só atribui e recebe a coleta; entrega cancelada não trava a OS",
  assert.ok(controls.includes("if (!submitBlocked) submitAction.onClick();"));
 });
 test("confirmação única: foto obrigatória, comprovante quando há pagamento na entrega e foto no recebimento",()=>{
- const sql=readFileSync(new URL("../../../../supabase/migrations/20261224160000_logistics_single_confirmation.sql",import.meta.url),"utf8");
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261224190000_logistics_single_confirmation.sql",import.meta.url),"utf8");
  assert.ok(sql.includes("old.status in ('assigned','loaded','arrived') and new.status='delivered'"));
  assert.ok(sql.includes("p_target='delivered' and j.status not in ('assigned','loaded','arrived')"));
  assert.ok(sql.includes("Registre uma foto de evidência da operação antes de confirmar."));

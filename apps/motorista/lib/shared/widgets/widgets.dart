@@ -1,8 +1,6 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'package:motorista_union/core/notifications/message_source.dart';
-import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 
 /// Etiqueta de situação (cor semântica + texto: nunca só cor).
@@ -44,8 +42,16 @@ class InfoBanner extends StatelessWidget {
         children: [
           Icon(icon, color: tone, size: 20),
           const SizedBox(width: 10),
-          Expanded(child: Text(text, style: context.text.bodySmall?.copyWith(fontWeight: FontWeight.w600))),
-          ?action,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(text, style: context.text.bodySmall?.copyWith(fontWeight: FontWeight.w600)),
+                // A ação fica abaixo do texto: não estoura em telas pequenas ou com fonte grande.
+                ?action,
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -60,12 +66,6 @@ class SyncChip extends StatelessWidget {
   Widget build(BuildContext context) => pending
       ? StatusPill('Pendente de envio', color: context.uw.warning)
       : StatusPill('Sincronizado', color: context.uw.success);
-}
-
-Future<void> callPhone(BuildContext context, String phone) async {
-  final messenger = ScaffoldMessenger.of(context);
-  final ok = await launchUrl(Uri(scheme: 'tel', path: digitsOnly(phone)));
-  if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Não foi possível abrir o discador.')));
 }
 
 void showMessage(BuildContext context, String text) {

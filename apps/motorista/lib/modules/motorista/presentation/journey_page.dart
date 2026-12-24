@@ -3,16 +3,48 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
-import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
-import 'package:motorista_union/shared/theme/theme.dart';
-import 'package:motorista_union/shared/widgets/widgets.dart';
+import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 import 'package:motorista_union/modules/motorista/presentation/expenses.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/operation_sheet.dart';
+import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
+import 'package:motorista_union/shared/formatters/format.dart';
+import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/action_button.dart';
+import 'package:motorista_union/shared/widgets/widgets.dart';
+
+/// Próxima ação da jornada, mostrada na barra fixa (e omitida no cartão da parada).
+class NextAction {
+  const NextAction({required this.group, required this.confirm});
+  final String group;
+  final List<Stop> confirm;
+}
+
+NextAction? nextActionOf(List<StopGroup> groups, {required bool journeyStarted}) {
+  for (final group in groups) {
+    final confirm = group.stops.where((s) => stepFor(s, journeyStarted: journeyStarted) == StopStep.confirmOperation).toList();
+    if (confirm.isNotEmpty) return NextAction(group: group.key, confirm: confirm);
+  }
+  return null;
+}
+
+String confirmLabel(List<Stop> stops) {
+  final pick = stops.where((s) => s.isPickup).length;
+  final drop = stops.length - pick;
+  if (pick > 0 && drop > 0) return 'Confirmar coleta e entrega';
+  final what = pick > 0 ? 'coleta' : 'entrega';
+  return stops.length > 1 ? 'Confirmar $what (${stops.length})' : 'Confirmar $what';
+}
+
+Future<void> _move(MotoristaController c, List<Stop> stops) async {
+  for (final stop in stops) {
+    await c.startDisplacement(stop);
+  }
+}
 
 class JourneyPage extends StatelessWidget {
   const JourneyPage({super.key, required this.controller});
@@ -33,11 +65,11 @@ class JourneyPage extends StatelessWidget {
           );
         }
         final groups = groupStops(journey.stops);
-        final p = journey.progress;
-        final canFinish = journey.started && canFinishJourney(journey.activeStops);
+        final next = journey.started ? nextActionOf(groups, journeyStarted: true) : null;
+        final title = [journey.vehicleName, journey.vehiclePlate].where((e) => e.isNotEmpty).join(' · ');
         return Scaffold(
           appBar: AppBar(
-            title: Text(journey.vehicleName.isEmpty ? 'Jornada' : journey.vehicleName),
+            title: Text(title.isEmpty ? 'Jornada' : title, overflow: TextOverflow.ellipsis),
             actions: [
               if (journey.started)
                 IconButton(
@@ -50,44 +82,32 @@ class JourneyPage extends StatelessWidget {
           body: RefreshIndicator(
             onRefresh: c.refresh,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
               children: [
                 SyncBanners(controller: c),
-                _Summary(journey: journey, done: p.done, total: p.total),
-                const SizedBox(height: 12),
-                if (!journey.started) _StartPanel(controller: c, journey: journey),
-                if (journey.started) _TrackingPanel(controller: c),
-                const SizedBox(height: 8),
+                PermissionsBanner(controller: c),
+                _Header(controller: c, journey: journey),
+                const SizedBox(height: 10),
                 for (final (index, group) in groups.indexed)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: StopGroupCard(controller: c, journey: journey, group: group, index: index + 1),
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: StopGroupCard(
+                      controller: c,
+                      journey: journey,
+                      group: group,
+                      index: index + 1,
+                      actionInBar: next?.group == group.key,
+                    ),
                   ),
                 if (groups.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(24),
                     child: Center(child: Text('Nenhuma operação nesta jornada.', style: TextStyle(color: context.uw.muted))),
                   ),
-                if (journey.started) ...[
-                  const SizedBox(height: 8),
-                  FilledButton.icon(
-                    onPressed: c.busy || !canFinish ? null : () => _finish(context, c),
-                    icon: const Icon(Icons.flag_rounded, size: 18),
-                    label: const Text('Encerrar jornada'),
-                  ),
-                  if (!canFinish)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'Disponível quando todas as operações terminarem e as coletas forem recebidas na assistência.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: context.uw.muted, fontSize: 12),
-                      ),
-                    ),
-                ],
               ],
             ),
           ),
+          bottomNavigationBar: _ActionBar(controller: c, journey: journey, next: next, onFinish: () => _finish(context, c)),
         );
       },
     ),
@@ -98,7 +118,7 @@ class JourneyPage extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Encerrar jornada?'),
+        title: const Text('Finalizar jornada?'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -112,7 +132,7 @@ class JourneyPage extends StatelessWidget {
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(110, 44)),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Encerrar'),
+            child: const Text('Finalizar'),
           ),
         ],
       ),
@@ -125,214 +145,170 @@ class JourneyPage extends StatelessWidget {
   }
 }
 
-class _Summary extends StatelessWidget {
-  const _Summary({required this.journey, required this.done, required this.total});
-  final Journey journey;
-  final int done;
-  final int total;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  [journey.vehicleName, journey.vehiclePlate].where((e) => e.isNotEmpty).join(' · '),
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-              ),
-              StatusPill(journeyStatusLabel(journey), color: journey.startPending ? context.uw.warning : context.uw.success),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '${groupStops(journey.stops).length} paradas · ${journey.equipmentCount} equipamentos · $done de $total concluídos',
-            style: TextStyle(color: context.uw.muted, fontSize: 13),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            journey.started ? 'Início ${formatDateTime(journey.startedAt)}' : 'Início previsto ${formatDateTime(journey.plannedStartAt)}',
-            style: TextStyle(color: context.uw.muted, fontSize: 12),
-          ),
-          if (journey.originAddress.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text('Origem: ${journey.originAddress}', style: TextStyle(color: context.uw.muted, fontSize: 12)),
-            ),
-        ],
-      ),
-    ),
-  );
-}
-
-/// Antes de iniciar: permissões e botão. O rastreamento só começa aqui.
-class _StartPanel extends StatelessWidget {
-  const _StartPanel({required this.controller, required this.journey});
+/// Barra fixa com a ação do momento: iniciar, próxima etapa ou finalizar.
+class _ActionBar extends StatelessWidget {
+  const _ActionBar({required this.controller, required this.journey, required this.next, required this.onFinish});
   final MotoristaController controller;
   final Journey journey;
+  final NextAction? next;
+  final VoidCallback onFinish;
 
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final report = c.permissionReport;
-    final hasOperations = journey.activeStops.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (!journey.usesTraccarClient)
-          InfoBanner(
-            icon: Icons.gps_off_rounded,
-            color: context.uw.danger,
-            text: 'O rastreador deste veículo não é um celular com o aplicativo. Peça ao escritório para vincular o aplicativo do motorista à jornada.',
-          ),
-        if (!report.complete) ...[
-          const SizedBox(height: 8),
-          _PermissionCard(controller: c),
-        ],
-        const SizedBox(height: 8),
-        FilledButton.icon(
-          onPressed: c.busy || !hasOperations || !journey.usesTraccarClient ? null : c.startJourney,
-          icon: c.busy
-              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.play_arrow_rounded),
-          label: const Text('Iniciar jornada'),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            'O rastreamento por GPS começa ao iniciar e termina ao encerrar. Fora da jornada o aplicativo não rastreia.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: context.uw.muted, fontSize: 12),
-          ),
-        ),
-      ],
+    const height = Size.fromHeight(52);
+    final filled = FilledButton.styleFrom(minimumSize: height);
+    final Widget? button;
+    if (!journey.started) {
+      final phase = c.startPhase;
+      button = ActionButton(
+        buttonStyle: filled,
+        label: 'Iniciar jornada',
+        icon: Icons.play_arrow_rounded,
+        loading: c.busy || phase != StartPhase.idle,
+        loadingLabel: phase == StartPhase.locating ? 'Obtendo localização...' : 'Iniciando jornada...',
+        // Sem permissão essencial o botão leva à tela de permissões em vez de falhar.
+        onPressed: journey.activeStops.isEmpty
+            ? null
+            : c.permissionReport.canStart
+            ? c.startJourney
+            : () => openPermissions(context, c),
+      );
+    } else if (next != null) {
+      button = ActionButton(
+        buttonStyle: filled,
+        label: confirmLabel(next!.confirm),
+        icon: Icons.photo_camera_outlined,
+        loading: c.busy,
+        onPressed: () => showOperationSheet(context, c, next!.confirm),
+      );
+    } else if (canFinishJourney(journey.activeStops)) {
+      button = ActionButton(
+        buttonStyle: filled,
+        label: 'Finalizar jornada',
+        icon: Icons.flag_rounded,
+        loading: c.busy,
+        onPressed: onFinish,
+      );
+    } else {
+      button = null;
+    }
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+        child: button ??
+            Text(
+              'A jornada pode ser finalizada quando as coletas forem recebidas na assistência.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: context.uw.muted, fontSize: 12),
+            ),
+      ),
     );
   }
 }
 
-class _PermissionCard extends StatelessWidget {
-  const _PermissionCard({required this.controller});
+/// Resumo compacto: situação, GPS real, paradas, andamento e horários.
+class _Header extends StatelessWidget {
+  const _Header({required this.controller, required this.journey});
   final MotoristaController controller;
+  final Journey journey;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-    final report = c.permissionReport;
-    final perms = c.permissions;
+    final p = journey.progress;
+    final muted = TextStyle(color: context.uw.muted, fontSize: 12);
+    final planned = journey.plannedStartAt == null ? null : 'Previsto ${formatDateTime(journey.plannedStartAt)}';
+    final started = journey.started ? 'Iniciada ${formatHour(journey.startedAt)}' : null;
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(Icons.shield_outlined, color: context.uw.warning, size: 20),
-                const SizedBox(width: 8),
-                const Text('Permissões do rastreamento', style: TextStyle(fontWeight: FontWeight.w800)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            for (final line in report.guidance)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('•  '),
-                    Expanded(child: Text(line, style: const TextStyle(fontSize: 13))),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 8),
             Wrap(
-              spacing: 8,
-              runSpacing: 8,
+              spacing: 6,
+              runSpacing: 4,
               children: [
-                if (!report.location)
-                  OutlinedButton(
-                    style: _compact(),
-                    onPressed: () async {
-                      await perms.requestLocation();
-                      await c.refreshPermissions();
-                    },
-                    child: const Text('Permitir localização'),
-                  ),
-                if (report.location && !report.background)
-                  OutlinedButton(
-                    style: _compact(),
-                    onPressed: () async {
-                      await perms.requestBackground();
-                      await c.refreshPermissions();
-                    },
-                    child: const Text('Permitir o tempo todo'),
-                  ),
-                if (!report.notifications)
-                  OutlinedButton(
-                    style: _compact(),
-                    onPressed: () async {
-                      await perms.requestNotifications();
-                      await c.refreshPermissions();
-                    },
-                    child: const Text('Permitir avisos'),
-                  ),
-                if (!report.batteryUnrestricted)
-                  OutlinedButton(
-                    style: _compact(),
-                    onPressed: () async {
-                      await perms.requestBatteryExemption();
-                      await c.refreshPermissions();
-                    },
-                    child: const Text('Sem otimização de bateria'),
-                  ),
-                TextButton(onPressed: perms.openSettings, child: const Text('Abrir configurações')),
+                StatusPill(journeyStatusLabel(journey), color: journey.startPending ? context.uw.warning : context.uw.success),
+                if (journey.started) GpsBadge(state: controller.gpsState),
               ],
             ),
+            const SizedBox(height: 8),
+            Text(
+              '${plural(groupStops(journey.stops).length, 'parada', 'paradas')} · ${plural(journey.equipmentCount, 'equipamento', 'equipamentos')}',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                value: p.total == 0 ? 0 : p.done / p.total,
+                minHeight: 6,
+                backgroundColor: context.scheme.surfaceContainerHighest,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text('${p.done} de ${p.total} concluídos', style: muted),
+            const SizedBox(height: 2),
+            Text([?planned, ?started].join(' · '), style: muted),
+            if (journey.originAddress.isNotEmpty && !journey.started) Text('Origem: ${journey.originAddress}', style: muted),
+            if (journey.started && !controller.tracking.running && controller.tracking.error.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(controller.tracking.error, style: TextStyle(color: context.uw.danger, fontSize: 12)),
+              TextButton(onPressed: controller.refresh, child: const Text('Tentar ligar o GPS')),
+            ],
           ],
         ),
       ),
     );
   }
-
-  ButtonStyle _compact() => OutlinedButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 12));
 }
 
-class _TrackingPanel extends StatelessWidget {
-  const _TrackingPanel({required this.controller});
-  final MotoristaController controller;
+class GpsBadge extends StatelessWidget {
+  const GpsBadge({super.key, required this.state});
+  final GpsState state;
 
   @override
   Widget build(BuildContext context) {
-    final c = controller;
-    final running = c.tracking.running;
-    final report = c.permissionReport;
-    return Column(
-      children: [
-        InfoBanner(
-          icon: running ? Icons.gps_fixed_rounded : Icons.gps_off_rounded,
-          color: running ? context.uw.success : context.uw.warning,
-          text: running
-              ? 'Rastreamento ativo. Pode bloquear a tela e abrir o Google Maps.'
-              : (c.tracking.error.isNotEmpty ? c.tracking.error : 'Rastreamento parado. Verifique o GPS e as permissões.'),
-        ),
-        if (!report.complete) ...[const SizedBox(height: 8), _PermissionCard(controller: c)],
-      ],
+    final (icon, color) = switch (state) {
+      GpsState.active => (Icons.gps_fixed_rounded, context.uw.success),
+      GpsState.locating => (Icons.gps_not_fixed_rounded, context.scheme.primary),
+      GpsState.noSignal => (Icons.gps_off_rounded, context.uw.danger),
+      GpsState.offline => (Icons.cloud_off_rounded, context.uw.warning),
+      GpsState.syncing => (Icons.sync_rounded, context.scheme.primary),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Text(state.label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+        ],
+      ),
     );
   }
 }
 
-/// Parada (endereço) com todos os equipamentos do mesmo endereço e a ação do momento.
+/// Parada (endereço) com todos os equipamentos do mesmo endereço.
 class StopGroupCard extends StatelessWidget {
-  const StopGroupCard({super.key, required this.controller, required this.journey, required this.group, required this.index});
+  const StopGroupCard({
+    super.key,
+    required this.controller,
+    required this.journey,
+    required this.group,
+    required this.index,
+    this.actionInBar = false,
+  });
   final MotoristaController controller;
   final Journey journey;
   final StopGroup group;
   final int index;
+
+  /// A ação desta parada já está na barra fixa.
+  final bool actionInBar;
 
   @override
   Widget build(BuildContext context) {
@@ -341,79 +317,76 @@ class StopGroupCard extends StatelessWidget {
     final steps = {for (final s in group.stops) s.id: stepFor(s, journeyStarted: started)};
     final toMove = group.stops.where((s) => canStartDisplacement(s, journeyStarted: started)).toList();
     final toConfirm = group.stops.where((s) => steps[s.id] == StopStep.confirmOperation).toList();
-    final done = group.stops.every((s) => s.closed || s.driverDone);
-    final multiple = group.stops.length > 1;
+    final done = group.stops.where((s) => s.closed || s.driverDone).length;
+    final complete = done == group.stops.length;
+    final start = group.stops.map((s) => s.windowStart).nonNulls.fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+    final end = group.stops.map((s) => s.windowEnd).nonNulls.fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
+    final point = group.stops.where((s) => s.latitude != null && s.longitude != null).firstOrNull;
+    final meta = [
+      if (group.stops.length > 1) '$done de ${group.stops.length} concluídos',
+      if (start != null) 'Janela ${formatHour(start)}${end == null ? '' : '–${formatHour(end)}'}',
+    ].join(' · ');
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(12),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 CircleAvatar(
-                  radius: 13,
-                  backgroundColor: done ? context.uw.success : context.scheme.primary,
-                  child: done
-                      ? Icon(Icons.check_rounded, size: 16, color: context.scheme.onPrimary)
-                      : Text('$index', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: context.scheme.onPrimary)),
+                  radius: 11,
+                  backgroundColor: complete ? context.uw.success : context.scheme.primary,
+                  child: complete
+                      ? Icon(Icons.check_rounded, size: 14, color: context.scheme.onPrimary)
+                      : Text('$index', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: context.scheme.onPrimary)),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(group.address.isEmpty ? 'Endereço não informado' : group.address, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      if (multiple)
-                        Text('${group.equipmentCount} equipamentos neste endereço', style: TextStyle(color: context.uw.muted, fontSize: 12)),
+                      Text(
+                        group.address.isEmpty ? 'Endereço não informado' : group.address,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                      if (meta.isNotEmpty) Text(meta, style: TextStyle(color: context.uw.muted, fontSize: 12)),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const Divider(height: 16),
             for (final stop in group.stops) ...[
               _StopRow(controller: c, stop: stop, step: steps[stop.id]!),
-              if (stop != group.stops.last) const Divider(height: 16),
+              if (stop != group.stops.last) const Divider(height: 14),
             ],
-            const SizedBox(height: 10),
-            if (group.address.isNotEmpty && !done)
-              OutlinedButton.icon(
+            if ((group.address.isNotEmpty || point != null) && !complete) ...[
+              const SizedBox(height: 8),
+              ActionButton(
+                style: ActionStyle.outlined,
+                label: 'Navegar no Google Maps',
+                icon: Icons.navigation_rounded,
                 onPressed: () {
                   // Sem etapa própria: abrir a rota já registra a saída para o endereço.
-                  if (toMove.isNotEmpty) unawaited(_move(toMove));
-                  openMaps(context, group.address);
+                  if (toMove.isNotEmpty) unawaited(_move(c, toMove));
+                  openMaps(context, group.address, latitude: point?.latitude, longitude: point?.longitude);
                 },
-                icon: const Icon(Icons.navigation_rounded, size: 18),
-                label: const Text('Navegar no Google Maps'),
               ),
-            if (toConfirm.isNotEmpty) ...[
+            ],
+            if (!actionInBar && toConfirm.isNotEmpty) ...[
               const SizedBox(height: 8),
-              FilledButton.icon(
+              ActionButton(
+                label: confirmLabel(toConfirm),
+                icon: Icons.photo_camera_outlined,
                 onPressed: c.busy ? null : () => showOperationSheet(context, c, toConfirm),
-                icon: const Icon(Icons.photo_camera_outlined, size: 18),
-                label: Text(_confirmLabel(toConfirm)),
               ),
             ],
           ],
         ),
       ),
     );
-  }
-
-  Future<void> _move(List<Stop> stops) async {
-    for (final stop in stops) {
-      await controller.startDisplacement(stop);
-    }
-  }
-
-  String _confirmLabel(List<Stop> stops) {
-    final pick = stops.where((s) => s.isPickup).length;
-    final drop = stops.length - pick;
-    if (pick > 0 && drop > 0) return 'Confirmar coleta e entrega';
-    final what = pick > 0 ? 'coleta' : 'entrega';
-    return stops.length > 1 ? 'Confirmar $what (${stops.length})' : 'Confirmar $what';
   }
 }
 
@@ -432,65 +405,40 @@ class _StopRow extends StatelessWidget {
       _ => context.scheme.primary,
     };
     final label = stop.pendingSync && step != StopStep.done ? '${stop.statusLabel} · aguardando envio' : stop.statusLabel;
+    final file = controller.labelFile(stop);
+    final muted = TextStyle(color: context.uw.muted, fontSize: 12);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LabelThumb(file: controller.labelFile(stop)),
-        if (controller.labelFile(stop) != null) const SizedBox(width: 10),
+        LabelThumb(file: file, size: 48, title: stop.orderLabel),
+        if (file != null) const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(stop.isPickup ? Icons.south_west_rounded : Icons.north_east_rounded, size: 16, color: context.uw.muted),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text(stopTitle(stop), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+                  OperationTag(pickup: stop.isPickup),
+                  Text(stop.orderLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
                 ],
               ),
               const SizedBox(height: 2),
               Text(stop.equipment.label, style: const TextStyle(fontSize: 13)),
-              if (stop.customerName.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(stop.customerName, style: TextStyle(color: context.uw.muted, fontSize: 12))),
-                      if (stop.customerPhone.isNotEmpty)
-                        InkWell(
-                          onTap: () => callPhone(context, stop.customerPhone),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(Icons.call_outlined, size: 18, color: context.scheme.primary),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              if (stop.notes.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text('Obs.: ${stop.notes}', style: TextStyle(color: context.uw.muted, fontSize: 12)),
-                ),
-              const SizedBox(height: 6),
+              if (stop.customerName.isNotEmpty) Text(stop.customerName, style: muted),
+              if (stop.notes.isNotEmpty) Text('Obs.: ${stop.notes}', style: muted),
+              const SizedBox(height: 4),
               Wrap(
                 spacing: 6,
                 runSpacing: 4,
                 children: [
                   StatusPill(label, color: tone),
-                  if (step == StopStep.notReleased)
-                    StatusPill('Não liberado para entrega', color: context.uw.warning),
+                  if (step == StopStep.notReleased) StatusPill('Não liberado para entrega', color: context.uw.warning),
                   if (stop.pendingSync) const SyncChip(pending: true),
                 ],
               ),
-              if (stop.windowStart != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    'Janela: ${formatHour(stop.windowStart)}${stop.windowEnd == null ? '' : ' – ${formatHour(stop.windowEnd)}'}',
-                    style: TextStyle(color: context.uw.muted, fontSize: 12),
-                  ),
-                ),
             ],
           ),
         ),

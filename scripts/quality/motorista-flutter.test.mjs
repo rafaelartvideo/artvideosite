@@ -19,7 +19,10 @@ test('app do motorista é nativo e rastreia pelo SDK oficial do Traccar, só dur
 
   const controller = read('apps/motorista/lib/modules/motorista/application/motorista_controller.dart');
   assert.ok(controller.includes('await tracking.stopAll();'));
-  assert.ok(controller.includes('tracking.preflight('));
+  // Início: posição atual do aparelho → servidor inicia → só então o rastreamento contínuo.
+  assert.ok(controller.includes('location.fresh('));
+  assert.ok(controller.indexOf('location.fresh(') < controller.indexOf('backend.startJourney('));
+  assert.ok(read('apps/motorista/lib/modules/motorista/infrastructure/driver_api.dart').includes('driver_start_journey_v1'));
   assert.ok(controller.includes('_purgeCaches'));
 
   const manifest = read('apps/motorista/android/app/src/main/AndroidManifest.xml');
@@ -211,6 +214,25 @@ test('publicação automática: latest.json v2 com histórico, política remota 
   assert.ok(workflow.indexOf('output/latest.json --clobber') > workflow.indexOf('"${FILES[@]}" --clobber'));
   assert.ok(existsSync('apps/motorista/CHANGELOG.md') && existsSync('apps/motorista/update-policy.json'));
   assert.equal(JSON.parse(read('apps/motorista/update-policy.json')).mandatory, false);
+});
+
+test('GPS integrado: início sem rastreador externo, migration aditiva e restrita', () => {
+  const sql = read('supabase/migrations/20261224180000_driver_integrated_gps.sql');
+  assert.ok(sql.includes('create or replace function public.driver_start_journey_v1'));
+  assert.ok(sql.includes("e.profile_id=uid"), 'só o motorista da própria jornada inicia');
+  assert.match(sql, /revoke all on function public\.driver_start_journey_v1[^;]*from public,anon/);
+  for (const table of ['logistics_tracking_settings', 'logistics_driver_device_status']) {
+    assert.ok(sql.includes(`alter table public.${table} enable row level security`));
+    assert.ok(sql.includes(`revoke all on table public.${table} from public,anon,authenticated`));
+  }
+  assert.ok(!/\bdrop\s+table\b(?![^\n]*--)|\btruncate\b/i.test(sql.replace(/^\s*--.*$/gm, '')), 'migration deve ser aditiva');
+});
+
+test('botões com ícone à direita e sem ligação para o cliente', () => {
+  for (const file of listDart('apps/motorista/lib')) {
+    assert.ok(!/(Filled|Outlined|Text|Elevated)Button\.icon\(/.test(read(file)), `${file}: use ActionButton`);
+    assert.ok(!read(file).includes('callPhone'), `${file}: ligação para o cliente está desativada`);
+  }
 });
 
 function listDart(dir) {

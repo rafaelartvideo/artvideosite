@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:motorista_union/core/realtime/realtime_hub.dart';
 import 'package:motorista_union/shared/utils/json.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 
 const _uuid = Uuid();
@@ -37,7 +38,10 @@ abstract class DriverBackend {
   Future<String?> signedLabelUrl(String path);
   Future<bool> verifyTracker(String org, String shift, String identifier);
   Future<String> enrollTracker(String org, String shift);
-  Future<void> beginJourney(String org, String shift);
+  /// Inicia a jornada com a posição atual; o servidor cria o rastreador do aplicativo.
+  Future<void> startJourney(String org, String shift, LocationFix fix);
+  Future<Json> trackingSettings(String org);
+  Future<void> reportDeviceStatus(String org, String shift, Json status);
   Future<void> finishJourney(String org, String shift, String notes);
   Future<Json> history(String org, int page);
   Future<Json> historyDetail(String org, String shift);
@@ -97,15 +101,24 @@ class DriverApi implements DriverBackend {
   }
 
   @override
-  Future<void> beginJourney(String org, String shift) async {
-    await _rpc('driver_begin_journey_v2', {
+  Future<void> startJourney(String org, String shift, LocationFix fix) async {
+    await _rpc('driver_start_journey_v1', {
       'p_org': org,
       'p_shift': shift,
-      'p_lat': null,
-      'p_lon': null,
-      'p_accuracy': null,
-      'p_recorded': null,
+      'p_lat': fix.latitude,
+      'p_lon': fix.longitude,
+      'p_accuracy': fix.accuracy,
+      'p_recorded': fix.at.toUtc().toIso8601String(),
     });
+  }
+
+  @override
+  Future<Json> trackingSettings(String org) async =>
+      asJson(await _rpc('logistics_tracking_settings_v1', {'p_org': org}));
+
+  @override
+  Future<void> reportDeviceStatus(String org, String shift, Json status) async {
+    await _rpc('driver_report_device_status_v1', {'p_org': org, 'p_shift': shift, 'p_status': status});
   }
 
   @override

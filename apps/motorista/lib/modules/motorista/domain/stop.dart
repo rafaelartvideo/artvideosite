@@ -44,6 +44,8 @@ class Stop {
     this.collectedAt,
     this.finishedAt,
     this.pendingSync = false,
+    this.latitude,
+    this.longitude,
   });
 
   factory Stop.fromJson(Json json) => Stop(
@@ -97,6 +99,10 @@ class Stop {
   /// Há confirmação local ainda não enviada ao servidor.
   final bool pendingSync;
 
+  /// Coordenadas da parada definidas na rota do CRM, quando existem.
+  final double? latitude;
+  final double? longitude;
+
   bool get isPickup => kind == JobKind.pickup;
   bool get isCancelled => status == 'cancelled';
   String get operationLabel => isPickup ? 'Coleta' : 'Entrega';
@@ -117,6 +123,8 @@ class Stop {
     DateTime? displacementAt,
     bool? hasPhoto,
     bool? pendingSync,
+    double? latitude,
+    double? longitude,
   }) => Stop(
     id: id,
     kind: kind,
@@ -140,6 +148,8 @@ class Stop {
     collectedAt: collectedAt ?? this.collectedAt,
     finishedAt: finishedAt ?? this.finishedAt,
     pendingSync: pendingSync ?? this.pendingSync,
+    latitude: latitude ?? this.latitude,
+    longitude: longitude ?? this.longitude,
   );
 
   /// Texto da situação para o motorista.

@@ -92,10 +92,14 @@ class Journey {
 /// Ordena na sequência da rota do CRM; sem rota, pela janela de horário.
 List<Stop> orderStops(List<Stop> stops, Json plan) {
   final rank = <String, int>{};
+  final points = <String, (double, double)>{};
   for (final (index, stop) in rows(plan['stops']).indexed) {
     rank.putIfAbsent(str(stop['id']), () => index);
+    final lat = toDouble(stop['latitude']);
+    final lon = toDouble(stop['longitude']);
+    if (lat != null && lon != null && lat.abs() <= 90 && lon.abs() <= 180) points[str(stop['id'])] = (lat, lon);
   }
-  final result = List<Stop>.of(stops);
+  final result = [for (final s in stops) points[s.id] == null ? s : s.copyWith(latitude: points[s.id]!.$1, longitude: points[s.id]!.$2)];
   result.sort((a, b) {
     final byRoute = (rank[a.id] ?? 1 << 30).compareTo(rank[b.id] ?? 1 << 30);
     if (byRoute != 0) return byRoute;

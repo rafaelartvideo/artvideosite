@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { applyPendingWhatsAppValidation } from "@/features/customers/infrastructure/customer-whatsapp-validation.repository";
 
 function org(id: string) {
   if (!id) throw new Error("Selecione uma empresa.");
@@ -183,7 +184,9 @@ export async function createSalesQuickCustomer(organizationId:string,input:Quick
     },
   });
   if(error)throw error;
-  return data as QuickSalesCustomer;
+  const customer=data as QuickSalesCustomer;
+  await applyPendingWhatsAppValidation(organizationId,customer.id,input.whatsapp);
+  return customer;
 }
 
 export type SalesPaymentPreset = {

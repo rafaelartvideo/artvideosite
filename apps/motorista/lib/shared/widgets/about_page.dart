@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/core/updates/update_controller.dart';
@@ -109,22 +110,22 @@ class _UpdateCardState extends State<_UpdateCard> {
               style: TextStyle(color: context.scheme.primary, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
-            FilledButton.icon(
+            ActionButton(
               onPressed: () => showUpdateDialog(context, updates),
-              icon: const Icon(Icons.system_update_rounded, size: 18),
-              label: const Text('Ver atualização'),
+              icon: Icons.system_update_rounded,
+              label: 'Ver atualização',
             ),
             const SizedBox(height: 8),
           ] else if (_result != null) ...[
             Text(_result!, style: TextStyle(color: context.uw.muted)),
             const SizedBox(height: 8),
           ],
-          OutlinedButton.icon(
-            onPressed: updates.stage == UpdateStage.checking ? null : _check,
-            icon: updates.stage == UpdateStage.checking
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.refresh_rounded, size: 18),
-            label: const Text('Verificar atualizações'),
+          ActionButton(
+            style: ActionStyle.outlined,
+            onPressed: _check,
+            loading: updates.stage == UpdateStage.checking,
+            icon: Icons.refresh_rounded,
+            label: 'Verificar atualizações',
           ),
         ],
       ),

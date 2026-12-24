@@ -3,11 +3,21 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
-## 1.4.0
+## 1.5.0
 
 - Confirmação em um único passo: não é mais preciso registrar a saída antes da coleta ou entrega.
 - A saída para o endereço é registrada sozinha ao abrir a rota no Google Maps.
 - Entrega com pagamento no ato pede a foto do comprovante.
+
+## 1.4.0
+
+- GPS da jornada integrado: não é mais preciso instalar o Traccar Client nem cadastrar um rastreador.
+- Corrigido o erro "Aguardando posição GPS recente do rastreador" ao iniciar a jornada.
+- Nova tela "Permissões do aplicativo", com o estado de cada item e o que ainda falta.
+- Jornada com visual mais compacto, botão principal fixo no rodapé e situação real do GPS.
+- Coleta (azul) e entrega (verde) identificadas por seta, cor e texto.
+- Fotos abrem em tela cheia, com zoom, rotação e navegação entre imagens.
+- Avisos de nova coleta ou entrega, horário alterado e cancelamento enquanto o aplicativo está em execução.
 
 ## 1.3.0
 

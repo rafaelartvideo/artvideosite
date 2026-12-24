@@ -8,12 +8,14 @@ import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/action_button.dart';
+import 'package:motorista_union/shared/widgets/media_viewer.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 const _maxPhotos = 6;
 const _maxVideos = 2;
 
-/// Etapa 2: confirma coleta/entrega dos equipamentos do endereço, com fotos de evidência.
+/// Confirma coleta/entrega dos equipamentos do endereço, com fotos de evidência.
 Future<void> showOperationSheet(BuildContext context, MotoristaController controller, List<Stop> stops) {
   return showModalBottomSheet<void>(
     context: context,
@@ -81,6 +83,15 @@ class _OperationSheetState extends State<_OperationSheet> {
       if (previous != null) widget.controller.discardTemporaryPhotos([previous]);
       _payment = path;
     });
+  }
+
+  void _view(String path) {
+    final images = _photos.where((p) => videoExtension(p) == null).toList();
+    openMediaViewer(
+      context,
+      [for (final image in images) MediaItem.image(FileImage(File(image)), title: 'Evidência')],
+      initial: images.indexOf(path),
+    );
   }
 
   int get _videoCount => _photos.where((p) => videoExtension(p) != null).length;
@@ -183,7 +194,10 @@ class _OperationSheetState extends State<_OperationSheet> {
                                       color: Colors.black87,
                                       child: const Icon(Icons.play_circle_outline_rounded, color: Colors.white, size: 36),
                                     )
-                                  : Image.file(File(path), width: 84, height: 84, fit: BoxFit.cover, cacheWidth: 240),
+                                  : GestureDetector(
+                                      onTap: () => _view(path),
+                                      child: Image.file(File(path), width: 84, height: 84, fit: BoxFit.cover, cacheWidth: 240),
+                                    ),
                             ),
                             Positioned(
                               top: 2,
@@ -248,21 +262,22 @@ class _OperationSheetState extends State<_OperationSheet> {
                 const SizedBox(height: 12),
                 const Text('Pagamento na entrega', style: TextStyle(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 8),
-                OutlinedButton.icon(
+                ActionButton(
+                  style: ActionStyle.outlined,
+                  label: _payment == null ? 'Fotografar comprovante de pagamento' : 'Comprovante registrado · trocar',
+                  icon: _payment == null ? Icons.receipt_long_outlined : Icons.check_circle_rounded,
                   onPressed: _capturing ? null : _capturePayment,
-                  icon: Icon(_payment == null ? Icons.receipt_long_outlined : Icons.check_circle_rounded),
-                  label: Text(_payment == null ? 'Fotografar comprovante de pagamento' : 'Comprovante registrado · trocar'),
                 ),
               ],
               const SizedBox(height: 16),
               ListenableBuilder(
                 listenable: widget.controller,
-                builder: (_, _) => FilledButton.icon(
-                  onPressed: widget.controller.busy ? null : _submit,
-                  icon: widget.controller.busy
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Icon(Icons.check_rounded),
-                  label: const Text('Confirmar'),
+                builder: (_, _) => ActionButton(
+                  label: 'Confirmar',
+                  icon: Icons.check_rounded,
+                  loading: widget.controller.busy,
+                  loadingLabel: 'Registrando...',
+                  onPressed: _submit,
                 ),
               ),
               Padding(
