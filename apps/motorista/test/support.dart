@@ -9,6 +9,7 @@ import 'package:motorista_union/modules/motorista/application/tracking.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
+import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 
 Json jobJson(
   String id, {
@@ -91,11 +92,33 @@ class FakeBackend implements DriverBackend {
     return 'UW-test-$enrolled';
   }
 
+  LocationFix? startedAt;
+  Object? startError;
+  /// Simula a resposta perdida: a jornada inicia no servidor, mas o aplicativo recebe erro.
+  bool startResponseLost = false;
+  Json settings = {};
+  final List<Json> statuses = [];
+
   @override
-  Future<void> beginJourney(String org, String shift) async {
+  Future<void> startJourney(String org, String shift, LocationFix fix) async {
     _net();
+    if (startError != null) throw startError!;
     begun++;
+    startedAt = fix;
     snap = snapshotJson(started: true, jobs: rows(snap?['jobs']));
+    if (startResponseLost) throw const SocketException('lost');
+  }
+
+  @override
+  Future<Json> trackingSettings(String org) async {
+    _net();
+    return settings;
+  }
+
+  @override
+  Future<void> reportDeviceStatus(String org, String shift, Json status) async {
+    _net();
+    statuses.add(status);
   }
 
   @override
@@ -149,11 +172,24 @@ class FakeTracker implements TrackerPort {
   String? device;
   bool fixOk = true;
   Object? startError;
+  int fixes = 0;
+  TrackingSettings? settings;
+  int updates = 0;
 
   @override
   Future<bool> isTracking() async => tracking;
   @override
-  Future<void> configure(String deviceId) async => device = deviceId;
+  Future<void> configure(String deviceId, TrackingSettings value) async {
+    device = deviceId;
+    settings = value;
+  }
+
+  @override
+  Future<void> update(String deviceId, TrackingSettings value) async {
+    updates++;
+    settings = value;
+  }
+
   @override
   Future<void> start() async {
     if (startError != null) throw startError!;
@@ -168,7 +204,10 @@ class FakeTracker implements TrackerPort {
   }
 
   @override
-  Future<bool> sendFix() async => fixOk;
+  Future<bool> sendFix() async {
+    fixes++;
+    return fixOk;
+  }
 }
 
 class FakeSecrets implements SecretStore {
@@ -191,22 +230,45 @@ class FakePermissions implements PermissionPort {
   );
   @override
   Future<PermissionReport> check() async => report;
+  final List<String> requested = [];
+  bool blocked = false;
   @override
-  Future<void> openSettings() async {}
+  Future<void> openSettings() async => requested.add('settings');
   @override
-  Future<void> requestBackground() async {}
+  Future<void> openLocationSettings() async => requested.add('gps');
+  Future<bool> _ask(String id) async {
+    requested.add(id);
+    return blocked;
+  }
+
   @override
-  Future<void> requestBatteryExemption() async {}
+  Future<bool> requestBackground() => _ask('background');
   @override
-  Future<void> requestLocation() async {}
+  Future<bool> requestActivity() => _ask('activity');
   @override
-  Future<void> requestNotifications() async {}
+  Future<bool> requestBatteryExemption() => _ask('battery');
+  @override
+  Future<bool> requestLocation() => _ask('location');
+  @override
+  Future<bool> requestNotifications() => _ask('notifications');
 }
 
 class FakeLocation implements LocationPort {
   LocationFix? fix = LocationFix(latitude: -23.5, longitude: -46.6, accuracy: 8, at: DateTime.utc(2026, 12, 22, 12));
+  String? freshError;
   @override
   Future<LocationFix?> current() async => fix;
+  @override
+  Future<LocationFix> fresh({required int maxAccuracyMeters}) async {
+    if (freshError != null) throw StateError(freshError!);
+    return fix!;
+  }
+}
+
+class FakeNotifier implements NotifierPort {
+  final List<String> shown = [];
+  @override
+  Future<void> show(String title, String body) async => shown.add('$title|$body');
 }
 
 class FakePhotos implements PhotoPort {

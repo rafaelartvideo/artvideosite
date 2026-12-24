@@ -65,6 +65,8 @@ Future<void> bootstrap() async {
       location: DeviceLocation(),
       photos: CameraPhotos(),
       labelsDirectory: Directory('${support.path}/labels'),
+      notifier: NativeNotifier(),
+      appVersion: '${info.version}+${info.buildNumber}',
     ),
   );
 

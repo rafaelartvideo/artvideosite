@@ -1,5 +1,10 @@
 package br.com.unionworld.motorista_union
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -22,6 +27,18 @@ import java.security.MessageDigest
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFY_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "show") {
+                try {
+                    showNotice(call.argument<String>("title") ?: "Union World", call.argument<String>("body") ?: "")
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("notify_failed", e.message, null)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
@@ -41,6 +58,37 @@ class MainActivity : FlutterActivity() {
                 result.error("updater_failed", e.message, null)
             }
         }
+    }
+
+    /** Aviso local de mudança na jornada; tocar volta ao aplicativo. */
+    private fun showNotice(title: String, body: String) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && !manager.areNotificationsEnabled()) return
+        val channelId = "journey_updates"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(channelId, "Mudanças na jornada", NotificationManager.IMPORTANCE_HIGH)
+            )
+        }
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
+        val pending = PendingIntent.getActivity(
+            this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+        } else {
+            @Suppress("DEPRECATION") Notification.Builder(this)
+        }
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_dialog_map)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .build()
+        // Mesmo texto substitui o aviso anterior em vez de acumular.
+        manager.notify((title + body).hashCode(), notification)
     }
 
     private fun canInstall(): Boolean =
@@ -121,5 +169,6 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "br.com.unionworld/updater"
+        private const val NOTIFY_CHANNEL = "br.com.unionworld/notify"
     }
 }
