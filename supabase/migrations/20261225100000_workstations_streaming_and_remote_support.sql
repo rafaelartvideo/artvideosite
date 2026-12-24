@@ -13,6 +13,8 @@ insert into public.permissions (key, label, description, module_name, sort_order
  ('workstations.remote.files_send','Enviar arquivos no suporte remoto','Envia arquivos para o computador durante o suporte autorizado.','Estações de trabalho',5522),
  ('workstations.remote.files_receive','Receber arquivos no suporte remoto','Pede um arquivo ao usuário do computador, que escolhe o que enviar.','Estações de trabalho',5523)
 on conflict (key) do update set label = excluded.label, description = excluded.description, module_name = excluded.module_name, sort_order = excluded.sort_order;
+update public.permissions set description = 'Assiste à tela das estações autorizadas, com o aviso no computador conforme o modo definido pela empresa.'
+  where key = 'workstations.screens.live';
 
 -- 2) Transmissão: novos campos e limites ampliados ---------------------------------------------------------------
 alter table public.workstation_screen_policies
@@ -114,8 +116,8 @@ as $$
     where w.id = p_ws), false)
 $$;
 
--- O que a pessoa conectada (auth.uid) pode fazer neste computador: permissão dela E política da empresa E estação.
-create or replace function private.ws_remote_grants_v1(p_ws uuid)
+-- O que a empresa e a estação permitem agora, sem olhar quem está operando.
+create or replace function private.ws_remote_policy_grants_v1(p_ws uuid)
 returns jsonb language plpgsql stable security definer set search_path = ''
 as $$
 declare w public.workstations%rowtype; pol jsonb; ok boolean;
@@ -124,11 +126,33 @@ begin
   pol := private.ws_remote_policy_v1(w.organization_id);
   ok := private.ws_remote_ok_v1(p_ws);
   return jsonb_build_object(
-    'input', ok and (pol->>'allow_input')::boolean and private.ws_can_v1(w.organization_id, 'workstations.remote.control'),
-    'clipboard', ok and (pol->>'allow_clipboard')::boolean and private.ws_can_v1(w.organization_id, 'workstations.remote.clipboard'),
-    'files_send', ok and (pol->>'allow_files_send')::boolean and private.ws_can_v1(w.organization_id, 'workstations.remote.files_send'),
-    'files_receive', ok and (pol->>'allow_files_receive')::boolean and private.ws_can_v1(w.organization_id, 'workstations.remote.files_receive'));
+    'input', ok and (pol->>'allow_input')::boolean, 'clipboard', ok and (pol->>'allow_clipboard')::boolean,
+    'files_send', ok and (pol->>'allow_files_send')::boolean, 'files_receive', ok and (pol->>'allow_files_receive')::boolean);
 end;
+$$;
+
+-- O que a pessoa conectada (auth.uid) pode fazer neste computador: permissão dela E política da empresa E estação.
+create or replace function private.ws_remote_grants_v1(p_ws uuid)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare v_org uuid; pol jsonb;
+begin
+  select organization_id into v_org from public.workstations where id = p_ws;
+  pol := private.ws_remote_policy_grants_v1(p_ws);
+  return jsonb_build_object(
+    'input', (pol->>'input')::boolean and private.ws_can_v1(v_org, 'workstations.remote.control'),
+    'clipboard', (pol->>'clipboard')::boolean and private.ws_can_v1(v_org, 'workstations.remote.clipboard'),
+    'files_send', (pol->>'files_send')::boolean and private.ws_can_v1(v_org, 'workstations.remote.files_send'),
+    'files_receive', (pol->>'files_receive')::boolean and private.ws_can_v1(v_org, 'workstations.remote.files_receive'));
+end;
+$$;
+
+-- Liberação de uma sessão só diminui: o que não foi pedido e consentido nunca aparece depois.
+create or replace function private.ws_grants_and_v1(a jsonb, b jsonb)
+returns jsonb language sql immutable set search_path = ''
+as $$
+  select jsonb_object_agg(k, coalesce((a->>k)::boolean, false) and coalesce((b->>k)::boolean, false))
+  from unnest(array['input','clipboard','files_send','files_receive']) k
 $$;
 
 create or replace function private.ws_any_grant_v1(p jsonb)
@@ -351,6 +375,8 @@ begin
       raise exception 'Esta estação já está sendo visualizada por %.', coalesce(v_other.by_name, 'outro usuário') using errcode = '22023';
     end if;
     update public.workstation_live_sessions set status = 'ended', ended_at = now(), end_reason = 'replaced' where id = v_other.id;
+    perform private.ws_event_v1(w.organization_id, w.id, 'screen.live_ended', v_uid, jsonb_build_object('session', v_other.id, 'reason', 'replaced'));
+    perform realtime.send(jsonb_build_object('session', v_other.id), 'live_end', 'wsdev:' || w.id::text, true);
   end if;
   select count(*) into v_open from public.workstation_live_sessions where organization_id = w.organization_id and status in ('requested','active') and expires_at > now();
   if v_open >= (pol->>'live_max_sessions')::integer then
@@ -380,6 +406,7 @@ create or replace function public.workstation_live_accept_v1(p_session_id uuid)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare s public.workstation_live_sessions%rowtype; w public.workstations%rowtype; pol jsonb; v_uid uuid := (select auth.uid()); v_by text; v_mon boolean;
+  v_settings jsonb;
 begin
   select * into w from public.workstations where device_user_id = v_uid;
   if v_uid is null or not found or w.status <> 'active' then raise exception 'Acesso negado' using errcode = '42501'; end if;
@@ -400,9 +427,12 @@ begin
   select full_name into v_by from public.profiles where id = s.requested_by;
   perform private.ws_event_v1(w.organization_id, w.id, 'screen.live_started', null,
     jsonb_build_object('session', s.id, 'by', v_by, 'monitor', s.monitor_index, 'profile', s.profile, 'mode', s.mode));
+  -- Com alguém controlando o computador sempre há indicação na tela: o modo "desativado" vale só para visualização.
+  v_settings := private.ws_live_settings_v1(pol);
+  if s.mode = 'support' and pol->>'notice_mode' = 'off' then v_settings := jsonb_set(v_settings, '{v2,notice_mode}', '"discreet"'); end if;
   -- "grants" informa o que foi pedido; no suporte, nada é executado antes do consentimento do usuário do computador.
   return jsonb_build_object('ok', true, 'topic', 'wslive:' || s.id::text, 'monitor', s.monitor_index, 'profile', s.profile, 'expires_at', s.expires_at,
-    'viewer', v_by, 'notice', pol->'notice_text', 'mode', s.mode, 'grants', s.grants, 'settings', private.ws_live_settings_v1(pol));
+    'viewer', v_by, 'notice', pol->'notice_text', 'mode', s.mode, 'grants', s.grants, 'settings', v_settings);
 end;
 $$;
 
@@ -410,12 +440,15 @@ $$;
 create or replace function public.workstation_remote_consent_v1(p_session_id uuid, p_granted boolean)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
-declare s public.workstation_live_sessions%rowtype; v_uid uuid := (select auth.uid());
+declare s public.workstation_live_sessions%rowtype; w public.workstations%rowtype; v_uid uuid := (select auth.uid());
 begin
-  select x.* into s from public.workstation_live_sessions x join public.workstations w on w.id = x.workstation_id
-    where x.id = p_session_id and w.device_user_id = v_uid and w.status = 'active' for update of x;
+  select * into w from public.workstations where device_user_id = v_uid and status = 'active';
   if v_uid is null or not found then raise exception 'Acesso negado' using errcode = '42501'; end if;
-  if s.mode <> 'support' or s.status <> 'active' or s.consent is not null or p_granted is null then
+  perform private.ws_live_sweep_v1(w.id);
+  select * into s from public.workstation_live_sessions where id = p_session_id and workstation_id = w.id for update;
+  if not found then raise exception 'Acesso negado' using errcode = '42501'; end if;
+  if s.mode <> 'support' or s.status <> 'active' or s.expires_at <= now() or s.consent is not null or p_granted is null
+     or not exists (select 1 from public.organizations o where o.id = w.organization_id and o.status = 'active') then
     return jsonb_build_object('ok', false);
   end if;
   update public.workstation_live_sessions set consent = case when p_granted then 'granted' else 'denied' end,
@@ -424,29 +457,41 @@ begin
     where id = s.id;
   perform private.ws_event_v1(s.organization_id, s.workstation_id,
     case when p_granted then 'screen.remote_consent_granted' else 'screen.remote_consent_denied' end, null, jsonb_build_object('session', s.id));
-  return jsonb_build_object('ok', true, 'grants', case when p_granted then s.grants else '{}'::jsonb end);
+  return jsonb_build_object('ok', true, 'grants', case when p_granted
+    then private.ws_grants_and_v1(s.grants, private.ws_remote_policy_grants_v1(w.id)) else '{}'::jsonb end);
 end;
 $$;
 
 -- Auditoria de transferências e área de transferência: só o tipo e o tamanho, nunca o conteúdo nem o nome do arquivo.
+-- O computador registra ANTES de transferir e desiste se a resposta não for verdadeira: nada passa sem registro.
 create or replace function public.workstation_remote_event_v1(p_session_id uuid, p_kind text, p_bytes bigint)
-returns void language plpgsql security definer set search_path = ''
+returns boolean language plpgsql security definer set search_path = ''
 as $$
-declare s public.workstation_live_sessions%rowtype; v_uid uuid := (select auth.uid()); v_grant text;
+declare s public.workstation_live_sessions%rowtype; w public.workstations%rowtype; v_uid uuid := (select auth.uid()); v_grant text; v_count integer;
 begin
-  select x.* into s from public.workstation_live_sessions x join public.workstations w on w.id = x.workstation_id
-    where x.id = p_session_id and w.device_user_id = v_uid and w.status = 'active';
+  select * into w from public.workstations where device_user_id = v_uid and status = 'active';
   if v_uid is null or not found then raise exception 'Acesso negado' using errcode = '42501'; end if;
+  perform private.ws_live_sweep_v1(w.id);
+  select * into s from public.workstation_live_sessions where id = p_session_id and workstation_id = w.id for update;
+  if not found then raise exception 'Acesso negado' using errcode = '42501'; end if;
   v_grant := case p_kind when 'clipboard_sent' then 'clipboard' when 'clipboard_received' then 'clipboard'
                          when 'file_sent' then 'files_send' when 'file_received' then 'files_receive' end;
-  if v_grant is null or s.mode <> 'support' or s.status <> 'active' or s.consent is distinct from 'granted'
-     or not coalesce((s.grants->>v_grant)::boolean, false) then
+  if v_grant is null or s.mode <> 'support' or s.status <> 'active' or s.expires_at <= now() or s.consent is distinct from 'granted'
+     or not coalesce((private.ws_grants_and_v1(s.grants, private.ws_remote_policy_grants_v1(w.id))->>v_grant)::boolean, false) then
     raise exception 'Acesso negado' using errcode = '42501';
   end if;
-  if (select count(*) from public.workstation_events e where e.workstation_id = s.workstation_id and e.event_type like 'screen.remote_transfer%'
-      and e.detail->>'session' = s.id::text) >= 200 then return; end if;
+  select count(*) into v_count from public.workstation_events e where e.workstation_id = s.workstation_id and e.event_type = 'screen.remote_transfer'
+    and e.detail->>'session' = s.id::text and (e.detail->>'kind' like 'file%') = (p_kind like 'file%');
+  if v_count >= 200 then
+    if not exists (select 1 from public.workstation_events e where e.workstation_id = s.workstation_id
+        and e.event_type = 'screen.remote_transfer_limit' and e.detail->>'session' = s.id::text) then
+      perform private.ws_event_v1(s.organization_id, s.workstation_id, 'screen.remote_transfer_limit', null, jsonb_build_object('session', s.id));
+    end if;
+    return false;
+  end if;
   perform private.ws_event_v1(s.organization_id, s.workstation_id, 'screen.remote_transfer', null,
     jsonb_build_object('session', s.id, 'kind', p_kind, 'bytes', greatest(0, least(coalesce(p_bytes, 0), 1000000000))));
+  return true;
 end;
 $$;
 
@@ -464,7 +509,7 @@ begin
   select * into s from public.workstation_live_sessions where id = p_session_id for update;
   if s.status not in ('requested','active') or s.expires_at <= now() then return jsonb_build_object('status', s.status, 'reason', s.end_reason); end if;
   if not v_dev then
-    v_grants := case when s.mode = 'support' then private.ws_remote_grants_v1(s.workstation_id) else '{}'::jsonb end;
+    v_grants := case when s.mode = 'support' then private.ws_grants_and_v1(s.grants, private.ws_remote_grants_v1(s.workstation_id)) else '{}'::jsonb end;
     if not private.ws_can_v1(s.organization_id, 'workstations.screens.live') or (s.mode = 'support' and not private.ws_any_grant_v1(v_grants)) then
       update public.workstation_live_sessions set status = 'ended', ended_at = now(), end_reason = 'permission_lost' where id = s.id;
       perform private.ws_event_v1(s.organization_id, s.workstation_id, 'screen.live_ended', v_uid, jsonb_build_object('session', s.id, 'reason', 'permission_lost'));
@@ -493,9 +538,13 @@ begin
     update public.workstation_live_sessions set connection = connection || clean || jsonb_build_object('updated_at', now()), last_report_at = now() where id = s.id;
   end if;
   if not v_dev then update public.workstation_live_sessions set last_ping_at = now() where id = s.id and last_ping_at < now() - interval '4 seconds'; end if;
-  -- O computador recebe só o que foi consentido; o visualizador, o que pode pedir agora.
-  return jsonb_build_object('status', s.status, 'mode', s.mode, 'consent', s.consent,
-    'grants', case when v_dev and s.consent is distinct from 'granted' then '{}'::jsonb else s.grants end);
+  -- O computador recebe só o que foi consentido, que a política ainda permite e com o operador presente (a permissão dele
+  -- é reconferida a cada relatório do visualizador: sem relatório recente, nada é liberado).
+  if v_dev and s.mode = 'support' then
+    s.grants := case when s.consent = 'granted' and s.last_ping_at > now() - interval '15 seconds'
+      then private.ws_grants_and_v1(s.grants, private.ws_remote_policy_grants_v1(s.workstation_id)) else '{}'::jsonb end;
+  end if;
+  return jsonb_build_object('status', s.status, 'mode', s.mode, 'consent', s.consent, 'grants', s.grants);
 end;
 $$;
 
@@ -662,7 +711,8 @@ $$;
 
 -- 10) Privilégios ---------------------------------------------------------------------------------------------------
 revoke all on function private.ws_live_settings_v1(jsonb), private.ws_remote_policy_v1(uuid), private.ws_remote_ok_v1(uuid),
-  private.ws_remote_grants_v1(uuid), private.ws_any_grant_v1(jsonb), private.ws_live_request_v1(uuid, integer, text, text),
+  private.ws_remote_grants_v1(uuid), private.ws_remote_policy_grants_v1(uuid), private.ws_grants_and_v1(jsonb, jsonb),
+  private.ws_any_grant_v1(jsonb), private.ws_live_request_v1(uuid, integer, text, text),
   private.ws_capabilities_v1(jsonb)
   from public, anon, authenticated, service_role;
 
@@ -684,8 +734,13 @@ $grants$;
 
 commit;
 
--- Reversão (manual, apenas se necessário): reaplicar as definições das migrations 20261224100000 a 20261224130000 para as funções
--- redefinidas (ws_screen_policy_v1, ws_screen_sync_v1, ws_live_sweep_v1, ws_telemetry_v1, workstation_screen_policy_save_v1,
--- workstation_live_request_v1/accept_v1/report_v1, workstations_overview_v1, workstation_screens_overview_v1) e remover as funções
--- novas; as colunas e a tabela workstation_remote_policies podem permanecer sem efeito. Os limites ampliados só podem voltar depois
--- de ajustar valores salvos acima dos limites antigos (live_max_fps > 15, live_max_width 0 ou > 1920, live_max_kbps > 6000).
+-- Reversão (manual, apenas se necessário), NESTA ORDEM, porque o Postgres não registra o uso de uma função dentro de outra:
+--   1. encerrar as sessões com mode = 'support';
+--   2. restaurar workstation_device_sync_v1 sem a linha "capabilities" (se ws_capabilities_v1 for removida antes, TODA
+--      sincronização passa a falhar) e reaplicar as definições das migrations 20261224100000 a 20261224130000 para ws_screen_policy_v1,
+--      ws_screen_sync_v1, ws_live_sweep_v1, ws_telemetry_v1, workstation_screen_policy_save_v1,
+--      workstation_live_request_v1/accept_v1/report_v1, workstations_overview_v1 e workstation_screens_overview_v1;
+--   3. remover o gatilho ws_live_recheck_remote e recriar ws_live_recheck_stations sem screen_remote_allowed;
+--   4. só então remover as funções novas. As colunas e a tabela workstation_remote_policies podem permanecer sem efeito.
+-- Os limites ampliados só podem voltar depois de ajustar valores salvos acima dos antigos (live_max_fps > 15,
+-- live_max_width 0 ou > 1920, live_max_kbps > 6000).
