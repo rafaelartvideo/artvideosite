@@ -2,28 +2,53 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PROOF_TTL_MS, createPendingProofStore, endsChallenge, knownUnregisteredWhatsApp, onlyCodeDigits,
-  orderCreationPrompt, rememberUnregisteredWhatsApp, validationErrorMessage,
+  createCreationDismissal, rememberUnregisteredWhatsApp, unvalidatedNumberPrompt, validationErrorMessage,
 } from "./whatsapp-validation.mjs";
 
 const connected = { enabled: true, integration_configured: true, connected: true, validated: false };
-const ask = (override = {}) => orderCreationPrompt({
-  editingOrder: false, status: connected, phone: "(79) 9 9999-8888", hasPendingProof: false, isUnregistered: false, ...override,
+const ask = (override = {}) => unvalidatedNumberPrompt({
+  status: connected, phone: "(79) 9 9999-8888", hasPendingProof: false, isUnregistered: false, ...override,
 });
 
-test("confirmação na abertura da OS só quando há número não validado", () => {
-  assert.equal(ask(), "validate");
+test("confirmação ao criar cliente ou OS só quando há número não validado", () => {
+  assert.equal(ask(), "validate", "cliente novo, cadastro rápido e OS de cliente não validado");
   assert.equal(ask({ status: { ...connected, enabled: false } }), "none", "configuração desativada");
   assert.equal(ask({ status: { ...connected, integration_configured: false } }), "none", "empresa sem integração");
   assert.equal(ask({ status: { ...connected, validated: true } }), "none", "número atual já validado");
   assert.equal(ask({ hasPendingProof: true }), "none", "validado antes de salvar o cadastro");
   assert.equal(ask({ phone: "" }), "none", "sem número");
   assert.equal(ask({ isUnregistered: true }), "none", "número sem WhatsApp");
-  assert.equal(ask({ editingOrder: true }), "none", "edição de OS não é abertura");
-  assert.equal(ask({ status: null }), "none", "falha na consulta não bloqueia a OS");
+  assert.equal(ask({ status: null }), "none", "falha na consulta não bloqueia o cadastro nem a OS");
 });
 
 test("WhatsApp desconectado explica a indisponibilidade em vez de oferecer a validação", () => {
   assert.equal(ask({ status: { ...connected, connected: false } }), "unavailable");
+});
+
+test("a dispensa vale só para o mesmo cliente e número do fluxo atual", () => {
+  const dismissal = createCreationDismissal();
+  assert.equal(dismissal.matches("cliente-1", "79999998888"), false);
+  dismissal.set("cliente-1", "(79) 9 9999-8888");
+  assert.equal(dismissal.matches("cliente-1", "5579999998888"), true, "OS logo após o cadastro não pergunta de novo");
+  assert.equal(dismissal.matches("cliente-2", "79999998888"), false);
+  assert.equal(dismissal.matches("cliente-1", "79999997777"), false);
+  assert.equal(createCreationDismissal().matches("cliente-1", "79999998888"), false, "outro formulário não herda: OSs futuras perguntam");
+});
+
+test("trocar o cliente ou o número encerra a dispensa, mesmo voltando ao anterior", () => {
+  for (const [customerId, phone] of [["cliente-1", "79999997777"], ["cliente-2", "79999998888"]]) {
+    const dismissal = createCreationDismissal();
+    dismissal.set("cliente-1", "79999998888");
+    dismissal.observe(null, "");
+    dismissal.observe("cliente-1", "79999998888");
+    assert.equal(dismissal.matches("cliente-1", "79999998888"), true);
+    dismissal.observe(customerId, phone);
+    assert.equal(dismissal.matches("cliente-1", "79999998888"), false);
+  }
+  const cleared = createCreationDismissal();
+  cleared.set("cliente-1", "79999998888");
+  cleared.clear();
+  assert.equal(cleared.matches("cliente-1", "79999998888"), false);
 });
 
 test("campo de código aceita 4 dígitos, mantém zero à esquerda e limpa a colagem", () => {

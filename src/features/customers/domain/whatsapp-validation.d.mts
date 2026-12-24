@@ -15,10 +15,16 @@ export type PendingProofStore = {
 export declare const pendingProofs: PendingProofStore;
 export declare const rememberUnregisteredWhatsApp: (organizationId: string, phone: string, isUnregistered: boolean, now?: number) => void;
 export declare const knownUnregisteredWhatsApp: (organizationId: string, phone: string, now?: number) => boolean;
-export declare function orderCreationPrompt(input: {
-  editingOrder: boolean;
+export declare function unvalidatedNumberPrompt(input: {
   status: { enabled: boolean; integration_configured: boolean; connected: boolean; validated: boolean } | null | undefined;
   phone: string;
   hasPendingProof: boolean;
   isUnregistered: boolean;
 }): "none" | "validate" | "unavailable";
+export type CreationDismissal = {
+  set(customerId: string | null | undefined, phone: unknown): void;
+  matches(customerId: string | null | undefined, phone: unknown): boolean;
+  observe(customerId: string | null | undefined, phone: unknown): void;
+  clear(): void;
+};
+export declare function createCreationDismissal(): CreationDismissal;

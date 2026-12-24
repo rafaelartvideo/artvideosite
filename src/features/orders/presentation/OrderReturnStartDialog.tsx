@@ -1,15 +1,21 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, CircleAlert, CircleHelp, RotateCcw } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { adminPath } from "@/features/admin-shell/admin-routes";
-import { cn } from "@/shared/domain/formatters";
+import { cn, formatPhone } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { useAuth } from "@/lib/auth";
+import { useUnvalidatedWhatsAppGate } from "@/features/customers/application/useUnvalidatedWhatsAppGate";
+import { createCreationDismissal } from "@/features/customers/domain/whatsapp-validation.mjs";
+import { CustomerWhatsAppReadField } from "@/features/customers/presentation/CustomerWhatsAppReadField";
+import { ORDER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "@/features/customers/presentation/UnvalidatedWhatsAppPrompt";
+import { getOrderReturnCustomer } from "../infrastructure/orders-customer.repository";
 
 type Eligibility = {
   eligible: boolean;
@@ -45,6 +51,29 @@ export function OrderReturnStartDialog({
   const [checkedOrderId, setCheckedOrderId] = useState("");
   const orderId = String(order?.id || "");
   const isReopening = mode === "reopen";
+  const { activeOrganizationId } = useAuth();
+  const [showNumber, setShowNumber] = useState(false);
+  const [whatsAppDismissal] = useState(createCreationDismissal);
+  // Retorno e reabertura criam uma OS nova: a mesma confirmação da abertura vale aqui.
+  const customer = useQuery({
+    queryKey: ["orders", "return-customer", activeOrganizationId, orderId],
+    queryFn: () => getOrderReturnCustomer(activeOrganizationId!, orderId),
+    enabled: open && Boolean(activeOrganizationId && orderId),
+    staleTime: 0,
+    retry: false,
+  });
+  const whatsAppGate = useUnvalidatedWhatsAppGate({
+    organizationId: activeOrganizationId,
+    customerRef: customer.data?.id || null,
+    phone: customer.data?.whatsapp,
+    onGoToNumber: () => setShowNumber(true),
+  });
+
+  useEffect(() => {
+    whatsAppDismissal.clear();
+    whatsAppGate.dismiss();
+    setShowNumber(false);
+  }, [open, orderId]);
 
   useEffect(() => {
     if (!open || !orderId) return;
@@ -77,6 +106,12 @@ export function OrderReturnStartDialog({
     }
     if (kind === "return" && !eligibility?.eligible) return;
     if (kind === "new" && !isReopening && eligibility?.eligible) return;
+    const record = customer.data;
+    if (record && !whatsAppDismissal.matches(record.id, record.whatsapp)) {
+      const choice = await whatsAppGate.confirm();
+      if (choice === "cancel") return;
+      if (choice === "dismissed") whatsAppDismissal.set(record.id, record.whatsapp);
+    }
     setProcessing(true);
     setError("");
     try {
@@ -111,7 +146,7 @@ export function OrderReturnStartDialog({
     ? "Reabrir OS " + String(order.os_number || "")
     : "Iniciar retorno da OS " + String(order.os_number || "");
 
-  const preparingReturn = !isReopening && (loading || (checkedOrderId !== orderId && !error));
+  const preparingReturn = customer.isLoading || (!isReopening && (loading || (checkedOrderId !== orderId && !error)));
   const eligibilityError = !isReopening && !eligibility && !loading ? error : null;
 
   return <AdminDialog
@@ -184,6 +219,10 @@ export function OrderReturnStartDialog({
         />
       </label>
     </div>}
+    {showNumber && customer.data && <div ref={whatsAppGate.scopeRef}>
+      <CustomerWhatsAppReadField key={customer.data.id} customerRef={customer.data.id} whatsapp={customer.data.whatsapp}
+        fallback={<p className="text-sm text-foreground">WhatsApp: {formatPhone(customer.data.whatsapp || "") || "—"}</p>} />
+    </div>}
     {!isReopening && !loading && expired && <div className="space-y-3">
       <div role="alert" className="flex items-start gap-3 rounded-xl border border-amber-400/70 bg-amber-50 px-4 py-3.5 text-amber-950 shadow-sm dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-100">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-200 text-amber-950 dark:bg-amber-400/20 dark:text-amber-200" aria-hidden="true">
@@ -205,6 +244,7 @@ export function OrderReturnStartDialog({
     {!isReopening && !loading && eligibility?.reason === "active_return" && <p className="text-sm text-foreground">
       Esta OS já possui um retorno em andamento.
     </p>}
+    <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...ORDER_CREATION_PROMPT} />
     {!isReopening && !loading && eligibility?.reason === "not_closed" && <p className="text-sm text-foreground">
       A OS precisa estar concluída para iniciar um retorno.
     </p>}

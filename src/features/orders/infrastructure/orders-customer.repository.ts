@@ -98,6 +98,18 @@ export const searchOrderCustomers = (organizationId: string, query: string, sign
 };
 
 
+/** Cliente e número atual da OS que vai originar um retorno ou uma reabertura. */
+export async function getOrderReturnCustomer(organizationId: string, orderId: string) {
+  const { data, error } = await supabase
+    .from("service_orders")
+    .select("customer:customers(id,whatsapp)")
+    .eq("organization_id", organizationId)
+    .eq("id", orderId)
+    .maybeSingle();
+  if (error) throw error;
+  return ((data as any)?.customer || null) as { id: string; whatsapp: string | null } | null;
+}
+
 export const getOrderCustomerById = (organizationId: string, customerId: string, signal?: AbortSignal) => {
   const request = supabase
     .from("customers")
