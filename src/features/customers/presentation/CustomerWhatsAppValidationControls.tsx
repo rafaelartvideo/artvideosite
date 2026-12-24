@@ -23,8 +23,8 @@ export function WhatsAppSendCodeButton({ flow, disabled }: { flow: Flow; disable
   const title = offline ? "WhatsApp da empresa desconectado: envio indisponível" : "Enviar código";
   return <span title={title} className="flex shrink-0">
     <button type="button" data-wa-validation-action="send" aria-label={title} aria-busy={flow.busy === "send" || undefined}
-      disabled={disabled || offline || flow.busy !== ""} onClick={() => void flow.send()} className={ATTACHED + " w-11"}>
-      {flow.busy === "send" ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
+      disabled={disabled || offline || flow.busy !== ""} onClick={() => void flow.send()} className={ATTACHED + " min-w-[112px] whitespace-nowrap px-2.5"}>
+      {flow.busy === "send" ? <Loader2 size={16} className="animate-spin" /> : <>Enviar código <Send size={14} className="shrink-0" /></>}
     </button>
   </span>;
 }
