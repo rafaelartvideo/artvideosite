@@ -116,7 +116,7 @@ test("configuração por empresa vem desativada e fica nas configurações de OS
   assert.ok(read("supabase/migrations/20261224150000_customer_whatsapp_validation.sql")
     .includes("customer_whatsapp_validation_enabled boolean not null default false"));
 });
-
+
 test("na edição e na leitura o Enviar código não depende de clicar antes em Verificar", () => {
   assert.ok(field.includes('(verificationMode === "edit" || !canVerify || (result?.kind !== "checking"'));
   // Número vindo de conversa dispensa a consulta de existência, nunca a validação.
