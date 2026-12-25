@@ -77,7 +77,8 @@ export function VerifiedWhatsAppPhoneInput({
   currentKey.current = key;
   const validation = useCustomerWhatsAppValidation({
     organizationId: activeOrganizationId,
-    active: Boolean(customerValidation) && verificationEnabled,
+    // Independe de `verificationEnabled`: um número vindo de conversa dispensa a consulta, não a validação.
+    active: Boolean(customerValidation),
     customerRef: customerValidation?.customerRef || null,
     phone: normalized,
   });
@@ -178,16 +179,18 @@ export function VerifiedWhatsAppPhoneInput({
     ? "Confirmado no WhatsApp em " + new Date(result.verifiedAt).toLocaleString("pt-BR") + ". A situação pode mudar com o tempo."
     : "Número confirmado no WhatsApp";
   const verifiedLabel = validation.available ? "Verificado" : "";
-  // O envio aparece para número verificado; o backend confere o WhatsApp novamente antes de enviar.
+  // Na edição e na leitura o envio não espera o "Verificar": o backend confere o WhatsApp antes de enviar.
+  // No cadastro novo, a consulta automática precisa terminar primeiro.
   const offerCode = validation.available && !validation.validated && Boolean(normalized)
-    && result?.kind !== "unregistered" && result?.kind !== "checking"
-    && (!canVerify || !validation.connected || result?.kind === "registered" || result?.kind === "unavailable");
+    && result?.kind !== "unregistered"
+    && (verificationMode === "edit" || !canVerify || (result?.kind !== "checking"
+      && (!validation.connected || result?.kind === "registered" || result?.kind === "unavailable")));
   const inlineStatus = validation.validated ? <WhatsAppValidatedTag compact validatedAt={validation.status?.validated_at} /> : result ? (
     result.kind === "checking" ? (
       <span role="status" aria-label={verificationMode === "edit" ? "Consultando confirmação salva" : "Verificando WhatsApp"}
         className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-semibold text-muted-foreground">
         <Loader2 size={13} className="animate-spin" />
-        <span className="hidden min-[431px]:inline">{verificationMode === "edit" ? "Consultando..." : "Verificando..."}</span>
+        {!offerCode && <span className="hidden min-[431px]:inline">{verificationMode === "edit" ? "Consultando..." : "Verificando..."}</span>}
       </span>
     ) : result.kind === "registered" ? (
       <span role="status" aria-label="WhatsApp confirmado" title={verifiedTitle}
@@ -210,9 +213,9 @@ export function VerifiedWhatsAppPhoneInput({
       <button type="button" disabled={inputProps.disabled}
         aria-label="Verificar número no WhatsApp" title="Ainda não verificado. Clique para consultar o WhatsApp."
         onClick={verifyManually}
-        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-1 text-[10px] font-semibold text-primary hover:bg-primary/15 disabled:opacity-50">
+        className={cn("shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-1 text-[10px] font-semibold text-primary hover:bg-primary/15 disabled:opacity-50", offerCode ? "mr-1.5 hidden @[17rem]:inline-flex" : "inline-flex")}>
         <ShieldCheck size={13} className="shrink-0" />
-        <span>Verificar</span>
+        <span className={offerCode ? "hidden @[25rem]:inline" : undefined}>Verificar</span>
       </button>
     ) : (
       <span className="inline-flex shrink-0 items-center gap-0.5">
@@ -235,7 +238,8 @@ export function VerifiedWhatsAppPhoneInput({
   // Com o botão acoplado, o número precisa continuar legível: sai o atalho de cópia e a reserva
   // lateral passa a ser a da situação exibida (só o ícone em colunas estreitas).
   const statusPadding = result?.kind === "registered" ? "!pr-11 @[25rem]:!pr-[104px]"
-    : result?.kind === "unavailable" ? "!pr-[128px]" : result?.kind === "unverified" ? "!pr-[92px]" : "!pr-3";
+    : result?.kind === "unverified" ? "!pr-3 @[17rem]:!pr-11 @[25rem]:!pr-[104px]"
+    : result?.kind === "unavailable" ? "!pr-[128px]" : result?.kind === "checking" ? "!pr-11" : "!pr-3";
   const attachedProps = offerCode ? {
     className: cn("rounded-r-none border-r-0", inputProps.className, statusPadding, inputProps.error && "border-red-500"),
     error: undefined,
