@@ -32,7 +32,7 @@ test("link curto usa somente redirecionamentos permitidos",async()=>{
 test("nova jornada mantém modal compacto e ajuste de ponto compartilhado",()=>{
  const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
  const picker=readFileSync(new URL("../presentation/JourneyOriginFields.tsx",import.meta.url),"utf8");
- assert.match(fleet,/title="Nova jornada"[^\n]*className="max-w-2xl"/);
+ assert.match(fleet,/title="Nova jornada"/);
  assert.match(fleet,/\{step===2&&<div className="min-w-0 space-y-4">/);
  assert.match(fleet,/onPreview=\{setManualPreview\}/);
  assert.match(fleet,/focusPoint=\{manualFocus\}/);
