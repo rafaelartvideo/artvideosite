@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("tipos de atendimento habilitam as duas evidências separadamente", async () => {
   const panel = read("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx");
@@ -13,7 +13,7 @@ test("tipos de atendimento habilitam as duas evidências separadamente", async (
   assert.ok((await transformWithEsbuild(config, "OrderSettingsDialog.tsx", { loader: "tsx" })).code);
   assert.match(panel, /Habilitar comprovante de pagamento/);
   assert.match(panel, /Habilitar evidência de entrega/);
-  assert.match(panel, /enable_payment_proof_on_completion: form\.enable_payment_proof_on_completion/);
+  assert.match(panel, /enable_payment_proof_on_completion: !form\.is_disposal && form\.charge_customer && form\.enable_payment_proof_on_completion/);
   assert.match(panel, /enable_delivery_evidence_on_completion: form\.enable_delivery_evidence_on_completion/);
   assert.match(config, /Exigir evidência de entrega para concluir a OS/);
   assert.match(config, /require_delivery_evidence_on_completion: requireDeliveryEvidence/);

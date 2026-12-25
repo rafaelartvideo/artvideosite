@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("classificação obrigatória antes da conclusão, na toolbar, lista e hook", async () => {
   const actions = read("src/features/orders/presentation/OrderDetailsActions.tsx");
@@ -28,8 +28,11 @@ test("garantia procedente ou cortesia: abatimento integral sem pagamento e com b
   assert.match(sql, /v_discount_amount:=v_subtotal/);
   assert.match(sql, /return_classification,'analysis'/);
   assert.match(sql, /coalesce\(new\.final_total,0\)=0/);
-  assert.match(hook, /const targetFinalTotal = targetCoverageFree \? 0 :/);
-  assert.match(hook, /const discountAmount = coverageFree \? subtotal :/);
+  assert.match(hook, /const targetFinalTotal = targetCoverageFree \|\| targetNoCustomerCharge \? 0 :/);
+  assert.match(hook, /const targetCoverageFree = Boolean\(target\?\.return_root_id\s*&& \(target\.return_classification === "covered" \|\| target\.return_classification === "courtesy"\)\)/);
+  assert.match(hook, /const discountAmount = coverageFree \|\| noCustomerCharge \? subtotal :/);
   assert.match(modal, /completion\.coverageFree/);
-  assert.match(modal, /[Nn]ão serão gerados recebimentos/);
+  // Com cobertura integral não há parcelas nem formas de pagamento (aviso redundante removido no #378).
+  assert.match(modal, /\{\(completion\.noCustomerCharge \|\| completion\.coverageFree\) \? null : <Section/);
+  assert.match(modal, /completion\.coverageFree \? "Cobertura integral da garantia \/ cortesia"/);
 });

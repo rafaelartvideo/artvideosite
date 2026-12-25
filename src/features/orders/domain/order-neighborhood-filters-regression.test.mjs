@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("Buscar OS oferece bairros, grade de três colunas e período em campo dividido", async () => {
   const panel = read("src/features/orders/presentation/OrdersFilters.tsx");
@@ -15,7 +15,7 @@ test("Buscar OS oferece bairros, grade de três colunas e período em campo divi
   assert.match(panel, /label="Estados"/);
   assert.match(panel, /label="Cidades"/);
   assert.match(panel, /label="Bairros"/);
-  assert.match(panel, /className="grid grid-cols-3 items-start gap-x-2 gap-y-3"/);
+  assert.match(panel, /className="grid grid-cols-1 items-start gap-x-2 gap-y-3 sm:grid-cols-2 md:grid-cols-3"/);
   assert.doesNotMatch(panel, /xl:grid-cols-4/);
   assert.equal((panel.match(/<OrderDateRangeField dateFrom=\{dateFrom\}/g) || []).length, 2);
   assert.match(panel, /aria-label="Data inicial"/);

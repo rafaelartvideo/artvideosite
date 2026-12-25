@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
-const read=p=>readFileSync(p,"utf8");
+const read=p=>readFileSync(p,"utf8").replace(/\r\n/g,"\n");
 test("quote photos are linked to commercial services, not execution tasks",async()=>{
  const workspace=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
  const editor=read("src/features/orders/presentation/OrderQuoteCommercialEditor.tsx");
@@ -71,7 +71,7 @@ test("quote removal reacts to row updates and reconciles missed notifications",(
  assert.ok(bridge.includes("window.clearInterval(removalFallback)"));
  assert.ok(edge.includes("quote_remove_requested_at"));
  assert.ok(mobile.includes("removeCapturePhoto(viewQuotePhoto)"));
- assert.ok(mobile.includes("Fotos enviadas nesta sessão"));
+ assert.ok(mobile.includes("Fotos e vídeos enviados nesta sessão"));
 });
 
 
