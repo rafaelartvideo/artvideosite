@@ -14,8 +14,8 @@ const _uuid = Uuid();
 
 /// Nome determinístico da foto: o reenvio da mesma operação grava o mesmo arquivo (sem duplicar).
 /// Vídeos também usam o prefixo `photo-` (regras do banco); o tipo é dado pela extensão.
-String evidencePath(String org, String job, String user, String opId, int index, {String ext = 'jpg'}) =>
-    '$org/$job/$user/photo-${_uuid.v5(Namespace.url.value, '$opId:$index')}.$ext';
+String evidencePath(String org, String job, String user, String opId, int index, {String ext = 'jpg', String kind = 'photo'}) =>
+    '$org/$job/$user/$kind-${_uuid.v5(Namespace.url.value, '$opId:$index')}.$ext';
 
 /// Extensão de vídeo aceita no bucket de evidências, ou `null` se o arquivo é foto.
 String? videoExtension(String path) {
@@ -181,7 +181,7 @@ class DriverApi implements DriverBackend {
       case OpKind.arrive:
         await _advance(op, 'arrived');
       case OpKind.confirm:
-        final photos = op.photoPaths;
+        final photos = op.evidencePaths;
         for (final (index, path) in photos.indexed) {
           final file = File(path);
           if (!await file.exists()) continue; // já enviada em uma tentativa anterior
@@ -191,6 +191,13 @@ class DriverApi implements DriverBackend {
           } else {
             await _uploadPhoto(evidencePath(org, op.jobId!, user, op.id, index), await file.readAsBytes());
           }
+        }
+        final payment = op.paymentPath;
+        if (payment != null && await File(payment).exists()) {
+          await _uploadPhoto(
+            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment'),
+            await File(payment).readAsBytes(),
+          );
         }
         await _advance(op, str(op.payload['target']));
       case OpKind.expense:

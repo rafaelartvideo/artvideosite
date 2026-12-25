@@ -35,7 +35,9 @@ test("driver confirmation requires an uploaded operation photo, and GPS is enfor
 test("driver uses two visible actions without an intermediate arrival transition",()=>{
  const migration=readFileSync(new URL("../../../../supabase/migrations-archive/20261217210000_driver_two_step_operation.sql",import.meta.url),"utf8");
  assert.doesNotMatch(portal,/Confirmar chegada|Já estou no cliente|Iniciar entrega/);
- assert.match(portal,/const canStart=Boolean\(action&&job.status!=="arrived"&&!started\)/);
+ assert.doesNotMatch(portal,/Iniciar deslocamento/);
+ assert.ok(portal.includes("onClick={depart}"),"abrir a rota registra a saída sem etapa própria");
+ assert.ok(portal.includes('await uploadEvidence(org,job.id,"payment"'));
  assert.doesNotMatch(portal,/await advanceJob\(org,job,"arrived"/);
  assert.match(portal,/await uploadEvidence\(org,job.id,"photo",prepared\)/);
  assert.match(portal,/await advanceJob\(org,job,status,/);
