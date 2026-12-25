@@ -235,6 +235,35 @@ test('botões com ícone à direita e sem ligação para o cliente', () => {
   }
 });
 
+test('push no núcleo: nenhum módulo é conhecido pelo núcleo e a credencial de envio fica só no servidor', () => {
+  const root = 'apps/motorista/lib';
+  for (const file of listDart(`${root}/core`)) {
+    const source = read(file);
+    assert.ok(!source.includes('package:motorista_union/modules/'), `${file} não pode depender de um módulo`);
+    if (!file.includes('/core/push/')) assert.ok(!/package:firebase_/.test(source), `${file}: Firebase só em core/push`);
+  }
+  for (const file of listDart(root)) assert.ok(!/private_key|service_account|FCM_SERVICE/i.test(read(file)), `${file} cita credencial de envio`);
+  assert.ok(read('apps/motorista/android/.gitignore').includes('/app/google-services.json'));
+  const boot = read('apps/motorista/android/app/src/main/kotlin/br/com/unionworld/motorista_union/BootReceiver.kt');
+  assert.ok(boot.includes('store/tracking_intent.json'), 'o lembrete pós-reinício lê o mesmo arquivo que o app grava');
+  const worker = read('supabase/functions/app-push-dispatch/index.ts');
+  assert.ok(worker.includes('app_push_worker_check_v1') && worker.includes('FCM_SERVICE_ACCOUNT_JSON'));
+});
+
+test('avisos e mídias do motorista: tabelas fechadas, funções restritas e migrations aditivas', () => {
+  const push = read('supabase/migrations/20261225130000_app_push_notifications.sql');
+  for (const table of ['app_push_installations', 'app_push_preferences', 'app_notifications', 'app_notification_deliveries']) {
+    assert.ok(push.includes(`alter table public.${table} enable row level security`), `${table} sem RLS`);
+  }
+  const media = read('supabase/migrations/20261225131000_driver_job_media.sql');
+  assert.ok(media.includes('private.owns_logistics_shift'), 'só a jornada aberta do próprio motorista');
+  assert.match(media, /revoke all on function public\.driver_job_media_v1\(uuid, uuid\) from public, anon/);
+  assert.ok(media.includes("types.kind <> 'payment_proof' or a.uploaded_by"), 'comprovante só de quem enviou');
+  for (const sql of [push, media]) {
+    assert.ok(!/\bdrop\s+table\b|\btruncate\b|\bdrop\s+column\b/i.test(sql.replace(/^\s*--.*$/gm, '')), 'migration deve ser aditiva');
+  }
+});
+
 function listDart(dir) {
   return readdirSync(dir, {withFileTypes: true}).flatMap((e) =>
     e.isDirectory() ? listDart(`${dir}/${e.name}`) : e.name.endsWith('.dart') ? [`${dir}/${e.name}`] : []);

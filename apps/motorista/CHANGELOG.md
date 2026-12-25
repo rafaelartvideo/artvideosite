@@ -3,6 +3,13 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.6.0
+
+- Fotos e vídeos de cada parada: equipamento, etiqueta, coleta, entrega e comprovante, em tela cheia.
+- Avisos no celular sobre nova jornada, paradas, horários alterados e cancelamentos, assim que o serviço de notificações for ativado.
+- Escolha em "Configurações" quais avisos receber; tocar no aviso abre a jornada.
+- Corrigido o lembrete para reabrir o aplicativo depois de reiniciar o aparelho durante uma jornada.
+
 ## 1.5.0
 
 - Confirmação em um único passo: não é mais preciso registrar a saída antes da coleta ou entrega.
