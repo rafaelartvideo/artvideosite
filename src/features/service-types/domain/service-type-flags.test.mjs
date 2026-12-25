@@ -45,7 +45,7 @@ test("descarte limpa orçamento e garantia; certificado só existe com orçament
 });
 
 const panel = readFileSync("src/features/service-types/presentation/ServiceTypesAdminPanel.tsx", "utf8");
-const migration = readFileSync("supabase/migrations/20261223212640_service_type_warranty_service.sql", "utf8");
+const migration = readFileSync("supabase/migrations/20261223212640_service_type_warranty_service.sql", "utf8").replace(/\r\n/g, "\n"); // CRLF no checkout do Windows
 
 test("tela: dois toggles, avisos com cadeado e sem modal ou toast", () => {
   assert.ok(panel.includes('label="Atendimento em garantia"'));

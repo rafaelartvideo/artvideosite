@@ -243,7 +243,7 @@ test("a rolagem assistida dos modais não intercepta o zoom dos visualizadores",
 });
 
 test("mobile keyboard overlays the shared modal without shrinking or removing its footer", () => {
-  const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8");
+  const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8").replace(/\r\n/g, "\n"); // CRLF no checkout do Windows
   const dialog = layout.split("export function AdminDialog({")[1].split("export function AdminPage(")[0];
   assert.doesNotMatch(dialog, /hideFooterWhileKeyboardOpen|keyboardOpen|visibleWidth|visibleHeight/);
   assert.match(dialog, /!showPreparation && footer && <div data-admin-dialog-footer="true"/);

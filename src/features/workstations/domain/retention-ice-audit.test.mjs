@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 
-const read = (path) => readFileSync(path, "utf8");
+// Checkout no Windows grava CRLF; as comparações usam \n.
+const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const sql = read("supabase/migrations/20261224130000_workstations_retention_job_and_ice_audit.sql");
 const fn = read("supabase/functions/workstation-capture-retention/index.ts");
 const config = read("supabase/config.toml");

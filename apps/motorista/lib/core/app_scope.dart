@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:motorista_union/core/auth/session_controller.dart';
 import 'package:motorista_union/core/modules/module_manager.dart';
 import 'package:motorista_union/core/organization/organization_branding.dart';
+import 'package:motorista_union/core/push/push_controller.dart';
 import 'package:motorista_union/core/storage/app_preferences.dart';
 import 'package:motorista_union/core/updates/update_controller.dart';
 
@@ -15,6 +16,7 @@ class AppServices {
     required this.prefs,
     required this.updates,
     required this.branding,
+    this.push,
   });
   final SessionController session;
   final ModuleManager manager;
@@ -23,6 +25,9 @@ class AppServices {
 
   /// Logos das empresas do usuário (a marca do aplicativo é sempre a do Union World).
   final OrganizationBranding branding;
+
+  /// Notificações push (ausente nos testes que não tratam delas).
+  final PushController? push;
 }
 
 class AppScope extends InheritedWidget {
