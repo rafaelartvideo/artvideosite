@@ -470,6 +470,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                 <th scope="col" className="px-3 py-3">Produto / Serviço</th>
                 <th scope="col" className="px-3 py-3 text-right">Qtd.</th>
                 <th scope="col" className="whitespace-nowrap px-3 py-3 text-right">Preço unitário</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-right">Custo adicional</th>
                 <th scope="col" className="px-3 py-3 text-right">Subtotal</th>
               </tr></thead>
               <tbody>{(Array.isArray(selectedVersion.items)?selectedVersion.items:[]).map((item:any,index:number)=>

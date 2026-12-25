@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("solucionar tem ferramenta visível e pedir peças utiliza estilo 3", async () => {
   const ui=read("src/features/orders/presentation/OrderDetailsActions.tsx");
@@ -47,5 +47,5 @@ test("tabela de OS ganha espaço para situação, duas linhas e coluna Agendamen
   assert.match(ui, /orders-situation-clamp min-w-0 flex-1/);
   assert.match(css, /-webkit-line-clamp: 2/);
   assert.match(css, /text-align: left/);
-  assert.match(skeleton, /\{ key: "situation", width: "240px" \}/);
+  assert.match(skeleton, /\{ key: "situation", width: "w-60 min-w-\[235px\]" \}/);
 });
