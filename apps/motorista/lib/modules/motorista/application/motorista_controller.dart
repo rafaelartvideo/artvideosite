@@ -11,6 +11,7 @@ import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
+import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
@@ -157,6 +158,30 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   );
 
   File? labelFile(Stop stop) => stop.labelPath == null ? null : labels.cached(stop.labelPath!);
+
+  final Map<String, (Future<String?>, DateTime)> _mediaUrls = {};
+
+  /// Fotos e vídeos da parada, lidos só quando o motorista abre a tela.
+  Future<List<JobMedia>> stopMedia(Stop stop) async {
+    final rows = await backend.jobMedia(org, stop.id);
+    return rows.map(JobMedia.fromJson).nonNulls.toList()..sort((a, b) => a.group.index.compareTo(b.group.index));
+  }
+
+  /// URL temporária do arquivo, reaproveitada enquanto vale: rolar a tela ou reabrir a foto
+  /// não pede outra URL nem baixa de novo a imagem que ainda está na memória.
+  Future<String?> mediaUrl(JobMedia media) {
+    final cached = _mediaUrls[media.key];
+    if (cached != null && _clock().difference(cached.$2) < const Duration(minutes: 8)) return cached.$1;
+    final request = backend.signedMediaUrl(media.bucket, media.path);
+    _mediaUrls[media.key] = (request, _clock());
+    // Falha ou arquivo indisponível não fica guardado: a próxima tentativa pede de novo.
+    unawaited(request.then((url) {
+      if (url == null) _mediaUrls.remove(media.key);
+    }, onError: (_) {
+      _mediaUrls.remove(media.key);
+    }));
+    return request;
+  }
 
   // ── Ciclo de vida ─────────────────────────────────────────────────────────────────────
   Future<void> start() async {

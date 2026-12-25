@@ -36,6 +36,10 @@ abstract class DriverBackend {
   Future<bool> isLinkedDriver(String org);
   Future<Json?> snapshot(String org);
   Future<String?> signedLabelUrl(String path);
+
+  /// Fotos e vídeos de uma parada da jornada aberta do próprio motorista.
+  Future<List<Json>> jobMedia(String org, String job);
+  Future<String?> signedMediaUrl(String bucket, String path);
   Future<bool> verifyTracker(String org, String shift, String identifier);
   Future<String> enrollTracker(String org, String shift);
   /// Inicia a jornada com a posição atual; o servidor cria o rastreador do aplicativo.
@@ -83,6 +87,21 @@ class DriverApi implements DriverBackend {
   Future<String?> signedLabelUrl(String path) async {
     try {
       return await db.storage.from('service-images').createSignedUrl(path, 600);
+    } on StorageException {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<Json>> jobMedia(String org, String job) async {
+    final value = await _rpc('driver_job_media_v1', {'p_org': org, 'p_job': job});
+    return [for (final item in value is List ? value : const []) asJson(item)];
+  }
+
+  @override
+  Future<String?> signedMediaUrl(String bucket, String path) async {
+    try {
+      return await db.storage.from(bucket).createSignedUrl(path, 600).timeout(_timeout);
     } on StorageException {
       return null;
     }

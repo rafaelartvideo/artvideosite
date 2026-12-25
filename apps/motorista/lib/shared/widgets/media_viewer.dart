@@ -1,13 +1,27 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
 
 /// Item do visualizador. A imagem original nunca é alterada: zoom e rotação são só de exibição.
 class MediaItem {
-  const MediaItem.image(ImageProvider this.image, {this.title = ''}) : isVideo = false;
-  const MediaItem.video({this.title = ''}) : image = null, isVideo = true;
+  const MediaItem.image(ImageProvider this.image, {this.title = '', this.quarterTurns = 0})
+    : isVideo = false,
+      url = null;
+
+  /// Vídeo, com o endereço pedido só quando a página aparece.
+  const MediaItem.video({this.title = '', this.url}) : image = null, quarterTurns = 0, isVideo = true;
+
+  /// Imagem cujo endereço é pedido só quando a página aparece.
+  const MediaItem.remoteImage({required Future<String?> Function() this.url, this.title = '', this.quarterTurns = 0})
+    : image = null,
+      isVideo = false;
 
   final ImageProvider? image;
+  final Future<String?> Function()? url;
   final String title;
   final bool isVideo;
+
+  /// Rotação já definida no cadastro; o motorista pode girar a partir dela.
+  final int quarterTurns;
 }
 
 /// Visualizador em tela cheia usado por todas as imagens do aplicativo.
@@ -137,9 +151,21 @@ class _MediaViewerState extends State<MediaViewer> {
       IconButton(tooltip: tooltip, onPressed: onTap, color: Colors.white, iconSize: 28, icon: Icon(icon));
 
   Widget _page(MediaItem item, {required bool current}) {
+    final url = item.url;
     if (item.isVideo) {
-      return const _Message(icon: Icons.videocam_outlined, text: 'Vídeo gravado. A reprodução não está disponível aqui.');
+      if (url == null) {
+        return const _Message(icon: Icons.videocam_outlined, text: 'Vídeo gravado. A reprodução não está disponível aqui.');
+      }
+      return _Remote(key: ValueKey(item), load: url, builder: (address) => _Video(url: address, active: current));
     }
+    final image = item.image;
+    if (image == null) {
+      return _Remote(key: ValueKey(item), load: url!, builder: (address) => _image(NetworkImage(address), item, current));
+    }
+    return _image(image, item, current);
+  }
+
+  Widget _image(ImageProvider image, MediaItem item, bool current) {
     return GestureDetector(
       onDoubleTapDown: (d) => _tap = d.localPosition,
       onDoubleTap: _doubleTap,
@@ -149,9 +175,9 @@ class _MediaViewerState extends State<MediaViewer> {
         maxScale: 6,
         child: SizedBox.expand(
           child: RotatedBox(
-            quarterTurns: current ? _turns : 0,
+            quarterTurns: (item.quarterTurns + (current ? _turns : 0)) % 4,
             child: Image(
-              image: item.image!,
+              image: image,
               fit: BoxFit.contain,
               frameBuilder: (_, child, frame, sync) => sync || frame != null
                   ? child
@@ -162,6 +188,100 @@ class _MediaViewerState extends State<MediaViewer> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Pede o endereço do arquivo uma vez, quando a página é montada.
+class _Remote extends StatefulWidget {
+  const _Remote({super.key, required this.load, required this.builder});
+  final Future<String?> Function() load;
+  final Widget Function(String url) builder;
+
+  @override
+  State<_Remote> createState() => _RemoteState();
+}
+
+class _RemoteState extends State<_Remote> {
+  late final Future<String?> _url = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<String?>(
+    future: _url,
+    builder: (_, state) {
+      if (state.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator(color: Colors.white));
+      }
+      final url = state.data;
+      return url == null
+          ? const _Message(icon: Icons.cloud_off_outlined, text: 'Arquivo indisponível. Confira a internet e tente de novo.')
+          : widget.builder(url);
+    },
+  );
+}
+
+class _Video extends StatefulWidget {
+  const _Video({required this.url, required this.active});
+  final String url;
+
+  /// Só a página visível toca; ao deslizar, o vídeo pausa.
+  final bool active;
+
+  @override
+  State<_Video> createState() => _VideoState();
+}
+
+class _VideoState extends State<_Video> {
+  late final VideoPlayerController _video = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _video.initialize().then(
+      (_) {
+        if (mounted) setState(() {});
+      },
+      onError: (_) {
+        if (mounted) setState(() => _failed = true);
+      },
+    );
+  }
+
+  @override
+  void didUpdateWidget(_Video old) {
+    super.didUpdateWidget(old);
+    if (!widget.active && _video.value.isPlaying) _video.pause();
+  }
+
+  @override
+  void dispose() {
+    _video.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return const _Message(icon: Icons.videocam_off_outlined, text: 'Não foi possível reproduzir o vídeo.');
+    return ValueListenableBuilder<VideoPlayerValue>(
+      valueListenable: _video,
+      builder: (_, value, _) {
+        if (!value.isInitialized) return const Center(child: CircularProgressIndicator(color: Colors.white));
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            Center(child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(_video))),
+            IconButton(
+              tooltip: value.isPlaying ? 'Pausar' : 'Reproduzir',
+              iconSize: 64,
+              color: Colors.white.withValues(alpha: value.isPlaying ? 0.35 : 0.9),
+              icon: Icon(value.isPlaying ? Icons.pause_circle_filled_rounded : Icons.play_circle_filled_rounded),
+              onPressed: () => value.isPlaying ? _video.pause() : _video.play(),
+            ),
+            Positioned(left: 12, right: 12, bottom: 12, child: VideoProgressIndicator(_video, allowScrubbing: true)),
+          ],
+        );
+      },
     );
   }
 }

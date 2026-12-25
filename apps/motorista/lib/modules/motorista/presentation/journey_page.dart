@@ -10,6 +10,7 @@ import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart'
 import 'package:motorista_union/modules/motorista/presentation/expenses.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/operation_sheet.dart';
+import 'package:motorista_union/modules/motorista/presentation/stop_media.dart';
 import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
@@ -451,6 +452,13 @@ class _StopRow extends StatelessWidget {
             ],
           ),
         ),
+        if (step != StopStep.cancelled)
+          IconButton(
+            tooltip: 'Fotos e vídeos',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.photo_library_outlined, size: 20),
+            onPressed: () => openStopMedia(context, controller, stop),
+          ),
       ],
     );
   }
