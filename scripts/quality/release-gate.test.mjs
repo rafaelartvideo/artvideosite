@@ -10,8 +10,12 @@ const deploy = read(".github/workflows/deploy-hostgator.yml");
 test("comandos de CI exercitam testes de qualidade, financeiro, regressões e SAC", () => {
   const scripts = pkg.scripts;
   assert.equal(scripts["test:quality"], "node --test scripts/quality/*.test.mjs");
-  for (const command of ["npm run test:quality", "npm run test:finance", "npm run test:regressions", "npm run test:sac"]) {
+  for (const command of ["npm run test:quality", "npm run test:finance", "npm run test:orders", "npm run test:regressions", "npm run test:sac"]) {
     assert.ok(scripts["test:ci"].includes(command), `Falta ${command} no test:ci`);
+  }
+  // Toda a pasta de OS e as funções de OS entram por glob: teste novo não fica fora do CI.
+  for (const pattern of ["src/features/orders/*/*.test.mjs", "supabase/functions/order-*/*.test.mjs"]) {
+    assert.ok(scripts["test:orders"].split(/\s+/).includes(pattern), `Falta ${pattern} no test:orders`);
   }
   assert.equal(scripts["verify:release"], "npm run test:ci && npm run build");
   assert.equal(scripts.build, "npm run build:site && npm run build:crm");

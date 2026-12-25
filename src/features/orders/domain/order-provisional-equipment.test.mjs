@@ -14,10 +14,12 @@ test("preenchimento geral preserva dados e fotos reais",()=>{
  assert.equal(form.serial_number,"123");
 });
 test("não marca regras ocultas e não conta fotos da solução",()=>{
- const fields=p.collectProvisionalFields({}, {fields:{equipment_brand_id:{mode:"hidden"}},photos:{label:{mode:"hidden"}}}, [{kind:"solution"}], [],false);
+ const fields=p.collectProvisionalFields({equipment_type_id:"tv"}, {fields:{equipment_brand_id:{mode:"hidden"}},photos:{label:{mode:"hidden"}}}, [{kind:"solution"}], [],false);
  assert.ok(!fields.includes("equipment_brand_id"));
  assert.ok(!fields.includes("photo_label"));
  assert.ok(fields.includes("photo_equipment"));
+ // Sem o tipo de equipamento (obrigatório) nada é marcado como provisório.
+ assert.deepEqual(p.collectProvisionalFields({}, rules, [], [], false), []);
 });
 test("pendências inválidas não são aceitas e botão individual é reversível",()=>{
  const fields=p.readProvisionalFields(["customer_id","customer_notes","photo_label","photo_label",`technical:${technicalId}`]);
