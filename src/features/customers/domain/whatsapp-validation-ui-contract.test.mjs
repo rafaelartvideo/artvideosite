@@ -116,3 +116,28 @@ test("configuração por empresa vem desativada e fica nas configurações de OS
   assert.ok(read("supabase/migrations/20261224150000_customer_whatsapp_validation.sql")
     .includes("customer_whatsapp_validation_enabled boolean not null default false"));
 });
+
+test("na edição e na leitura o Enviar código não depende de clicar antes em Verificar", () => {
+  assert.ok(field.includes('(verificationMode === "edit" || !canVerify || (result?.kind !== "checking"'));
+  // Número vindo de conversa dispensa a consulta de existência, nunca a validação.
+  assert.ok(field.includes("active: Boolean(customerValidation),"));
+  assert.ok(!field.includes("Boolean(customerValidation) && verificationEnabled"));
+  assert.equal(field.match(/flow\.send|validation\.send/g), null, "o campo nunca envia o código sozinho");
+});
+
+test("telas que exibem o cadastro mostram quando o número está validado", () => {
+  for (const path of [
+    "customers/presentation/CustomersList", "customers/presentation/PartnerCustomersList",
+    "customers/presentation/CrmSegmentsWorkspace", "registrations/presentation/RegistrationDetails",
+    "registrations/presentation/TabRegistrations", "orders/presentation/OrderDetailsContent",
+    "orders/presentation/OrderCompletionModal", "orders/presentation/OrderSignatureRequestDialog",
+    "orders/presentation/OrderTerminalExitDialog", "orders/presentation/OrderCustomerSection",
+    "customer-requests/presentation/TabCustomerRequests", "quotes/presentation/SiteQuoteDetailsPage",
+    "appointments/presentation/AppointmentDetailsDialog", "pdv/presentation/PdvSaleWorkspace",
+    "sales/presentation/SalesCheckoutDialog", "work-items/presentation/WorkItemDialog",
+    "work-items/presentation/WorkItemReadonlyDetails", "telephony/presentation/PbxCrmContactPanel",
+    "whatsapp-channels/presentation/UnionWhatsAppContactsDialog", "whatsapp-channels/presentation/UnionWhatsAppCrmMenu",
+  ]) {
+    assert.ok(read("src/features/" + path + ".tsx").includes("<WhatsAppValidatedMark customerRef="), path);
+  }
+});

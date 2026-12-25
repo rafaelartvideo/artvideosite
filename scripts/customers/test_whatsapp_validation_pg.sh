@@ -9,8 +9,10 @@ run() { psql -X -q -d postgres -v ON_ERROR_STOP=1 "$@" >/dev/null; }
 run -f scripts/customers/whatsapp_validation_stub.sql
 run -f supabase/migrations/20261222150000_queue_whatsapp_notifications.sql
 run -f supabase/migrations/20261224150000_customer_whatsapp_validation.sql
+run -f supabase/migrations/20261226120000_customer_whatsapp_validated_numbers.sql
 # Reaplicar não pode falhar.
 run -f supabase/migrations/20261224150000_customer_whatsapp_validation.sql
+run -f supabase/migrations/20261226120000_customer_whatsapp_validated_numbers.sql
 run -f scripts/customers/whatsapp_validation_test.sql
 
 # Concorrência real: duas sessões ao mesmo tempo.

@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import type { ProgressiveTableState } from "@/shared/application/useProgressivePageQuery";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -169,7 +170,7 @@ export function PartnerCustomersList({
               {showCreatedAt && <span className="shrink-0 text-[10px] font-medium text-[#8a96a8]">{formatDateOnly(customer.created_at, "—")}</span>}
             </div>
             <div className="mt-3 grid min-w-0 grid-cols-1 gap-2 text-xs xs:grid-cols-2">
-              {showWhatsapp && <Info label="WhatsApp" value={formatPhone(customer.whatsapp) || "—"} />}
+              {showWhatsapp && <Info label="WhatsApp" value={formatPhone(customer.whatsapp) || "—"} extra={<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} className="mt-0.5" />} />}
               {showEmail && <Info label="E-mail" value={customer.email || "—"} />}
             </div>
             {showActions && <div className="mt-3 flex justify-end border-t border-[#0d1b2e]/8 pt-3">
@@ -191,7 +192,7 @@ export function PartnerCustomersList({
             <tbody>{pagedCustomers.map(customer => <tr key={customer.id} onClick={() => onOpenDetail(customer)} className="cursor-default">
               {showName && <td className="font-bold text-[#0d1b2e]">{customer.full_name}</td>}
               {showDocument && <td className="font-mono text-xs text-[#5a6a82]"><span className="font-bold text-[#0057e7]">{customer.customer_type === "PJ" ? "PJ" : "PF"}</span> · {customerDocument(customer)}</td>}
-              {showWhatsapp && <td className="text-xs text-[#5a6a82]">{formatPhone(customer.whatsapp) || "—"}</td>}
+              {showWhatsapp && <td className="text-xs text-[#5a6a82]">{formatPhone(customer.whatsapp) || "—"}<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} /></td>}
               {showEmail && <td className="max-w-[160px] truncate text-xs text-[#5a6a82]">{customer.email || "—"}</td>}
               {showCreatedAt && <td className="text-xs text-[#5a6a82]">{formatDateOnly(customer.created_at, "—")}</td>}
               {showActions && <td onClick={event => event.stopPropagation()}><div className="flex justify-end"><AdminButton variant="ghost" size="sm" onClick={() => onOpenDetail(customer)} className="px-0 py-1 hover:bg-transparent hover:underline">Ver detalhes</AdminButton></div></td>}
@@ -208,6 +209,6 @@ function SearchField({ label, value, onChange, placeholder, inputMode }: { label
   return <AdminSearchTextField label={label} value={value} onChange={onChange} placeholder={placeholder} inputMode={inputMode} />;
 }
 
-function Info({ label, value }: { label: string; value: string }) {
-  return <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8a96a8]">{label}</p><p className="truncate font-medium text-[#5a6a82]">{value}</p></div>;
+function Info({ label, value, extra }: { label: string; value: string; extra?: React.ReactNode }) {
+  return <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8a96a8]">{label}</p><p className="truncate font-medium text-[#5a6a82]">{value}</p>{extra}</div>;
 }

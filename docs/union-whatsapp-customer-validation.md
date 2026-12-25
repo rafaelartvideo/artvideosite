@@ -28,10 +28,20 @@ Nunca obrigatória. Aparece quando a empresa tem a validação ativa e o número
 
 Não aparece com a validação desativada, empresa sem WhatsApp, número validado ou sabidamente sem WhatsApp.
 Desconectado, o modal avisa que o envio está indisponível e permite continuar. "Não, validar" volta ao campo
-sem enviar código. Quem confirma o cadastro sem validar durante a abertura da OS não é perguntado de novo
+sem enviar código. Na edição e nas telas de
+leitura, "Enviar código" já aparece sem precisar clicar em "Verificar". Quem confirma o cadastro sem validar durante a abertura da OS não é perguntado de novo
 naquela OS; a dispensa fica só na memória do formulário, presa ao cliente e ao número.
 
 Peças: `useUnvalidatedWhatsAppGate` e `UnvalidatedWhatsAppPrompt` (`src/features/customers`).
+
+## Onde a situação aparece
+O campo de WhatsApp (cadastro, edição e leitura) mostra "Validado". As telas que só exibem o número usam
+`WhatsAppValidatedMark`: listas de clientes, parceiros e segmentos; Cadastros; detalhes, conclusão,
+assinatura, saída e busca de cliente da OS; Pedidos de clientes; orçamentos do site; Agenda; PDV; Vendas;
+itens de trabalho; painéis do PABX e do WhatsApp. A consulta é feita em lote por
+`customer_whatsapp_validated_numbers_v1`, que só responde sobre os números que a tela já mostra.
+
+Não aparece na edição de OS pelo celular (link com token, sem usuário) nem no portal do cliente.
 
 ## Limites
 Código de 4 dígitos, 5 minutos, 5 tentativas por código, reenvio após 60 s; por número 5 envios/h e

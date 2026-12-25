@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
@@ -23,11 +24,11 @@ const labels:Record<string,string>={
   AGENDADO:"Agendado",CONCLUIDO:"Concluído",ENCERRADA:"Encerrada",
   CANCELADO:"Cancelada",
 };
-function DetailField({label,value}:{label:string;value?:unknown}){
+function DetailField({label,value,extra}:{label:string;value?:unknown;extra?:React.ReactNode}){
   if(value===null||value===undefined||String(value).trim()==="")return null;
   return <div className="min-w-0">
     <p className="text-[11px] font-semibold text-muted-foreground">{label}</p>
-    <p className="mt-1 break-words whitespace-pre-wrap text-sm font-medium text-foreground">{String(value)}</p>
+    <p className="mt-1 break-words whitespace-pre-wrap text-sm font-medium text-foreground">{String(value)}{extra}</p>
   </div>;
 }
 
@@ -143,7 +144,7 @@ export function SiteQuoteDetailsPage({quoteId,onBack}:{quoteId:string;onBack:()=
                 (quote.customer?.cnpj?formatCnpj(quote.customer.cnpj):null):
                 (quote.customer?.document?formatCpf(quote.customer.document):null)}/>
               <DetailField label="Telefone" value={formatPhone(quote.customer?.phone)}/>
-              <DetailField label="WhatsApp" value={formatPhone(quote.customer?.whatsapp)}/>
+              <DetailField label="WhatsApp" value={formatPhone(quote.customer?.whatsapp)} extra={<WhatsAppValidatedMark customerRef={quote.customer_id} whatsapp={quote.customer?.whatsapp} />}/>
               <DetailField label="E-mail" value={quote.customer?.email}/>
             </div>
           </Section>

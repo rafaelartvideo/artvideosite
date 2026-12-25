@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ContactRound, Cpu, Download, History, LoaderCircle, Pencil, Plus, Search, ShieldCheck, UserRound, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { adminPath } from "@/features/admin-shell/admin-routes";
@@ -644,9 +645,9 @@ export function UnionWhatsAppContactsDialog({
                         [crmData.customer.cnpj || String(crmData.customer.document||"").replace(/\D/g,"").length===14 ? "CNPJ" : "CPF",
                           formatCrmDocument(crmData.customer.cnpj||crmData.customer.document)],
                         ["Telefone",crmData.customer.phone?formatWhatsAppPhone(crmData.customer.phone):"Não informado"],
-                        ["WhatsApp",crmData.customer.whatsapp?formatWhatsAppPhone(crmData.customer.whatsapp):"Não informado"],
+                        ["WhatsApp",<>{crmData.customer.whatsapp?formatWhatsAppPhone(crmData.customer.whatsapp):"Não informado"}<WhatsAppValidatedMark customerRef={crmData.customer.id} whatsapp={crmData.customer.whatsapp} organizationId={organizationId} /></>],
                         ["E-mail",crmData.customer.email||"Não informado"],
-                      ] as Array<[string,string]>).map(([label,value])=><div key={label} className="min-w-0">
+                      ] as Array<[string,React.ReactNode]>).map(([label,value])=><div key={label} className="min-w-0">
                         <p className="text-[10px] font-semibold uppercase text-muted-foreground">{label}</p>
                         <p className="mt-1 break-words font-medium text-foreground">{value}</p>
                       </div>)}
