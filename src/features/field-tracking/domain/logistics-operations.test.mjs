@@ -199,3 +199,10 @@ test("confirmação única: foto obrigatória, comprovante quando há pagamento 
  assert.ok(sql.includes("private.owns_logistics_shift(j.organization_id,j.shift_id) and j.status in ('assigned','loaded','arrived')"));
  assert.doesNotMatch(sql,/última entrega foi cancelada|disable trigger|drop (table|column|function)/i);
 });
+
+test("financeiro aceita a evidência da logística reaproveitada pela OS", () => {
+  const sql = readFileSync("supabase/migrations/20261225120000_finance_accepts_logistics_evidence.sql", "utf8");
+  assert.ok(sql.includes("storage_bucket in ('service-images', 'logistics-evidence')"));
+  assert.ok(sql.includes("source_media_id is null and storage_bucket = 'financial-documents'"));
+  assert.ok(!/\b(delete|truncate|update)\b/i.test(sql.replace(/--.*$/gm, "")));
+});
