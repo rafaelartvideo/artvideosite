@@ -9,6 +9,10 @@ const page = read("presentation/WorkstationsPage.tsx");
 const live = read("presentation/LiveTab.tsx");
 const captures = read("presentation/CapturesTab.tsx");
 const settings = read("presentation/ScreenSettings.tsx");
+const dialog = read("presentation/LiveViewerDialog.tsx");
+const settingsDialog = read("presentation/WorkstationSettingsDialog.tsx");
+const stations = read("presentation/StationsTab.tsx");
+const link = read("presentation/LinkComputerDialog.tsx");
 
 test("o visualizador usa canal privado só para sinalização e WebRTC para os quadros", () => {
   assert.ok(viewer.includes("private: true"));
@@ -22,12 +26,12 @@ test("o visualizador usa canal privado só para sinalização e WebRTC para os q
 test("a sessão é sempre encerrada no banco e reportada periodicamente", () => {
   assert.ok(viewer.includes("endLive(session, reason)") && viewer.includes("reportLive(this.sessionId"));
   assert.ok(viewer.includes("MAX_RECONNECTS"));
-  assert.ok(live.includes('addEventListener("pagehide"') && live.includes("void viewer.stop()"));
+  assert.ok(dialog.includes('addEventListener("pagehide"') && dialog.includes("void viewer.stop()"));
 });
 
 test("a tela ao vivo identifica o caminho e avisa quando o TURN não está configurado", () => {
   assert.ok(viewer.includes('"relay"') && viewer.includes('"direct"'));
-  assert.ok(live.includes("O servidor TURN não está configurado"));
+  assert.ok(dialog.includes("O servidor TURN não está configurado"));
   assert.ok(settings.includes("Testar conectividade") && settings.includes("srflx") && settings.includes("relay"));
 });
 
@@ -42,5 +46,53 @@ test("as abas e ações respeitam as permissões específicas", () => {
 test("capturas abrem só por URL temporária e a tela não promete o que não existe", () => {
   assert.ok(captures.includes("viewCaptures") && !captures.includes("getPublicUrl"));
   assert.ok(!page.includes("A captura de tela não existe"));
-  assert.ok(page.includes("PrivacySection") && settings.includes("Não existe captura de teclado"));
+  assert.ok(settingsDialog.includes("<PrivacySection />") && settings.includes("Não existe captura de teclado"));
+  assert.ok(!settings.includes("nem controle remoto"), "o texto antigo, de antes do suporte remoto, não pode voltar");
+});
+
+test("cabeçalho compacto: voltar, título e configurações em modal, sem aba de configurações", () => {
+  assert.ok(page.includes("<OperationPageHeader onBack={onBack}") && page.includes('ariaLabel="Configurações"'));
+  assert.ok(!page.includes('label: "Configurações"') && !page.includes("subtitle="));
+  assert.ok(settingsDialog.includes("<AdminModalMenu") && settingsDialog.includes("Há alterações não salvas."));
+  for (const title of ["Monitoramento", "Transmissão", "Capturas", "Controle remoto", "Avisos", "Atualizações", "Privacidade e retenção"]) {
+    assert.ok(settingsDialog.includes(`title: "${title}"`), title);
+  }
+});
+
+test("abrir o monitoramento não inicia vídeo e o cartão não afirma 'Ao vivo' só porque há sessão", () => {
+  assert.ok(live.includes("{watching && <LiveViewerDialog"));
+  assert.ok(!live.includes("new LiveViewer("));
+  assert.ok(live.includes("stationLiveState(station)") && !live.includes('"Ao vivo"'));
+});
+
+test("estações em tabela com menu por linha e configuração individual limitada pela empresa", () => {
+  for (const column of ["Computador", "Status", "Usuário do Windows", "SO", "Última conexão", "Versão do agente", "CPU", "Memória", "Impressão", "Monitoramento", "Ações"]) {
+    assert.ok(stations.includes(`>${column}</th>`), column);
+  }
+  for (const action of ["Visualizar tela", "Iniciar suporte remoto", "Inventário", "Configurar estação", "Renomear", "Atualizar agente", "Revogar vínculo"]) {
+    assert.ok(stations.includes(action), action);
+  }
+  assert.ok(stations.includes("<PaginationBar") && stations.includes("<TopTableScrollbar />"));
+  assert.ok(stations.includes("if (!enabled) return { checked: false, locked: true"), "a estação não libera o que a empresa desligou");
+});
+
+test("código de vínculo: somente leitura, com copiar no campo, revogável e fora de logs", () => {
+  assert.ok(link.includes("readOnly") && link.includes("rightAction=") && link.includes("revokePendingCode"));
+  assert.ok(!/console\./.test(link));
+});
+
+test("o controle remoto só envia comandos com permissão da sessão e área de transferência só por clique", () => {
+  assert.ok(dialog.includes('mode === "support" && live && control && status.grants.input'));
+  assert.ok(dialog.includes("viewerRef.current?.releaseInput()"));
+  assert.equal((dialog.match(/clipboard\.readText\(\)/g) || []).length, 1);
+  assert.ok(dialog.includes("onClick={() => sendLocalClipboard()}"));
+});
+
+test("agente anterior: a qualidade vai como perfil que ele entende e os ajustes que ele ignora ficam escondidos", () => {
+  const viewer = read("infrastructure/live-viewer.ts");
+  assert.ok(viewer.includes("legacy: message.mode === undefined"), "o agente anterior não informa o modo no hello");
+  assert.ok(viewer.includes("this.status.legacy ? profileMessage(legacyProfile(profile)) : tuneMessage(fps, width, profile)"));
+  const dialog = read("presentation/LiveViewerDialog.tsx");
+  assert.ok(dialog.includes('{!status.legacy && <div className="w-48">') && dialog.includes('{!status.legacy && <div className="w-32">'));
+  assert.ok(dialog.includes("status.legacy ? LEGACY_QUALITY_OPTIONS"));
 });

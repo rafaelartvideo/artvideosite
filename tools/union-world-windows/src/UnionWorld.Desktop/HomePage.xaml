@@ -5,6 +5,9 @@
     <StackPanel Spacing="14" Padding="32" MaxWidth="720" HorizontalAlignment="Left">
       <TextBlock Text="Union World" Style="{StaticResource TitleTextBlockStyle}" />
       <InfoBar x:Name="StateBar" IsOpen="True" IsClosable="False" />
+      <InfoBar x:Name="LiveBar" IsOpen="False" IsClosable="False" Severity="Error">
+        <InfoBar.ActionButton><Button Content="Encerrar agora" Click="OnEndLive" /></InfoBar.ActionButton>
+      </InfoBar>
       <InfoBar x:Name="UpdateBar" IsOpen="False" IsClosable="False" Severity="Informational">
         <InfoBar.ActionButton><Button Content="Ver atualizações" Click="OnOpenUpdates" /></InfoBar.ActionButton>
       </InfoBar>
@@ -24,7 +27,7 @@
         <Button x:Name="StopButton" Content="Parar agente" Click="OnStop" />
       </StackPanel>
       <TextBlock TextWrapping="Wrap" Opacity="0.7"
-                 Text="O monitoramento só coleta presença e inventário quando a empresa o ativa no CRM. Se a empresa ativar a visualização de tela ou as capturas, aparece sempre um indicador vermelho neste computador enquanto a tela é transmitida ou capturada. Não há registro de teclas, de senhas nem de títulos de janela, e ninguém controla o mouse ou o teclado." />
+                 Text="O monitoramento só coleta presença e inventário quando a empresa o ativa no CRM. A empresa escolhe como a transmissão de tela é avisada na área de trabalho; uma sessão em andamento sempre aparece aqui e no ícone do Union World, onde você pode encerrá-la. O suporte remoto (mouse, teclado, área de transferência e arquivos) só começa depois que você permite, na tela, o pedido. Não há registro do que você digita, coleta de senhas nem leitura silenciosa da área de transferência." />
     </StackPanel>
   </ScrollViewer>
 </Page>

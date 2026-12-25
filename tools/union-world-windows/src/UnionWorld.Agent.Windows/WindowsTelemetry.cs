@@ -9,6 +9,7 @@ public sealed class WindowsTelemetry
     [StructLayout(LayoutKind.Sequential)] struct FileTime { public uint Low, High; public ulong Value => ((ulong)High << 32) | Low; }
     [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out FileTime idle, out FileTime kernel, out FileTime user);
     ulong lastIdle, lastTotal;
+    TimeSpan lastOwn; long lastAt;
 
     public IReadOnlyDictionary<string, object> Read()
     {
@@ -25,6 +26,11 @@ public sealed class WindowsTelemetry
         }
         using var self = Process.GetCurrentProcess();
         result["ram_mb"] = (int)(self.WorkingSet64 / (1024 * 1024));
+        // Consumo do próprio agente, separado do uso total do computador.
+        var now = Environment.TickCount64; var own = self.TotalProcessorTime;
+        if (lastAt != 0 && now > lastAt)
+            result["agent_cpu_pct"] = Math.Round(Math.Clamp((own - lastOwn).TotalMilliseconds / (now - lastAt) / Environment.ProcessorCount * 100, 0, 100), 1);
+        lastOwn = own; lastAt = now;
         return result;
     }
 }

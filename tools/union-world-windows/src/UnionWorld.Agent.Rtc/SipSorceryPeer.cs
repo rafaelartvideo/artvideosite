@@ -1,7 +1,6 @@
 using System.Text.RegularExpressions;
 using SIPSorcery.Net;
 using SIPSorceryMedia.Abstractions;
-using SIPSorceryMedia.Encoders;
 using UnionWorld.Agent.Core.Live;
 using IceServer = UnionWorld.Agent.Core.Live.IceServer;
 
@@ -16,9 +15,6 @@ public sealed class SipSorceryPeer : IRtcPeer
     RTCPeerConnection? pc;
     RTCDataChannel? channel;
     readonly object gate = new();
-    VpxVideoEncoder? encoder;
-    long lastKeyFrameAt;
-    int encodedWidth, encodedHeight;
 
     public event Action<string, string?, int?>? LocalCandidate;
     public event Action<string>? StateChanged;
@@ -30,42 +26,59 @@ public sealed class SipSorceryPeer : IRtcPeer
     public string? VideoCodec { get; private set; }
     public string? LastVideoError { get; private set; }
 
-    /// <summary>Procura VP8 no trecho de vídeo da oferta; devolve o tipo de payload ou null (o visualizador não aceita vídeo).</summary>
-    static int? Vp8PayloadType(string sdp)
+    static string VideoSection(string sdp)
     {
         var video = sdp.IndexOf("m=video", StringComparison.Ordinal);
-        if (video < 0) return null;
+        if (video < 0) return "";
         var rest = sdp[video..];
         var next = rest.IndexOf("\nm=", 1, StringComparison.Ordinal);
-        if (next > 0) rest = rest[..next];
-        var match = Regex.Match(rest, @"a=rtpmap:(\d+) VP8/90000", RegexOptions.IgnoreCase);
+        return next > 0 ? rest[..next] : rest;
+    }
+
+    /// <summary>Tipo de payload do VP8 na oferta, ou null.</summary>
+    internal static int? Vp8PayloadType(string sdp)
+    {
+        var match = Regex.Match(VideoSection(sdp), @"a=rtpmap:(\d+) VP8/90000", RegexOptions.IgnoreCase);
         return match.Success && int.TryParse(match.Groups[1].Value, out var pt) ? pt : null;
     }
 
-    /// <summary>Codifica (VP8, por software) e envia um quadro pela trilha de vídeo. Taxa de bits e quadros-chave periódicos para recuperar perdas.</summary>
-    public int SendVideo(RawFrame frame, int targetKbps, int fps)
+    /// <summary>
+    /// H.264 da oferta: exige packetization-mode=1 e perfil baseline (42....) , que é o que os codificadores produzem aqui; prefere o
+    /// constrained baseline (42e0). Devolve o payload e o fmtp a repetir na resposta.
+    /// </summary>
+    internal static (int Payload, string Fmtp)? H264PayloadType(string sdp)
+    {
+        var section = VideoSection(sdp);
+        (int, string)? fallback = null;
+        foreach (Match map in Regex.Matches(section, @"a=rtpmap:(\d+) H264/90000", RegexOptions.IgnoreCase))
+        {
+            var pt = int.Parse(map.Groups[1].Value);
+            var fmtp = Regex.Match(section, @"a=fmtp:" + pt + @" ([^\r\n]+)");
+            if (!fmtp.Success || !fmtp.Groups[1].Value.Contains("packetization-mode=1")) continue;
+            var profile = Regex.Match(fmtp.Groups[1].Value, "profile-level-id=([0-9a-fA-F]{6})");
+            if (!profile.Success || !profile.Groups[1].Value.StartsWith("42", StringComparison.Ordinal)) continue;
+            if (profile.Groups[1].Value.StartsWith("42e0", StringComparison.OrdinalIgnoreCase)) return (pt, fmtp.Groups[1].Value.Trim());
+            fallback ??= (pt, fmtp.Groups[1].Value.Trim());
+        }
+        return fallback;
+    }
+
+    /// <summary>Envia um quadro já codificado pela trilha de vídeo.</summary>
+    public int SendSample(ReadOnlyMemory<byte> sample, TimeSpan duration)
     {
         RTCPeerConnection? connection; lock (gate) connection = pc;
         if (connection is null || VideoCodec is null) { LastVideoError = "sem conexão ou sem codec"; return 0; }
         if (connection.connectionState != RTCPeerConnectionState.connected) { LastVideoError = "estado " + connection.connectionState; return 0; }
         try
         {
-            encoder ??= new VpxVideoEncoder();
-            encoder.TargetKbps = (uint)Math.Clamp(targetKbps, 50, 8000);
-            var now = Environment.TickCount64;
-            if (frame.Width != encodedWidth || frame.Height != encodedHeight || now - lastKeyFrameAt > 3000)
-            {
-                encoder.ForceKeyFrame(); lastKeyFrameAt = now; encodedWidth = frame.Width; encodedHeight = frame.Height;
-            }
-            var sample = encoder.EncodeVideo(frame.Width, frame.Height, frame.Bgra, VideoPixelFormatsEnum.Bgra, VideoCodecsEnum.VP8);
-            if (sample is null || sample.Length == 0) return 0;
-            connection.SendVideo((uint)(90000 / Math.Max(1, fps)), sample);
+            var units = (uint)Math.Clamp(duration.TotalSeconds * 90_000, 1, 90_000);
+            connection.SendVideo(units, sample.ToArray());
             return sample.Length;
         }
         catch (Exception e) { LastVideoError = e.GetType().Name + ": " + e.Message; return 0; }
     }
 
-    public async Task<string> AnswerAsync(string offerSdp, IReadOnlyList<IceServer> servers, bool relayOnly, CancellationToken ct)
+    public async Task<string> AnswerAsync(string offerSdp, IReadOnlyList<IceServer> servers, bool relayOnly, IReadOnlyList<string> codecs, CancellationToken ct)
     {
         var config = new RTCConfiguration
         {
@@ -105,11 +118,19 @@ public sealed class SipSorceryPeer : IRtcPeer
             };
             if (dc.readyState == RTCDataChannelState.open) ChannelOpened?.Invoke();
         };
-        if (Vp8PayloadType(offerSdp) is { } payload)
+        // O primeiro codec nosso que o navegador aceitar vira a trilha de vídeo (SRTP); sem nenhum, o canal de dados leva JPEG.
+        foreach (var codec in codecs)
         {
-            // O navegador aceita VP8: a tela segue como trilha de vídeo (SRTP); o canal de dados fica só para controle.
-            connection.addTrack(new MediaStreamTrack(new VideoFormat(VideoCodecsEnum.VP8, payload), MediaStreamStatusEnum.SendOnly));
-            VideoCodec = "vp8";
+            VideoFormat? format = codec switch
+            {
+                "h264" when H264PayloadType(offerSdp) is { } h => new VideoFormat(VideoCodecsEnum.H264, h.Payload, 90000, h.Fmtp),
+                "vp8" when Vp8PayloadType(offerSdp) is { } v => new VideoFormat(VideoCodecsEnum.VP8, v),
+                _ => null,
+            };
+            if (format is not { } chosen) continue;
+            connection.addTrack(new MediaStreamTrack(chosen, MediaStreamStatusEnum.SendOnly));
+            VideoCodec = codec;
+            break;
         }
         var result = connection.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.offer, sdp = offerSdp });
         if (result != SetDescriptionResultEnum.OK) throw new InvalidOperationException("Oferta WebRTC recusada: " + result);
@@ -160,8 +181,6 @@ public sealed class SipSorceryPeer : IRtcPeer
     {
         RTCPeerConnection? connection; lock (gate) { connection = pc; pc = null; channel = null; }
         try { connection?.Close("fim da transmissão"); } catch (Exception) { }
-        try { encoder?.Dispose(); } catch (Exception) { }
-        encoder = null;
         return ValueTask.CompletedTask;
     }
 }

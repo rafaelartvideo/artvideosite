@@ -38,7 +38,7 @@ public class LoopbackTests
 
         var offer = viewer.createOffer();
         await viewer.setLocalDescription(offer);
-        var answerSdp = await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, default);
+        var answerSdp = await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, new[] { "vp8" }, default);
         Assert.Equal(SetDescriptionResultEnum.OK, viewer.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.answer, sdp = answerSdp }));
 
         await opened.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -73,6 +73,47 @@ public class VideoLoopbackTests
         return data;
     }
 
+    static void Fill(VideoFrame target, byte[] bgra, int width, int height)
+    {
+        var handle = System.Runtime.InteropServices.GCHandle.Alloc(bgra, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try { FrameConverter.FromBgra(handle.AddrOfPinnedObject(), width, height, width * 4, 0, target.Layout, target); }
+        finally { handle.Free(); }
+    }
+
+    [Fact]
+    public void Vp8_respeita_quadro_chave_pedido_e_quadro_parado_sai_menor()
+    {
+        using var encoder = new Vp8Encoder(640, 360, 30, 1500);
+        var frame = new VideoFrame(FrameLayout.I420);
+        Fill(frame, Pattern(640, 360, 1), 640, 360);
+        var first = encoder.Encode(frame, 1500, 30, true).ToArray();
+        Assert.True(first.Length > 0 && (first[0] & 1) == 0, "o primeiro quadro VP8 deveria ser chave");
+        var still = 0; for (var i = 0; i < 40; i++) still = encoder.Encode(frame, 1500, 30, false).Length;
+        Assert.True(still < first.Length / 2, $"tela parada gastou {still} bytes (chave: {first.Length})");
+        var forced = encoder.Encode(frame, 800, 30, true).Span;
+        Assert.Equal(0, forced[0] & 1);
+    }
+
+    [Fact(Timeout = 60000)]
+    public async Task H264_e_negociado_quando_o_visualizador_oferece_e_vem_primeiro_na_preferencia()
+    {
+        await using var device = new SipSorceryPeer();
+        var viewer = new RTCPeerConnection(new RTCConfiguration());
+        viewer.addTrack(new MediaStreamTrack(new List<SIPSorceryMedia.Abstractions.VideoFormat>
+        {
+            new(SIPSorceryMedia.Abstractions.VideoCodecsEnum.VP8, 96),
+            new(SIPSorceryMedia.Abstractions.VideoCodecsEnum.H264, 102, 90000, "packetization-mode=1;profile-level-id=42e01f;level-asymmetry-allowed=1"),
+        }, MediaStreamStatusEnum.RecvOnly));
+        await viewer.createDataChannel("uw", new RTCDataChannelInit { ordered = true });
+        var offer = viewer.createOffer();
+        await viewer.setLocalDescription(offer);
+        var answer = await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, new[] { "h264", "vp8" }, default);
+        Assert.Equal("h264", device.VideoCodec);
+        Assert.Contains("H264/90000", answer);
+        Assert.DoesNotContain("VP8/90000", answer);
+        viewer.Close("fim");
+    }
+
     /// <summary>
     /// Navegador simulado pede vídeo VP8 (recvonly) + canal de dados. O computador deve negociar a trilha, codificar quadros BGRA em VP8 (libvpx)
     /// e o visualizador deve receber e decodificar quadros com a resolução enviada. É loopback no mesmo computador: valida negociação e codec,
@@ -101,15 +142,18 @@ public class VideoLoopbackTests
 
         var offer = viewer.createOffer();
         await viewer.setLocalDescription(offer);
-        var answerSdp = await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, default);
+        var answerSdp = await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, new[] { "h264", "vp8" }, default); // oferta só com VP8: cai na reserva
         Assert.Equal("vp8", device.VideoCodec);
         Assert.Equal(SetDescriptionResultEnum.OK, viewer.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.answer, sdp = answerSdp }));
         await deviceOpened.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
+        using var encoder = new Vp8Encoder(640, 360, 10, 600);
+        var frame = new VideoFrame(FrameLayout.I420);
         var sentBytes = 0;
         for (var i = 0; i < 40 && !decoded.Task.IsCompleted; i++)
         {
-            sentBytes += device.SendVideo(new RawFrame(Pattern(640, 360, i), 640, 360, true), 600, 10);
+            Fill(frame, Pattern(640, 360, i), 640, 360);
+            sentBytes += device.SendSample(encoder.Encode(frame, 600, 10, i == 0), TimeSpan.FromMilliseconds(100));
             await Task.Delay(100);
         }
         var size = await decoded.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -126,9 +170,9 @@ public class VideoLoopbackTests
         await viewer.createDataChannel("uw", new RTCDataChannelInit { ordered = true });
         var offer = viewer.createOffer();
         await viewer.setLocalDescription(offer);
-        await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, default);
+        await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, new[] { "h264", "vp8" }, default);
         Assert.Null(device.VideoCodec);
-        Assert.Equal(0, device.SendVideo(new RawFrame(new byte[16 * 16 * 4], 16, 16, true), 300, 5));
+        Assert.Equal(0, device.SendSample(new byte[100], TimeSpan.FromMilliseconds(100)));
         viewer.Close("fim");
     }
 }

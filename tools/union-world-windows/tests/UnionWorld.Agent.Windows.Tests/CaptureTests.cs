@@ -73,34 +73,97 @@ public class CaptureTests
         Assert.True(jpeg.Jpeg.Length > 5_000);
     }
 
-    /// <summary>Mede captura (WGC) + codificação VP8 por combinação de largura e quadros/s, e cada monitor; imprime a tabela (MEDIDA ...) para a documentação.</summary>
+    /// <summary>
+    /// Mede captura com conversão e a codificação (VP8 e H.264 disponíveis) por resolução, com a tela real; imprime a tabela (MEDIDA ...).
+    /// </summary>
     [Fact]
-    public void Medicao_de_desempenho_por_resolucao_fps_e_monitor()
+    public void Medicao_de_captura_conversao_e_codificacao_por_resolucao()
     {
         if (!HasScreen) return;
         using var capture = new ScreenCaptureService();
-        var monitors = capture.Monitors();
-        var cores = Environment.ProcessorCount;
-        foreach (var monitor in monitors.Select(m => m.Index))
-        foreach (var (width, fps, kbps) in new[] { (640, 5, 300), (960, 10, 700), (1280, 10, 1500), (1280, 15, 1500), (1920, 15, 3000) })
+        var factory = new VideoEncoderFactory((w, h, f, k) => new Vp8Encoder(w, h, f, k));
+        var codecs = factory.Support.H264 ? new[] { "vp8", "h264" } : new[] { "vp8" };
+        foreach (var codec in codecs)
+        foreach (var width in new[] { 1280, 0 })
         {
-            using var encoder = new VpxVideoEncoder { TargetKbps = (uint)kbps };
-            var process = Process.GetCurrentProcess(); var cpu0 = process.TotalProcessorTime; var clock = Stopwatch.StartNew();
-            long bytes = 0; var frames = 0; var ms = new List<double>();
-            while (clock.Elapsed < TimeSpan.FromSeconds(4))
+            var frame = new VideoFrame(factory.LayoutFor(codec));
+            Assert.True(capture.CaptureInto(0, width, frame, out _));
+            using var encoder = factory.Create(codec, true, frame.Width, frame.Height, 30, 8000);
+            var capturing = new List<double>(); var encoding = new List<double>(); long bytes = 0; var clock = Stopwatch.StartNew();
+            while (clock.Elapsed < TimeSpan.FromSeconds(3))
             {
-                var tick = Stopwatch.StartNew();
-                var raw = capture.CaptureRaw(monitor, width);
-                if (raw is not null) { var data = encoder.EncodeVideo(raw.Width, raw.Height, raw.Bgra, VideoPixelFormatsEnum.Bgra, VideoCodecsEnum.VP8); bytes += data?.Length ?? 0; frames++; ms.Add(tick.Elapsed.TotalMilliseconds); }
-                var wait = 1000 / fps - (int)tick.ElapsedMilliseconds; if (wait > 0) Thread.Sleep(wait);
+                var t = Stopwatch.GetTimestamp();
+                Assert.True(capture.CaptureInto(0, width, frame, out _));
+                capturing.Add(Stopwatch.GetElapsedTime(t).TotalMilliseconds);
+                t = Stopwatch.GetTimestamp();
+                bytes += encoder.Encode(frame, 8000, 30, false).Length; // codifica mesmo sem mudança: mede o custo por quadro
+                encoding.Add(Stopwatch.GetElapsedTime(t).TotalMilliseconds);
+                Thread.Sleep(5);
             }
-            process.Refresh();
-            var cpuPct = (process.TotalProcessorTime - cpu0).TotalMilliseconds / clock.ElapsedMilliseconds * 100; // % de um núcleo
-            Console.WriteLine($"MEDIDA monitor={monitor} {width}px {fps}fps alvo={kbps}kbps => quadros={frames} real={bytes * 8 / 1000 / 4}kbps ms/quadro={(ms.Count > 0 ? ms.Average() : 0):F1} cpu={cpuPct:F1}% de um núcleo ({cores} núcleos) ram={process.WorkingSet64 / 1048576}MB");
-            Assert.True(frames > 0);
+            Console.WriteLine($"MEDIDA {encoder.Name} {frame.Width}x{frame.Height} captura+conversão={capturing.Average():F1}ms codificação={encoding.Average():F1}ms quadros={encoding.Count} kbps={bytes * 8 / 1000 / 3}");
         }
         capture.Release();
         Assert.Equal(0, capture.ActiveSessions);
+    }
+
+    [Theory]
+    [InlineData(640, 360)]
+    [InlineData(1920, 1080)]
+    [InlineData(1080, 1920)]
+    public void H264_gera_annex_b_com_sps_pps_no_quadro_chave(int width, int height)
+    {
+        var log = new List<string>();
+        var factory = new VideoEncoderFactory((w, h, f, k) => new Vp8Encoder(w, h, f, k), log.Add);
+        if (!factory.Support.H264) { Console.WriteLine("MEDIDA sem H.264: " + string.Join(" | ", log)); return; } // computador sem Media Foundation H.264: o agente usa VP8
+        using var encoder = factory.Create("h264", false, width, height, 30, 4000);
+        var frame = new VideoFrame(FrameLayout.Nv12);
+        frame.Ensure(width, height, FrameLayout.Nv12);
+        var produced = new List<byte[]>();
+        for (var i = 0; i < 30; i++)
+        {
+            for (var p = 0; p < width * height; p += 7) frame.Data[p] = (byte)(p + i * 13);
+            var data = encoder.Encode(frame, 4000, 30, i == 0 || i == 20).ToArray();
+            if (data.Length > 0) produced.Add(data);
+        }
+        Assert.True(produced.Count >= 25, "o codificador atrasou quadros demais: " + produced.Count);
+        static HashSet<int> Nals(byte[] d) { var set = new HashSet<int>(); for (var i = 0; i + 3 < d.Length; i++) if (d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1) set.Add(d[i + 3] & 0x1f); return set; }
+        var keys = produced.Where(d => Nals(d).Contains(5)).ToList();
+        Assert.True(keys.Count >= 2, "quadro-chave pedido não foi gerado");
+        Assert.All(keys, k => { Assert.Contains(7, Nals(k)); Assert.Contains(8, Nals(k)); });
+    }
+
+    [Fact]
+    public void Captura_direta_para_o_codificador_respeita_a_largura_e_avisa_quando_nada_mudou()
+    {
+        if (!HasScreen) return;
+        using var capture = new ScreenCaptureService();
+        var frame = new VideoFrame(FrameLayout.I420);
+        Assert.True(capture.CaptureInto(0, 960, frame, out var changed));
+        Assert.True(changed);
+        Assert.True(frame.Width is >= 160 and <= 960);
+        Assert.Equal(frame.Width * frame.Height * 3 / 2, frame.Data.Length);
+        Assert.True(frame.Data.Take(frame.Width * frame.Height).Distinct().Count() > 2, "imagem uniforme");
+        var native = new VideoFrame(FrameLayout.Nv12);
+        Assert.True(capture.CaptureInto(0, 0, native, out _));
+        var monitor = capture.Monitors()[0];
+        Assert.Equal((monitor.Width & ~1, monitor.Height & ~1), (native.Width, native.Height));
+    }
+
+    [Theory]
+    [InlineData("../../Windows/System32/a.exe", "a.exe")]
+    [InlineData("C:\\temp\\relatorio final.pdf", "relatorio final.pdf")]
+    [InlineData("..", "arquivo_")]
+    [InlineData("CON", "arquivo_CON")]
+    public void Nome_de_arquivo_recebido_nao_sai_da_pasta(string input, string expected) => Assert.Equal(expected, WindowsFiles.Sanitize(input));
+
+    [Fact]
+    public void Coordenadas_do_mouse_viram_a_area_virtual_inteira_sem_sair_do_monitor()
+    {
+        var left = new MonitorInfo(1, "B", 1920, 1080, false, -1920, 0);
+        Assert.Equal((0, 0), RemoteInput.Absolutize(0, 0, left, -1920, 0, 3840, 1080));
+        var (x, y) = RemoteInput.Absolutize(5, 5, left, -1920, 0, 3840, 1080); // fora de 0..1 é limitado ao próprio monitor
+        Assert.InRange(x, 32700, 32768);
+        Assert.Equal(65535, y);
     }
 
     [Fact]
@@ -133,20 +196,26 @@ public class CaptureTests
         device.LocalCandidate += (c, mid, idx) => viewer.addIceCandidate(new RTCIceCandidateInit { candidate = c, sdpMid = mid ?? "0", sdpMLineIndex = (ushort)(idx ?? 0) });
         viewer.onicecandidate += c => { if (c is not null) device.AddRemoteCandidate("candidate:" + c.candidate, c.sdpMid, c.sdpMLineIndex); };
         var offer = viewer.createOffer(); await viewer.setLocalDescription(offer);
-        var answer = await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, default);
+        var answer = await device.AnswerAsync(offer.sdp, Array.Empty<IceServer>(), false, new[] { "vp8" }, default);
         viewer.setRemoteDescription(new RTCSessionDescriptionInit { type = RTCSdpType.answer, sdp = answer });
         await opened.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
         var process = Process.GetCurrentProcess(); var cpu0 = process.TotalProcessorTime; var clock = Stopwatch.StartNew();
         long bytes = 0; var sent = 0;
-        while (clock.Elapsed < TimeSpan.FromSeconds(5))
+        var target = new VideoFrame(FrameLayout.I420);
+        Vp8Encoder? encoder = null;
+        try
         {
-            var raw = capture.CaptureRaw(0, 1280);
-            if (raw is null) { await Task.Delay(50); continue; }
-            var n = device.SendVideo(raw, 1500, 10);
-            if (n > 0) { bytes += n; sent++; }
-            await Task.Delay(100);
+            while (clock.Elapsed < TimeSpan.FromSeconds(5))
+            {
+                if (!capture.CaptureInto(0, 1280, target, out _)) { await Task.Delay(50); continue; }
+                encoder ??= new Vp8Encoder(target.Width, target.Height, 10, 1500);
+                var n = device.SendSample(encoder.Encode(target, 1500, 10, sent == 0), TimeSpan.FromMilliseconds(100));
+                if (n > 0) { bytes += n; sent++; }
+                await Task.Delay(100);
+            }
         }
+        finally { encoder?.Dispose(); }
         await Task.Delay(500);
         process.Refresh();
         var cpuPct = (process.TotalProcessorTime - cpu0).TotalMilliseconds / clock.ElapsedMilliseconds / Environment.ProcessorCount * 100;

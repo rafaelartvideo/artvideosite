@@ -98,42 +98,7 @@ internal sealed class WgcMonitorSession : IDisposable
         {
             if (closed) return null;
             LastUse = DateTime.UtcNow;
-            Direct3D11CaptureFrame? newest = null;
-            var deadline = DateTime.UtcNow + firstFrameWait;
-            do
-            {
-                while (pool.TryGetNextFrame() is { } frame) { newest?.Dispose(); newest = frame; }
-                if (newest is not null || hasImage || DateTime.UtcNow >= deadline) break;
-                Thread.Sleep(8);
-            } while (true);
-
-            var fresh = false;
-            if (newest is not null)
-            {
-                using (newest)
-                {
-                    var size = newest.ContentSize;
-                    if (size.Width != contentW || size.Height != contentH) { pool.Recreate(winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size); }
-                    contentW = size.Width; contentH = size.Height;
-                    var access = newest.Surface.As<IDirect3DDxgiInterfaceAccess>();
-                    var iid = Texture2DIid;
-                    var ptr = access.GetInterface(ref iid);
-                    using var texture = new ID3D11Texture2D(ptr);
-                    var desc = texture.Description;
-                    if (staging is null || stagingW != desc.Width || stagingH != desc.Height)
-                    {
-                        staging?.Dispose();
-                        staging = device.CreateTexture2D(new Texture2DDescription
-                        {
-                            Width = desc.Width, Height = desc.Height, MipLevels = 1, ArraySize = 1, Format = desc.Format,
-                            SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Staging, BindFlags = BindFlags.None, CPUAccessFlags = CpuAccessFlags.Read,
-                        });
-                        stagingW = (int)desc.Width; stagingH = (int)desc.Height;
-                    }
-                    device.ImmediateContext.CopyResource(staging, texture);
-                    hasImage = true; fresh = true; serial++;
-                }
-            }
+            var fresh = Pull(firstFrameWait);
             if (!hasImage || staging is null) return null;
             if (!fresh && cache is not null && cacheWidth == maxWidth && cacheSerial == serial) return new Core.Live.RawFrame(cache.Bgra, cache.Width, cache.Height, false);
 
@@ -148,6 +113,74 @@ internal sealed class WgcMonitorSession : IDisposable
             finally { context.Unmap(staging, 0); }
             return new Core.Live.RawFrame(cache.Bgra, cache.Width, cache.Height, fresh);
         }
+    }
+
+    long intoSerial = -1; int intoWidth = -1;
+
+    /// <summary>
+    /// Converte o último quadro direto da textura mapeada para o buffer do codificador (I420 ou NV12), já no tamanho final. Sem quadro novo,
+    /// o buffer só é preenchido de novo se ele ainda não contiver a imagem atual neste tamanho.
+    /// </summary>
+    public bool ReadInto(int maxWidth, TimeSpan firstFrameWait, Core.Live.VideoFrame target, out bool changed)
+    {
+        lock (gate)
+        {
+            changed = false;
+            if (closed) return false;
+            LastUse = DateTime.UtcNow;
+            var fresh = Pull(firstFrameWait);
+            if (!hasImage || staging is null) return false;
+            changed = fresh || intoSerial != serial || intoWidth != maxWidth;
+            var context = device.ImmediateContext;
+            var mapped = context.Map(staging, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
+            try
+            {
+                var w = Math.Min(contentW > 0 ? contentW : stagingW, stagingW); var h = Math.Min(contentH > 0 ? contentH : stagingH, stagingH);
+                // Os buffers do codificador se alternam: cada um é preenchido com a imagem atual.
+                Core.Live.FrameConverter.FromBgra(mapped.DataPointer, w, h, (int)mapped.RowPitch, maxWidth, target.Layout, target);
+            }
+            finally { context.Unmap(staging, 0); }
+            intoSerial = serial; intoWidth = maxWidth;
+            return true;
+        }
+    }
+
+    /// <summary>Busca o quadro mais novo do pool e o copia para a textura de leitura. Verdadeiro quando chegou quadro novo.</summary>
+    bool Pull(TimeSpan firstFrameWait)
+    {
+        Direct3D11CaptureFrame? newest = null;
+        var deadline = DateTime.UtcNow + firstFrameWait;
+        do
+        {
+            while (pool.TryGetNextFrame() is { } frame) { newest?.Dispose(); newest = frame; }
+            if (newest is not null || hasImage || DateTime.UtcNow >= deadline) break;
+            Thread.Sleep(8);
+        } while (true);
+        if (newest is null) return false;
+        using (newest)
+        {
+            var size = newest.ContentSize;
+            if (size.Width != contentW || size.Height != contentH) { pool.Recreate(winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size); }
+            contentW = size.Width; contentH = size.Height;
+            var access = newest.Surface.As<IDirect3DDxgiInterfaceAccess>();
+            var iid = Texture2DIid;
+            var ptr = access.GetInterface(ref iid);
+            using var texture = new ID3D11Texture2D(ptr);
+            var desc = texture.Description;
+            if (staging is null || stagingW != desc.Width || stagingH != desc.Height)
+            {
+                staging?.Dispose();
+                staging = device.CreateTexture2D(new Texture2DDescription
+                {
+                    Width = desc.Width, Height = desc.Height, MipLevels = 1, ArraySize = 1, Format = desc.Format,
+                    SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Staging, BindFlags = BindFlags.None, CPUAccessFlags = CpuAccessFlags.Read,
+                });
+                stagingW = (int)desc.Width; stagingH = (int)desc.Height;
+            }
+            device.ImmediateContext.CopyResource(staging, texture);
+            hasImage = true; serial++;
+        }
+        return true;
     }
 
     /// <summary>Redução por média 2x2 em torno de cada ponto amostrado (suficiente para tela), lendo direto da memória mapeada.</summary>

@@ -1,7 +1,7 @@
-- Atualização automática: o aplicativo verifica sozinho, baixa em segundo plano com progresso e instala sem pedir novo vínculo nem login.
-- Atualizações conferidas por assinatura digital, SHA-256, tamanho e origem; pacote adulterado ou versão não autorizada é recusado.
-- Atualizador independente com recuperação: se a nova versão não iniciar, a anterior é restaurada automaticamente.
-- Três modos definidos pela empresa: automático, baixar e perguntar antes de instalar, ou somente manual.
-- Nunca interrompe uma transmissão de tela em andamento e respeita a janela de horário de instalação da empresa.
-- Novas telas: Atualizações, Configurações (início com o Windows, notificações, desvincular com conta autorizada) e Sobre.
-- Diagnóstico com conexão, vínculo, módulos, captura, transmissão e monitores.
+- Transmissão de tela muito mais fluida: até 60 quadros por segundo em resolução nativa, conforme a capacidade do computador e da rede.
+- Vídeo em H.264 (hardware quando disponível, senão software) com VP8 como reserva.
+- Opções de resolução e qualidade sem a antiga limitação de largura, com suporte a monitores verticais e ultralargos.
+- Suporte remoto autorizado: controle de mouse e teclado, área de transferência e envio de arquivos, somente depois de a pessoa no computador tocar em "Permitir".
+- A pessoa no computador pode encerrar a transmissão a qualquer momento, pelo aviso na tela, pelo ícone na bandeja ou pelo aplicativo.
+- Aviso de transmissão configurável pela empresa (completo, discreto ou desativado). Sessões de suporte remoto sempre mostram o aviso.
+- Novo pedido de transmissão feito enquanto a anterior ainda encerrava não é mais perdido.

@@ -42,7 +42,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
   {
     id: "union-world-windows",
     name: "Union World para Windows",
-    description: "Aplicativo para computadores Windows: vincula o computador à empresa e executa os agentes locais (impressão e monitoramento autorizado pela empresa, incluindo visualização de tela ao vivo e capturas periódicas, sempre com indicador visível). Gerenciado em Ferramentas → Estações de trabalho.",
+    description: "Aplicativo para computadores Windows: vincula o computador à empresa e executa os agentes locais (impressão e monitoramento autorizado pela empresa: visualização de tela ao vivo, capturas periódicas e, nas versões novas, suporte remoto aceito no computador). Gerenciado em Ferramentas → Estações de trabalho.",
     platform: "Windows",
     releaseTag: "union-world-windows",
     assetName: "UnionWorld-Windows-Setup.exe",
@@ -57,7 +57,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
       { title: "Baixar e instalar", text: "Baixe o instalador e execute-o no computador. A instalação é por usuário e não pede privilégios de administrador. Se o Windows SmartScreen avisar sobre editor desconhecido, confirme que o arquivo veio desta tela antes de continuar." },
       { title: "Vincular o computador", text: "Abra o Union World, escolha Vincular computador, cole o código e confirme. O computador recebe uma identidade própria; nenhuma senha de usuário é gravada." },
       { title: "Conferir o status", text: "Em Início, confira se o agente está conectado. No CRM, o computador aparece como Online em Estações de trabalho." },
-      { title: "Monitoramento e privacidade", text: "Presença, inventário, visualização de tela e capturas só funcionam se a empresa ativar cada recurso. Enquanto a tela é transmitida ou capturada, o aplicativo mostra um indicador vermelho visível no computador. Não registra teclas nem senhas e não permite controle remoto." },
+      { title: "Monitoramento e privacidade", text: "Presença, inventário, visualização de tela, capturas e suporte remoto só funcionam se a empresa ativar cada recurso. O aviso na tela segue o modo escolhido pela empresa, e a transmissão pode ser encerrada no próprio computador. O suporte remoto, disponível nas versões novas, precisa ser aceito no computador a cada sessão. Não há captura do teclado local nem coleta de senhas." },
       { title: "Desvincular", text: "Para remover o computador, use Revogar em Estações de trabalho no CRM. A identidade local é descartada na próxima conexão." },
     ],
     videos: [],

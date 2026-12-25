@@ -44,8 +44,26 @@ public sealed class GdiScreenCapture : IScreenCapture
         catch (Exception e) when (e is ExternalException or ArgumentException or InvalidOperationException) { return null; }
     }
 
-    public IReadOnlyList<MonitorInfo> Monitors() =>
-        Screen.AllScreens.Select((s, i) => new MonitorInfo(i, s.DeviceName.TrimStart('\\', '.'), s.Bounds.Width, s.Bounds.Height, s.Primary)).ToList();
+    public IReadOnlyList<MonitorInfo> Monitors() => DisplayInfo.Monitors();
+
+    public bool CaptureInto(int monitorIndex, int maxWidth, VideoFrame target, out bool changed)
+    {
+        changed = false;
+        var screens = Screen.AllScreens;
+        if (monitorIndex < 0 || monitorIndex >= screens.Length || !DesktopAccessible()) return false;
+        var bounds = screens[monitorIndex].Bounds;
+        try
+        {
+            using var full = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(full)) g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            var data = full.LockBits(new Rectangle(0, 0, full.Width, full.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try { FrameConverter.FromBgra(data.Scan0, full.Width, full.Height, data.Stride, maxWidth, target.Layout, target); }
+            finally { full.UnlockBits(data); }
+            changed = true;
+            return true;
+        }
+        catch (Exception e) when (e is ExternalException or ArgumentException or InvalidOperationException) { return false; }
+    }
 
     static bool DesktopAccessible()
     {
