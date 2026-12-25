@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read=path=>readFileSync(path,"utf8");
+// Checkout no Windows grava CRLF; as comparações usam \n.
+const read=path=>readFileSync(path,"utf8").replace(/\r\n/g,"\n");
 const editor=read("src/features/partner-companies/presentation/PartnerCompanyEditorPage.tsx");
 const repository=read("src/features/partner-companies/infrastructure/partner-companies.repository.ts");
 const errorHandler=read("src/features/partner-companies/infrastructure/partner-companies.errors.ts");
