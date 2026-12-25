@@ -176,3 +176,26 @@ test("modal de logística fecha sem trocar etapa e cria jornada com operação v
  assert.match(sql,/private.logistics_driver_photo/);
  assert.doesNotMatch(sql,/disable trigger/i);
 });
+
+test("gestão só atribui e recebe a coleta; entrega cancelada não trava a OS",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const controls=readFileSync(new URL("../../../shared/ui/admin/AdminFormControls.tsx",import.meta.url),"utf8");
+ assert.doesNotMatch(workspace,/retirada na assistência|confirm_order_counter_receipt_v1|Confirmar carregamento|Confirmar chegada/i);
+ assert.ok(workspace.includes('return job.kind==="pickup"&&job.status==="collected"?"received":null;'));
+ assert.ok(workspace.includes('await uploadEvidence(org,job.id,"photo",await prepareEvidencePhoto(photo));'));
+ assert.ok(workspace.includes('submitAction={{label:operationLabels.received'));
+ assert.ok(workspace.includes('{active&&!delivered&&manager&&<div className="space-y-3">'));
+ assert.ok(controls.includes("if (!submitBlocked) submitAction.onClick();"));
+});
+test("confirmação única: foto obrigatória, comprovante quando há pagamento na entrega e foto no recebimento",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261224190000_logistics_single_confirmation.sql",import.meta.url),"utf8");
+ assert.ok(sql.includes("old.status in ('assigned','loaded','arrived') and new.status='delivered'"));
+ assert.ok(sql.includes("p_target='delivered' and j.status not in ('assigned','loaded','arrived')"));
+ assert.ok(sql.includes("Registre uma foto de evidência da operação antes de confirmar."));
+ assert.ok(sql.includes("Anexe a foto do comprovante de pagamento antes de confirmar a entrega."));
+ assert.ok(sql.includes("Anexe a foto do recebimento na assistência antes de confirmar."));
+ assert.ok(sql.includes("grant insert (collect_payment)"));
+ assert.doesNotMatch(sql,/grant[^;]*update \(collect_payment\)/i);
+ assert.ok(sql.includes("private.owns_logistics_shift(j.organization_id,j.shift_id) and j.status in ('assigned','loaded','arrived')"));
+ assert.doesNotMatch(sql,/última entrega foi cancelada|disable trigger|drop (table|column|function)/i);
+});

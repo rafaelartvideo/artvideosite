@@ -1,6 +1,6 @@
 import { LoadingSpinner } from "./AdminLoadingSpinner";
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Send } from "lucide-react";
 import type { CustomerType } from "@/features/customers/domain/customer-form";
 import {
   cn,
@@ -58,7 +58,15 @@ export function AdminSelect({ value, defaultValue, onValueChange, options, disab
 
 export function FInput({ label, required, hint, error, disabled = false, loading = false, ...props }: { label?: string; required?: boolean; hint?: string; error?: string; disabled?: boolean; loading?: boolean; [key: string]: any }) {
   const isColorInput = props.type === "color";
-  const { className, type, onChange, value, rightAction, rightActionWide = false, rightText, ...restProps } = props;
+  const { className, type, onChange, value, rightAction, rightActionWide = false, rightText, submitAction, onKeyDown, ...restProps } = props;
+  // Botão de envio incorporado ao campo, como o do compositor de Atendimentos. Enter envia sem submeter o formulário pai.
+  const submitBlocked = Boolean(disabled || submitAction?.disabled || submitAction?.loading);
+  const handleKeyDown = submitAction ? (event: React.KeyboardEvent<HTMLInputElement>) => {
+    onKeyDown?.(event);
+    if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!submitBlocked) submitAction.onClick();
+  } : onKeyDown;
   const commonClassName = cn(INPUT, "min-h-10", disabled && "disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground disabled:opacity-65 disabled:hover:bg-muted disabled:focus:ring-0", error && "border-red-500 dark:border-red-400 focus:border-red-500 dark:focus:border-red-400 focus:ring-red-500/40 dark:focus:ring-red-400/40", className);
   const colorText = String(value ?? "");
   const pickerColor = /^#[0-9A-Fa-f]{6}$/.test(colorText.trim()) ? colorText.trim() : "#1032DC";
@@ -86,7 +94,7 @@ export function FInput({ label, required, hint, error, disabled = false, loading
         onChange={(event) => onChange?.({ target: { value: event.target.value.toUpperCase() } })}
         className="h-10 w-14 shrink-0 cursor-pointer rounded-lg border border-border bg-card p-1 disabled:cursor-default disabled:opacity-60"
       />
-    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} aria-busy={loading || undefined} className={cn(commonClassName, loading ? cn("pr-12", type === "date" && "[&::-webkit-calendar-picker-indicator]:opacity-0") : rightText ? "pr-[55%]" : rightAction && (rightActionWide ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} />{loading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-primary"><LoadingSpinner size="sm" /></span> : rightText ? <span className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[50%] items-center text-xs text-muted-foreground"><span className="truncate" title={rightText}>{rightText}</span></span> : rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
+    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} aria-busy={loading || undefined} className={cn(commonClassName, loading ? cn("pr-12", type === "date" && "[&::-webkit-calendar-picker-indicator]:opacity-0") : rightText ? "pr-[55%]" : submitAction ? "pr-14" : rightAction && (rightActionWide ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} onKeyDown={handleKeyDown} />{submitAction ? <button type="button" aria-label={submitAction.label} title={submitAction.label} aria-busy={submitAction.loading || undefined} disabled={submitBlocked} onClick={submitAction.onClick} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg border-l border-primary/20 bg-primary text-primary-foreground motion-interactive hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-45">{submitAction.loading ? <LoadingSpinner size="sm" /> : <Send size={18} aria-hidden="true" />}</button> : loading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-primary"><LoadingSpinner size="sm" /></span> : rightText ? <span className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[50%] items-center text-xs text-muted-foreground"><span className="truncate" title={rightText}>{rightText}</span></span> : rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
     {error ? <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600 dark:text-red-400">{error}</p> : (hint || isColorInput) && <p className="mt-1 break-words text-[10px] leading-relaxed text-muted-foreground">{hint || "Digite o HEX ou clique no seletor de cor."}</p>}
   </div>;
 }

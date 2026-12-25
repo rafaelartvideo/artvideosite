@@ -27,21 +27,23 @@ void main() {
       expect(canStartDisplacement(stop('a'), journeyStarted: false), isFalse);
     });
 
-    test('coleta: deslocamento e confirmação com evidência', () {
-      expect(stepFor(stop('a'), journeyStarted: true), StopStep.startDisplacement);
-      expect(stepFor(stop('a', extra: {'displacement_at': '2026-12-22T12:01:00Z'}), journeyStarted: true), StopStep.confirmOperation);
+    test('coleta: confirmação direta com evidência', () {
+      expect(stepFor(stop('a'), journeyStarted: true), StopStep.confirmOperation);
       expect(stepFor(stop('a', status: 'arrived'), journeyStarted: true), StopStep.confirmOperation);
       expect(stepFor(stop('a', status: 'collected'), journeyStarted: true), StopStep.awaitingReception);
       expect(stepFor(stop('a', status: 'received'), journeyStarted: true), StopStep.done);
     });
 
-    test('entrega exige deslocamento (carregado) antes da confirmação', () {
-      final delivery = stop('d', kind: 'delivery');
-      expect(stepFor(delivery, journeyStarted: true), StopStep.startDisplacement);
-      expect(stepFor(stop('d', kind: 'delivery', status: 'loaded'), journeyStarted: true), StopStep.startDisplacement);
-      expect(stepFor(stop('d', kind: 'delivery', status: 'loaded', extra: {'displacement_at': '2026-12-22T12:01:00Z'}), journeyStarted: true), StopStep.confirmOperation);
-      expect(stepFor(stop('d', kind: 'delivery', status: 'arrived'), journeyStarted: true), StopStep.confirmOperation);
+    test('entrega: confirmação direta, sem carregamento nem chegada', () {
+      for (final status in ['assigned', 'loaded', 'arrived']) {
+        expect(stepFor(stop('d', kind: 'delivery', status: status), journeyStarted: true), StopStep.confirmOperation);
+      }
       expect(stepFor(stop('d', kind: 'delivery', status: 'delivered'), journeyStarted: true), StopStep.done);
+    });
+
+    test('pagamento na entrega vem do servidor', () {
+      expect(stop('d', kind: 'delivery').collectPayment, isFalse);
+      expect(stop('d', kind: 'delivery', extra: {'collect_payment': true}).collectPayment, isTrue);
     });
 
     test('entrega de equipamento não liberado fica bloqueada', () {
@@ -52,7 +54,7 @@ void main() {
     });
 
     test('coleta nunca depende de liberação', () {
-      expect(stepFor(stop('c', released: false), journeyStarted: true), StopStep.startDisplacement);
+      expect(stepFor(stop('c', released: false), journeyStarted: true), StopStep.confirmOperation);
     });
 
     test('cancelada não tem ação', () {

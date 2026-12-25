@@ -2,7 +2,7 @@ name: motorista_union
 description: 'Union World: aplicativo corporativo modular (módulo Motorista: jornadas, coletas e entregas).'
 publish_to: none
 # Versão de exibição + número de build. A CI sobrescreve o build com --build-number.
-version: 1.4.0+1
+version: 1.5.0+1
 
 environment:
   sdk: ^3.13.0

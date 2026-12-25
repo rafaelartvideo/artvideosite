@@ -65,7 +65,7 @@ String friendlyMessage(Object error) {
   if (error is StateError) return error.message;
   if (error is AuthException) return 'Sessão expirada. Entre novamente.';
   if (error is StorageException && error.statusCode == '403') {
-    return 'Envio recusado pelo servidor. Atualize a tela e confira se o registro ainda está aberto.';
+    return 'Envio recusado pelo servidor. Confira se a jornada está iniciada e se o registro ainda está aberto.';
   }
   if (classifyError(error) == ErrorClass.network) {
     return 'Sem conexão. O registro fica guardado e será enviado automaticamente.';
