@@ -29,11 +29,11 @@ test("link curto usa somente redirecionamentos permitidos",async()=>{
  assert.equal(googleMapsUrl("https://maps.app.goo.gl@evil.com/AbCd123"),null);
  await assert.rejects(()=>resolveGoogleMapsPoint("https://maps.app.goo.gl/AbCd123",async()=>new Response(null,{status:302,headers:{location:"https://maps.app.goo.gl/AbCd123"}})),/maps_link_unavailable/);
 });
-test("nova jornada mantém modal compacto e ajuste de ponto compartilhado",()=>{
+test("nova jornada mantém o ajuste de ponto compartilhado",()=>{
  const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
  const picker=readFileSync(new URL("../presentation/JourneyOriginFields.tsx",import.meta.url),"utf8");
  assert.match(fleet,/title="Nova jornada"/);
- assert.match(fleet,/\{step===2&&<div className="min-w-0 space-y-4">/);
+ assert.match(fleet,/\{step===2&&<div className="grid min-w-0 /);
  assert.match(fleet,/onPreview=\{setManualPreview\}/);
  assert.match(fleet,/focusPoint=\{manualFocus\}/);
  assert.match(picker,/Link do Google Maps ou coordenadas/);
