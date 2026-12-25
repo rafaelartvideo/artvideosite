@@ -396,6 +396,30 @@ grant execute on function public.app_push_history_v1(uuid,text,integer) to authe
 grant execute on function public.app_push_claim_v1(integer) to service_role;
 grant execute on function public.app_push_result_v1(uuid,jsonb) to service_role;
 
+-- ── Mapa ao vivo: salto impossível não move o marcador ─────────────────────────────────────
+-- O ponto continua gravado no histórico. A comparação usa o último ponto aceito e vale só por
+-- 60 segundos: se o ponto aceito é que estava errado, o seguinte já corrige o mapa.
+create or replace function private.ignore_impossible_jump()
+returns trigger language plpgsql set search_path = '' as $$
+declare elapsed double precision; meters double precision;
+begin
+  elapsed := extract(epoch from (new.last_recorded_at - old.last_recorded_at));
+  if elapsed is null or elapsed <= 0 or elapsed >= 60 then return new; end if;
+  meters := 2 * 6371008.8 * asin(least(1, sqrt(
+    power(sin(radians(new.latitude - old.latitude) / 2), 2) +
+    cos(radians(old.latitude)) * cos(radians(new.latitude)) * power(sin(radians(new.longitude - old.longitude) / 2), 2))));
+  -- Mais de 500 m a mais de 200 km/h: erro de GPS, não deslocamento.
+  if meters > 500 and meters / elapsed > 55.6 then
+    new.latitude := old.latitude; new.longitude := old.longitude; new.accuracy_m := old.accuracy_m;
+    new.last_recorded_at := old.last_recorded_at;
+  end if;
+  return new;
+end $$;
+revoke all on function private.ignore_impossible_jump() from public,anon,authenticated;
+create or replace trigger a_ignore_impossible_jump before update of latitude, longitude on public.field_tracking_units
+  for each row when (old.latitude is not null and new.latitude is not null)
+  execute function private.ignore_impossible_jump();
+
 -- ── Agendamento ────────────────────────────────────────────────────────────────────────────
 create table if not exists private.app_push_worker (
   singleton boolean primary key default true check (singleton),
