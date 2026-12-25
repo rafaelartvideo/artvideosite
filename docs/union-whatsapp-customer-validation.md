@@ -28,7 +28,8 @@ Nunca obrigatória. Aparece quando a empresa tem a validação ativa e o número
 
 Não aparece com a validação desativada, empresa sem WhatsApp, número validado ou sabidamente sem WhatsApp.
 Desconectado, o modal avisa que o envio está indisponível e permite continuar. "Não, validar" volta ao campo
-sem enviar código. Quem confirma o cadastro sem validar durante a abertura da OS não é perguntado de novo
+sem enviar código. Na edição e nas telas de
+leitura, "Enviar código" já aparece sem precisar clicar em "Verificar". Quem confirma o cadastro sem validar durante a abertura da OS não é perguntado de novo
 naquela OS; a dispensa fica só na memória do formulário, presa ao cliente e ao número.
 
 Peças: `useUnvalidatedWhatsAppGate` e `UnvalidatedWhatsAppPrompt` (`src/features/customers`).
