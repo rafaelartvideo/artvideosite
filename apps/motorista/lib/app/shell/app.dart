@@ -10,6 +10,8 @@ import 'package:motorista_union/app/shell/startup_splash.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/core/auth/session_controller.dart';
 import 'package:motorista_union/core/config/app_config.dart';
+import 'package:motorista_union/core/push/push.dart';
+import 'package:motorista_union/core/push/push_module.dart';
 import 'package:motorista_union/core/modules/module_registry.dart';
 import 'package:motorista_union/core/updates/update_controller.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
@@ -32,12 +34,17 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
   bool _splashDone = false;
   bool _promptOpen = false;
   Timer? _promptTimer;
+  StreamSubscription<PushMessage>? _pushSub;
+  bool _openingLink = false;
 
   @override
   void initState() {
     super.initState();
     widget.services.session.addListener(_onSession);
     widget.services.updates.addListener(_maybePrompt);
+    final push = widget.services.push;
+    push?.addListener(_openLink);
+    _pushSub = push?.received.listen(_onPush);
     // Atualização obrigatória adiada ("voltar à jornada") reaparece depois do prazo.
     _promptTimer = Timer.periodic(const Duration(minutes: 1), (_) => _maybePrompt());
   }
@@ -47,6 +54,8 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
     _promptTimer?.cancel();
     widget.services.session.removeListener(_onSession);
     widget.services.updates.removeListener(_maybePrompt);
+    widget.services.push?.removeListener(_openLink);
+    _pushSub?.cancel();
     super.dispose();
   }
 
@@ -73,6 +82,68 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
   void _onSession() {
     if (widget.services.session.phase != SessionPhase.ready) {
       _navigator.currentState?.popUntil((route) => route.isFirst);
+      return;
+    }
+    unawaited(_readyForPush());
+    unawaited(_openLink());
+  }
+
+  /// Sessão pronta: o aparelho fica registrado; módulo sem tela própria de permissões tem o
+  /// pedido de notificação feito pelo núcleo.
+  Future<void> _readyForPush() async {
+    final services = widget.services;
+    final push = services.push;
+    if (push == null) return;
+    await push.register();
+    if (services.session.phase != SessionPhase.ready) return;
+    final asks = services.session.modules.any((m) {
+      final runtime = m.background ? services.manager.runtimeFor(m.id) : null;
+      return runtime is PushAwareRuntime && (runtime as PushAwareRuntime).asksNotificationPermission;
+    });
+    if (!asks) await push.requestPermission();
+  }
+
+  void _onPush(PushMessage message) {
+    final session = widget.services.session;
+    if (session.phase != SessionPhase.ready || message.organizationId != session.access?.organizationId) return;
+    final runtime = widget.services.manager.runtimeFor(message.module);
+    if (runtime is PushAwareRuntime) (runtime as PushAwareRuntime).onPush(message.data);
+  }
+
+  /// Deep link de uma notificação: troca de empresa se preciso, abre o módulo e entrega o
+  /// destino a ele. Só empresas e módulos liberados para a conta são abertos.
+  Future<void> _openLink() async {
+    final services = widget.services;
+    final push = services.push;
+    final link = push?.pendingLink;
+    if (link == null || _openingLink || services.session.phase != SessionPhase.ready) return;
+    _openingLink = true;
+    push!.consumeLink();
+    try {
+      final session = services.session;
+      if (link.organizationId != session.access?.organizationId) {
+        if (!session.organizations.any((o) => o.id == link.organizationId)) return;
+        if (await session.switchOrganization(link.organizationId) != null) return;
+        if (session.phase != SessionPhase.ready) return;
+      }
+      final module = session.modules.where((m) => m.id == link.module).firstOrNull;
+      if (module == null) return;
+      final runtime = services.manager.runtimeFor(module.id);
+      if (session.modules.length > 1) {
+        final navigator = _navigator.currentState;
+        var current = '';
+        navigator?.popUntil((route) {
+          current = route.settings.name ?? '';
+          return true;
+        });
+        if (current != module.initialRoute) {
+          navigator?.popUntil((route) => route.isFirst);
+          unawaited(navigator?.pushNamed(module.initialRoute));
+        }
+      }
+      if (runtime is PushAwareRuntime) (runtime as PushAwareRuntime).openLink(link.data);
+    } finally {
+      _openingLink = false;
     }
   }
 

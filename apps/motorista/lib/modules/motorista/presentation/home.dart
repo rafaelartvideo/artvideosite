@@ -33,7 +33,33 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     widget.controller.loadHistory(reset: true);
+    widget.controller.addListener(_openLinked);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openLinked());
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkPermissions());
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_openLinked);
+    super.dispose();
+  }
+
+  /// Notificação tocada: abre a jornada indicada, sem empilhar a mesma tela duas vezes.
+  void _openLinked() {
+    final c = widget.controller;
+    final shift = c.linkedShift;
+    if (shift == null || !c.loaded || !mounted) return;
+    c.linkedShift = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || c.journey?.id != shift) return;
+      var current = '';
+      Navigator.of(context).popUntil((route) {
+        current = route.settings.name ?? '';
+        return true;
+      });
+      if (current != journeyRouteName) openJourney(context, c);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Depois do login: abre as permissões se falta algo essencial (inclusive revogado depois) ou,
@@ -131,9 +157,7 @@ class JourneysTab extends StatelessWidget {
               JourneyCard(
                 journey: journey,
                 gps: c.gpsState,
-                onOpen: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => JourneyPage(controller: c)),
-                ),
+                onOpen: () => openJourney(context, c),
               ),
             const SizedBox(height: 24),
             Text('Jornadas encerradas', style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -192,6 +216,13 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
+          // Quem tem outros módulos volta ao seletor daqui.
+          if (session.modules.length > 1 && Navigator.of(context).canPop())
+            IconButton(
+              tooltip: 'Módulos',
+              icon: const Icon(Icons.apps_rounded),
+              onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
+            ),
           const OrganizationSwitcher(),
           _ConnectionDot(online: controller.online),
         ],

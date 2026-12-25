@@ -50,6 +50,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     required this.sessionExpired,
     this._connectivity,
     this.notifier = const SilentNotifier(),
+    this.pushActive,
     this.appVersion = '',
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -63,6 +64,12 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   final PhotoPort photos;
   final LabelCache labels;
   final NotifierPort notifier;
+
+  /// Com o push ligado, o aviso em segundo plano vem do servidor (evita notificação repetida).
+  final bool Function()? pushActive;
+
+  /// Jornada pedida por uma notificação tocada; a tela inicial abre e limpa.
+  String? linkedShift;
   final String appVersion;
 
   /// Usuário e empresa deste módulo: fixos durante toda a vida do controlador. Trocar de
@@ -186,6 +193,27 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       await refreshPermissions();
       await refresh(light: true);
     });
+  }
+
+  /// Toque numa notificação: atualiza antes de abrir a jornada indicada.
+  Future<void> openLink(Map<String, String> data) async {
+    _showNotice(data);
+    if (loaded) await refresh();
+    if (_disposed) return;
+    linkedShift = data['shift_id'];
+    notifyListeners();
+  }
+
+  /// Notificação recebida com o aplicativo aberto: a tela se atualiza (e anuncia a mudança).
+  void onPush(Map<String, String> data) {
+    _showNotice(data);
+    if (loaded) unawaited(refresh(light: true));
+  }
+
+  void _showNotice(Map<String, String> data) {
+    if (data['event'] != 'notice') return;
+    message = '${data['title'] ?? 'Aviso'}: ${data['body'] ?? ''}';
+    notifyListeners();
   }
 
   void setForeground(bool value) {
@@ -339,7 +367,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     if (_foreground) {
       final first = changes.first;
       message = changes.length == 1 ? '${first.title}: ${first.body}' : '${changes.length} mudanças na sua jornada.';
-    } else {
+    } else if (pushActive?.call() != true) {
       for (final change in changes.take(3)) {
         unawaited(notifier.show(change.title, change.body));
       }

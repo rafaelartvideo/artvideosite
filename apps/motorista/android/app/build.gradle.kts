@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Notificações push: a configuração do Firebase não fica no repositório; a CI grava o arquivo
+// quando o segredo existe. Sem ele o APK é gerado normalmente, sem push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // A chave de distribuição nunca fica no repositório: a CI a restaura em arquivo temporário
 // e informa o caminho e as senhas por variáveis de ambiente. Sem chave, o APK é de "piloto":
 // assinatura de depuração e outro applicationId, para nunca colidir com o aplicativo oficial.

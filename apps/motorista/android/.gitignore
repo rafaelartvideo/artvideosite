@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Configuração do Firebase (gravada pela CI a partir do segredo)
+/app/google-services.json

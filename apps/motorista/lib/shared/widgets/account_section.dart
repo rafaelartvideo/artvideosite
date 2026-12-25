@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/core/app_scope.dart';
+import 'package:motorista_union/shared/widgets/notification_preferences.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/about_page.dart';
 import 'package:motorista_union/shared/widgets/brand_widgets.dart';
@@ -115,6 +116,10 @@ class AccountSettings extends StatelessWidget {
                 onSelectionChanged: (s) => app.prefs.setThemeMode(s.first),
               ),
             ),
+            if (app.push case final push? when push.available) ...[
+              const SizedBox(height: 12),
+              NotificationPreferences(push: push),
+            ],
             const SizedBox(height: 12),
             Card(
               child: ListTile(

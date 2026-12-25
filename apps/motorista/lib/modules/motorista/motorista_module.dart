@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/core/media/photo_capture.dart';
 import 'package:motorista_union/core/modules/app_module.dart';
+import 'package:motorista_union/core/push/push_module.dart';
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/application/outbox_store.dart';
@@ -25,6 +27,7 @@ class MotoristaDependencies {
     required this.labelsDirectory,
     this.notifier = const SilentNotifier(),
     this.appVersion = '',
+    this.pushActive,
   });
   final DriverBackend backend;
   final TrackerPort Function() trackerPort;
@@ -35,6 +38,7 @@ class MotoristaDependencies {
   final Directory labelsDirectory;
   final NotifierPort notifier;
   final String appVersion;
+  final bool Function()? pushActive;
 }
 
 /// Identificador estável do módulo (também é o nome usado nos registros e na documentação).
@@ -74,13 +78,24 @@ AppModule motoristaModule(MotoristaDependencies deps) => AppModule(
       connectivity: context.connectivity,
       notifier: deps.notifier,
       appVersion: deps.appVersion,
+      pushActive: deps.pushActive,
     ),
   ),
 );
 
-class MotoristaRuntime implements ModuleRuntime {
+class MotoristaRuntime implements ModuleRuntime, PushAwareRuntime {
   MotoristaRuntime(this.controller);
   final MotoristaController controller;
+
+  /// A tela de permissões do módulo já pede a de notificações.
+  @override
+  bool get asksNotificationPermission => true;
+
+  @override
+  void openLink(Map<String, String> data) => unawaited(controller.openLink(data));
+
+  @override
+  void onPush(Map<String, String> data) => controller.onPush(data);
 
   @override
   Future<void> start() => controller.start();

@@ -48,6 +48,15 @@ Future<void> _move(MotoristaController c, List<Stop> stops) async {
   }
 }
 
+const journeyRouteName = '/motorista/jornada';
+
+Future<void> openJourney(BuildContext context, MotoristaController controller) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    settings: const RouteSettings(name: journeyRouteName),
+    builder: (_) => JourneyPage(controller: controller),
+  ),
+);
+
 class JourneyPage extends StatelessWidget {
   const JourneyPage({super.key, required this.controller});
   final MotoristaController controller;
