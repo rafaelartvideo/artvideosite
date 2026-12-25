@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
@@ -370,7 +371,7 @@ export function TabCustomerRequests() {
                 onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setDetail(item); } }}
                 className="cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                 <td><span className="font-semibold text-foreground">{requestCustomerName(item.customer, item.customer_name)}</span>
-                  <p className="text-xs text-muted-foreground">{formatPhone(item.customer?.whatsapp || item.customer?.phone || "")}</p>
+                  <p className="text-xs text-muted-foreground">{formatPhone(item.customer?.whatsapp || item.customer?.phone || "")}<WhatsAppValidatedMark customerRef={item.customer_id} whatsapp={item.customer?.whatsapp} /></p>
                 </td>
                 <td className="text-xs text-muted-foreground">{kindLabel(item.request_kind)}</td>
                 <td className="max-w-sm"><p className="line-clamp-2 break-words text-sm text-foreground">{item.description}</p></td>
@@ -412,7 +413,7 @@ export function TabCustomerRequests() {
                           className="block w-full border-b border-border px-3 py-3 text-left text-sm hover:bg-muted last:border-0"
                           onClick={() => { setSelectedCustomer(customer); setCustomerSearch(""); setMatches([]); setSearchedCustomerTerm(""); }}>
                           <span className="block font-semibold">{requestCustomerName(customer)}</span>
-                          {(customer.whatsapp || customer.phone) && <span className="text-xs text-muted-foreground">{formatPhone(customer.whatsapp || customer.phone || "")}</span>}
+                          {(customer.whatsapp || customer.phone) && <span className="text-xs text-muted-foreground">{formatPhone(customer.whatsapp || customer.phone || "")}<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} /></span>}
                         </button>)}
                   </div>}
                 {canOfferRegister && <p className="mt-2 text-xs text-muted-foreground">Cadastro não encontrado. Você pode salvar sem cadastrar ou usar + para criar um cadastro.</p>}
@@ -467,7 +468,7 @@ export function TabCustomerRequests() {
                 : (detailCustomer?.document ? formatCpf(detailCustomer.document) : "—")}
             </DetailValue>
             <DetailValue title="Telefone">{detailCustomer?.phone ? formatPhone(detailCustomer.phone) : (detail.customer?.phone ? formatPhone(detail.customer.phone) : "—")}</DetailValue>
-            <DetailValue title="WhatsApp">{detailCustomer?.whatsapp ? formatPhone(detailCustomer.whatsapp) : (detail.customer?.whatsapp ? formatPhone(detail.customer.whatsapp) : "—")}</DetailValue>
+            <DetailValue title="WhatsApp">{detailCustomer?.whatsapp ? formatPhone(detailCustomer.whatsapp) : (detail.customer?.whatsapp ? formatPhone(detail.customer.whatsapp) : "—")}<WhatsAppValidatedMark customerRef={detail.customer_id} whatsapp={detailCustomer?.whatsapp || detail.customer?.whatsapp} /></DetailValue>
             <DetailValue title="E-mail">{detailCustomer?.email || "—"}</DetailValue>
           </div>
           <div className="mt-5 border-t border-border pt-4">

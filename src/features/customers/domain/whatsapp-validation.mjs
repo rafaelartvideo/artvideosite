@@ -92,6 +92,29 @@ export const rememberUnregisteredWhatsApp = (organizationId, phone, isUnregister
 export const knownUnregisteredWhatsApp = (organizationId, phone, now = Date.now()) =>
   (unregistered.get(organizationId + ":" + canonicalWhatsapp(phone)) ?? 0) > now;
 
+/** Junta os pedidos feitos no mesmo instante em uma chamada por empresa (uma lista não consulta linha a linha). */
+export function createBatchLoader(run, { size = 200, schedule = (flush) => setTimeout(flush, 10) } = {}) {
+  const queues = new Map();
+  const flush = (organizationId) => {
+    const queue = queues.get(organizationId);
+    queues.delete(organizationId);
+    for (let start = 0; start < queue.length; start += size) {
+      const part = queue.slice(start, start + size);
+      run(organizationId, part.map((entry) => entry.item)).then(
+        (results) => part.forEach((entry, index) => entry.resolve(results[index])),
+        (error) => part.forEach((entry) => entry.reject(error)),
+      );
+    }
+  };
+  return (organizationId, item) => new Promise((resolve, reject) => {
+    if (!queues.has(organizationId)) {
+      queues.set(organizationId, []);
+      schedule(() => flush(organizationId));
+    }
+    queues.get(organizationId).push({ item, resolve, reject });
+  });
+}
+
 /**
  * Pergunta antes de criar um cliente ou uma OS. Devolve "none" (segue sem perguntar), "validate"
  * (oferece validar) ou "unavailable" (avisa que o envio não está disponível). Nunca é obrigatória.

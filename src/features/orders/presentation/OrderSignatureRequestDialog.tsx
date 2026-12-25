@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { loadOrderPrintEquipmentPhotos } from "../application/loadOrderPrintEquipmentPhotos";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -487,7 +488,7 @@ export function OrderSignatureRequestDialog({
               <div className="grid gap-x-4 gap-y-3 sm:grid-cols-3">
                 <Info label="Nome" value={customerName(customer) || "Não informado"} />
                 <Info label="CPF/CNPJ" value={displayDocument(customerDocument(customer))} />
-                <Info label="WhatsApp" value={displayPhone(customer.whatsapp || customer.phone) || "Não informado"} />
+                <Info label="WhatsApp" value={displayPhone(customer.whatsapp || customer.phone) || "Não informado"} extra={<WhatsAppValidatedMark customerRef={customer.id || order?.customer_id} whatsapp={customer.whatsapp} className="mt-0.5" organizationId={order?.organization_id} />} />
               </div>
               {fieldErrors.customer && <p className="mt-2 text-xs font-semibold text-destructive">{fieldErrors.customer}</p>}
             </div> : <div className="space-y-3">
@@ -533,6 +534,6 @@ function Field({ label, required=false, error, children }: { label: string; requ
   return <div className="min-w-0"><AdminFieldLabel label={label} required={required}/>{children}{error && <span className="mt-1 block text-xs font-semibold text-destructive">{error}</span>}</div>;
 }
 
-function Info({ label, value }: { label: string; value: string }) {
-  return <div className="min-w-0"><div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</div><div className="mt-1 break-words text-xs font-semibold text-foreground">{value}</div></div>;
+function Info({ label, value, extra }: { label: string; value: string; extra?: React.ReactNode }) {
+  return <div className="min-w-0"><div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</div><div className="mt-1 break-words text-xs font-semibold text-foreground">{value}</div>{extra}</div>;
 }

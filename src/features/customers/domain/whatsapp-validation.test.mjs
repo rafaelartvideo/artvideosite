@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PROOF_TTL_MS, createPendingProofStore, endsChallenge, knownUnregisteredWhatsApp, onlyCodeDigits,
-  createCreationDismissal, rememberUnregisteredWhatsApp, unvalidatedNumberPrompt, validationErrorMessage,
+  createBatchLoader, createCreationDismissal, rememberUnregisteredWhatsApp, unvalidatedNumberPrompt, validationErrorMessage,
 } from "./whatsapp-validation.mjs";
 
 const connected = { enabled: true, integration_configured: true, connected: true, validated: false };
@@ -97,4 +97,23 @@ test("número sem WhatsApp é lembrado por empresa por tempo curto", () => {
   assert.equal(knownUnregisteredWhatsApp("org-a", "5579999998888", 1), true);
   assert.equal(knownUnregisteredWhatsApp("org-b", "5579999998888", 1), false);
   assert.equal(knownUnregisteredWhatsApp("org-a", "5579999998888", 6 * 60_000), false);
+});
+
+test("uma lista consulta a validação em lote, por empresa e com limite de tamanho", async () => {
+  const calls = [];
+  let flush = [];
+  const load = createBatchLoader(async (organizationId, items) => {
+    calls.push([organizationId, items]);
+    return items.map((item) => item.toUpperCase());
+  }, { size: 2, schedule: (run) => flush.push(run) });
+  const asked = [load("a", "x"), load("a", "y"), load("a", "z"), load("b", "w")];
+  flush.forEach((run) => run());
+  assert.deepEqual(await Promise.all(asked), ["X", "Y", "Z", "W"]);
+  assert.deepEqual(calls, [["a", ["x", "y"]], ["a", ["z"]], ["b", ["w"]]]);
+
+  flush = [];
+  const failing = createBatchLoader(async () => { throw new Error("sem permissão"); }, { schedule: (run) => flush.push(run) });
+  const pending = failing("a", "x");
+  flush.forEach((run) => run());
+  await assert.rejects(pending, /sem permissão/);
 });

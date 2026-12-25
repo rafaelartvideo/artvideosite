@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useState, useRef } from "react";
 import { useQuery, useInfiniteQuery } from "@tanstack/react-query";
@@ -19,11 +20,12 @@ type Response = Omit<CrmConversationContext, "orders"> & {
 };
 type Panel = "registration" | "equipments" | "orders" | null;
 
-function Field({ label, value }: { label: string; value?: string | null }) {
+function Field({ label, value, extra }: { label: string; value?: string | null; extra?: React.ReactNode }) {
   if (!value) return null;
   return <div className="min-w-0">
     <span className="block text-[10px] font-semibold text-muted-foreground">{label}</span>
     <span className="block break-words text-xs text-foreground">{value}</span>
+    {extra}
   </div>;
 }
 function date(value: string | null | undefined) {
@@ -180,7 +182,7 @@ export function PbxCrmContactPanel({
               <Field label="CPF/CNPJ" value={document(customer.cnpj||customer.document)}/>
               <Field label="E-mail" value={customer.email}/>
               <Field label="Telefone" value={formatPbxNumber(customer.phone || "")}/>
-              <Field label="WhatsApp" value={formatPbxNumber(customer.whatsapp || "")}/>
+              <Field label="WhatsApp" value={formatPbxNumber(customer.whatsapp || "")} extra={<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} className="mt-0.5" organizationId={organizationId} />}/>
               <Field label="Razão social" value={customer.legal_name}/>
               <Field label="Nome fantasia" value={customer.trade_name}/>
               {customer.addresses?.map(address=><div key={address.id} className="col-span-2">

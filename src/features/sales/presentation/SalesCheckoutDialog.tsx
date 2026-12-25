@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { INPUT, AdminSelect } from "@/shared/ui/admin/AdminFormControls";
 import { useEffect, useMemo, useState } from "react";
@@ -296,7 +297,7 @@ export function SalesCheckoutDialog({
                 ? (customersQuery.data || []).map(entry => <button type="button" key={entry.id} onClick={() => setCustomer(entry)}
                   className="block w-full border-b border-border px-3 py-2 text-left hover:bg-muted/30">
                   <span className="block truncate text-sm font-semibold">{entry.name}</span>
-                  <span className="text-xs text-muted-foreground">{entry.document || entry.whatsapp || "Cliente cadastrado"}</span>
+                  <span className="text-xs text-muted-foreground">{entry.document || entry.whatsapp || "Cliente cadastrado"}<WhatsAppValidatedMark customerRef={entry.id} whatsapp={entry.whatsapp} label="WhatsApp validado" /></span>
                 </button>)
                 : <p className="p-3 text-xs text-muted-foreground">Nenhum cliente encontrado.</p>}
             </div>

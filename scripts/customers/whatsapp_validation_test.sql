@@ -17,6 +17,8 @@ insert into public.test_permissions values
   ('00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-000000000002', 'customers.edit'),
   ('00000000-0000-4000-8000-00000000000b', '00000000-0000-4000-8000-000000000001', 'customers.edit');
 
+alter table public.customers add column full_name text default 'Cliente de teste';
+
 create function public.t_check(p_condition boolean, p_label text) returns void language plpgsql as $$
 begin if p_condition is not true then raise exception 'FALHOU: %', p_label; end if; end $$;
 
@@ -170,8 +172,26 @@ begin
   perform public.t_check(public.consume_customer_whatsapp_validation_v1(org_a, '00000000-0000-4000-8000-0000000000c2', repeat('z', 40))->>'applied' = 'false',
     'comprovação é de uso único');
 
+  -- telas de consulta (lote): só os pares validados, por cliente ou cadastro, dentro da empresa
+  perform public.t_check((select count(*) = 2 from public.customer_whatsapp_validated_numbers_v1(org_a,
+    array['00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-0000000000e2',
+      '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-0000000000c1']::uuid[],
+    array['5511977776666', '(11) 97777-6666', '5511911111111', '5511977776666'])), 'lote devolve só o validado');
+  perform public.t_check(not exists (select 1 from public.customer_whatsapp_validated_numbers_v1(org_b,
+    array['00000000-0000-4000-8000-0000000000c2']::uuid[], array['5511977776666'])), 'lote isolado por empresa');
+  begin
+    perform public.customer_whatsapp_validated_numbers_v1(org_a, array[cust], array[]::text[]);
+    raise exception 'FALHOU: lote com listas desalinhadas';
+  exception when invalid_parameter_value then null;
+  end;
+
   -- sem permissão
   perform set_config('test.uid', '00000000-0000-4000-8000-0000000000ff', false);
+  begin
+    perform public.customer_whatsapp_validated_numbers_v1(org_a, array[cust], array[phone]);
+    raise exception 'FALHOU: lote sem permissão';
+  exception when insufficient_privilege then null;
+  end;
   begin
     perform public.customer_whatsapp_validation_status_v1(org_a, cust, phone);
     raise exception 'FALHOU: situação sem permissão';
@@ -189,6 +209,15 @@ begin
   perform public.t_check(not exists (select 1 from public.customer_whatsapp_validation_challenges), 'retenção dos desafios');
   perform public.t_check(exists (select 1 from public.customer_whatsapp_validations where revoked_at is null), 'validação é preservada');
   perform public.t_check(not exists (select 1 from public.customer_whatsapp_validation_events where phone_last4 !~ '^[0-9]{4}$'), 'eventos só com final do número');
+
+  perform set_config('test.uid', '00000000-0000-4000-8000-000000000001', false);
+  -- trocar o número invalida só a validação: os demais dados do cliente permanecem
+  update public.customers set whatsapp = '11966665555' where id = '00000000-0000-4000-8000-0000000000c2';
+  perform public.t_check((select full_name = 'Cliente de teste' and organization_id = org_a
+    from public.customers where id = '00000000-0000-4000-8000-0000000000c2'), 'demais dados preservados');
+  perform public.t_check(not exists (select 1 from public.customer_whatsapp_validated_numbers_v1(org_a,
+    array['00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-0000000000c2']::uuid[],
+    array['5511977776666', '5511966665555'])), 'número trocado perde a validação');
 end $$;
 
 -- O navegador não lê nem grava as tabelas e não executa o ciclo do código.
@@ -202,6 +231,7 @@ from (values ('anon'), ('authenticated')) r(role),
   (values ('public.wa_validation_start_v1(uuid,uuid,uuid,uuid,uuid,text,text)'), ('public.wa_validation_mark_send_v1(uuid,uuid,text)'),
     ('public.wa_validation_verify_v1(uuid,uuid,uuid,uuid,text,text,text)'), ('public.wa_validation_cancel_v1(uuid,uuid,uuid)')) f(signature);
 select public.t_check(not has_function_privilege('anon', 'public.consume_customer_whatsapp_validation_v1(uuid,uuid,text)', 'execute')
-  and not has_function_privilege('anon', 'public.customer_whatsapp_validation_status_v1(uuid,uuid,text)', 'execute'), 'anon não consulta');
+  and not has_function_privilege('anon', 'public.customer_whatsapp_validation_status_v1(uuid,uuid,text)', 'execute')
+  and not has_function_privilege('anon', 'public.customer_whatsapp_validated_numbers_v1(uuid,uuid[],text[])', 'execute'), 'anon não consulta');
 
 select public.t_clear();
