@@ -54,7 +54,7 @@ Sem as duas configurações abaixo o aplicativo funciona normalmente, apenas sem
 - `version` no `pubspec.yaml` (nome). O código de versão é o número da execução do workflow.
 - APK de teste: executar o workflow manualmente com `apk_de_teste` gera o APK assinado com a chave oficial só como
   artefato (`UnionWorld-Teste.apk`), sem publicar.
-- APK oficial (publicado só pela `main`): assinado com a chave dos segredos `MOTORISTA_KEYSTORE_BASE64`, `MOTORISTA_STORE_PASSWORD`,
+- APK oficial (publicado só por execução manual na `main` com "publicar"): assinado com a chave dos segredos `MOTORISTA_KEYSTORE_BASE64`, `MOTORISTA_STORE_PASSWORD`,
   `MOTORISTA_KEY_ALIAS` e `MOTORISTA_KEY_PASSWORD`. Nunca versionar a chave. Nas demais execuções sai um APK de piloto
   (`applicationId` com sufixo `.pilot`, assinatura de depuração).
 - Publicação: release `union-motorista-app` (`UnionMotorista.apk`, `SHA256SUMS.txt`, `latest.json`). O app consulta o

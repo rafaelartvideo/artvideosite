@@ -5,8 +5,10 @@ name: Build Union World APK
 #
 # - Pull request / branch: analisa, testa e gera um APK de piloto (assinatura de depuração,
 #   outro applicationId) só como artefato.
-# - main: com a chave de distribuição nos segredos do repositório, gera o APK oficial, confere a
-#   assinatura e publica na release fixa `union-motorista-app` (o CRM e o aplicativo apontam
+# - main: com a chave de distribuição nos segredos do repositório, gera o APK oficial e confere a
+#   assinatura, só como artefato. Mesclar na main NÃO publica.
+# - Publicação: executar manualmente na main com "publicar", depois de autorização do responsável.
+#   Só então o APK vai para a release fixa `union-motorista-app` (o CRM e o aplicativo apontam
 #   para ela).
 #
 # O applicationId definitivo é br.com.unionworld.app (aplicativo único, independente dos módulos).
@@ -19,7 +21,7 @@ name: Build Union World APK
 # APK de teste: executar manualmente em qualquer branch com "apk_de_teste" gera o APK assinado
 # com a chave oficial só como artefato da execução. Nunca publica na release.
 #
-# Publicação (main): além do APK, gera o latest.json v2 (versão, build, tamanho, data, novidades,
+# Publicação: além do APK, gera o latest.json v2 (versão, build, tamanho, data, novidades,
 # histórico e política de atualização obrigatória) e o texto da release (lido pelo CRM). As
 # novidades vêm de apps/motorista/CHANGELOG.md; a política, de apps/motorista/update-policy.json.
 # Executar manualmente com "somente_politica" altera só a política do latest.json publicado
@@ -27,6 +29,10 @@ name: Build Union World APK
 on:
   workflow_dispatch:
     inputs:
+      publicar:
+        description: 'Publicar o APK oficial na release (só na main, com autorização do responsável)'
+        type: boolean
+        default: false
       apk_de_teste:
         description: 'Gerar APK assinado só para teste (artefato; nunca publica)'
         type: boolean
@@ -331,7 +337,8 @@ jobs:
   publish:
     name: Publicar release do aplicativo
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.apk_de_teste)
+    # Publicar substitui o APK de distribuição: só por acionamento manual na main, nunca pelo merge.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publicar && needs.build.outputs.signed == 'true' && !inputs.apk_de_teste
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -107,4 +107,4 @@ Antes de enviar à Play é preciso preparar uma variante própria:
 - [ ] Testar login, permissões, jornada com GPS em segundo plano, fotos e envio sem internet.
 - [ ] Decidir: distribuir o APK direto ou pela Play.
 - [ ] Criar o app no Firebase já com `br.com.unionworld.app`, se o push for ativado.
-- [ ] Só então mesclar o PR na `main` (o merge publica a release).
+- [ ] Só então publicar: Actions › Build Union World APK › executar na `main` com **publicar** (mesclar na `main` não publica).

@@ -314,5 +314,8 @@ test('APK de teste assinado sai só como artefato e nunca publica a release', ()
   assert.ok(workflow.includes('BASE=UnionWorld-Teste'));
   const publish = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  policy:'));
   assert.ok(publish.includes("github.ref == 'refs/heads/main'"));
-  assert.ok(publish.includes("!(github.event_name == 'workflow_dispatch' && inputs.apk_de_teste)"));
+  assert.ok(publish.includes('!inputs.apk_de_teste'));
+  // Mesclar na main nunca publica: só o acionamento manual com "publicar".
+  assert.ok(publish.includes("github.event_name == 'workflow_dispatch' && inputs.publicar"));
+  assert.match(workflow, /publicar:\s+description:[^\n]+\s+type: boolean\s+default: false/);
 });
