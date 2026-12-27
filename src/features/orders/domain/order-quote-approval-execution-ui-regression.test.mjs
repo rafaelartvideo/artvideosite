@@ -63,14 +63,14 @@ test("cards de execução reproduzem grade e preço do orçamento com progresso 
 });
 
 
-test("confirmações do orçamento não usam fade nem animação de conteúdo",async()=>{
+test("confirmações do orçamento usam só a transição curta do modal, sem animação de conteúdo",async()=>{
   const ui=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
   const layout=read("src/shared/ui/admin/AdminLayout.tsx");
   const css=read("src/styles/index.css");
   assert.ok((await transformWithEsbuild(ui,"OrderQuoteWorkspace.tsx",{loader:"tsx"})).code);
   assert.match(ui,/open=\{Boolean\(confirmationAction\)\}\s+disableAnimation/);
   assert.doesNotMatch(ui,/AnimatePresence|motion\.div|initial=\{\{|animate=\{\{|exit=\{\{/);
-  assert.match(layout,/className=\{cn\(\s*"admin-crm z-\[150\][^"]*"\s*,\s*showPreparation[^\n]*\n\s*disableAnimation && "admin-dialog-no-animation"/);
-  assert.match(layout,/overlayClassName=\{cn\("admin-dialog-overlay", disableAnimation && "admin-dialog-no-animation"/);
-  assert.match(css,/\.admin-dialog-no-animation\s*\{\s*animation:\s*none !important;/);
+  assert.match(layout,/className=\{cn\(\s*"admin-crm z-\[150\][^"]*"\s*,\s*showPreparation[^\n]*\n\s*"admin-dialog-motion"/);
+  assert.match(layout,/overlayClassName=\{cn\("admin-dialog-overlay", "admin-dialog-motion"/);
+  assert.ok(css.includes(".admin-dialog-motion,") && css.includes("animation: none !important;"));
 });

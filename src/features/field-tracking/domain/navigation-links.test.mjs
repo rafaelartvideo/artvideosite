@@ -128,11 +128,12 @@ test("active journey map keeps GPS visible and routes newly resolved stops witho
 });
 
 
-test("driver tracker selection prefers linked Traccar and requires an explicit browser fallback",()=>{
+test("driver tracker selection prefers linked Traccar, falls back to the driver phone and warns about the browser",()=>{
  const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
  const support=readFileSync(new URL("../presentation/JourneyMapSupport.tsx",import.meta.url),"utf8");
  const driver=readFileSync(new URL("../presentation/DriverPortal.tsx",import.meta.url),"utf8");
- assert.match(fleet,/setTracker\(preferred\?\.id\?\?""\)/);
+ assert.match(fleet,/setTracker\(preferred\?\.id\?\?\(profile&&[^;]*\?"phone":""\)\)/);
+ assert.match(fleet,/Pelo navegador, o rastreamento pode parar ao bloquear a tela/);
  assert.match(fleet,/driver&&tracker==="phone"&&<p role="alert"/);
  assert.match(support,/"journey-map-points",org,shiftId,shift\?\.tracker_id/);
  assert.match(driver,/"driver-trip",org,shift.id,shift.tracker_id/);

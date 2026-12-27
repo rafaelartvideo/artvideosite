@@ -37,7 +37,7 @@ test("comentários incluem respostas, curtidas, emojis, anexos e envio seguro", 
 });
 
 test("migração de comentários preserva os registros e limita acesso entre empresas", () => {
-  const sql = read("supabase/migrations/20261106122445_order_quote_social_comments.sql");
+  const sql = read("supabase/migrations-archive/20261106122445_order_quote_social_comments.sql");
   assert.match(sql, /add column if not exists parent_id uuid/);
   assert.match(sql, /service_order_quote_comment_likes/);
   assert.match(sql, /service_order_quote_comment_attachments/);
@@ -91,7 +91,7 @@ test("compositor de comentários fica ao final e segue a barra do WhatsApp", asy
 test("envio de áudio permanece desativado, mas arquivos históricos podem ser reproduzidos", () => {
   const component = read("src/features/orders/presentation/OrderQuoteComments.tsx");
   const repository = read("src/features/orders/infrastructure/order-quote.repository.ts");
-  const sql = read("supabase/migrations/20261106132057_disable_quote_comment_audio_uploads.sql");
+  const sql = read("supabase/migrations-archive/20261106132057_disable_quote_comment_audio_uploads.sql");
   assert.doesNotMatch(component, /MediaRecorder|navigator\.mediaDevices\.getUserMedia|startRecording|stopRecording/);
   assert.doesNotMatch(component, /<Mic size=/);
   assert.doesNotMatch(component, /accept="[^"]*audio\//);

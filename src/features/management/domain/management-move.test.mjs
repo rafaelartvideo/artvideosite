@@ -28,7 +28,7 @@ test("movimentos preservam IDs, arquivos e versões, e respeitam o espaço",()=>
   assert.doesNotMatch(fragment,/storage\.from|delete\(/);
 });
 test("banco impede ciclos, destinos excluídos e registra moved na atividade",()=>{
-  const sql=read("supabase/migrations/20261030103500_union_management_safe_move_items.sql");
+  const sql=read("supabase/migrations-archive/20261030103500_union_management_safe_move_items.sql");
   assert.match(sql,/management_guard_folder_move/);
   assert.match(sql,/pg_advisory_xact_lock/);
   assert.match(sql,/ancestors\(id,parent_id,visited\)/);

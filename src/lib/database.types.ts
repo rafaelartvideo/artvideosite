@@ -719,6 +719,7 @@ export interface TechnicalField {
   field_key: string;
   label: string;
   field_type: "text" | "number";
+  default_required?: boolean;
   is_active: boolean;
   sort_order: number;
   created_at: string;

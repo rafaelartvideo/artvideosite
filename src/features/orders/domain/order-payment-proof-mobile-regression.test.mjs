@@ -44,14 +44,14 @@ test("QR e código reutilizam sessão temporária de documentos e enviam comprov
 
 test("Edge Function mantém autorização, tipo de comprovante e contexto na sessão, sem ampliar escopo", () => {
   const edge = read("supabase/functions/order-mobile-checklist/index.ts");
-  const sql = read("supabase/migrations/20261103170142_order_mobile_payment_proof_capture_context.sql");
+  const sql = read("supabase/migrations-archive/20261103170142_order_mobile_payment_proof_capture_context.sql");
   assert.match(sql,/add column if not exists mobile_flow/);
   assert.match(sql,/mobile_flow in \('','payment_proof'\)/);
   assert.match(edge,/authenticatedUser\(request, supabaseUrl, anonKey\)/);
   assert.match(edge,/memberHasPermission\(admin, organizationId, user\.id, "orders\.section\.images"\)/);
   assert.match(edge,/\(session\.mobile_flow === "payment_proof" \|\| terminalEvidenceType\(session\.mobile_flow\)\) && kind !== "attachment"/);
   assert.match(edge,/const normalizedType = data\.name\.trim/);
-  assert.match(edge,/Evidências devem ser JPG, PNG, WebP ou PDF/);
+  assert.match(edge,/Evidências devem ser JPG, PNG, WebP, PDF ou vídeo/);
   assert.match(edge,/mode: data\.mobile_flow === "payment_proof"/);
   assert.match(edge,/mobile_flow: session\.mobile_flow === "payment_proof"/);
 });
@@ -100,7 +100,7 @@ test("captura móvel de encerramento tem escopo exclusivo, valida tentativa pend
  const bridge=read("src/features/checklists/presentation/OrderChecklistMobileBridge.tsx");
  const page=read("src/features/checklists/presentation/MobileOrderChecklistPage.tsx");
  const docs=read("src/features/checklists/presentation/MobileOrderDocumentsSection.tsx");
- const sql=read("supabase/migrations/20261208191437_terminal_evidence_mobile_capture_scopes.sql");
+ const sql=read("supabase/migrations-archive/20261208191437_terminal_evidence_mobile_capture_scopes.sql");
  assert.match(dialog,/scope=\{isReturn\?"terminal-return":"terminal-disposal"\}/);
  assert.match(dialog,/onDocumentsUpdated=\{refreshMobileEvidence\}/);
  assert.match(dialog,/Date.parse\(a.created_at\|\|""\)>=Date.parse\(attempt.started_at\)/);

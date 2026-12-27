@@ -1,0 +1,45 @@
+# Novidades do aplicativo Union World
+
+Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
+aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
+
+## 1.6.0
+
+- Fotos e vídeos de cada parada: equipamento, etiqueta, coleta, entrega e comprovante, em tela cheia.
+- Avisos no celular sobre nova jornada, paradas, horários alterados e cancelamentos, assim que o serviço de notificações for ativado.
+- Escolha em "Configurações" quais avisos receber; tocar no aviso abre a jornada.
+- Corrigido o lembrete para reabrir o aplicativo depois de reiniciar o aparelho durante uma jornada.
+
+## 1.5.0
+
+- Confirmação em um único passo: não é mais preciso registrar a saída antes da coleta ou entrega.
+- A saída para o endereço é registrada sozinha ao abrir a rota no Google Maps.
+- Entrega com pagamento no ato pede a foto do comprovante.
+
+## 1.4.0
+
+- GPS da jornada integrado: não é mais preciso instalar o Traccar Client nem cadastrar um rastreador.
+- Corrigido o erro "Aguardando posição GPS recente do rastreador" ao iniciar a jornada.
+- Nova tela "Permissões do aplicativo", com o estado de cada item e o que ainda falta.
+- Jornada com visual mais compacto, botão principal fixo no rodapé e situação real do GPS.
+- Coleta (azul) e entrega (verde) identificadas por seta, cor e texto.
+- Fotos abrem em tela cheia, com zoom, rotação e navegação entre imagens.
+- Avisos de nova coleta ou entrega, horário alterado e cancelamento enquanto o aplicativo está em execução.
+
+## 1.3.0
+
+- Evidência de coleta e entrega agora aceita vídeo de até 30 segundos, além das fotos.
+- O conteúdo dos arquivos enviados é conferido antes do envio.
+
+## 1.2.0
+
+- O aplicativo agora se chama Union World e tem a marca oficial no ícone, na abertura e no login.
+- Abertura animada com o símbolo do Union World.
+- O logo de cada empresa aparece na escolha de empresa e na área interna, depois do login.
+- Atualização dentro do aplicativo: baixa, confere a integridade e abre o instalador do Android.
+- Nova tela Configurações › Sobre o aplicativo, com versão, histórico e verificação de atualização.
+- Base modular para os próximos módulos; hoje só o Motorista está disponível.
+
+## 1.1.0
+
+- Primeira versão do aplicativo do motorista (jornadas, evidências, despesas e GPS durante a jornada).

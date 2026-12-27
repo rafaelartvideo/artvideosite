@@ -377,7 +377,7 @@ export function SalesOrderDetailDialog({
       className="max-w-lg"
       footer={<div className="flex w-full flex-wrap justify-end gap-2">
         <AdminButton variant="secondary" disabled={cancellationMutation.isPending}
-          onClick={() => setCancelOpen(false)}>Voltar</AdminButton>
+          onClick={() => setCancelOpen(false)}>Fechar</AdminButton>
         <AdminButton variant="danger" loading={cancellationMutation.isPending}
           disabled={cancelReason.trim().length < 10 || cancellationMutation.isPending}
           onClick={() => cancellationMutation.mutate()}>Confirmar cancelamento</AdminButton>

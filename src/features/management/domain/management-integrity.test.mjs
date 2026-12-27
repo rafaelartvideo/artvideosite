@@ -15,7 +15,7 @@ test("a Central usa lixeira recuperável em vez de apagar arquivos",()=>{
 test("o cofre não grava a senha em metadados e usa RPC com autorização no servidor",()=>{
   const ui=read("src/features/management/presentation/ManagementPage.tsx");
   const repo=read("src/features/management/infrastructure/management.repository.ts");
-  const sql=read("supabase/migrations/20261028190000_union_central_gestao_extended.sql");
+  const sql=read("supabase/migrations-archive/20261028190000_union_central_gestao_extended.sql");
   assert.match(ui,/saveManagementCredential\(recordId,newSecret\)/);
   assert.match(ui,/kind==="account"\?\{username:accountUser.trim\(\)\}/);
   assert.match(repo,/supabase\.rpc\("management_vault_write"/);
@@ -28,7 +28,7 @@ test("o cofre não grava a senha em metadados e usa RPC com autorização no ser
 });
 
 test("versões e histórico preservam conteúdos e nunca registram segredos",()=>{
-  const sql=read("supabase/migrations/20261028190000_union_central_gestao_extended.sql");
+  const sql=read("supabase/migrations-archive/20261028190000_union_central_gestao_extended.sql");
   const repo=read("src/features/management/infrastructure/management.repository.ts");
   assert.match(sql,/create table if not exists public\.management_file_versions/);
   assert.match(sql,/create table if not exists public\.management_activity/);
@@ -74,7 +74,7 @@ test("lixeira global funciona em modal com expurgo seguro e prazo de sete dias",
   const page=read("src/features/management/presentation/ManagementPage.tsx");
   const trash=read("src/features/management/presentation/ManagementTrashDialog.tsx");
   const worker=read("supabase/functions/union-management-trash-cleanup/index.ts");
-  const sql=read("supabase/migrations/20261028213000_union_management_trash_seven_day_purge.sql");
+  const sql=read("supabase/migrations-archive/20261028213000_union_management_trash_seven_day_purge.sql");
   assert.match(page,/<AdminButton size="sm" variant="tertiary" onClick=\{\(\)=>setTrashOpen\(true\)\}/);
   assert.match(page,/ManagementTrashDialog open=\{trashOpen\}/);
   assert.match(trash,/Esvaziar lixeira/);

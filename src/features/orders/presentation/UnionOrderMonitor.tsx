@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -380,7 +381,7 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
               <td><p className="max-w-[240px] truncate text-sm font-semibold text-foreground">{row.customer_name || "—"}</p></td>
               <td className="text-sm text-muted-foreground">{row.service_type_title}</td>
               <td>{row.situation_name ? <StatusBadge status={row.situation_name} color={row.situation_color} /> : <span className="text-xs text-muted-foreground">—</span>}</td>
-              <td className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(row.updated_at)}</td>
+              <td className="whitespace-nowrap text-xs text-muted-foreground"><TableDateTime value={formatDateTime(row.updated_at)} /></td>
               <td onClick={event => event.stopPropagation()}><div className="flex justify-end">{orderActions(row)}</div></td>
             </tr>)}</tbody>
           </table>

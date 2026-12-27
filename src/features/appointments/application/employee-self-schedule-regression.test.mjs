@@ -9,7 +9,7 @@ const editor = read("src/features/registrations/presentation/EmployeeAgendaDialo
 const orderDetails = read("src/features/orders/presentation/OrderDetailsPage.tsx");
 const styles = read("src/styles/index.css");
 const panel = read("src/features/technician-panel/presentation/TechnicianPanel.tsx");
-const migration = read("supabase/migrations/20261015084000_employee_self_schedule_and_technician_order_counts.sql");
+const migration = read("supabase/migrations-archive/20261015084000_employee_self_schedule_and_technician_order_counts.sql");
 
 test("Agenda oferece Meus horários reutilizando o editor semanal e atualiza disponibilidade", () => {
   assert.match(toolbar, /props\.myHoursAction/);

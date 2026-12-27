@@ -1,9 +1,11 @@
+import { loadOrderPrintEquipmentPhotos } from "../application/loadOrderPrintEquipmentPhotos";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
 import { buildOrderDocumentSignatureSnapshot } from "@/features/documents/domain/document-signature";
 import { freezeOrderPrintPdf } from "@/features/documents/domain/order-print-pdf-freeze";
+import { loadPublicTrackingPrint } from "@/features/service-tracking/application/public-tracking-print";
 import type { PrintTemplate } from "@/features/documents/domain/print-template";
 import { isOrderTerminalSignatureEligible, isTerminalDocumentType } from "../domain/order-terminal-document-visibility";
 import { loadPrintTemplateEditorValue } from "@/features/documents/infrastructure/documents.repository";
@@ -333,6 +335,8 @@ export function OrderSignatureRequestDialog({
       ));
       const printContext = {
         order,
+        publicTracking: await loadPublicTrackingPrint(order, configuredTemplate.selectedFields),
+        equipmentPhotos: await loadOrderPrintEquipmentPhotos(order, configuredTemplate.selectedFields),
         checklist,
         checklistPhotoUrls,
         usedItems,

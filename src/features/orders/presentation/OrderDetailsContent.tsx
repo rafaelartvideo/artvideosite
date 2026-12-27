@@ -64,7 +64,7 @@ export function OrderEquipmentDetailsSection({
               </button>
             </PopoverTrigger>
             <PopoverContent align="start" sideOffset={6} className="z-[280] w-72 max-w-[calc(100vw-2rem)] text-sm font-normal normal-case leading-relaxed tracking-normal text-foreground">
-              Equipamento pendente de recebimento. Complete os dados e as fotos para liberar o atendimento.
+              Use Preencher equipamento para registrar os dados, as fotos e o recebimento físico.
             </PopoverContent>
           </Popover>
         </span> : "Equipamento"} actions={hasPendingEquipment(detail) && onReceiveEquipment ? <AdminButton variant="tertiary" onClick={onReceiveEquipment} loading={receivingLoading}><PackageCheck size={16}/> Preencher equipamento</AdminButton> : undefined}>
@@ -89,10 +89,10 @@ export function OrderEquipmentDetailsSection({
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Foto do sintoma</p>
-                  <OrderImageDownloadMenu images={equipmentImages} label="foto do sintoma" />
+                  <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Registros do sintoma</p>
+                  <OrderImageDownloadMenu images={equipmentImages} label="registros do sintoma" />
                 </div>
-                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhuma foto do sintoma cadastrada.</AdminSectionEmpty>}
+                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhum registro do sintoma cadastrado.</AdminSectionEmpty>}
               </div>
             </div>
           )}
@@ -103,11 +103,12 @@ export function OrderEquipmentDetailsSection({
 
 /** Seção Cliente única: mesmas informações e ações nos detalhes comuns e no diagnóstico do retorno. */
 export function OrderCustomerDetailsSection({
-  detail, hasPermission, onWhatsApp, onSendSignature,
+  detail, hasPermission, onWhatsApp, onSendSignature, onOpenQuote,
 }: {
   detail: any;
   hasPermission: (permission: string) => boolean;
   onWhatsApp?: () => void;
+  onOpenQuote?: () => void;
   onSendSignature?: () => void;
 }) {
   const customer = detail.customer as any;
@@ -134,7 +135,7 @@ export function OrderCustomerDetailsSection({
               </a>
             )}
             <CustomerRecordings organizationId={detail.organization_id} customerId={detail.customer_id} asButton className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
-            <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id}
+            <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id} onOpenQuote={onOpenQuote}
               className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
             {whatsappContact.whatsapp ? (
               onWhatsApp ? (
@@ -190,6 +191,7 @@ export function OrderDetailsContent({
   orderImages,
   onViewImage,
   onWhatsApp,
+  onOpenQuote,
   onSendSignature,
   equipmentEditor,
   onReceiveEquipment,
@@ -207,6 +209,7 @@ export function OrderDetailsContent({
   orderImages: OrderImage[];
   onViewImage: (image: OrderImage) => void;
   onWhatsApp?: () => void;
+  onOpenQuote?: () => void;
   onSendSignature?: () => void;
   equipmentEditor?: ReactNode;
   onReceiveEquipment?: () => void;
@@ -227,7 +230,7 @@ export function OrderDetailsContent({
   return (
     <>
       <OrderCustomerDetailsSection detail={detail} hasPermission={hasPermission}
-        onWhatsApp={onWhatsApp} onSendSignature={onSendSignature} />
+        onWhatsApp={onWhatsApp} onSendSignature={onSendSignature} onOpenQuote={onOpenQuote} />
 
       {/* A seção de endereço da OS comum é independente do local do atendimento.
           A ordem de retorno mantém o layout próprio do diagnóstico. */}
@@ -264,8 +267,9 @@ export function OrderDetailsContent({
             {detail.queue_ticket_number && <InfoRow label="Senha da fila" value={detail.queue_ticket_number} />}
             {detail.queue_override_reason && <InfoRow label="Contingência da fila" value={detail.queue_override_reason} />}
             <InfoRow label="Tipo de atendimento" value={(detail.service_type as any)?.title} />
+            {isReturnOrder && <InfoRow label="Classificação do retorno" value={detail.return_classification === "covered" ? "Mesma peça · Garantia" : detail.return_classification === "unrelated" ? "Outra peça · Novo orçamento" : detail.return_classification === "courtesy" ? "Cortesia" : detail.return_classification === "not_covered" ? "Fora da garantia" : "Em análise"} />}
             {isDisposal && <InfoRow label="Instituição destinatária" value={detail.disposal_partner?.name || "Não definida"} />}
-            {!isDisposal && !hasPendingEquipment(detail) && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
+            {!isDisposal && !hasPendingEquipment(detail) && (!isReturnOrder || !["covered","courtesy"].includes(detail.return_classification)) && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
             {!isDisposal && <InfoRow label="Responsável" value={getResponsibleName(detail as ServiceOrderWithRelations)} />}
             {!isDisposal && <InfoRow label="Vendedores" value={(detail.seller_links || []).length ? (detail.seller_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.seller as any)?.full_name || "Nenhum vendedor atribuído"} />}
             {!isDisposal && <InfoRow label="Técnicos" value={(detail.technician_links || []).length ? (detail.technician_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.technician as any)?.full_name || "Nenhum técnico atribuído"} />}
@@ -281,7 +285,7 @@ export function OrderDetailsContent({
       )}
 
       {detail.internal_notes && hasPermission("orders.section.internal_notes") && (
-        <Section title="Observações internas"><p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{detail.internal_notes}</p></Section>
+        <Section title="Observações internas"><p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{detail.internal_notes}</p><p className="mt-2 text-xs text-muted-foreground">{detail.internal_notes_saved_at ? `Salvo por: ${detail.internal_notes_saved_by_name || "Usuário não identificado"} · ${fmtDate(detail.internal_notes_saved_at,true)}` : "Autor e data do registro anterior não identificados."}</p></Section>
       )}
 
       {(showProblem || showServiceLocation) && <div className={`grid min-w-0 gap-5 ${showProblem && showServiceLocation ? "lg:grid-cols-2" : "grid-cols-1"}`}>

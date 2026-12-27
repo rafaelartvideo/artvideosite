@@ -40,7 +40,7 @@ export function WarrantyTemplateEditor({
   const [draft, setDraft] = useState<WarrantyCertificateTemplate>(() => ({ ...value }));
   const update = (patch: Partial<WarrantyCertificateTemplate>) => setDraft(current => ({ ...current, ...patch }));
   return <AdminDialog className="max-w-5xl" footer={<div className="flex justify-end gap-2">
-      <BtnSecondary onClick={onClose} disabled={saving}>Voltar</BtnSecondary>
+      <BtnSecondary onClick={onClose} disabled={saving}>Fechar</BtnSecondary>
       {canManage && <BtnPrimary onClick={()=>onSave(draft)} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
     </div>}
     open onClose={() => { if (!saving) onClose(); }} title="Personalizar certificado de garantia"

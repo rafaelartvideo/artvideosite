@@ -323,7 +323,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
       return <AdminDialog open onClose={() => { if (!saving) closeEditor(); }} title="Funções e Permissões" preparing preparingText="Preparando funções e permissões..."><div /></AdminDialog>;
     }
     const creating = editorId === "new";
-    return <AdminDialog className="max-w-5xl" footer={<div className="flex justify-end gap-2">
+    return <AdminDialog className="!max-w-[1280px]" footer={<div className="flex justify-end gap-2">
         <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
         {(creating ? canCreate : canEdit || canManagePermissions) && <BtnPrimary onClick={save} disabled={!permissionListReady || !catalogReady} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
       </div>}

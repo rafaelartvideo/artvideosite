@@ -1,6 +1,8 @@
 @import './fonts.css';
 @import './tailwind.css';
 @import './theme.css';
+@import './design-tokens.css';
+@import './crm-polish.css';
 
 body {
 	font-family: "Poppins", sans-serif;
@@ -1526,10 +1528,49 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] :is([data-admin
   }
 }
 
-/* Opt-in: janelas que precisam abrir e fechar sem fade ou transição. */
-.admin-dialog-no-animation {
-  animation: none !important;
-  transition: none !important;
+/* Modais do CRM: transição curtíssima e discreta (fade + 1,5% de escala),
+ * regida pelos tokens de design-tokens.css. A entrada é mais longa que a saída,
+ * nenhuma etapa bloqueia a interação e prefers-reduced-motion zera as durações.
+ * Decisão de 21/12/2026: substitui o modo "instantâneo" de 17/12/2026.
+ * Loaders, medidores e feedback de controles não são afetados. */
+.admin-dialog-motion,
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  animation-duration: var(--motion-duration-overlay-in);
+  animation-timing-function: var(--motion-ease-out);
+  animation-fill-mode: both;
+}
+.admin-dialog-motion[data-state="open"],
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
+  animation-name: uw-dialog-in;
+}
+.admin-dialog-motion[data-state="closed"],
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="closed"] {
+  animation-name: uw-dialog-out;
+  animation-duration: var(--motion-duration-overlay-out);
+  animation-timing-function: var(--motion-ease-standard);
+}
+[data-slot$="overlay"].admin-dialog-motion[data-state="open"] { animation-name: uw-fade-in; }
+[data-slot$="overlay"].admin-dialog-motion[data-state="closed"] { animation-name: uw-fade-out; }
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-slot="drawer-overlay"]) {
+  animation-duration: var(--motion-duration-overlay-in);
+  animation-timing-function: var(--motion-ease-standard);
+  animation-fill-mode: both;
+}
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-slot="drawer-overlay"])[data-state="open"] { animation-name: uw-fade-in; }
+html[data-crm-dialogs-instant="true"] :is([data-slot="dialog-overlay"], [data-slot="alert-dialog-overlay"], [data-slot="sheet-overlay"], [data-slot="drawer-overlay"])[data-state="closed"] {
+  animation-name: uw-fade-out;
+  animation-duration: var(--motion-duration-overlay-out);
+}
+/* Sheets e drawers: deslize curto, em vez dos 300–500 ms padrão da biblioteca. */
+html[data-crm-dialogs-instant="true"] :is([data-slot="sheet-content"], [data-slot="drawer-content"]) {
+  animation-duration: var(--motion-duration-panel) !important;
+  transition-duration: var(--motion-duration-panel) !important;
+  animation-timing-function: var(--motion-ease-out) !important;
+}
+/* Painéis internos com animate-in longos (exceto popovers/menus, que têm data-side
+ * e animam normalmente) ficam sujeitos ao mesmo teto de duração. */
+html[data-crm-dialogs-instant="true"] [role="dialog"] :is([class*="animate-in"], [class*="animate-out"]):not([data-side]) {
+  animation-duration: var(--motion-duration-hover) !important;
 }
 
 /* Pareamento por outro celular é exclusivo de computadores; tablets touch
@@ -1699,14 +1740,14 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Ativar"],[title^="Ativar"]) {
   border-color: var(--admin-button-green-border) !important;
 }
-:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"]) {
-  border-color: var(--admin-button-red-border) !important;
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"],[aria-label^="Desativar"],[title^="Desativar"],[aria-label^="Pausar"],[title^="Pausar"]) {
+  border-color: var(--admin-button-warning-border) !important;
 }
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Ativar"],[title^="Ativar"]):hover:not(:disabled) {
   border-color: var(--admin-button-green-border-hover) !important;
 }
-:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"]):hover:not(:disabled) {
-  border-color: var(--admin-button-red-border-hover) !important;
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="dropdown-menu-content"], html[data-admin-theme] [data-slot="dropdown-menu-sub-content"], html[data-admin-theme] [data-slot="popover-content"]) button[data-admin-icon-button-variant]:not([data-admin-state-action]):is([aria-label^="Inativar"],[title^="Inativar"],[aria-label^="Desativar"],[title^="Desativar"],[aria-label^="Pausar"],[title^="Pausar"]):hover:not(:disabled) {
+  border-color: var(--admin-button-warning-border-hover) !important;
 }
 .admin-crm :is(button,a):is(.admin-action-neutral-outline,.admin-action-blue-outline,.admin-action-success):focus-visible {
   outline: 2px solid var(--primary-light);
@@ -1828,6 +1869,11 @@ button:is(:hover, :focus-visible, :active) > .admin-back-to-top-arrow {
   border-bottom-color: var(--admin-selected-border);
   color: var(--admin-selected-text) !important;
 }
+/* Abas com indicador deslizante: a borda estática do item ativo fica transparente
+ * e quem desenha a marca é o SlidingIndicator (shared/ui/motion). */
+:is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"]) [role="tablist"]:has(> [data-sliding-indicator]) > :is(.admin-subsection-tab, [role="tab"]) {
+  border-bottom-color: transparent !important;
+}
 :is(.admin-crm, html[data-admin-theme] [data-admin-dialog-content="true"], html[data-admin-theme] [data-slot="popover-content"]) :is(button,a):is(.admin-filter-control,.admin-segment-control,.admin-subsection-tab,[data-admin-button-variant],[data-admin-icon-button-variant]):focus-visible {
   outline: 2px solid var(--admin-focus);
   outline-offset: 2px;
@@ -1859,11 +1905,11 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] [class~="text-p
 /* Activation actions keep a semantic foreground and subtle surface in the
    shell and every portal, independent of the legacy neutral icon variant. */
 .admin-crm, html[data-admin-theme] {
-  --admin-deactivate-text: #b91c1c;
-  --admin-deactivate-surface: #fff1f2;
-  --admin-deactivate-hover: #ffe4e6;
-  --admin-deactivate-border: #efb7bf;
-  --admin-deactivate-border-hover: #df8795;
+  --admin-deactivate-text: #92400e;
+  --admin-deactivate-surface: #fffbeb;
+  --admin-deactivate-hover: #fef3c7;
+  --admin-deactivate-border: #c59b3d;
+  --admin-deactivate-border-hover: #ad832e;
   --admin-activate-text: #047857;
   --admin-activate-surface: #ecfdf5;
   --admin-activate-hover: #d1fae5;
@@ -1871,22 +1917,24 @@ html[data-admin-theme="dark"] [data-admin-dialog-content="true"] [class~="text-p
   --admin-activate-border-hover: #7ac6a8;
 }
 .admin-crm.dark, .dark .admin-crm, html[data-admin-theme="dark"], html[data-admin-theme="dark"] .admin-crm {
-  --admin-deactivate-text: #fda4af;
-  --admin-deactivate-surface: #241c2a;
-  --admin-deactivate-hover: #35222e;
-  --admin-deactivate-border: #67404b;
-  --admin-deactivate-border-hover: #93515e;
+  --admin-deactivate-text: #fcd34d;
+  --admin-deactivate-surface: #2a251a;
+  --admin-deactivate-hover: #3c3019;
+  --admin-deactivate-border: #8b7044;
+  --admin-deactivate-border-hover: #bd995f;
   --admin-activate-text: #6ee7b7;
   --admin-activate-surface: #142823;
   --admin-activate-hover: #1b372e;
   --admin-activate-border: #325b4d;
   --admin-activate-border-hover: #48816c;
 }
+:is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="pause"],
 :is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="deactivate"] {
   color: var(--admin-deactivate-text) !important;
   background-color: var(--admin-deactivate-surface) !important;
   border-color: var(--admin-deactivate-border) !important;
 }
+:is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="pause"]:hover:not(:disabled),
 :is(.admin-crm, html[data-admin-theme]) button[data-admin-state-action="deactivate"]:hover:not(:disabled) {
   background-color: var(--admin-deactivate-hover) !important;
   border-color: var(--admin-deactivate-border-hover) !important;

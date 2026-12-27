@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(new URL("../../../../" + path, import.meta.url), "utf8");
-const migration = read("supabase/migrations/20261015193000_customer_requests_independent_module.sql");
+const migration = read("supabase/migrations-archive/20261015193000_customer_requests_independent_module.sql");
 
 test("Pedidos Avulsos tem modulo comercial independente", () => {
   const navigation = read("src/features/admin-shell/navigation-config.ts");

@@ -79,6 +79,7 @@ export function RegistrationEditor({
   supplierQuickCreate = false,
   quickCreateRole = "supplier",
   driverQuickCreate = false,
+  driverRoleError,driverRoleLoading,onRetryDriverRole,
   photoFile = null,
   photoEntityId = null,
   onPhotoChange,
@@ -113,6 +114,9 @@ export function RegistrationEditor({
   supplierQuickCreate?: boolean;
   quickCreateRole?: "supplier" | "partner";
   driverQuickCreate?: boolean;
+  driverRoleError?: string;
+  driverRoleLoading?: boolean;
+  onRetryDriverRole?: ()=>void;
   photoFile?: File | null;
   photoEntityId?: string | null;
   onPhotoChange?: (file: File | null) => void;
@@ -195,7 +199,7 @@ export function RegistrationEditor({
           </div>
           <FInput label="Nome completo" required error={fieldErrors.name} value={form.name} onChange={(event: any) => { onClearFieldError("name"); setForm(current => ({ ...current, name: event.target.value })); }} />
           <FPhoneInput label="Telefone" required={creating && form.roles.includes("customer")} copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => { onClearFieldError("phone"); setForm(current => ({ ...current, phone })); }} error={fieldErrors.phone} value={form.phone} onChange={(event: any) => { onClearFieldError("phone"); onClearFieldError("whatsapp"); setForm(current => ({ ...current, phone: event.target.value })); }} />
-            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile copyFromPhone={form.phone} onCopyPhone={phone => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(event: any) => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: event.target.value })); }} />
+            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile customerValidation={form.roles.includes("customer") ? { customerRef: photoEntityId } : undefined} copyFromPhone={form.phone} onCopyPhone={phone => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(event: any) => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: event.target.value })); }} />
           <FBrazilianDateInput label="Data de nascimento" required error={fieldErrors.birth_date} value={form.birth_date} onChange={(event: any) => { onClearFieldError("birth_date"); setForm(current => ({ ...current, birth_date: event.target.value })); }} />
           {!creating && <FGenderRadio inline value={form.gender} onChange={gender => setForm(current => ({ ...current, gender }))} disabled={!canModify}/>}
           <FEmailInput label="E-mail de contato" error={fieldErrors.email} value={form.email} onChange={(event: any) => { onClearFieldError("email"); setForm(current => ({ ...current, email: event.target.value })); }} />
@@ -213,7 +217,7 @@ export function RegistrationEditor({
           <FInput label="Inscrição estadual" value={form.state_registration} onChange={(event: any) => setForm(current => ({ ...current, state_registration: event.target.value }))} />
           <FInput label="Inscrição municipal" value={form.municipal_registration} onChange={(event: any) => setForm(current => ({ ...current, municipal_registration: event.target.value }))} />
           <FPhoneInput label="Telefone" required={creating && form.roles.includes("customer")} copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => setForm(current => ({ ...current, phone }))} value={form.phone} onChange={(event: any) => setForm(current => ({ ...current, phone: event.target.value }))} />
-            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile copyFromPhone={form.phone} onCopyPhone={phone => setForm(current => ({ ...current, whatsapp: phone }))} value={form.whatsapp} onChange={(event: any) => setForm(current => ({ ...current, whatsapp: event.target.value }))} />
+            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile customerValidation={form.roles.includes("customer") ? { customerRef: photoEntityId } : undefined} copyFromPhone={form.phone} onCopyPhone={phone => setForm(current => ({ ...current, whatsapp: phone }))} value={form.whatsapp} onChange={(event: any) => setForm(current => ({ ...current, whatsapp: event.target.value }))} />
           <div className="sm:col-span-2"><FEmailInput label="E-mail de contato" error={fieldErrors.email} value={form.email} onChange={(event: any) => { onClearFieldError("email"); setForm(current => ({ ...current, email: event.target.value })); }} /></div>
         </div>}
       </Section>
@@ -259,6 +263,7 @@ export function RegistrationEditor({
 
         {canShowAccess && <div className="mt-5 border-t border-[#0d1b2e]/8 pt-5">
           <div className="mb-4 text-sm font-black text-foreground">Acesso ao sistema</div>
+          {driverQuickCreate&&driverRoleError&&<div role="alert" className="mb-3 text-sm text-destructive">{driverRoleError} <button type="button" className="underline" onClick={onRetryDriverRole}>Tentar novamente</button></div>}
           <UserAccessSection
             embedded
             organizationId={organizationId}
@@ -267,7 +272,8 @@ export function RegistrationEditor({
             existingAccess={accessExisting}
             registrationEmail={form.email}
             disabled={!canModifyAccess}
-            loading={accessLoading}
+            loading={accessLoading||driverRoleLoading}
+            fixedRoleLabel={driverQuickCreate?"Motorista":undefined}
           />
         </div>}
       </Section>}
@@ -286,7 +292,7 @@ export function RegistrationEditor({
           {inlineSupplier ? "Voltar" : "Cancelar"}
         </AdminButton>
       : <BtnSecondary onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>}
-    <BtnPrimary disabled={!canModify} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? <>{quickCreateRole === "partner" && supplierQuickCreate && <Plus size={16}/>} Criar</> : "Salvar alterações"}</BtnPrimary>
+    <BtnPrimary disabled={!canModify||Boolean(driverQuickCreate&&(driverRoleLoading||driverRoleError||!accessForm.role_id))} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? <>{quickCreateRole === "partner" && supplierQuickCreate && <Plus size={16}/>} Criar</> : "Salvar alterações"}</BtnPrimary>
   </>;
 
   if (supplierQuickCreate && inlineSupplier) return <div className="space-y-1" aria-label={quickCreateRole === "partner" ? "Cadastro de parceiro no modal atual" : "Cadastro de fornecedor no modal atual"}>

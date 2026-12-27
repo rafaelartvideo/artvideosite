@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,14 +17,8 @@ import {
 } from "../infrastructure/order-quote.repository";
 
 function commentTime(date: string) {
-  const timestamp = new Date(date).getTime();
-  if (!Number.isFinite(timestamp)) return "";
-  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000));
-  if (minutes < 1) return "agora";
-  if (minutes < 60) return `${minutes} min`;
-  if (minutes < 1440) return `${Math.floor(minutes / 60)} h`;
-  if (minutes < 10080) return `${Math.floor(minutes / 1440)} d`;
-  return new Date(date).toLocaleDateString("pt-BR");
+  const timestamp = new Date(date);
+  return Number.isFinite(timestamp.getTime()) ? formatDateTime(timestamp) : "";
 }
 
 function CommentAvatar({ name, url, small = false }: { name: string; url: string | null; small?: boolean }) {

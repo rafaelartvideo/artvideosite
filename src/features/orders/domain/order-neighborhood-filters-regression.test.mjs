@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("Buscar OS oferece bairros, grade de três colunas e período em campo dividido", async () => {
   const panel = read("src/features/orders/presentation/OrdersFilters.tsx");
@@ -15,7 +15,7 @@ test("Buscar OS oferece bairros, grade de três colunas e período em campo divi
   assert.match(panel, /label="Estados"/);
   assert.match(panel, /label="Cidades"/);
   assert.match(panel, /label="Bairros"/);
-  assert.match(panel, /className="grid grid-cols-3 items-start gap-x-2 gap-y-3"/);
+  assert.match(panel, /className="grid grid-cols-1 items-start gap-x-2 gap-y-3 sm:grid-cols-2 md:grid-cols-3"/);
   assert.doesNotMatch(panel, /xl:grid-cols-4/);
   assert.equal((panel.match(/<OrderDateRangeField dateFrom=\{dateFrom\}/g) || []).length, 2);
   assert.match(panel, /aria-label="Data inicial"/);
@@ -44,8 +44,8 @@ test("bairros filtram no Supabase antes da paginação, com estado do filtro em 
 });
 
 test("SQL garante bairros ligados a OS visíveis, normaliza UF e mantém paginação", () => {
-  const filter = read("supabase/migrations/20261103191500_order_neighborhood_multiselect_filter.sql");
-  const aliases = read("supabase/migrations/20261103192500_order_neighborhood_state_aliases.sql");
+  const filter = read("supabase/migrations-archive/20261103191500_order_neighborhood_multiselect_filter.sql");
+  const aliases = read("supabase/migrations-archive/20261103192500_order_neighborhood_state_aliases.sql");
   assert.match(filter, /list_order_neighborhood_options_v1/);
   assert.match(filter, /access\.user_id is not null/);
   assert.match(filter, /access\.module_enabled/);
@@ -63,7 +63,7 @@ test("SQL garante bairros ligados a OS visíveis, normaliza UF e mantém pagina�
 
 test("status multiselect inclui estados derivados sem criar status persistidos",async()=>{
   const panel=read("src/features/orders/presentation/OrdersFilters.tsx");
-  const sql=read("supabase/migrations/20261209155735_order_lifecycle_status_filters.sql");
+  const sql=read("supabase/migrations-archive/20261209155735_order_lifecycle_status_filters.sql");
   const repo=read("src/features/orders/infrastructure/orders-filtered-page.repository.ts");
   const options=[["001","Retorno"],["002","Equipamento pendente"],["003","Solucionada"],["004","Não solucionável"]];
   for(const [suffix,label] of options){

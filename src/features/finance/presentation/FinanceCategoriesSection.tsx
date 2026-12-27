@@ -134,8 +134,8 @@ export function FinanceCategoriesSection({ createSignal = 0, modalOpen = false, 
     onClose={closeModal}
     title={open ? form.id ? "Editar categoria" : "Nova categoria" : "Categorias"}
     className={open
-      ? "h-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-2xl transition-[max-width,height] duration-300 ease-out"
-      : "h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-5xl transition-[max-width,height] duration-300 ease-out"}
+      ? "h-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-2xl"
+      : "h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-5xl"}
     bodyClassName={open ? "flex-none overscroll-contain" : "overscroll-contain"}
     footer={open ? editorFooter : listingFooter}
   >{open ? editor : listing}</AdminDialog>;

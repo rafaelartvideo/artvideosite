@@ -7,7 +7,8 @@ test("driver host uses CRM authentication and bypasses administrative routes",()
  assert.ok(app.includes('window.location.hostname === "motorista.unionworld.com.br"'));
  assert.ok(app.includes('if (DRIVER_HOST) return <AuthProvider key="crm" scope="crm"><AdminEntry /></AuthProvider>'));
  assert.ok(app.includes('if (DRIVER_HOST ||'));
- assert.ok(app.includes('<DriverPortal/><DriverLocationGate/>'));
+ assert.ok(app.includes('<DriverPortal/>'));
+ assert.ok(!app.includes('DriverLocationGate'));
  const apache=read("public/.htaccess");
  assert.ok(apache.includes('RewriteRule ^ - [R=404,L]'));
  assert.ok(apache.indexOf('RewriteRule ^ - [R=404,L]')<apache.indexOf('RewriteRule ^ index.html [L]'));
@@ -39,4 +40,18 @@ test("driver installation is an icon-only header action across tabs and hidden i
  assert.ok(portal.includes('if(standalone)return null;'));
  assert.ok(!portal.includes('DriverInstallHint'));
  assert.ok(portal.includes('event.prompt().then(()=>event.userChoice)'));
+});
+
+
+test("exclusive driver role redirects before any CRM dashboard or detached order mounts",()=>{
+ const app=read("src/app/App.tsx");
+ const entry=app.slice(app.indexOf("function AdminEntry()"));
+ assert.match(entry,/role\?\.driver_portal_only === true/);
+ assert.match(entry,/driverOnly && !DRIVER_HOST/);
+ assert.match(entry,/window\.location\.replace\("https:\/\/motorista\.unionworld\.com\.br\/"\)/);
+ assert.ok(entry.indexOf("if (redirectDriver) return")<entry.indexOf("<DetachedWhatsAppOrderPage"));
+ assert.ok(entry.indexOf("if (redirectDriver) return")<entry.indexOf("<AdminDashboard"));
+ const sql=read("supabase/migrations-archive/20261217203000_driver_default_access.sql");
+ assert.match(sql,/driver_portal_only boolean not null default false/);
+ assert.match(sql,/true,false,true/);
 });

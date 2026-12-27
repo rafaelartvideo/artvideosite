@@ -15,6 +15,7 @@ import { createGeneralService } from "@/features/general-services/infrastructure
 import { listWarrantyOptions } from "@/features/orders/application/order-warranty";
 import { EquipmentServiceCreate, EquipmentServiceSelector } from "./EquipmentServiceSelector";
 import { brandKey, buildEquipmentBrandChoices, EquipmentBrandCreate, EquipmentBrandSelector, EquipmentBrandsDirectory, EquipmentModelCreate, EquipmentModelsSelector } from "./EquipmentBrands";
+import {EquipmentTechnicalCatalog} from "./EquipmentTechnicalCatalog";
 import { EquipmentChecklistSection } from "./EquipmentChecklistSection";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
@@ -108,7 +109,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const [serviceFormErrors, setServiceFormErrors] = useState<{ name?: string; price?: string; maxDiscountPercentage?: string; maxDiscountAmount?: string }>({});
   const [savingService, setSavingService] = useState(false);
   const [editingField, setEditingField] = useState<TechnicalField | null>(null);
-  const [fieldForm, setFieldForm] = useState({ label: "", is_active: true });
+  const [fieldForm, setFieldForm] = useState({ label: "", is_active: true, default_required: false, is_identifier: false });
   const [quickFieldNames, setQuickFieldNames] = useState<Record<number, string>>({});
   const [quickFieldErrors, setQuickFieldErrors] = useState<Record<number, string>>({});
   const [quickFieldBusy, setQuickFieldBusy] = useState<number | null>(null);
@@ -168,7 +169,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       : [{ label: "Garantia do serviço", warranty_days: 90, is_default: true, price: null }],
     warrantyEdited: !type,
     checklistItems: (catalog?.equipmentChecklistItems ?? []).filter(item => item.equipment_type_id === type?.id).map(item => ({ ...item })),
-    technicalFields: (catalog?.technicalFieldLinks ?? []).filter(link => link.equipment_type_id === type?.id).map(link => ({ technical_field_id: link.technical_field_id, required: link.required, sort_order: link.sort_order })),
+    technicalFields: (catalog?.technicalFieldLinks ?? []).filter(link => link.equipment_type_id === type?.id).map(link => ({ technical_field_id: link.technical_field_id, required: link.required, is_identifier: Boolean(link.is_identifier), sort_order: link.sort_order })),
     // A seleção usa os vínculos carregados, sem regravá-los até o usuário editar.
     brands: brands.filter(brand => brand.equipment_type_id === type?.id).map(brand => ({ id: brand.id, name: brand.name, is_active: brand.is_active, models: models.filter(model => model.equipment_brand_id === brand.id).map(model => ({ id: model.id, name: model.name, is_active: model.is_active })) })),
   });
@@ -204,7 +205,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       return { ...brand, models: brand.models.filter((_, k) => k !== mi) };
     }) };
   }));
-  const updateTechnicalField = (ti: number, fieldId: string, checked: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => { if (i !== ti) return type; const existing = type.technicalFields.find(field => field.technical_field_id === fieldId); return { ...type, technicalFields: checked ? existing ? type.technicalFields : [...type.technicalFields, { technical_field_id: fieldId, required: false, sort_order: type.technicalFields.length * 10 }] : type.technicalFields.filter(field => field.technical_field_id !== fieldId) }; })); };
+  const updateTechnicalField = (ti: number, fieldId: string, checked: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => { if (i !== ti) return type; const existing = type.technicalFields.find(field => field.technical_field_id === fieldId); return { ...type, technicalFields: checked ? existing ? type.technicalFields : [...type.technicalFields, { technical_field_id: fieldId, required: Boolean(technicalFields.find(field => field.id === fieldId)?.default_required), is_identifier: Boolean(technicalFields.find(field => field.id === fieldId)?.is_identifier), sort_order: type.technicalFields.length * 10 }] : type.technicalFields.filter(field => field.technical_field_id !== fieldId) }; })); };
   const addQuickField = async (ti: number) => {
     if (!canManageFields || !(drafts[ti]?.id ? canEdit : canCreate) || quickFieldBusy !== null || saving) return;
     const label = (quickFieldNames[ti] || "").trim().replace(/\s+/g, " ");
@@ -230,8 +231,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     finally { setQuickFieldBusy(null); }
   };
   const updateTechnicalFieldRequired = (ti: number, fieldId: string, required: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => i === ti ? { ...type, technicalFields: type.technicalFields.map(field => field.technical_field_id === fieldId ? { ...field, required } : field) } : type)); };
-  const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
-  const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
+  const updateTechnicalFieldIdentifier = (ti:number,fieldId:string,is_identifier:boolean) => { if (!canManageFields) return; setDrafts(current=>current.map((type,i)=>i===ti?{...type,technicalFields:type.technicalFields.map(field=>field.technical_field_id===fieldId?{...field,is_identifier}:field)}:type)); };
+  const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true, default_required: false, is_identifier: false }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
+  const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active, default_required: Boolean(field.default_required), is_identifier: Boolean(field.is_identifier) }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
   const closeEditor = () => { if (saving || quickFieldBusy !== null) return; setServiceDraftIndex(null); setQuickFieldNames({}); setQuickFieldErrors({}); setFormOpen(false); setFieldFormOpen(false); if (routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands") onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
   const openNewPage = () => canCreate && openNew();
   const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && openEdit(type);
@@ -412,14 +414,15 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     if (Object.keys(nextErrors).length) return;
     if (editingField
       && editingField.label === fieldForm.label.trim()
-      && editingField.is_active === fieldForm.is_active) {
+      && editingField.is_active === fieldForm.is_active
+      && Boolean(editingField.default_required) === fieldForm.default_required && Boolean(editingField.is_identifier) === fieldForm.is_identifier) {
       closeEditor();
       setToast({ msg: "Nenhuma alteração necessária.", type: "success" });
       return;
     }
     setSaving(true);
     try {
-      await saveTechnicalField({ id: editingField?.id, label: fieldForm.label, field_key: editingField?.field_key || slugify(fieldForm.label).replace(/-/g, "_"), is_active: fieldForm.is_active, sort_order: editingField?.sort_order ?? technicalFields.length * 10 });
+      await saveTechnicalField({ id: editingField?.id, label: fieldForm.label, field_key: editingField?.field_key || slugify(fieldForm.label).replace(/-/g, "_"), is_active: fieldForm.is_active, default_required: fieldForm.default_required, is_identifier: fieldForm.is_identifier, sort_order: editingField?.sort_order ?? technicalFields.length * 10 });
       setToast({ msg: editingField ? "Campo atualizado." : "Campo cadastrado.", type: "success" });
       refresh();
       closeEditor();
@@ -578,7 +581,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           ariaLabel={activeArea === "registered" ? "Buscar equipamentos, marcas e modelos" : activeArea === "fields" ? "Buscar campos extras" : "Buscar marcas e equipamentos vinculados"} />
       </div>
     </div>
-    {activeArea === "registered" && canViewTable ? <AdminProgressiveTable loadedCount={pagedTypes.length} totalCount={sortedTypes.length} hasMore={pagedTypes.length < sortedTypes.length} loadingMore={false} onLoadMore={() => setTypePage(p => Math.min(p + 1, typeTotalPages))} onRetry={() => {}} countLabel="equipamentos" hasActiveFilters={Boolean(areaSearch.registered.trim())}>{loading ? <OperationPreparing text="Preparando equipamentos..." /> : types.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento cadastrado" message="Cadastre o primeiro equipamento com suas marcas e modelos." /> : sortedTypes.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[680px]"><thead><tr>{showEquipment && <th className="text-left">Equipamento</th>}{showBrands && <th className="text-left">Marcas</th>}{showModels && <th className="text-left">Modelos</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedTypes.map(type => { const typeBrands = brands.filter(brand => brand.equipment_type_id === type.id); const brandIds = new Set(typeBrands.map(brand => brand.id)); const modelCount = models.filter(model => brandIds.has(model.equipment_brand_id)).length; return <tr key={type.id}>{showEquipment && <td className="font-bold text-[#0d1b2e]"><span>{type.name}</span></td>}{showBrands && <td className="text-xs text-[#5a6a82]">{typeBrands.length}</td>}{showModels && <td className="text-xs text-[#5a6a82]">{modelCount}</td>}{showStatus && <td><StatusBadge status={type.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar equipamento" title="Editar equipamento" onClick={() => openEditPage(type)}><Edit2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={type.is_active} entityLabel="equipamento" onClick={() => void toggleEquipmentActive(type)} iconSize={14} />}</div></td>}</tr>; })}</tbody></table></div></>}</AdminProgressiveTable> : activeArea === "fields" && canViewFields ? <AdminProgressiveTable loadedCount={pagedFields.length} totalCount={sortedTechnicalFields.length} hasMore={pagedFields.length < sortedTechnicalFields.length} loadingMore={false} onLoadMore={() => setFieldPage(p => Math.min(p + 1, fieldTotalPages))} onRetry={() => {}} countLabel="campos" hasActiveFilters={Boolean(areaSearch.fields.trim())}>{loading ? <OperationPreparing text="Preparando campos extras..." /> : technicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra cadastrado" message="Cadastre o primeiro campo extra." /> : sortedTechnicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[680px]"><thead><tr>{showFieldName && <th className="text-left">Campo</th>}{showFieldStatus && <th className="text-left">Status</th>}{showFieldActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedFields.map(field => <tr key={field.id}>{showFieldName && <td className="font-bold text-[#0d1b2e]"><span>{field.label}</span></td>}{showFieldStatus && <td><StatusBadge status={field.is_active ? "Ativo" : "Inativo"} /></td>}{showFieldActions && <td><div className="flex justify-end gap-1">{canManageFields && <><AdminIconButton ariaLabel="Editar campo" title="Editar campo" onClick={() => openEditFieldPage(field)}><Edit2 size={14} /></AdminIconButton><AdminActiveStateButton active={field.is_active} entityLabel="campo" onClick={() => void toggleField(field)} iconSize={14} /></>}</div></td>}</tr>)}</tbody></table></div></>}</AdminProgressiveTable> : activeArea === "brands" && canViewTable ? (loading ? <AdminCard><OperationPreparing text="Preparando marcas..." /></AdminCard> : <EquipmentBrandsDirectory choices={brandChoices} brands={brands} types={types} search={areaSearch.brands}
+    {activeArea === "registered" && canViewTable ? <AdminProgressiveTable loadedCount={pagedTypes.length} totalCount={sortedTypes.length} hasMore={pagedTypes.length < sortedTypes.length} loadingMore={false} onLoadMore={() => setTypePage(p => Math.min(p + 1, typeTotalPages))} onRetry={() => {}} countLabel="equipamentos" hasActiveFilters={Boolean(areaSearch.registered.trim())}>{loading ? <OperationPreparing text="Preparando equipamentos..." /> : types.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento cadastrado" message="Cadastre o primeiro equipamento com suas marcas e modelos." /> : sortedTypes.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[680px]"><thead><tr>{showEquipment && <th className="text-left">Equipamento</th>}{showBrands && <th className="text-left">Marcas</th>}{showModels && <th className="text-left">Modelos</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedTypes.map(type => { const typeBrands = brands.filter(brand => brand.equipment_type_id === type.id); const brandIds = new Set(typeBrands.map(brand => brand.id)); const modelCount = models.filter(model => brandIds.has(model.equipment_brand_id)).length; return <tr key={type.id}>{showEquipment && <td className="font-bold text-[#0d1b2e]"><span>{type.name}</span></td>}{showBrands && <td className="text-xs text-[#5a6a82]">{typeBrands.length}</td>}{showModels && <td className="text-xs text-[#5a6a82]">{modelCount}</td>}{showStatus && <td><StatusBadge status={type.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar equipamento" title="Editar equipamento" onClick={() => openEditPage(type)}><Edit2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={type.is_active} entityLabel="equipamento" onClick={() => void toggleEquipmentActive(type)} iconSize={14} />}</div></td>}</tr>; })}</tbody></table></div></>}</AdminProgressiveTable> : activeArea === "fields" && canViewFields ? <AdminProgressiveTable loadedCount={pagedFields.length} totalCount={sortedTechnicalFields.length} hasMore={pagedFields.length < sortedTechnicalFields.length} loadingMore={false} onLoadMore={() => setFieldPage(p => Math.min(p + 1, fieldTotalPages))} onRetry={() => {}} countLabel="campos" hasActiveFilters={Boolean(areaSearch.fields.trim())}>{loading ? <OperationPreparing text="Preparando campos extras..." /> : technicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra cadastrado" message="Cadastre o primeiro campo extra." /> : sortedTechnicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[680px]"><thead><tr>{showFieldName && <th className="text-left">Campo</th>}{showFieldStatus && <th className="text-left">Status</th>}{showFieldActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedFields.map(field => <tr key={field.id}>{showFieldName && <td className="font-bold text-[#0d1b2e]"><span>{field.label}{field.default_required&&<span className="ml-1 text-destructive" title="Obrigatório por padrão">*</span>}</span></td>}{showFieldStatus && <td><StatusBadge status={field.is_active ? "Ativo" : "Inativo"} /></td>}{showFieldActions && <td><div className="flex justify-end gap-1">{canManageFields && <><AdminIconButton ariaLabel="Editar campo" title="Editar campo" onClick={() => openEditFieldPage(field)}><Edit2 size={14} /></AdminIconButton><AdminActiveStateButton active={field.is_active} entityLabel="campo" onClick={() => void toggleField(field)} iconSize={14} /></>}</div></td>}</tr>)}</tbody></table></div></>}</AdminProgressiveTable> : activeArea === "brands" && canViewTable ? (loading ? <AdminCard><OperationPreparing text="Preparando marcas..." /></AdminCard> : <EquipmentBrandsDirectory choices={brandChoices} brands={brands} types={types} search={areaSearch.brands}
         onEditBrand={canEdit ? openEditBrand : undefined}
         onToggleBrand={canEdit && canToggleActive ? (name, nextActive) => { void toggleBrandActive(name, nextActive); } : undefined}
         busyBrand={busyBrand} />) : null}
@@ -695,12 +698,14 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
                             onCheckedChange={checked => updateTechnicalFieldRequired(ti, field.id, checked === true)} />
                           Obrigatório
                         </label>}
+                        {link && <div className="mt-2"><FToggle label="Identificador único" checked={Boolean(link.is_identifier)} disabled={!canManageFields} onChange={checked=>updateTechnicalFieldIdentifier(ti,field.id,checked)}/></div>}
                       </span>
                     </div>
                   </div>;
                 })}
             </div>
           </Section>}
+          {type.id && canViewFields && <EquipmentTechnicalCatalog key={type.id} scope={{organizationId:activeOrganizationId,equipmentTypeId:type.id}} canManage={canManageFields&&canEdit}/>}
 
           </>}
 
@@ -874,7 +879,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       open={fieldFormOpen && canManageFields}
       onClose={() => { if (!saving) closeEditor(); }}
       title={editingField ? "Editar campo extra" : "Novo campo extra"}
-      description="Defina o nome e a situação do campo. O valor poderá conter letras, números e símbolos."
+      description="Defina o campo extra e sua obrigatoriedade padrão."
       className="max-w-lg"
       minimizable={!saving}
       footer={<div className="flex justify-end gap-2">
@@ -888,6 +893,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
             setFieldErrors(current => ({ ...current, label: undefined }));
             setFieldForm(current => ({ ...current, label: e.target.value }));
           }} />
+        <FToggle label="Obrigatório" description="Novos vínculos com equipamentos já virão marcados como obrigatórios. Os vínculos existentes podem ser ajustados individualmente." checked={fieldForm.default_required}
+          onChange={default_required => setFieldForm(current => ({ ...current, default_required }))} />
+        <FToggle label="Identificador único" checked={fieldForm.is_identifier} onChange={is_identifier=>setFieldForm(current=>({...current,is_identifier}))}/>
         <FToggle label="Ativo" checked={fieldForm.is_active}
           onChange={is_active => setFieldForm(current => ({ ...current, is_active }))} />
       </div>

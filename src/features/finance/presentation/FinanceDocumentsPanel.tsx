@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useState } from "react";
@@ -10,7 +11,7 @@ import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { FinanceTableSurface } from "./FinanceTableSurface";
 import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
-import { EvidencePhoto, FinanceEvidenceViewer, isFinancialEvidenceImage } from "./FinanceOrderEvidenceGallery";
+import { EvidencePhoto, FinanceEvidenceViewer, isFinancialEvidenceImage, isFinancialEvidencePdf, isFinancialEvidenceVideo } from "./FinanceOrderEvidenceGallery";
 import type { FinancialAttachment, FinancialAttachmentType } from "../domain/finance.types";
 import {
   archiveFinancialAttachment,
@@ -97,7 +98,7 @@ export function FinanceDocumentsPanel({ entryId, orderId, orderNumber, readOnly 
   const errorText = error ? systemErrorMessage(error) : "";
 
   const view = async (attachment: FinancialAttachment) => {
-    if (isFinancialEvidenceImage(attachment)) { setViewing(attachment); return; }
+    if (isFinancialEvidenceImage(attachment) || isFinancialEvidencePdf(attachment) || isFinancialEvidenceVideo(attachment)) { setViewing(attachment); return; }
     // O navegador precisa abrir a aba durante o clique, antes da assinatura do Storage.
     const popup = window.open("", "_blank");
     if (!popup) {
@@ -166,7 +167,7 @@ export function FinanceDocumentsPanel({ entryId, orderId, orderNumber, readOnly 
                   </div>
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{typeLabel(item.attachment_type, item.source_document_kind)}</td>
-                <td className="px-4 py-3 tabular-nums text-muted-foreground">{new Date(item.created_at).toLocaleString("pt-BR")}</td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground"><TableDateTime value={new Date(item.created_at).toLocaleString("pt-BR")} /></td>
                 <td className="px-4 py-3 text-right tabular-nums text-muted-foreground">{formatSize(item.size_bytes)}</td>
                 {showActions && <td className="px-4 py-3">
                   <div className="flex justify-end gap-2">

@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { prefetchAdminModule } from "../application/admin-prefetch";
 import { AdminButton, AdminCard, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/primitives/tooltip";
 
 export type AdminNavigationItem = {
   id: string;
@@ -24,26 +25,38 @@ type SidebarItemProps = {
 export function SidebarItem({ item, active, onClick, collapsed = false }: SidebarItemProps) {
   const Icon = item.icon;
 
-  return (
+  const button = (
     <button
       type="button"
       onClick={onClick}
       onMouseEnter={() => prefetchAdminModule(item.id)}
       onFocus={() => prefetchAdminModule(item.id)}
-      title={collapsed ? item.label : undefined}
       aria-label={collapsed ? item.label : undefined}
       aria-current={active ? "page" : undefined}
+      data-indicator-active={active ? "true" : undefined}
       className={cn(
-        "flex w-full min-w-0 cursor-default items-center border-l-[4px] rounded-none text-[13px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-light/70",
+        // O fundo e a marca do item ativo pertencem ao indicador compartilhado
+        // (SlidingIndicator no AdminSidebar), que desliza entre os itens.
+        "relative z-[1] flex w-full min-w-0 cursor-default items-center border-l-[4px] border-transparent rounded-none text-[13px] font-semibold motion-interactive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary-light/70",
         collapsed ? "justify-center px-0 py-2.5" : "gap-2 px-6 py-2 text-left",
         active
-          ? "border-[var(--admin-menu-active-marker)] bg-[#1c3153] text-[#eef3ff] dark:bg-[#223553] dark:text-[#f4f7ff]"
-          : "border-transparent text-white/70 hover:bg-white/8 hover:text-white",
+          ? "text-[#eef3ff] dark:text-[#f4f7ff]"
+          : "text-white/70 hover:bg-white/8 hover:text-white",
       )}
     >
       <Icon size={collapsed ? 18 : 16} className="shrink-0" />
       {!collapsed && <span className="min-w-0 truncate">{item.label}</span>}
     </button>
+  );
+
+  // Menu recolhido: o rótulo aparece no tooltip compartilhado (o `title` nativo
+  // demora e não segue o tema). Expandido, o texto já está visível.
+  if (!collapsed) return button;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={10}>{item.label}</TooltipContent>
+    </Tooltip>
   );
 }
 

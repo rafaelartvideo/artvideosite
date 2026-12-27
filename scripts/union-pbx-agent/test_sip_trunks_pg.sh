@@ -6,5 +6,5 @@ root="$(cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$root"
 bash scripts/union-pbx-agent/test_tenant_runtime_admission_pg.sh --disposable-cluster
 psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_sip_trunks_vault_bootstrap.sql
-psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261111101756_pbx_sip_trunk_registry.sql
+psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations-archive/20261111101756_pbx_sip_trunk_registry.sql
 psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_sip_trunks_database.sql

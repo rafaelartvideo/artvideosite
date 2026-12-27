@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { MapPin } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
-import { updateMyFieldLocation } from "../infrastructure/field-tracking.repository";
+import { isMyLogisticsDriver, updateMyFieldLocation } from "../infrastructure/field-tracking.repository";
 
 export const FIELD_TRACKING_PREFERENCE_EVENT = "field-tracking-preference-changed";
 
@@ -79,11 +80,13 @@ export function FieldTrackingReporter() {
   const locationRequestInFlightRef = useRef(false);
   const signingOutRef = useRef(false);
 
-  const locationRequired = hasModule("field_tracking")
+  const driver = useQuery({ queryKey: ["my-logistics-driver", activeOrganizationId, user?.id], queryFn: () => isMyLogisticsDriver(activeOrganizationId!), enabled: Boolean(activeOrganizationId && user?.id && hasModule("field_tracking")), refetchInterval: 30_000, retry: false });
+  const generalTrackingAllowed = driver.data === false && !driver.isError;
+  const locationRequired = generalTrackingAllowed && hasModule("field_tracking")
     && employee?.is_active !== false
     && employee?.field_tracking_prompt_on_login === true;
 
-  const canShare = hasPermission("field_tracking.share") || locationRequired;
+  const canShare = generalTrackingAllowed && (hasPermission("field_tracking.share") || locationRequired);
 
   const optionalEnabled = useMemo(
     () => isFieldTrackingEnabled(activeOrganizationId, user?.id),

@@ -66,7 +66,7 @@ export function DashboardMetricCard({
     slate: "border-slate-200 bg-slate-50 text-slate-700",
   };
   const card = (
-    <AdminCard className="flex h-full min-h-[92px] items-center justify-between gap-3 p-4 transition-colors">
+    <AdminCard className="flex h-full min-h-[92px] w-full min-w-0 items-center justify-between gap-3 p-4 transition-colors">
       <div className="min-w-0">
         <p className="truncate text-[10px] font-black uppercase tracking-[0.1em] text-[#5a6a82]">{label}</p>
         <p className="mt-1 truncate text-2xl font-black leading-none text-[#0d1b2e]" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>{value}</p>
@@ -76,7 +76,7 @@ export function DashboardMetricCard({
     </AdminCard>
   );
   return onClick ? <button type="button" onClick={onClick} aria-label={`Ver detalhes de ${label}`}
-    className="min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&>*]:hover:border-primary/40 [&>*]:hover:bg-muted/30">{card}</button> : card;
+    className="h-full w-full min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&>*]:hover:border-primary/40 [&>*]:hover:bg-muted/30">{card}</button> : card;
 }
 
 export function DashboardPanel({

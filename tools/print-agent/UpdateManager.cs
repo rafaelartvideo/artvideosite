@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace UnionWorld.PrintAgent;
 
@@ -163,6 +164,13 @@ internal static class UpdateManager
                 if (Process.Start(new ProcessStartInfo(target) { UseShellExecute = true,
                     WorkingDirectory = Path.GetDirectoryName(target)! }) is null)
                     throw new IOException("Falha ao reiniciar o aplicativo atualizado.");
+                // Keep Windows Settings > Apps accurate when the internal updater
+                // replaces only the binary. Legacy installations have no key.
+                try {
+                    using var registration = Registry.CurrentUser.OpenSubKey(
+                        @"Software\Microsoft\Windows\CurrentVersion\Uninstall\{E2642FC1-5B90-4CC9-ACB5-BAE36C68CCF8}_is1", writable: true);
+                    registration?.SetValue("DisplayVersion", CurrentVersion.ToString(3), RegistryValueKind.String);
+                } catch { /* A metadata error must not interrupt printing. */ }
             }
             catch
             {

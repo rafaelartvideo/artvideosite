@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
@@ -236,7 +237,7 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
                 <td className="text-xs font-semibold text-muted-foreground">{meta.audience}</td>
                 <td className="text-xs font-bold text-foreground">v{value.version}</td>
                 <td><StatusBadge status={value.is_active ? "Ativo" : "Inativo"} /></td>
-                <td className="text-xs text-muted-foreground">{value.updated_at ? formatDateTime(value.updated_at, "—") : "—"}</td>
+                <td className="text-xs text-muted-foreground"><TableDateTime value={value.updated_at ? formatDateTime(value.updated_at, "—") : "—"} /></td>
                 <td>
                   <div className="flex justify-end">
                     <AdminIconButton

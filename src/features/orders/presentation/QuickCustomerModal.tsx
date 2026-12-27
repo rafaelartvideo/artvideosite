@@ -1,4 +1,7 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { useUnvalidatedWhatsAppGate } from "@/features/customers/application/useUnvalidatedWhatsAppGate";
+import { CUSTOMER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "@/features/customers/presentation/UnvalidatedWhatsAppPrompt";
+import { canonicalWhatsapp } from "@/features/customers/domain/whatsapp-validation.mjs";
 import { brazilianWhatsAppNumber, VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 import { useAuth } from "@/lib/auth";
 import { normalizeSharedMapUrl, validateCustomerAddress, type Address } from "@/lib/address";
@@ -61,7 +64,7 @@ function duplicateTaxIdField(error: unknown): "document" | "cnpj" | null {
   return null;
 }
 
-export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAddress, initialWhatsappFromConversation = false, description, allowCustomerRequests = false }: {
+export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAddress, initialWhatsappFromConversation = false, description, allowCustomerRequests = false, onCreatedWithoutValidation }: {
   onClose: () => void;
   onSaved: (customer: any) => void;
   initialValues?: Partial<CustomerForm>;
@@ -69,6 +72,8 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
   initialWhatsappFromConversation?: boolean;
   description?: string;
   allowCustomerRequests?: boolean;
+  /** O funcionário confirmou o cadastro sem validar o WhatsApp (dispensa a pergunta na OS deste fluxo). */
+  onCreatedWithoutValidation?: (customerId: string, whatsapp: string) => void;
 }) {
   const { hasPermission, activeOrganizationId } = useAuth();
   // O módulo de Pedidos Avulsos pode operar sem liberar o módulo Cadastros.
@@ -87,6 +92,8 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
   const [fieldErrors, setFieldErrors] = useState<CustomerFieldErrors>({});
   const [cpfLoading, setCpfLoading] = useState(false);
   const [cnpjLoading, setCnpjLoading] = useState(false);
+  const whatsAppGate = useUnvalidatedWhatsAppGate({ organizationId: activeOrganizationId, customerRef: createdCustomer?.id || null, phone: form.whatsapp });
+  const dismissedWhatsapp = useRef("");
   const clearFieldError = (field: keyof CustomerForm) => {
     setFieldErrors(current => {
       if (!current[field]) return current;
@@ -168,6 +175,10 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
           return;
         }
 
+        const choice = await whatsAppGate.confirm();
+        if (choice === "cancel") return;
+        dismissedWhatsapp.current = choice === "dismissed" ? canonicalWhatsapp(form.whatsapp) : "";
+
         const { data, error } = await createQuickCustomer(activeOrganizationId, payload);
         if (error || !data) throw error || new Error("Cliente não foi cadastrado.");
         customer = data;
@@ -200,6 +211,9 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
       }
 
       customer = { ...customer, addresses: savedAddresses };
+      if (dismissedWhatsapp.current && dismissedWhatsapp.current === canonicalWhatsapp(form.whatsapp)) {
+        onCreatedWithoutValidation?.(customer.id, form.whatsapp);
+      }
       onSaved(customer);
       onClose();
     } catch (error) {
@@ -341,10 +355,10 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
     className="max-w-4xl"
     footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
       <BtnSecondary className="w-full sm:w-auto" onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>
-      {(hasPermission("customers.create") || (allowCustomerRequests && hasPermission("customer_requests.create"))) && <BtnPrimary className="w-full sm:w-auto" onClick={save} loading={saving} loadingText="Salvando...">Criar</BtnPrimary>}
+      {(hasPermission("customers.create") || (allowCustomerRequests && hasPermission("customer_requests.create"))) && <BtnPrimary className="w-full sm:w-auto" onClick={save} disabled={saving} loading={saving && !whatsAppGate.prompt} loadingText="Salvando...">Criar</BtnPrimary>}
     </div>}
   >
-    <div className="space-y-4">
+    <div className="space-y-4" ref={whatsAppGate.scopeRef}>
 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               <CustomerTypeToggle value={form.customerType} onChange={customerType => { setFieldErrors({}); setForm({ ...form, customerType }); }} />
 
@@ -368,10 +382,11 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
 
               <FEmailInput label="E-mail" error={fieldErrors.email} value={form.email} onChange={(e: any) => { clearFieldError("email"); setForm({ ...form, email: e.target.value }); }} />
               <FPhoneInput label="Telefone" required copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => { clearFieldError("phone"); setForm(current => ({...current, phone})); }} error={fieldErrors.phone} value={form.phone} onChange={(e: any) => { clearFieldError("phone"); clearFieldError("whatsapp"); setForm({ ...form, phone: e.target.value }); }} />
-                <VerifiedWhatsAppPhoneInput label="WhatsApp" required mobile verificationEnabled={!initialWhatsappFromConversation || brazilianWhatsAppNumber(form.whatsapp)!==brazilianWhatsAppNumber(initialValues?.whatsapp||"")} copyFromPhone={form.phone} onCopyPhone={phone => { clearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(e: any) => { clearFieldError("whatsapp"); setForm({ ...form, whatsapp: e.target.value }); }} />
+                <VerifiedWhatsAppPhoneInput label="WhatsApp" customerValidation={{ customerRef: createdCustomer?.id }} required mobile verificationEnabled={!initialWhatsappFromConversation || brazilianWhatsAppNumber(form.whatsapp)!==brazilianWhatsAppNumber(initialValues?.whatsapp||"")} copyFromPhone={form.phone} onCopyPhone={phone => { clearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(e: any) => { clearFieldError("whatsapp"); setForm({ ...form, whatsapp: e.target.value }); }} />
             </div>
 
             <QuickCustomerAddressesEditor value={addresses} onChange={setAddresses} disabled={saving} required errorsVisible={addressValidationAttempted} />
     </div>
+    <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...CUSTOMER_CREATION_PROMPT} />
   </AdminDialog>;
 }

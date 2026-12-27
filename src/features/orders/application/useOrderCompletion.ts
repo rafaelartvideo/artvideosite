@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
+import { isVideoUploadFile, MAX_VIDEO_UPLOAD_BYTES } from "@/shared/application/upload-file-optimizer";
 import { completeServiceOrder } from "../infrastructure/orders.repository";
 import { assertOrderRulesForStage } from "../infrastructure/order-rules-validation.repository";
 import {
@@ -149,6 +150,7 @@ export function useOrderCompletion({
   const [paymentProofEnabled, setPaymentProofEnabled] = useState(true);
   const [paymentProofRequired, setPaymentProofRequired] = useState(false);
   const [deliveryEvidenceEnabled, setDeliveryEvidenceEnabled] = useState(false);
+  const [deliveryFromLogistics, setDeliveryFromLogistics] = useState(false);
   const [deliveryEvidenceRequired, setDeliveryEvidenceRequired] = useState(false);
   const [removingEvidenceId,setRemovingEvidenceId]=useState<string|null>(null);
   const removingEvidenceRef=useRef(false);
@@ -367,6 +369,7 @@ export function useOrderCompletion({
     try {
       const config = await getOrderCompletionEvidenceConfig(organizationId, serviceOrderId);
       if (paymentProofRequirementRequestRef.current !== requestId) return;
+      setDeliveryFromLogistics(config.delivery_from_logistics === true);
       setPaymentProofEnabled(config.payment_enabled && !freeCoverage);
       setPaymentProofRequired(config.payment_required && !freeCoverage);
       setDeliveryEvidenceEnabled(config.delivery_enabled);
@@ -381,6 +384,7 @@ export function useOrderCompletion({
       setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
       setPaymentProofAlreadyOnOrder(config.payment_attached);
       setDeliveryEvidenceAlreadyOnOrder(config.delivery_attached);
+      if (config.logistics_block_reason) throw new Error(config.logistics_block_reason);
     } catch (error) {
       if (paymentProofRequirementRequestRef.current === requestId) setPaymentProofRequirementError(formatError(error));
     } finally {
@@ -397,7 +401,8 @@ export function useOrderCompletion({
     try { config = await getOrderCompletionEvidenceConfig(organizationId, String(detail.id)); }
     catch(error){if(requestId===paymentProofRequirementRequestRef.current)setPaymentProofRequirementError(formatError(error));throw error;}
     if (requestId !== paymentProofRequirementRequestRef.current) return;
-    setPaymentProofRequirementError("");
+    setPaymentProofRequirementError(config.logistics_block_reason || "");
+    setDeliveryFromLogistics(config.delivery_from_logistics === true);
     setPaymentProofAttachmentTypeId(config.payment_attachment_type_id || "");
     setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
     // Preserve unsaved local selections, but clear saved flags when the last evidence is removed.
@@ -450,11 +455,16 @@ export function useOrderCompletion({
   const chooseDeliveryEvidence = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
     const supportedPdf = file.type === "application/pdf" || (file.type === "" && /\.pdf$/i.test(file.name));
-    if (!supportedImage && !supportedPdf) {
-      showToast({ msg: "Selecione a evidência de entrega em JPG, PNG, WebP ou PDF.", type: "error" });
+    const supportedVideo = isVideoUploadFile(file);
+    if (!supportedImage && !supportedPdf && !supportedVideo) {
+      showToast({ msg: "Selecione a evidência de entrega em JPG, PNG, WebP, PDF ou vídeo (MP4, WebM, MOV).", type: "error" });
       return;
     }
-    if (file.size <= 0 || file.size > (supportedPdf ? 20 : 25) * 1024 * 1024) {
+    if (supportedVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
+      showToast({ msg: "O vídeo deve ter até 50 MB.", type: "error" });
+      return;
+    }
+    if (file.size <= 0 || (!supportedVideo && file.size > (supportedPdf ? 20 : 25) * 1024 * 1024)) {
       showToast({ msg: supportedPdf ? "O PDF deve ter até 20 MB." : "A foto deve ter até 25 MB.", type: "error" });
       return;
     }
@@ -715,7 +725,7 @@ export function useOrderCompletion({
     }
     if (removingEvidenceRef.current) return;
     if (paymentProofRequirementLoading || paymentProofRequirementError) {
-      showToast({ msg: paymentProofRequirementError || "Verificando a exigência do comprovante de pagamento.", type: "error" });
+      showToast({ msg: paymentProofRequirementError || "Verificando os requisitos de conclusão.", type: "error" });
       return;
     }
     if (!coverageFree && paymentProofEnabled && paymentProofRequired && !paymentProofFile && !paymentProofAttached && !paymentProofAlreadyOnOrder) {
@@ -853,7 +863,7 @@ export function useOrderCompletion({
     financeEnabled, installments, applyInstallmentCount, addInstallment, removeInstallment, updateInstallment,
     paymentProofFile, choosePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
     paymentProofEnabled, paymentProofRequired, paymentProofRequirementLoading, paymentProofRequirementError, paymentProofAlreadyOnOrder,
-    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
+    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryFromLogistics, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
     deliveryEvidenceAlreadyOnOrder, deliveryEvidenceAttached,
     paymentProofAttachmentTypeId, deliveryEvidenceAttachmentTypeId,
     paymentProofOrganizationId: detail?.organization_id ? String(detail.organization_id) : null,

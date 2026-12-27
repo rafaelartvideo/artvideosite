@@ -2,6 +2,7 @@ import { OrdersFilters } from "./OrdersFilters";
 import { OrdersHeader } from "./OrdersHeader";
 import { OrderSettingsDialog } from "./OrderSettingsDialog";
 import { useState } from "react";
+import { useOrderTableColumns } from "../application/useOrderTableColumns";
 import { OrdersKanban } from "./OrdersKanban";
 import { OrdersTable } from "./OrdersTable";
 import { PartnerOrdersFilters } from "./PartnerOrdersFilters";
@@ -61,6 +62,7 @@ export function OrdersListWorkspace(props: Props) {
   } = mutations;
   const { ibgeStates, ibgeStatesLoading } = serviceAddress;
   const sharedView = compactSharedView || isOrganizationOverride;
+  const tableColumns = useOrderTableColumns(workspace.organizationId, visible && !sharedView && (hasPermission("orders.table.view") || hasPermission("settings.update") || hasPermission("settings.view")));
   const resolvedDisplayMode: "list" | "kanban" = sharedView ? "list" : displayMode;
   // A tabela depende apenas da consulta paginada. Os dados auxiliares (catálogos,
   // situações, funcionários) carregam em paralelo e não bloqueiam as OS já prontas.
@@ -88,6 +90,11 @@ export function OrdersListWorkspace(props: Props) {
       onClose={() => setSettingsOpen(false)}
       organizationId={workspace.organizationId}
       canEdit={hasPermission("settings.update")}
+      tableColumns={tableColumns.columns}
+      columnsLoading={tableColumns.loading}
+      columnsError={tableColumns.error}
+      onRetryColumns={() => void tableColumns.retry()}
+      onSaveColumns={tableColumns.save}
     />}
 
     {sharedView ? <PartnerOrdersFilters
@@ -188,6 +195,7 @@ export function OrdersListWorkspace(props: Props) {
       selectedStatusIds={selectedStatusIds}
       onStatusToggle={sharedView?undefined:value=>{setSelectedStatusIds(current=>current.includes(value)?current.filter(id=>id!==value):[...current,value]);setPage(1);}}
       hasPermission={hasPermission}
+      visibleColumns={sharedView ? undefined : tableColumns.columns}
       onOpen={openDetail}
       onSituationChange={updateOrderSituation}
       getSituations={getSituationsForType}

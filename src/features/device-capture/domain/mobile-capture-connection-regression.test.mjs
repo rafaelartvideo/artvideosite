@@ -9,7 +9,7 @@ test("produto permite capturar somente a capa por câmera ou galeria com contado
   const mobile = read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
   const gateway = read("src/features/orders/infrastructure/device-capture.gateway.ts");
   const edge = read("supabase/functions/device-capture/index.ts");
-  const migration = read("supabase/migrations/20261107195000_product_device_capture_photo_sync.sql");
+  const migration = read("supabase/migrations-archive/20261107195000_product_device_capture_photo_sync.sql");
   const editor = read("src/features/products/presentation/TabProducts.tsx");
   for (const [name, source] of [
     ["MobileDeviceCapturePage.tsx", mobile],

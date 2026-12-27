@@ -6,7 +6,7 @@ export type RuleSet = { fields: Record<string,RuleItem>; photos: Record<string,R
 export type Scope = "company"|"service_type"|"equipment_type"|"combination";
 export type RuleRow = { id?: string; organization_id: string; scope: Scope; service_type_id: string|null; equipment_type_id: string|null; rules: Partial<RuleSet> };
 export const fieldLabels: Record<string,string> = { customer_notes:"Descrição do problema",equipment_type_id:"Tipo de equipamento",equipment_brand_id:"Marca",equipment_model_id:"Modelo",serial_number:"Número de série",accessories:"Acessórios",internal_notes:"Observações internas",external_os_number:"OS externa",diagnosis:"Diagnóstico",solution:"Solução" };
-export const photoLabels: Record<string,string> = { label:"Foto da etiqueta",equipment:"Foto do sintoma" };
+export const photoLabels: Record<string,string> = { label:"Foto da etiqueta",equipment:"Registros do sintoma" };
 export const defaultRules: RuleSet = {
  fields: Object.fromEntries(Object.keys(fieldLabels).map(key=>[key,{mode:["customer_notes","diagnosis","solution"].includes(key)?"required":"optional",stage:["diagnosis","solution"].includes(key)?"finish":"create"}])) as RuleSet["fields"],
  photos:{label:{mode:"required",stage:"create",minCount:1},equipment:{mode:"optional",stage:"create",minCount:1}},
@@ -47,7 +47,7 @@ export function validateRules(rules:RuleSet,form:Record<string,any>,images:Array
   const item=rules.photos[key];if(stage==="create" && pending.includes("photo_"+key))continue;if(!requiredAt(item,stage))continue;
   const count=images.filter(image=>(image.kind==="label"?"label":"equipment")===key).length;
   const min=Math.min(20,Math.max(1,Number(item.minCount)||1));
-  if(count<min)return "Adicione pelo menos "+min+" foto(s) em "+label+".";
+  if(count<min)return "Adicione pelo menos "+min+(key==="equipment"?" registro(s) em ":" foto(s) em ")+label+".";
  }
  for(const field of rules.custom_fields){
   if(!requiredAt(field,stage))continue;

@@ -1,3 +1,7 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { OrderTechnicalPairEditor } from "./OrderTechnicalCatalogField";
+import { OrderTechnicalReadout } from "./OrderTechnicalReadout";
+import { appendTechnicalNote,hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects } from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -5,8 +9,9 @@ import { supabase } from "@/lib/supabase";
 import { createPortal } from "react-dom";
 import { AlertCircle, ArrowRight, CheckCircle2, History, MoreVertical, RotateCcw, XCircle } from "lucide-react";
 import { BtnPrimary, BtnSecondary, Section, AdminButton, AdminDialog, AdminCard, AdminCardHeader } from "@/shared/ui/admin/AdminLayout";
+import { Switch } from "@/shared/ui/primitives/switch";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
-import { FTextarea, FSelect } from "@/shared/ui/admin/AdminFormControls";
+import { FTextarea, FSelect, AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { OrderQuoteSkeleton } from "./OrdersSkeletons";
@@ -231,8 +236,10 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
       modalFeedback?.type==="success")return;
     if(action==="submit"){
       const missing: string[] = [];
-      if(!draft.diagnosis.trim()) missing.push("preencha o diagnóstico");
-      if(!draft.proposed_solution.trim()) missing.push("preencha a solução");
+      if(!hasTechnicalContent(draft.diagnosis)) missing.push("preencha o diagnóstico");
+      if(!hasTechnicalContent(draft.proposed_solution)) missing.push("preencha a solução");
+      if(!hasValidTechnicalDefects(draft.diagnosis,draft.proposed_solution)) missing.push("corrija o defeito constatado (não a ação de reparo)");
+      else if(!hasCompleteTechnicalPairs(draft.diagnosis,draft.proposed_solution)) missing.push("vincule uma solução a cada diagnóstico");
       if(!draft.items.length) missing.push("adicione pelo menos um item");
       if(missing.length){
         const instructions=missing.join(", ").replace(/, ([^,]*)$/, " e $1");
@@ -322,30 +329,21 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
     <div className="space-y-4">
     <Section title="Diagnóstico e solução proposta">
       <div className="space-y-3">
-        <FTextarea rows={4} label="Descrição do problema"
-          value={capitalizeSentenceStarts(String(order.customer_notes || ""))}
-          readOnly aria-readonly="true" placeholder="Não informada na OS" />
-        <div className="space-y-1">
-          <FTextarea rows={4} label="Diagnóstico" required autoCapitalize="sentences"
-            maxLength={MAX_TECHNICAL_CHARS} value={draft.diagnosis} disabled={!editable}
-            onChange={(e:any)=>{ const value=capitalizeSentenceStarts(String(e?.target?.value??"")).slice(0,MAX_TECHNICAL_CHARS); setDraft(current=>({...current,diagnosis:value})); }}/>
-          <p className="text-right text-[11px] tabular-nums text-muted-foreground" aria-live="off">
-            {draft.diagnosis.length}/{MAX_TECHNICAL_CHARS} caracteres
-          </p>
-          {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="diagnosis"
-            currentText={draft.diagnosis} diagnosisText={draft.diagnosis}
-            onApply={text=>setDraft(current=>({...current,diagnosis:text}))}/>}
+        <div className="min-w-0">
+          <AdminFieldLabel label="Descrição do problema"/>
+          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-sm text-foreground">{capitalizeSentenceStarts(String(order.customer_notes || "")) || "Não informada na OS"}</p>
         </div>
         <div className="space-y-1">
-          <FTextarea rows={4} label="Solução proposta" required autoCapitalize="sentences"
-            maxLength={MAX_TECHNICAL_CHARS} value={draft.proposed_solution} disabled={!editable}
-            onChange={(e:any)=>{ const value=capitalizeSentenceStarts(String(e?.target?.value??"")).slice(0,MAX_TECHNICAL_CHARS); setDraft(current=>({...current,proposed_solution:value})); }}/>
-          <p className="text-right text-[11px] tabular-nums text-muted-foreground" aria-live="off">
-            {draft.proposed_solution.length}/{MAX_TECHNICAL_CHARS} caracteres
-          </p>
+          <OrderTechnicalPairEditor order={order} diagnosis={draft.diagnosis} solution={draft.proposed_solution} maxLength={MAX_TECHNICAL_CHARS} disabled={!editable}
+            onChange={(diagnosis,proposed_solution)=>setDraft(current=>({...current,diagnosis,proposed_solution}))}/>
+          {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="diagnosis"
+            currentText={draft.diagnosis} diagnosisText={draft.diagnosis}
+            onApply={text=>{const value=appendTechnicalNote(draft.diagnosis,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,diagnosis:value}));}}/>}
+        </div>
+        <div className="space-y-1">
           {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="proposed_solution"
             currentText={draft.proposed_solution} diagnosisText={draft.diagnosis}
-            onApply={text=>setDraft(current=>({...current,proposed_solution:text}))}/>}
+            onApply={text=>{const value=appendTechnicalNote(draft.proposed_solution,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,proposed_solution:value}));}}/>}
         </div>
       </div>
     </Section>
@@ -380,7 +378,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
             <td className="p-0 font-semibold"><button type="button" onClick={event=>{event.stopPropagation();setSelectedVersion(version);}}
               aria-label={"Abrir detalhes da renegociação, versão "+version.version}
               className="block w-full px-4 py-2.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">Versão {version.version}</button></td>
-            <td className="px-4 py-4 tabular-nums">{version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"}</td>
+            <td className="px-4 py-4 tabular-nums"><TableDateTime value={version.submitted_at?new Date(version.submitted_at).toLocaleString("pt-BR"):"—"} /></td>
             <td className="px-4 py-4 tabular-nums">{Array.isArray(version.items)?version.items.length:0}</td>
             <td className="px-4 py-4 text-right font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(version).total)}</td>
           </tr>)}</tbody>
@@ -458,14 +456,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
           </div>
         </dl>
         <div className="space-y-4 border-t border-border pt-4">
-          <div>
-            <h4 className="text-xs font-semibold text-muted-foreground">Diagnóstico</h4>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.diagnosis||"—"}</p>
-          </div>
-          <div>
-            <h4 className="text-xs font-semibold text-muted-foreground">Solução proposta</h4>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.proposed_solution||"—"}</p>
-          </div>
+          <OrderTechnicalReadout diagnosis={selectedVersion.diagnosis} solution={selectedVersion.proposed_solution} solutionLabel="Solução proposta" showEmpty/>
           {selectedVersion.commercial_conditions&&<div>
             <h4 className="text-xs font-semibold text-muted-foreground">Condições comerciais</h4>
             <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{selectedVersion.commercial_conditions}</p>
@@ -479,6 +470,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                 <th scope="col" className="px-3 py-3">Produto / Serviço</th>
                 <th scope="col" className="px-3 py-3 text-right">Qtd.</th>
                 <th scope="col" className="whitespace-nowrap px-3 py-3 text-right">Preço unitário</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-3 text-right">Custo adicional</th>
                 <th scope="col" className="px-3 py-3 text-right">Subtotal</th>
               </tr></thead>
               <tbody>{(Array.isArray(selectedVersion.items)?selectedVersion.items:[]).map((item:any,index:number)=>
@@ -523,7 +515,7 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
         {modalFeedback?.type==="success"
           ? <BtnPrimary onClick={closeAction}>Concluir</BtnPrimary>
           : <>
-            <BtnSecondary disabled={busy} onClick={closeAction}>Voltar</BtnSecondary>
+            <BtnSecondary disabled={busy} onClick={closeAction}>Fechar</BtnSecondary>
             {!modalFeedback && <BtnPrimary
               disabled={busy || !confirmationAction || (confirmationAction==="reject" && !reason.trim()) || (confirmationAction==="reopen" && reason.trim().length<5) || (confirmationAction==="approve" && (executionItemsLoading || !executionQuery.data || Boolean(executionItemsError) || (executionItems.length>0 && !revisingApprovedQuote && !canConfirmReuse)))}
               loading={busy}
@@ -615,22 +607,18 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                           <label htmlFor="reject-start-return" className="text-sm font-semibold text-foreground">Iniciar devolução sem reparo</label>
                           <p className="mt-1 text-xs text-muted-foreground">Coloca o equipamento em aguardando retirada.</p>
                         </div>
-                        <button id="reject-start-return" type="button" role="switch" aria-checked={startReturnOnReject} aria-label="Iniciar devolução sem reparo" disabled={busy}
-                          onClick={()=>{setStartReturnOnReject(value=>!value);setStartDisposalOnReject(false);}}
-                          className={`relative h-6 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${startReturnOnReject?"bg-primary":"bg-muted-foreground/35"}`}>
-                          <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm ${startReturnOnReject?"translate-x-5":"translate-x-0"}`}/>
-                        </button>
+                        <Switch id="reject-start-return" checked={startReturnOnReject} aria-label="Iniciar devolução sem reparo" disabled={busy}
+                          onCheckedChange={()=>{setStartReturnOnReject(value=>!value);setStartDisposalOnReject(false);}}
+                          className="h-6 w-11"/>
                       </div>
                       {onDisposalStarted && <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
                         <div className="min-w-0">
                           <label htmlFor="reject-start-disposal" className="text-sm font-semibold text-foreground">Iniciar descarte</label>
                           <p className="mt-1 text-xs text-muted-foreground">Coloca o equipamento em aguardando descarte.</p>
                         </div>
-                        <button id="reject-start-disposal" type="button" role="switch" aria-checked={startDisposalOnReject} aria-label="Iniciar descarte" disabled={busy}
-                          onClick={()=>{setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);}}
-                          className={`relative h-6 w-11 shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${startDisposalOnReject?"bg-primary":"bg-muted-foreground/35"}`}>
-                          <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm ${startDisposalOnReject?"translate-x-5":"translate-x-0"}`}/>
-                        </button>
+                        <Switch id="reject-start-disposal" checked={startDisposalOnReject} aria-label="Iniciar descarte" disabled={busy}
+                          onCheckedChange={()=>{setStartDisposalOnReject(value=>!value);setStartReturnOnReject(false);}}
+                          className="h-6 w-11"/>
                       </div>}
                       {startReturnOnReject&&<div className="space-y-1 rounded-lg bg-muted/40 p-3">
                         <p className="text-xs text-muted-foreground">Motivo da devolução</p>
@@ -653,15 +641,8 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
                         <strong className="text-base font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(versionPricing(draft as Record<string,any>).total)}</strong>
                       </div>
                     </div>
-                    {(confirmationAction==="submit" || confirmationAction==="approve") && <div className="divide-y divide-border px-4">
-                      <div className="space-y-1.5 py-3">
-                        <h4 className="text-xs font-semibold text-muted-foreground">Diagnóstico</h4>
-                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{draft.diagnosis.trim()||"Não informado"}</p>
-                      </div>
-                      <div className="space-y-1.5 py-3">
-                        <h4 className="text-xs font-semibold text-muted-foreground">Solução proposta</h4>
-                        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{draft.proposed_solution.trim()||"Não informada"}</p>
-                      </div>
+                    {(confirmationAction==="submit" || confirmationAction==="approve") && <div className="min-w-0 p-3 sm:p-4">
+                      <OrderTechnicalReadout diagnosis={draft.diagnosis} solution={draft.proposed_solution} solutionLabel="Solução proposta" showEmpty/>
                     </div>}
                   </section>
                   {confirmationAction!=="submit" && <p className="text-xs text-muted-foreground">

@@ -63,7 +63,7 @@ test("Editor agrupa cadastros existentes em variações mas mantém preços e es
 });
 
 test("Migração garante que cada variação pertence a um só principal e a mesma empresa", () => {
-  const sql = read("supabase/migrations/20261106195317_product_variation_groups_and_inventory_details.sql");
+  const sql = read("supabase/migrations-archive/20261106195317_product_variation_groups_and_inventory_details.sql");
   assert.ok(sql.includes("create table if not exists public.product_variation_links"));
   assert.ok(sql.includes("unique(organization_id,variation_product_id)"));
   assert.ok(sql.includes("parent_product_id<>variation_product_id"));
@@ -121,7 +121,7 @@ test("detalhes de estoque usam seções compartilhadas, resumo sem cards e model
 });
 
 test("SKU sequencial ignora identificadores legados longos sem renumerar itens",()=>{
-  const sql=read("supabase/migrations/20261126143212_inventory_repair_sequential_sku_seed.sql");
+  const sql=read("supabase/migrations-archive/20261126143212_inventory_repair_sequential_sku_seed.sql");
   assert.ok(sql.includes("private.next_inventory_sku_v1(p_org uuid)"));
   assert.ok(sql.includes("^[0-9]{1,6}$"));
   assert.ok(sql.includes("last_value>999999"));

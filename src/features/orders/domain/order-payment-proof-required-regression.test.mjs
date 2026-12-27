@@ -34,7 +34,7 @@ test("configuração do comprovante fica no modal de OS e é persistida isoladam
 });
 
 test("Artvideo exige comprovante e outras empresas podem alterar sem mudar regras globais", () => {
-  const migration = read("supabase/migrations/20261103180000_require_order_payment_proof_per_company.sql");
+  const migration = read("supabase/migrations-archive/20261103180000_require_order_payment_proof_per_company.sql");
   assert.match(migration, /default false/);
   assert.match(migration, /organization\.slug = 'artvideo'/);
   assert.match(migration, /require_payment_proof_on_completion = true/);
@@ -43,7 +43,7 @@ test("Artvideo exige comprovante e outras empresas podem alterar sem mudar regra
   assert.match(migration, /comprovante de pagamento/);
   assert.match(migration, /raise exception 'Anexe o comprovante de pagamento/);
   assert.match(migration, /orders\.complete/);
-  const ensureType = read("supabase/migrations/20261103181000_ensure_payment_receipt_type_when_required.sql");
+  const ensureType = read("supabase/migrations-archive/20261103181000_ensure_payment_receipt_type_when_required.sql");
   assert.match(ensureType, /organization_company_settings_ensure_payment_proof_type/);
   assert.match(ensureType, /new.require_payment_proof_on_completion/);
   assert.match(ensureType, /on conflict do nothing/);

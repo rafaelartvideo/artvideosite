@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
@@ -373,7 +374,7 @@ export function TabCustomerRequests() {
                 </td>
                 <td className="text-xs text-muted-foreground">{kindLabel(item.request_kind)}</td>
                 <td className="max-w-sm"><p className="line-clamp-2 break-words text-sm text-foreground">{item.description}</p></td>
-                <td className="whitespace-nowrap text-xs text-muted-foreground">{dateLabel(item.created_at)}</td>
+                <td className="whitespace-nowrap text-xs text-muted-foreground"><TableDateTime value={dateLabel(item.created_at)} /></td>
                 <td className="text-xs text-muted-foreground">{item.creatorName}</td>
                 <td><StatusTag value={item.status} /></td>
                 {canUpdate && <td><div className="flex justify-end" onClick={event => event.stopPropagation()}>{requestActions(item)}</div></td>}

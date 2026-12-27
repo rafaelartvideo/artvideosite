@@ -204,19 +204,29 @@ Deno.serve(async request=>{
      !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return respond({error:"Identificação inválida"},401);
   try {
     const {data:agent,error:lookupError}=await admin.from("pbx_agents")
-      .select("id,organization_id,public_key,enabled,last_sequence").eq("id",id).maybeSingle();
+      .select("id,organization_id,public_key,next_public_key,enabled,last_sequence").eq("id",id).maybeSingle();
     if(lookupError||!agent?.enabled||seq<=Number(agent.last_sequence)) return respond({error:"Agente não autorizado"},401);
-    const publicKey=await crypto.subtle.importKey("raw",decode(agent.public_key) as BufferSource,{name:"Ed25519"},false,["verify"]);
     const signedText=time+"\n"+seqRaw+"\n"+raw;
-    const verified=await crypto.subtle.verify("Ed25519",publicKey,decode(signature) as BufferSource,new TextEncoder().encode(signedText));
+    const verifyWith=async(encoded:string)=>{
+      try{
+        const imported=await crypto.subtle.importKey("raw",decode(encoded) as BufferSource,{name:"Ed25519"},false,["verify"]);
+        return await crypto.subtle.verify("Ed25519",imported,decode(signature) as BufferSource,new TextEncoder().encode(signedText));
+      }catch{return false;}
+    };
+    // Rotação escalonada: a chave nova (pendente) vale até a primeira assinatura válida e então é promovida.
+    let verified=await verifyWith(agent.public_key);
+    let usedNextKey=false;
+    if(!verified&&agent.next_public_key){verified=await verifyWith(agent.next_public_key);usedNextKey=verified;}
     if(!verified) return respond({error:"Assinatura inválida"},401);
     let body:Record<string,unknown>;
     try {
       body=JSON.parse(raw);
       if(!body||typeof body!=="object"||Array.isArray(body)) throw Error();
     } catch {return respond({error:"JSON inválido"},400)}
+    const advanceFields:Record<string,unknown>={last_sequence:seq,last_seen_at:new Date().toISOString()};
+    if(usedNextKey){advanceFields.public_key=agent.next_public_key;advanceFields.next_public_key=null;}
     const {data:advanced,error:advanceError}=await admin.from("pbx_agents")
-      .update({last_sequence:seq,last_seen_at:new Date().toISOString()})
+      .update(advanceFields)
       .eq("id",agent.id).eq("enabled",true).lt("last_sequence",seq).select("id").maybeSingle();
     if(advanceError||!advanced) return respond({error:"Requisição repetida ou agente revogado"},409);
     // Admission is service-only and runs AFTER Ed25519 verification and the
@@ -237,6 +247,15 @@ Deno.serve(async request=>{
       if(periodicCap.error)console.error("PBX periodic capability unavailable");
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
       // e sem bloquear ramais ou a entrega de credenciais em caso de falha.
+      // Optional signed observations; old agents continue operating unchanged.
+      if (Array.isArray(body.extension_presence) && body.extension_presence.length > 0 && body.extension_presence.length <= 120) {
+        try {
+          const result = await admin.rpc("pbx_record_extension_presence_v1", {
+            p_agent_id: agent.id, p_sequence: seq, p_presence: body.extension_presence
+          });
+          if (result.error) console.error("PBX extension presence unavailable", result.error.code);
+        } catch { console.error("PBX extension presence unavailable"); }
+      }
       const telemetry = Array.isArray(body.telemetry) ? body.telemetry : [];
       if(telemetry.length <= 10 && telemetry.length > 0) {
         const states = new Set(["available","busy","ringing","paused","unavailable","unknown"]);
@@ -545,6 +564,17 @@ Deno.serve(async request=>{
       });
       if(error || data?.accepted!==true) return respond({error:"Disponibilidade não confirmada"},503);
       return respond({accepted:true,acknowledged:data.acknowledged});
+    }
+    if(body.action==="report_extension_presence"){
+      const items=body.extension_presence;
+      if(!Array.isArray(items)||items.length<1||items.length>120||
+         !items.every(item=>isRecord(item)&&typeof item.observed_at==="string"&&
+           /^\d{4}-\d\d-\d\dT/.test(item.observed_at))) return respond({error:"Presença inválida"},400);
+      const result=await admin.rpc("pbx_record_extension_presence_v1",{
+        p_agent_id:agent.id,p_sequence:seq,p_presence:items
+      });
+      if(result.error)return respond({error:"Presença não confirmada"},503);
+      return respond({accepted:true,acknowledged:result.data});
     }
     if(body.action==="report_calls"){
       if(body.records===undefined&&body.recording_transfer&&typeof body.recording_transfer==='object'&&!Array.isArray(body.recording_transfer)){

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AdminSubnav } from "@/shared/ui/admin/AdminSubnav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, CalendarClock, CheckCircle2, Circle, Plus, Search, Trash2, Users, LoaderCircle, UserPlus } from "lucide-react";
 import { cn, formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
@@ -314,25 +315,11 @@ export function WorkItemDialog({
           )}
         </div>
       </>}
-      <div role="tablist" aria-label="Seções da atividade" className="flex min-w-0 gap-6 overflow-x-auto border-b border-border">
-        {([
-          { key: "details", label: "Geral" },
-          { key: "checklist", label: "Checklist" },
-          ...(item ? [{ key: "history", label: "Histórico" } as const] : []),
-        ] as const).map(tab => (
-          <button key={tab.key} type="button" role="tab"
-            aria-selected={section === tab.key}
-            onClick={() => setSection(tab.key)}
-            className={cn(
-              "relative shrink-0 whitespace-nowrap border-b-2 px-1 pb-3 pt-1 text-xs font-bold transition-colors",
-              section === tab.key
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}>
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <AdminSubnav ariaLabel="Seções da atividade" value={section} onSelect={setSection} items={[
+        { id: "details" as const, label: "Geral" },
+        { id: "checklist" as const, label: "Checklist" },
+        ...(item ? [{ id: "history" as const, label: "Histórico" }] : []),
+      ]} />
 
       {section === "details" && (isFinalized || (!isEditable && !isPerformable) ? <WorkItemReadonlyDetails item={item!} employees={employees} /> : <div className="space-y-4">
         {!linkedOrder && <div className="space-y-2">

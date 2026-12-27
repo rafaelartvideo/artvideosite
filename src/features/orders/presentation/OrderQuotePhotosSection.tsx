@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, ImagePlus, Trash2, X } from "lucide-react";
+import { Camera, ImagePlus, Play, Trash2, X } from "lucide-react";
 import { AdminButton, AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { OrderImageLightbox } from "./OrderImages";
+import { isOrderVideoFile, MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "../domain/order-image";
 import { useCrmMediaRotation,rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { OrderPhotosSkeleton } from "./OrdersSkeletons";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -22,11 +23,13 @@ function PendingPhotoPreview({ file,onReplace }: { file: File;onReplace?:(file:F
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [file]);
+  if (isOrderVideoFile(file)) return <div className="flex h-20 w-24 items-center justify-center bg-slate-900 text-white" aria-label={`Vídeo ${file.name}`}><Play size={22} fill="currentColor"/></div>;
   return url ? <><button type="button" className="block w-full cursor-zoom-in" onClick={()=>setViewing(true)}><img src={url} alt={file.name} className="h-20 w-24 object-contain"/></button>{viewing&&<OrderImageLightbox image={{key:url,url,file,name:file.name}} onClose={()=>setViewing(false)} onSaveRotation={onReplace?rotated=>{onReplace(rotated);setViewing(false);}:undefined}/>}</> : <div className="h-20 w-24 bg-muted"/>;
 }
 
 function QuotePhotoThumb({photo,index}:{photo:OrderQuotePhoto;index:number}){
  const rotation=useCrmMediaRotation(photo.mediaId);
+ if(photo.isVideo)return <div className="relative flex h-20 w-24 items-center justify-center overflow-hidden bg-slate-900 text-white"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 ring-1 ring-white/25"><Play size={16} fill="currentColor" className="ml-0.5"/></span></div>;
  return <div className="relative h-20 w-24 overflow-hidden" style={{containerType:"size"}}><img src={photo.url} alt={`Foto ${index+1} do orçamento`} style={rotatedThumbnailStyle(rotation.degrees)} className="object-contain" loading="lazy"/></div>;
 }
 
@@ -71,8 +74,14 @@ export function OrderQuotePhotosSection({
     if (!next.length) return;
     try {
       next.forEach(validateOrderQuotePhoto);
-      if (photos.length + selected.length + next.length > MAX_PHOTOS) {
+      const videosNow = photos.filter(photo => photo.isVideo).length + selected.filter(isOrderVideoFile).length;
+      const photosNow = photos.length + selected.length - videosNow;
+      const videosNext = next.filter(isOrderVideoFile).length;
+      if (photosNow + next.length - videosNext > MAX_PHOTOS) {
         throw new Error(`São permitidas até ${MAX_PHOTOS} fotos por serviço.`);
+      }
+      if (videosNow + videosNext > MAX_ORDER_VIDEOS) {
+        throw new Error(`São permitidos até ${MAX_ORDER_VIDEOS} vídeos por serviço.`);
       }
       setSelected(previous => [...previous, ...next]);
     } catch (error) {
@@ -125,9 +134,9 @@ export function OrderQuotePhotosSection({
         {inline && <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Fotos do serviço no orçamento</p>}
         {canUpload && <div className="flex shrink-0 items-center gap-1">
           <input ref={fileRef} className="hidden" type="file" multiple
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+            accept={"image/jpeg,image/png,image/webp,image/heic,image/heif," + ORDER_VIDEO_ACCEPT}
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
-          <input ref={cameraRef} className="hidden" type="file" accept="image/*" capture="environment"
+          <input ref={cameraRef} className="hidden" type="file" accept="image/*,video/*" capture="environment"
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
           <AdminButton variant="tertiary" size="sm" className="!gap-1 !px-2" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
             aria-label="Selecionar fotos do serviço" title="Selecionar fotos" onClick={() => fileRef.current?.click()}><ImagePlus size={15} className="shrink-0"/><span className="hidden md:inline">Selecionar</span></AdminButton>
@@ -178,7 +187,7 @@ export function OrderQuotePhotosSection({
         </div>}
       </div>
     </div>
-    {viewing&&<OrderImageLightbox image={{key:viewing.id,mediaId:viewing.mediaId,url:viewing.url,name:viewing.fileName}} description="Foto do orçamento" onClose={()=>setViewing(null)}/>}
+    {viewing&&<OrderImageLightbox image={{key:viewing.id,mediaId:viewing.mediaId,url:viewing.url,name:viewing.fileName,media:viewing.isVideo?{mime_type:"video/mp4",file_name:viewing.fileName}:undefined} as any} description={viewing.isVideo?"Vídeo do orçamento":"Foto do orçamento"} onClose={()=>setViewing(null)}/>}
     <AdminDialog open={Boolean(removeTarget)} onClose={() => { if (!removing) setRemoveTarget(null); }}
       title="Remover foto" description="A foto será retirada deste orçamento."
       footer={<div className="flex justify-end gap-2">

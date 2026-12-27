@@ -47,6 +47,7 @@ export async function persistServiceOrder({
   pendingOrderId,
   creationRequestId,
   requireAtomic = false,
+  receiptOnly = false,
   payload,
   selectedTechnicianIds,
   selectedSellerIds,
@@ -62,6 +63,7 @@ export async function persistServiceOrder({
   pendingOrderId?: string | null;
   creationRequestId?: string | null;
   requireAtomic?: boolean;
+  receiptOnly?: boolean;
   payload: Record<string, any>;
   selectedTechnicianIds: string[];
   selectedSellerIds: string[];
@@ -189,8 +191,8 @@ export async function persistServiceOrder({
     .map((link: any) => link.employee_id).filter(Boolean) as string[];
   const previousSellerLinkIds = (editingOrder?.seller_links || [])
     .map((link: any) => link.employee_id).filter(Boolean) as string[];
-  const techniciansChanged = !editingOrder || !sameIds(uniqueTechnicianIds, previousTechnicianLinkIds);
-  const sellersChanged = !editingOrder || !sameIds(uniqueSellerIds, previousSellerLinkIds);
+  const techniciansChanged = !receiptOnly && (!editingOrder || !sameIds(uniqueTechnicianIds, previousTechnicianLinkIds));
+  const sellersChanged = !receiptOnly && (!editingOrder || !sameIds(uniqueSellerIds, previousSellerLinkIds));
 
   try {
     if (techniciansChanged) {

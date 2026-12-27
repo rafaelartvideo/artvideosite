@@ -291,7 +291,7 @@ export interface FinancialAttachment {
   attachment_type: FinancialAttachmentType;
   file_name: string;
   storage_path: string;
-  storage_bucket?: "financial-documents" | "service-images";
+  storage_bucket?: "financial-documents" | "service-images" | "logistics-evidence";
   source_media_id?: string | null;
   /** Classificação do anexo compartilhado com a OS, sem duplicar o arquivo. */
   source_document_kind?: "payment_proof" | "delivery_evidence" | null;

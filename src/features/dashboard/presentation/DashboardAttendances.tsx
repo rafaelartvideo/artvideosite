@@ -2,7 +2,7 @@ import {useState} from "react";
 import {useQuery} from "@tanstack/react-query";
 import {Activity,AlertCircle,ArrowLeftRight,CheckCircle2,Clock3,MessageSquare,RefreshCw,Users} from "lucide-react";
 import {CartesianGrid,Legend,Line,LineChart,ResponsiveContainer,Tooltip,XAxis,YAxis} from "recharts";
-import {AdminButton,AdminCard} from "@/shared/ui/admin/AdminLayout";
+import {AdminButton,AdminCard,AdminSegmentedControl} from "@/shared/ui/admin/AdminLayout";
 import {TeamDailyNotesButton} from "@/features/whatsapp-channels/presentation/AttendanceDailyNotes";
 import {futureOpportunitiesSummary} from "@/features/whatsapp-channels/infrastructure/future-opportunities.repository";
 import {systemErrorMessage} from "@/shared/domain/error-message";
@@ -180,13 +180,8 @@ export function DashboardAttendances({organizationId,periodDays,visible,onRestor
   ];
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div role="tablist" aria-label="Painéis de atendimentos" className="inline-flex gap-1 rounded-lg border border-border bg-muted/30 p-1">
-        {([["overview","Visão geral"],["operators","Operadores"],["analytics","Análises"],["opportunities","Oportunidades"]] as const).map(([id,label])=>
-          <button key={id} type="button" role="tab" aria-selected={view===id} onClick={()=>setView(id)}
-            className={"rounded-md px-3 py-2 text-xs font-bold "+(view===id?"bg-primary text-primary-foreground":"text-muted-foreground hover:bg-muted")}>
-            {label}
-          </button>)}
-      </div>
+      <AdminSegmentedControl tabs ariaLabel="Painéis de atendimentos" value={view} onChange={setView} className="grid-flow-col auto-cols-fr"
+        options={[{value:"overview",label:"Visão geral"},{value:"operators",label:"Operadores"},{value:"analytics",label:"Análises"},{value:"opportunities",label:"Oportunidades"}]}/>
       <div className="flex items-center gap-2">
         <span className="text-[11px] text-muted-foreground">WhatsApp Union · dados reais</span>
         <button type="button" aria-label="Atualizar indicadores" title="Atualizar indicadores"

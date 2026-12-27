@@ -72,7 +72,11 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
     ? '<div class="brand-lockup"><img class="brand-logo" src="'+esc(company.logoUrl)+'" alt="Logo '+esc(brandCompany)+'"><div class="brand-wordmark">'+(artvideoBrand?'<small>Eletrônica</small>':'')+'<strong>'+esc(logoCaption)+'</strong><span>'+esc(template.brand_subtitle)+'</span></div></div>'
     : '<div class="brand-fallback"><span><strong>'+esc(brandCompany)+'</strong></span></div>';
   const metric=(icon:string,label:string,value:string)=>'<div class="metric">'+mark(icon)+'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div></div>';
-  const line=(label:string,value:unknown)=>'<div class="data-line"><span>'+esc(label)+'</span><b>'+esc(value||"—")+'</b></div>';
+  const line=(label:string,value:unknown,essential=true)=>{
+    const missing=!String(value??"").trim() || /^[-–—]+$/.test(String(value).trim());
+    if(missing&&!essential)return "";
+    return '<div class="data-line"><span>'+esc(label)+'</span><b>'+esc(missing?"Não informado":value)+'</b></div>';
+  };
   const section=(label:string,icon:string,inside:string)=>'<section class="block"><div class="ribbon"><span class="ribbon-icon">'+mark(icon)+'</span><strong>'+esc(label)+'</strong></div><div class="block-body">'+inside+'</div></section>';
   const displayItems=(items:CertificateOrderItem[],emptyText:string)=>items.length
     ? '<ul class="certificate-items">'+items.map(item=>
@@ -82,8 +86,8 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
     : '<p class="empty-items">'+esc(emptyText)+'</p>';
   const services=displayItems(orderItems.services,"Nenhum serviço registrado na OS.");
   const products=displayItems(orderItems.products,"Nenhum produto registrado na OS.");
-  const financial= '<div class="financial-summary">'+warrantyFinancialRows(orderItems.financial).map(row=>'<div class="financial-row '+esc(row.kind)+'"><span>'+esc(row.label)+'</span><strong>'+esc(row.value)+'</strong></div>').join("")+'</div>'+(orderItems.financial.no_charge?'<p class="empty-items">Atendimento sem cobrança ao cliente.</p>':'');
-  const customer='<div class="data-cols"><div>'+line("Cliente",d.customer_name)+line("CPF/CNPJ",documentMask(d.customer_document))+'</div><div>'+line("Telefone",phoneMask(d.customer_phone))+line("Cidade/UF",[d.customer_city,d.customer_state].filter(Boolean).join("/"))+'</div></div>';
+  const financial= '<div class="financial-summary">'+warrantyFinancialRows(orderItems.financial).filter(row=>row.kind==="total"||(row.value!=="Não registrado"&&(row.kind!=="discount"||Number(orderItems.financial.discount_amount||0)>0))).map(row=>'<div class="financial-row '+esc(row.kind)+'"><span>'+esc(row.label)+'</span><strong>'+esc(row.value)+'</strong></div>').join("")+'</div>'+(orderItems.financial.no_charge?'<p class="empty-items">Atendimento sem cobrança ao cliente.</p>':'');
+  const customer='<div class="data-cols"><div>'+line("Cliente",d.customer_name)+line("CPF/CNPJ",documentMask(d.customer_document))+'</div><div>'+line("Telefone",phoneMask(d.customer_phone))+line("Cidade/UF",[d.customer_city,d.customer_state].filter(Boolean).join("/"),false)+'</div></div>';
   const accessories=String(d.accessories??"").trim();
   const hasAccessories=Boolean(accessories)&&!/^(?:[-–—]+|n[aã]o|nenhum(?:a)?(?:\s+acess[oó]rios?)?|sem\s+acess[oó]rios?|n[aã]o\s+informad[oa]|n[aã]o\s+possui(?:\s+acess[oó]rios?)?)\.?$/iu.test(accessories);
   const equipment='<div class="data-cols"><div>'+line("Equipamento",d.equipment_name)+line("Marca",d.equipment_brand)+'</div><div>'+line("Modelo",d.equipment_model)+line("Nº de série",d.serial_number)+(hasAccessories?line("Acessórios",accessories):"")+'</div></div>';

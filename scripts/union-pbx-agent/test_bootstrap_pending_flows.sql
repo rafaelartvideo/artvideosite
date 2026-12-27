@@ -18,7 +18,7 @@ begin
   return jsonb_build_object('jobs','[]'::jsonb,'protocol',p_protocol_version);
 end;
 $$;
-\ir ../../supabase/migrations/20261208212505_pbx_bootstrap_pending_flows.sql
+\ir ../../supabase/migrations-archive/20261208212505_pbx_bootstrap_pending_flows.sql
 
 insert into public.pbx_agents values
  ('00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000001',true),

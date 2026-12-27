@@ -32,7 +32,7 @@ test("uma cor única fica no principal sem criar outro SKU, e a configuração p
   const ui = read("src/features/products/presentation/TabProducts.tsx");
   const matrix = read("src/features/products/presentation/ProductVariationMatrix.tsx");
   const repository = read("src/features/products/infrastructure/product-variations.repository.ts");
-  const migration = read("supabase/migrations/20261107180000_product_main_variation_options.sql");
+  const migration = read("supabase/migrations-archive/20261107180000_product_main_variation_options.sql");
   assert.ok((await transformWithEsbuild(matrix, "ProductVariationMatrix.tsx", { loader: "tsx" })).code);
   assert.ok(matrix.includes("count >= 1"),"Combinação de um valor aceita");
   assert.ok(matrix.includes("combinations.slice(1)"),"Primeira combinação é o produto principal");

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { BrowserMultiFormatReader } from "@zxing/browser";
-import { Camera, CheckCircle2, Download, Hash, ImagePlus, Loader2, RotateCcw, RotateCw, ScanLine, Send, Smartphone, Trash2, Unplug, Wifi, WifiOff } from "lucide-react";
+import { X, Camera, CheckCircle2, Download, Hash, ImagePlus, Loader2, RotateCcw, RotateCw, ScanLine, Send, Smartphone, Trash2, Unplug, Video, Wifi, WifiOff } from "lucide-react";
+import { isOrderVideoFile, MAX_ORDER_VIDEO_BYTES, MAX_ORDER_VIDEOS } from "@/features/orders/domain/order-image";
 import { useLocation, useParams } from "react-router";
+const isVideoMime = (mime?: string) => String(mime || "").startsWith("video/");
 import { pairMobileOrderEditCode } from "@/features/orders/infrastructure/order-mobile-edit.gateway";
 import { pairMobileOrderChecklistCode } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { MobileEntryChecklist } from "./MobileEntryChecklist";
+import { FiscalCodeScanner } from "./FiscalCodeScanner";
+import { fiscalScanErrorMessage, parseFiscalScan } from "../../../../supabase/functions/_shared/nfe-access-key.mjs";
 import { MobilePendingFiles } from "@/features/device-capture/presentation/MobilePendingFiles";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
@@ -204,13 +208,14 @@ export function MobileDeviceCapturePage() {
     : null;
 
   const [pairing, setPairing] = useState<Pairing | null>(() => initialPairing || readCapturePairing());
-  const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration" | "quote">(initialParams.get("context") === "quote" ? "quote" : initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
+  const [captureContext, setCaptureContext] = useState<"order" | "product" | "registration" | "quote" | "invoice">(initialParams.get("context") === "invoice" ? "invoice" : initialParams.get("context") === "quote" ? "quote" : initialParams.get("context") === "registration" ? "registration" : initialParams.get("context") === "product" ? "product" : "order");
   const [connectionState, setConnectionState] = useState<"idle" | "checking" | "connected" | "expired">(
     pairing ? "checking" : "idle",
   );
   const [expiresAt, setExpiresAt] = useState("");
   const [connectionInterrupted, setConnectionInterrupted] = useState(false);
   const [photoCount, setPhotoCount] = useState(0);
+  const [videoCount, setVideoCount] = useState(0);
   const [hasCover, setHasCover] = useState(false);
   const [quoteTargets,setQuoteTargets]=useState<QuoteCaptureTarget[]>([]);
   const [quoteItemId,setQuoteItemId]=useState("");
@@ -220,7 +225,7 @@ export function MobileDeviceCapturePage() {
   const [quoteCanRemove,setQuoteCanRemove]=useState(false);
   const [removingQuotePhoto,setRemovingQuotePhoto]=useState<number|null>(null);
   const [viewQuotePhoto,setViewQuotePhoto]=useState<QuoteCapturePhoto|null>(null);
-  const applyQuotePhotoState=(state:any)=>{setQuotePhotos(Array.isArray(state.quote_photos)?state.quote_photos:[]);setCapturePhotos(Array.isArray(state.capture_photos)?state.capture_photos:[]);setQuoteCanRemove(state.quote_can_remove===true);setCaptureCanRemove(state.capture_can_remove===true);setPhotoCount(Number(state.photo_count||0));};
+  const applyQuotePhotoState=(state:any)=>{setQuotePhotos(Array.isArray(state.quote_photos)?state.quote_photos:[]);setCapturePhotos(Array.isArray(state.capture_photos)?state.capture_photos:[]);setQuoteCanRemove(state.quote_can_remove===true);setCaptureCanRemove(state.capture_can_remove===true);setPhotoCount(Number(state.photo_count||0));setVideoCount(Number(state.video_count||0));};
   const quoteCameraRef=useRef<HTMLInputElement>(null);
   const quoteGalleryRef=useRef<HTMLInputElement>(null);
   const [serial, setSerial] = useState("");
@@ -256,6 +261,8 @@ export function MobileDeviceCapturePage() {
     setPhotoRotation(0);
   }, [pairing?.sessionId]);
   const [pairScannerOpen, setPairScannerOpen] = useState(false);
+  const [invoiceSent, setInvoiceSent] = useState("");
+  const [invoiceScanRound, setInvoiceScanRound] = useState(0);
   const [notice, setNotice] = useState<Notice>(null);
   const [unconfirmedFiles,setUnconfirmedFiles]=useState<File[]>([]);
   const keepUnconfirmedFiles=(files:File[])=>setUnconfirmedFiles(current=>[...current,...files.filter(file=>!current.includes(file))]);
@@ -268,6 +275,8 @@ export function MobileDeviceCapturePage() {
   const labelInputRef = useRef<HTMLInputElement>(null);
   const coverGalleryInputRef = useRef<HTMLInputElement>(null);
   const equipmentInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  const videoCameraInputRef = useRef<HTMLInputElement>(null);
 
   const removeCapturePhoto=async(photo:QuoteCapturePhoto)=>{
     if(!pairing||removingQuotePhoto!==null||!(captureContext==="quote"?quoteCanRemove:captureCanRemove)||photo.state!=="received")return;
@@ -384,7 +393,7 @@ export function MobileDeviceCapturePage() {
         setQuoteTargets(Array.isArray(result.quote_targets)?result.quote_targets:[]);
         applyQuotePhotoState(result);
         setQuoteItemId(current=>Array.isArray(result.quote_targets)&&result.quote_targets.some((target:QuoteCaptureTarget)=>target.id===current)?current:"");
-        setCaptureContext(result.capture_context === "quote" ? "quote" : result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
+        setCaptureContext(result.capture_context === "invoice" ? "invoice" : result.capture_context === "quote" ? "quote" : result.capture_context === "registration" ? "registration" : result.capture_context === "product" ? "product" : "order");
         keepFixedCaptureUrl();
       } catch (error) {
         if (cancelled) return;
@@ -625,11 +634,11 @@ export function MobileDeviceCapturePage() {
       if(captureContext==="quote"&&!targetId)throw Error("Selecione o serviço antes de enviar.");
       const result = await uploadDeviceCapturePhoto(pairing.sessionId, pairing.token, kind, file,targetId,uploadId);
       setRetryUpload(null);
-      setPhotoCount(result.photoCount);
+      if (result.isVideo) setVideoCount(result.videoCount); else setPhotoCount(result.photoCount);
       try{const state = await connectDeviceCaptureSession(pairing.sessionId,pairing.token); applyQuotePhotoState(state); if(state.expires_at)setExpiresAt(String(state.expires_at)); setConnectionInterrupted(false);}catch{/* Próxima atualização da sessão recupera a galeria. */}
       if (captureContext === "product") setHasCover(result.hasCover);
       setNotice({
-        text: captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto do sintoma enviada para o computador.",
+        text: result.isVideo ? "Vídeo adicionado aos registros do sintoma." : captureContext === "quote" ? "Foto enviada. Aguardando confirmação do computador." : captureContext === "registration" ? "Foto enviada para o cadastro." : captureContext === "product" ? (kind === "label" ? "Foto da capa enviada para o cadastro." : "Foto da galeria enviada para o cadastro.") : kind === "label" ? "Foto da etiqueta enviada para o computador." : "Foto adicionada aos registros do sintoma.",
         type: "success",
       });
       return true;
@@ -639,6 +648,14 @@ export function MobileDeviceCapturePage() {
     } finally {
       setUploadingKind(null);
     }
+  };
+
+  // Vídeo da OS: sem revisão de rotação; vai direto ao computador pelo mesmo canal das fotos.
+  const sendOrderVideo = (file?: File) => {
+    if (!file || captureContext !== "order" || connectionState !== "connected" || !pairing || videoCount >= MAX_ORDER_VIDEOS || uploadingKind || pendingPhoto) return;
+    if (!isOrderVideoFile(file)) { setNotice({ text: "Selecione um arquivo de vídeo (MP4, MOV ou WebM).", type: "error" }); return; }
+    if (file.size > MAX_ORDER_VIDEO_BYTES) { setNotice({ text: "O vídeo deve ter no máximo 50 MB.", type: "error" }); return; }
+    void uploadPhoto("equipment", file);
   };
 
   const previewOrderPhoto = (kind: DeviceCapturePhotoKind, file?: File) => {
@@ -773,6 +790,39 @@ export function MobileDeviceCapturePage() {
     );
   }
 
+  if (captureContext === "invoice") {
+    // Sessão de nota fiscal: somente leitura (por foto) de QR Code, código de barras ou número da chave, enviada ao computador que abriu a OS.
+    const readInvoice = async (text: string) => {
+      const scan = parseFiscalScan(text);
+      if (!scan.ok) return { accepted: false, message: fiscalScanErrorMessage(scan.reason) };
+      if (!pairing) return { accepted: false, message: "A conexão com o computador expirou. Abra Usar celular novamente na OS." };
+      try {
+        await sendDeviceCaptureSerial(pairing.sessionId, pairing.token, scan.officialUrl || scan.key);
+        setInvoiceSent(`${scan.documentKind === "nfe" ? "NF-e" : "NFC-e"} de ${scan.uf} lida e enviada ao computador.`);
+        return { accepted: true, message: `${scan.documentKind === "nfe" ? "NF-e" : "NFC-e"} de ${scan.uf} lida. Já enviei para o computador, que vai consultar a nota.` };
+      } catch (error) {
+        return { accepted: false, message: error instanceof Error ? error.message : "Não foi possível enviar a leitura ao computador." };
+      }
+    };
+    return (
+      <div className="min-h-dvh bg-[#f5f7fa] pb-[calc(2rem+env(safe-area-inset-bottom))]">
+        <header className="border-b border-white/10 bg-[#0d1b2e] px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] text-white">
+          <div className="mx-auto flex max-w-lg items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0057e7]"><ScanLine size={20} /></span>
+            <div className="min-w-0"><p className="text-sm font-black">Union World • Nota fiscal</p><p className="text-[11px] text-white/70">Fotografe o QR Code, o código de barras ou a chave da nota</p></div>
+          </div>
+        </header>
+        <main className="mx-auto max-w-lg space-y-4 p-4">
+          {connectionInterrupted && <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800">Reconectando ao computador.</div>}
+          <section className="rounded-2xl border border-[#0d1b2e]/8 bg-white p-4 shadow-sm">
+            <FiscalCodeScanner key={invoiceScanRound} cancelLabel="" doneLabel="Ler outra nota" onRead={readInvoice} onClose={() => { setInvoiceScanRound(round => round + 1); setInvoiceSent(""); }} />
+            {invoiceSent && <p className="mt-3 text-xs font-semibold text-emerald-700">{invoiceSent} Use Ler outra nota para continuar.</p>}
+          </section>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-dvh bg-[#f5f7fa] pb-[calc(2rem+env(safe-area-inset-bottom))]">
       <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0d1b2e] px-4 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] text-white shadow-lg">
@@ -867,8 +917,8 @@ export function MobileDeviceCapturePage() {
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#eef5ff] text-[#0057e7]"><Camera size={18}/></span>
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Foto da capa" : "Foto do sintoma"}</h2>
-              <p className="text-xs text-[#5a6a82]">{captureContext === "registration" ? "A foto enviada aparece no formulário do computador." : captureContext === "product" ? "Envie ou substitua apenas a foto principal do produto." : "As fotos aparecem automaticamente na OS do computador."}</p>
+              <h2 className="text-sm font-black text-[#0d1b2e]">{captureContext === "registration" ? "Foto do cadastro" : captureContext === "product" ? "Foto da capa" : "Registros do sintoma"}</h2>
+              <p className="text-xs text-[#5a6a82]">{captureContext === "registration" ? "A foto enviada aparece no formulário do computador." : captureContext === "product" ? "Envie ou substitua apenas a foto principal do produto." : "As fotos e os vídeos aparecem automaticamente na OS do computador."}</p>
             </div>
           </div>
           {captureContext !== "order" ? <>
@@ -899,10 +949,25 @@ export function MobileDeviceCapturePage() {
               </button>
               <button type="button" disabled={photoCount >= 5 || uploadingKind !== null || pendingPhoto !== null} onClick={() => equipmentInputRef.current?.click()}
                 className="flex min-h-16 items-center justify-between gap-3 rounded-xl border border-[#0d1b2e]/10 bg-white px-4 text-left disabled:opacity-45">
-                <span><span className="block text-sm font-black text-[#0d1b2e]">Foto do sintoma</span><span className="mt-0.5 block text-xs text-[#5a6a82]">Sintoma apresentado ou parte afetada</span></span>
+                <span><span className="block text-sm font-black text-[#0d1b2e]">Fotografar sintoma</span><span className="mt-0.5 block text-xs text-[#5a6a82]">Sintoma apresentado ou parte afetada</span></span>
                 {uploadingKind === "equipment" ? <Loader2 className="shrink-0 animate-spin text-[#0057e7]" size={20}/> : <ImagePlus className="shrink-0 text-[#5a6a82]" size={20}/>}
               </button>
             </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button type="button" disabled={videoCount >= MAX_ORDER_VIDEOS || uploadingKind !== null || pendingPhoto !== null} onClick={() => videoCameraInputRef.current?.click()}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0057e7]/25 bg-[#eef5ff] px-2 text-sm font-black text-[#0057e7] disabled:opacity-45">
+                <Video size={18} className="shrink-0"/> Gravar vídeo
+              </button>
+              <button type="button" disabled={videoCount >= MAX_ORDER_VIDEOS || uploadingKind !== null || pendingPhoto !== null} onClick={() => videoInputRef.current?.click()}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0d1b2e]/10 bg-white px-2 text-sm font-black text-[#0d1b2e] disabled:opacity-45">
+                <ImagePlus size={18} className="shrink-0"/> Selecionar vídeo
+              </button>
+            </div>
+            <p aria-live="polite" className="mt-2 text-center text-xs text-[#5a6a82]">{videoCount} de {MAX_ORDER_VIDEOS} vídeos · até 50 MB cada</p>
+            <input ref={videoCameraInputRef} type="file" accept="video/*" capture="environment" className="hidden"
+              onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; sendOrderVideo(file); }}/>
+            <input ref={videoInputRef} type="file" accept="video/*" className="hidden"
+              onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; sendOrderVideo(file); }}/>
             {photoCount >= 5 && <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700"><CheckCircle2 size={16}/> Limite de 5 fotos atingido.</div>}
             <input ref={labelInputRef} type="file" accept="image/*" capture="environment" className="hidden"
               onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; previewOrderPhoto("label", file); }}/>
@@ -910,7 +975,7 @@ export function MobileDeviceCapturePage() {
               onChange={event => { const file = event.target.files?.[0]; event.currentTarget.value = ""; previewOrderPhoto("equipment", file); }}/>
             {pendingPhoto && (
               <div ref={photoPreviewRef} className="mt-4 space-y-3 rounded-xl border border-[#0057e7]/20 bg-[#f8fafc] p-3">
-                <h3 className="text-sm font-black text-[#0d1b2e]">Revisar foto {pendingPhoto.kind === "label" ? "da etiqueta" : "do equipamento"}</h3>
+                <h3 className="text-sm font-black text-[#0d1b2e]">Revisar foto {pendingPhoto.kind === "label" ? "da etiqueta" : "do sintoma"}</h3>
                 <div className="mx-auto aspect-square w-full max-w-[320px] overflow-hidden rounded-xl bg-[#0d1b2e]">
                   {previewUrl && <img src={previewUrl} alt="Prévia da foto" className="h-full w-full object-contain" style={{ transform: `rotate(${photoRotation}deg)` }} />}
                 </div>
@@ -929,9 +994,9 @@ export function MobileDeviceCapturePage() {
         </section>}
 
         {captureContext !== "quote" && capturePhotos.length>0 && <section className="space-y-3 rounded-2xl border border-[#0d1b2e]/8 bg-white p-4">
-          <h2 className="text-sm font-black text-[#0d1b2e]">Fotos enviadas nesta sessão</h2>
+          <h2 className="text-sm font-black text-[#0d1b2e]">Fotos e vídeos enviados nesta sessão</h2>
           <div className="flex flex-wrap items-start gap-2">{capturePhotos.map(photo=><div key={photo.id} className="w-24 shrink-0 overflow-hidden rounded-lg border border-[#0d1b2e]/15 bg-white">
-            <button type="button" className="block h-20 w-full" aria-label="Visualizar foto enviada" onClick={()=>setViewQuotePhoto(photo)}><img src={photo.url} alt={photo.file_name} className="h-full w-full object-contain"/></button>
+            <button type="button" className="block h-20 w-full" aria-label={isVideoMime(photo.mime_type)?"Reproduzir vídeo enviado":"Visualizar foto enviada"} onClick={()=>setViewQuotePhoto(photo)}>{isVideoMime(photo.mime_type)?<span className="relative flex h-full w-full items-center justify-center bg-slate-900 text-white"><Video size={26} aria-hidden="true"/><span className="absolute inset-x-0 bottom-0 truncate bg-black/60 px-1 text-[9px]">{photo.file_name}</span></span>:<img src={photo.url} alt={photo.file_name} className="h-full w-full object-contain"/>}</button>
             <div className="flex min-h-7 items-center justify-between gap-1 px-1.5 text-[9px] font-semibold text-[#5a6a82]">
               {photo.state==="received"?<span className="inline-flex items-center gap-0.5 text-emerald-700"><CheckCircle2 size={11}/> Enviada</span>:<span className="inline-flex items-center gap-0.5"><Loader2 size={11} className="animate-spin"/>{photo.state==="removing"?"Removendo":"Enviando"}</span>}
               {captureCanRemove&&photo.state==="received"&&<button type="button" aria-label="Remover foto enviada" disabled={removingQuotePhoto!==null} onClick={()=>void removeCapturePhoto(photo)} className="rounded p-1 text-red-600 disabled:opacity-50">{removingQuotePhoto===photo.id?<Loader2 size={13} className="animate-spin"/>:<Trash2 size={13}/>}</button>}
@@ -940,10 +1005,10 @@ export function MobileDeviceCapturePage() {
           </div>)}</div>
         </section>}
         {viewQuotePhoto&&<div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-4" onClick={()=>setViewQuotePhoto(null)}>
-          <img src={viewQuotePhoto.url} alt={viewQuotePhoto.file_name} className="max-h-[80dvh] max-w-full object-contain" onClick={event=>event.stopPropagation()}/>
+          {isVideoMime(viewQuotePhoto.mime_type)?<video src={viewQuotePhoto.url} controls playsInline preload="metadata" aria-label={viewQuotePhoto.file_name} className="max-h-[80dvh] max-w-full" onClick={event=>event.stopPropagation()}/>:<img src={viewQuotePhoto.url} alt={viewQuotePhoto.file_name} className="max-h-[80dvh] max-w-full object-contain" onClick={event=>event.stopPropagation()}/>}
           <div className="flex items-center gap-2" onClick={event=>event.stopPropagation()}>
             {(captureContext==="quote"?quoteCanRemove:captureCanRemove)&&(captureContext==="quote"?quotePhotos:capturePhotos).some(photo=>photo.id===viewQuotePhoto.id&&photo.state==="received")&&<button type="button" disabled={removingQuotePhoto!==null} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50" onClick={()=>void removeCapturePhoto(viewQuotePhoto)}>{removingQuotePhoto===viewQuotePhoto.id?<Loader2 size={16} className="animate-spin"/>:<Trash2 size={16}/>} Remover</button>}
-            <button type="button" className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0d1b2e]" onClick={()=>setViewQuotePhoto(null)}>Fechar</button>
+            <button type="button" className="rounded-lg bg-white px-4 py-2 text-sm font-bold text-[#0d1b2e]" onClick={()=>setViewQuotePhoto(null)}><X size={14} className="inline-block mr-1 align-middle" aria-hidden="true"/>Fechar</button>
           </div>
         </div>}
         {captureContext === "order" && <MobileEntryChecklist sessionId={pairing.sessionId} token={pairing.token} onUnconfirmedFiles={keepUnconfirmedFiles} />}

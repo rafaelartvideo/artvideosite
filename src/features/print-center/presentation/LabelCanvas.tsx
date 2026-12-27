@@ -31,7 +31,7 @@ export function LabelCanvas({design,values={},selected,onSelect,onMove}:{design:
    if(onMove){const q=point(event);drag.current={id:e.id,x:e.x,y:e.y,px:q.x,py:q.y};event.currentTarget.setPointerCapture(event.pointerId);}
   }:undefined} style={onSelect?{cursor:"move"}:undefined}>
    <g transform={`rotate(${e.rotation} ${cx} ${cy})`}>
-    {e.kind==="text"&&<text x={x} y={cy-(lines.length-1)*lineHeight/2} dominantBaseline="central" textAnchor={anchor} fontSize={font} fontFamily="Arial, sans-serif" fontWeight={e.bold?700:400} fill="black">{lines.map((line,i)=><tspan key={i} x={x} dy={i?lineHeight:0}>{line}</tspan>)}</text>}
+    {e.kind==="text"&&<text x={x} y={cy-(lines.length-1)*lineHeight/2} dominantBaseline="central" textAnchor={anchor} fontSize={font} fontFamily="Arial, sans-serif" fontWeight={e.bold?700:400} fontStyle={e.italic?"italic":"normal"} textDecoration={e.underline?"underline":"none"} fill="black">{lines.map((line,i)=><tspan key={i} x={x} dy={i?lineHeight:0}>{line}</tspan>)}</text>}
     {e.kind==="qr"&&v&&v.length<=500&&<svg x={(e.w-Math.min(e.w,e.h))/2} y={(e.h-Math.min(e.w,e.h))/2} width={Math.min(e.w,e.h)} height={Math.min(e.w,e.h)} viewBox="0 0 100 100"><QRCodeSVG value={v} size={100} level="M" marginSize={4}/></svg>}
     {barcode&&<svg width={e.w} height={e.h} viewBox={`0 0 ${barcode.width} 30`} preserveAspectRatio="none">{barcode.bars.map((bar,i)=><rect key={i} x={bar.x} y={0} width={bar.width} height={23} fill="black"/>)}<text x={barcode.width/2} y={29} fontSize={5} textAnchor="middle" fill="black">{barcode.text}</text></svg>}
     {e.kind==="image"&&imageSource(v)&&<image href={v} width={e.w} height={e.h} preserveAspectRatio="xMidYMid meet"/>}

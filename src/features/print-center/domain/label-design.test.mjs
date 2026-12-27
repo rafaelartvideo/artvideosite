@@ -34,16 +34,16 @@ test("rotas, ACL, editor e impressão usam os componentes do CRM",async()=>{
  const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
  for(const [file,code] of [["PrintCenterPage.tsx",page],["LabelCanvas.tsx",canvas]])assert.ok((await transformWithEsbuild(code,file,{loader:"tsx"})).code);
  assert.match(page,/AdminSubsectionTabs/);assert.match(page,/AdminProgressiveTable/);
- assert.match(page,/hasPermission\("documents.print"\)/);
+ assert.match(page,/documents\.print_center\.manage/);assert.match(page,/documents\.quick_print\.use/);
  assert.match(page,/eq\("organization_id",org\)/);
  assert.match(canvas,/QRCodeSVG/);assert.match(canvas,/renderToStaticMarkup/);
- const sql=readFileSync("supabase/migrations/20261216191000_print_center.sql","utf8");
+ const sql=readFileSync("supabase/migrations-archive/20261216191000_print_center.sql","utf8");
  for(const table of ["union_label_templates","union_print_jobs","union_printer_profiles"])assert.ok(sql.includes("alter table public."+table+" enable row level security"));
  assert.match(sql,/user_id=\(select auth.uid\(\)\)/);assert.match(sql,/private.can_manage_own_operation_config/);
 });
 
 test("servidor compartilhado usa fila durável, ACL de empresa e wake sem conteúdo",async()=>{
- const sql=readFileSync("supabase/migrations/20261216195100_union_print_servers.sql","utf8");
+ const sql=readFileSync("supabase/migrations-archive/20261216195100_union_print_servers.sql","utf8");
  const agent=readFileSync("tools/print-agent/RemotePrintWorker.cs","utf8");
  const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
  const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
@@ -171,7 +171,7 @@ test("todas as entradas de etiquetas usam a resolução da estação local",()=>
  for(const path of ["application/print-order-label-direct.ts","presentation/InventoryLabelDialog.tsx","presentation/PrintCenterPage.tsx"]){
   const source=readFileSync(root+path,"utf8");
   assert.match(source,/resolveStationDestination\(/);
-  assert.match(source,/detectLocalPrintStation/);
+  assert.match(source,/detectLocalPrintStation|probeLocalPrintStation/);
  }
 });
 
@@ -220,4 +220,106 @@ test("calibração não corta texto, QR ou código de estoque e preserva papel l
  const data=new Map(),prior=globalThis.localStorage;
  globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
  try{a.saveBrowserLabelPaper("a",m.DEFAULT_PAPER);assert.equal(a.readBrowserLabelPaper("a").width,32);assert.equal(a.readBrowserLabelPaper("b"),null);a.saveBrowserLabelPaper("a",null);assert.equal(a.readBrowserLabelPaper("a"),null);}finally{if(prior===undefined)delete globalThis.localStorage;else globalThis.localStorage=prior;}
+});
+
+test("detecção local respeita permissões modernas e nunca infere estação pelo servidor online",async()=>{
+ const src=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(src,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const oldNav=Object.getOwnPropertyDescriptor(globalThis,"navigator"),oldFetch=globalThis.fetch;
+ let state="prompt",calls=0;
+ const id="0e9d71f5-bb5e-4f64-bd3b-2f022b596aee";
+ try{
+  Object.defineProperty(globalThis,"navigator",{configurable:true,value:{userAgent:"Chrome",platform:"Win32",permissions:{query:async()=>({state})}}});
+  globalThis.fetch=async(url,options)=>{calls++;assert.equal(url,"http://127.0.0.1:17631/station");assert.equal(options.targetAddressSpace,"loopback");return {ok:true,json:async()=>({ServerId:id,Printer:"L42"})};};
+  assert.equal((await p.probeLocalPrintStation(false)).reason,"permission");assert.equal(calls,0);
+  assert.equal((await p.probeLocalPrintStation()).station.serverId,id);assert.equal(calls,1);
+  state="denied";assert.equal((await p.probeLocalPrintStation()).reason,"permission");assert.equal(calls,1);
+  state="granted";globalThis.fetch=async()=>{throw new TypeError("Failed to fetch");};
+  assert.equal((await p.probeLocalPrintStation()).reason,"unavailable");
+  const server={id,name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+  assert.equal(p.resolveStationDestination([server],JSON.stringify([id,"L42"]),null),"browser");
+  assert.equal(p.resolveStationDestination([server],"none",{serverId:id,printer:"L42"}),JSON.stringify([id,"L42"]));
+ }finally{globalThis.fetch=oldFetch;if(oldNav)Object.defineProperty(globalThis,"navigator",oldNav);else delete globalThis.navigator;}
+});
+
+
+test("impressão rápida mantém ações distintas e navegação sem rodapé duplicado",async()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const modal=readFileSync("src/shared/ui/admin/AdminSectionDialog.tsx","utf8");
+ assert.match(page,/kinds\.map\(\(\{kind,label,Icon\}\)=> <AdminButton|kinds\.map\(\(\{kind,label,Icon\}\)=><AdminButton key=\{kind\} variant="secondary"/);
+ assert.match(page,/design\.elements\.map[\s\S]*?variant="tertiary"[\s\S]*?aria-label=\{"Excluir elemento "\+\(i\+1\)\}[\s\S]*?bg-transparent text-destructive/);
+ assert.doesNotMatch(page,/Elemento selecionado|Impressão automática · Windows se não houver agente local/);
+ assert.match(page,/role="toolbar" aria-label="Formatação do conteúdo"/);
+ assert.match(page,/key:"underline",label:"Sublinhado"/);
+ assert.match(page,/footer=\{tab==="editor"\?/);
+ assert.match(page,/\{quick\?vars\.length>0[\s\S]*?:<section[^>]+aria-label="Variáveis e lote"/);
+ assert.match(page,/AdminFieldLabel label=\{element\.kind==="barcode"\?"Conteúdo \(Code 39\)":"Conteúdo"\}/);
+ assert.match(page,/justify-center gap-1" role="toolbar"/);
+ assert.match(page,/ariaLabel="Inserir variável"/);
+ assert.match(page,/aria-expanded=\{sourceOpen\}/);
+ assert.match(page,/aria-label="Remover lote"/);
+ assert.match(modal,/Destacar janela/);
+ assert.match(modal,/\{footer&&<div/);
+ assert.ok((await transformWithEsbuild(modal,"AdminSectionDialog.tsx",{loader:"tsx"})).code);
+});
+
+test("personalização e configurações preservam a impressão direta",()=>{
+ const d=m.initialDesign(), e=d.elements[0];
+ assert.ok(m.validTemplate({...d,elements:[{...e,italic:true,underline:true}]}));
+ assert.equal(m.validTemplate({...d,elements:[{...e,underline:"true"}]}),false);
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
+ assert.match(canvas,/textDecoration=\{e\.underline/);
+ assert.match(page,/probeLocalPrintStation\(\)/);
+ assert.match(page,/!quick&&actualPrinter==="browser"&&fresh\.some/);
+ assert.match(page,/resolveQuickPrintDestination\(fresh,preferred,local,mobile\)/);
+ assert.match(page,/if\(rememberDestination\)rememberPrinter\(actualPrinter\)/);
+ assert.match(page,/Nenhuma impressão pelo navegador foi iniciada/);
+ assert.match(page,/Configurações de impressão/);
+ assert.match(page,/Novo modelo/);
+ assert.match(page,/<table className=/);
+});
+test("exclusão lógica de servidor não remove o histórico",()=>{
+ const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ const dispatch=readFileSync(root+"application/shared-label-dispatch.ts","utf8");
+ const sql=readFileSync("supabase/migrations/20261222132730_archive_print_servers.sql","utf8");
+ assert.match(panel,/update\(\{enabled:false,archived:true\}\)\.eq\("organization_id",org\)/);
+ assert.match(dispatch,/eq\("archived",false\)/);
+ assert.match(sql,/check \(not archived or not enabled\)/);
+ assert.doesNotMatch(sql,/delete from/i);
+});
+
+test("impressão rápida reutiliza preferência explícita apenas enquanto disponível e respeita identificação local",async()=>{
+ const src=readFileSync(root+"domain/printer-preference.ts","utf8");
+ const compiled=await transformWithEsbuild(src,"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const a={id:"a",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
+ const b={...a,id:"b",name:"Bancada"};
+ const va=JSON.stringify(["a","L42"]),vb=JSON.stringify(["b","L42"]);
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,null),va);
+ assert.equal(p.resolveQuickPrintDestination([a], "none",null),"choose");
+ assert.equal(p.resolveQuickPrintDestination([a,b], "none",null),"choose");
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"b",printer:"L42"}),vb);
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"foreign",printer:"L42"}),"browser");
+ assert.equal(p.resolveQuickPrintDestination([{...a,enabled:false},b],va,null),"browser");
+ assert.equal(p.resolveQuickPrintDestination([{...a,last_seen_at:null},b],va,null),"browser");
+ assert.equal(p.resolveQuickPrintDestination([{...a,printers:["A4"]},b],va,null),"browser");
+ assert.equal(p.resolveQuickPrintDestination([],va,null),"browser");
+});
+
+
+test("impressão rápida ajusta a altura ao editor e mantém o label junto ao campo",async()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const modal=readFileSync("src/shared/ui/admin/AdminSectionDialog.tsx","utf8");
+ const toolbar=page.indexOf('role="toolbar" aria-label="Formatação do conteúdo"');
+ const label=page.indexOf('<AdminFieldLabel label={element.kind==="barcode"');
+ const input=page.indexOf('<textarea id={"label-content-"+element.id}');
+ assert.ok(toolbar>=0&&toolbar<label&&label<input);
+ assert.match(page,/<AdminFieldLabel label=\{element\.kind==="barcode"\?"Conteúdo \(Code 39\)":"Conteúdo"\} htmlFor=\{"label-content-"\+element\.id\}\/><textarea id=\{"label-content-"\+element\.id\}/);
+ assert.match(page,/rootTitle="Impressão rápida" fitContent=\{tab==="editor"\}/);
+ assert.match(modal,/fitContent=false/);
+ assert.match(modal,/fitContent\?"!max-w-\[1040px\] h-auto"/);
+ assert.match(modal,/fitContent\?"!p-4 sm:!p-5 !flex-auto"/);
+ for(const [name,source] of [["PrintCenterPage.tsx",page],["AdminSectionDialog.tsx",modal]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
 });

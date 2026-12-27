@@ -6,7 +6,7 @@ import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(path, "utf8");
 
 test("comprovante da OS gera vínculo no Financeiro, sem duplicar objeto no Storage", () => {
-  const sql = read("supabase/migrations/20261103183000_link_order_payment_proofs_financial_documents.sql");
+  const sql = read("supabase/migrations-archive/20261103183000_link_order_payment_proofs_financial_documents.sql");
   assert.match(sql, /add column if not exists source_media_id uuid/);
   assert.match(sql, /add column if not exists storage_bucket text/);
   assert.match(sql, /source_doc\.service_order_id::text = entry\.origin_reference/);

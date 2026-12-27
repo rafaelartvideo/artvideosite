@@ -5,14 +5,15 @@ export type ServiceOrderLabelOrder = {
   return_root_id?: string | null;
   return_sequence?: number | null;
   closure_outcome?: string | null;
+  terminal_pending_kind?: string | null;
   service_type?: { is_disposal?: boolean | null } | null;
   situation?: { name?: string | null; slug?: string | null } | null;
 };
 
 export function orderLabelHeading(order: ServiceOrderLabelOrder): "DESCARTE" | "DEVOLUÇÃO" | "RETORNO" | "" {
   const situation=String(order.situation?.name||"").trim().toLowerCase();
-  if(order.closure_outcome==="disposal_confirmed" || order.service_type?.is_disposal===true || order.situation?.slug==="aguardando-descarte" || situation==="aguardando descarte")return "DESCARTE";
-  if(order.closure_outcome==="returned_unrepaired" || order.closure_outcome==="rejected_quote_return" || order.situation?.slug==="aguardando-retirada-sem-reparo" || situation==="aguardando retirada sem reparo" || order.situation?.slug==="equipamento-devolvido-sem-reparo" || situation==="equipamento devolvido sem reparo")return "DEVOLUÇÃO";
+  if(order.closure_outcome==="disposal_confirmed" || order.service_type?.is_disposal===true || order.terminal_pending_kind==="disposal" || (order.terminal_pending_kind===undefined && (order.situation?.slug==="aguardando-descarte" || situation==="aguardando descarte")))return "DESCARTE";
+  if(order.closure_outcome==="returned_unrepaired" || order.closure_outcome==="rejected_quote_return" || order.terminal_pending_kind==="unrepaired" || (order.terminal_pending_kind===undefined && (order.situation?.slug==="aguardando-retirada-sem-reparo" || situation==="aguardando retirada sem reparo" || order.situation?.slug==="equipamento-devolvido-sem-reparo" || situation==="equipamento devolvido sem reparo")))return "DEVOLUÇÃO";
   if(order.return_root_id || Number(order.return_sequence)>0)return "RETORNO";
   return "";
 }

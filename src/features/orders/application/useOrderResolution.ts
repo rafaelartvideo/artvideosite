@@ -1,3 +1,4 @@
+import {hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import {
   useEffect,
   useState,
@@ -40,6 +41,7 @@ type SolveDraft = {
   looseParts: string;
   usedItems: any[];
   directStock?: boolean;
+  approvedSolution?: string | null;
 };
 
 const emptySolveDraft: SolveDraft = {
@@ -291,6 +293,7 @@ export function useOrderResolution({
       solution: currentOrder?.solution || order.solution || approvedQuote?.proposed_solution || "",
       looseParts,
       directStock: execution.direct,
+      approvedSolution: approvedQuote?.proposed_solution ?? null,
       usedItems: approvedItems.map((item: any) => ({
         id: item.id,
         inventory_item_id: item.inventory_item_id,
@@ -325,19 +328,28 @@ export function useOrderResolution({
     const diagnosis = solveDraft.diagnosis.trim();
     const solution = solveDraft.solution.trim();
     const resolutionFields = (detail?.order_rules_snapshot as RuleSet | null)?.fields;
-    if (!diagnosis && (!resolutionFields?.diagnosis || requiredAt(resolutionFields.diagnosis,"finish"))) {
+    if (!hasTechnicalContent(diagnosis) && (!resolutionFields?.diagnosis || requiredAt(resolutionFields.diagnosis,"finish"))) {
       showToast({
         msg: "Informe o diagnóstico antes de concluir a solução.",
         type: "error",
       });
       return;
     }
-    if (!solution && (!resolutionFields?.solution || requiredAt(resolutionFields.solution,"finish"))) {
+    if (!hasTechnicalContent(solution) && (!resolutionFields?.solution || requiredAt(resolutionFields.solution,"finish"))) {
       showToast({
         msg: "Informe a solução antes de concluir a OS.",
         type: "error",
       });
       return;
+    }
+    if (!hasValidTechnicalDefects(diagnosis,solution)) {
+      showToast({msg:"Corrija o defeito constatado: informe a falha, não a ação de reparo.",type:"error"});return;
+    }
+    if (resolutionFields?.solution?.mode !== "hidden" && !hasCompleteTechnicalPairs(diagnosis,solution)) {
+      showToast({msg:"Vincule uma solução executada a cada diagnóstico.",type:"error"});return;
+    }
+    if (hasReplacementChange(solveDraft.approvedSolution,solution)) {
+      showToast({msg:"Revise e aprove o orçamento antes de solucionar: a substituição foi alterada.",type:"error"});return;
     }
     if (hasPendingTestParts()) {
       showToast({

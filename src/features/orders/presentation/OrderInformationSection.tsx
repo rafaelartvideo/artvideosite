@@ -1,6 +1,7 @@
+import { flowEnabled, isFlowSituation } from "@/features/service-types/domain/situation-flow.mjs";
 import { CalendarDays, CalendarClock } from "lucide-react";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import type { RuleSet } from "../domain/order-rules";
@@ -33,6 +34,7 @@ function isoToLocalOrderTime(value: string): string {
 export function OrderInformationSection({
   isDisposal = false,
   intakeMode = false,
+  equipmentLocked = false,
   form,
   editingOrder,
   rules,
@@ -52,9 +54,11 @@ export function OrderInformationSection({
   onSellersChange,
   getSituations,
   getSla,
+  invoiceField = null,
 }: {
   isDisposal?: boolean;
   intakeMode?: boolean;
+  equipmentLocked?: boolean;
   form: any;
   editingOrder: any;
   rules: RuleSet;
@@ -81,11 +85,14 @@ export function OrderInformationSection({
     serviceTypeId?: string,
     situationId?: string,
   ) => { hours: number; isDefault: boolean } | null;
+  /** Campo "Chave de acesso" (nota fiscal em garantia), exibido junto ao tipo de atendimento. */
+  invoiceField?: ReactNode;
 }) {
   const editingOS = editingOrder;
   const { activeOrganizationId } = useAuth();
   const flowSettings = useCompanySettingsQuery(activeOrganizationId);
-  const autoInitial = !editingOS && !isDisposal && flowSettings.data?.automatic_order_situations === true;
+  const currentServiceType=serviceTypes.find(type=>type.id===form.service_type_id);
+  const autoInitial = !editingOS && !isDisposal && flowEnabled(currentServiceType,flowSettings.data?.automatic_order_situations);
   const disposalPartners = useQuery({
     queryKey: ["registrations", "disposal-partners", activeOrganizationId || "none"],
     enabled: isDisposal && Boolean(activeOrganizationId),
@@ -104,7 +111,7 @@ export function OrderInformationSection({
   });
   const upF = onFieldChange;
   const showExternalOrder = rules.fields.external_os_number?.mode !== "hidden" || Boolean(editingOS && form.external_os_number);
-  const showAccessories = rules.fields.accessories?.mode !== "hidden" || Boolean(editingOS && form.accessories);
+  const showAccessories = !equipmentLocked && (rules.fields.accessories?.mode !== "hidden" || Boolean(editingOS && form.accessories));
   const accessoriesPending = !isDisposal && !form.equipment_received_at && form.equipment_provisional_fields?.includes("accessories") && !form.accessories;
   const setSelectedTechnicianIds = onTechniciansChange;
   const setSelectedSellerIds = onSellersChange;
@@ -115,8 +122,9 @@ export function OrderInformationSection({
   return (
 <Section title="Informações da OS">
               <div className="grid sm:grid-cols-2 gap-4">
-                <FSelect label="Tipo de atendimento" required={!editingOS} value={form.service_type_id} onChange={(e: any) => { const serviceTypeId = e.target.value; upF("service_type_id", serviceTypeId); const selectedType=serviceTypes.find(type=>type.id===serviceTypeId); upF("disposal_partner_id",selectedType?.is_disposal===true ? selectedType.default_partner_id || "" : ""); const links = serviceTypeSituations.filter(link => link.service_type_id === serviceTypeId); if (form.situation_id && links.length > 0 && !links.some(link => link.situation_id === form.situation_id)) upF("situation_id", ""); }} options={[{ value: "", label: "Selecionar tipo..." }, ...serviceTypes.map(type => ({ value: type.id, label: type.title }))]} />
-                {!autoInitial && <div><FSelect label="Situação" required value={form.situation_id} onChange={(e: any) => upF("situation_id", e.target.value)} options={[{ value: "", label: "Selecionar situação..." }, ...getSituationsForType(form.service_type_id, editingOS?.situation_id, editingOS?.situation).filter(s=>!editingOS?.order_intake_mode || !flowSettings.data?.automatic_order_situations || !s.automation_key || s.id===editingOS.situation_id).map(s => ({ value: s.id, label: s.name }))]} />{editingOS && (() => { const sla = getSlaForOrder(form.service_type_id, form.situation_id); return !isDisposal && sla ? <p className="mt-1 text-xs font-semibold text-[#5a6a82]">SLA desta situação: {sla.hours} horas ({sla.isDefault ? "padrão" : "personalizado"})</p> : null; })()}</div>}
+                <FSelect label="Tipo de atendimento" required={!editingOS} value={form.service_type_id} onChange={(e: any) => { const serviceTypeId = e.target.value; upF("service_type_id", serviceTypeId); const selectedType=serviceTypes.find(type=>type.id===serviceTypeId); upF("disposal_partner_id",selectedType?.is_disposal===true ? selectedType.default_partner_id || "" : ""); const links = serviceTypeSituations.filter(link => link.service_type_id === serviceTypeId); if (form.situation_id && links.length > 0 && !links.some(link => link.situation_id === form.situation_id)) upF("situation_id", ""); }} options={[{ value: "", label: "Selecionar tipo..." }, ...serviceTypes.filter(type=>!equipmentLocked || !type.is_disposal).map(type => ({ value: type.id, label: type.title }))]} />
+                {invoiceField}
+                {!autoInitial && <div><FSelect label="Situação" required value={form.situation_id} onChange={(e: any) => upF("situation_id", e.target.value)} options={[{ value: "", label: "Selecionar situação..." }, ...getSituationsForType(form.service_type_id, editingOS?.situation_id, editingOS?.situation).filter(s=>!editingOS?.order_intake_mode || !isFlowSituation(currentServiceType,s,flowSettings.data?.automatic_order_situations) || s.id===editingOS.situation_id).map(s => ({ value: s.id, label: s.name }))]} />{editingOS && (() => { const sla = getSlaForOrder(form.service_type_id, form.situation_id); return !isDisposal && sla ? <p className="mt-1 text-xs font-semibold text-[#5a6a82]">SLA desta situação: {sla.hours} horas ({sla.isDefault ? "padrão" : "personalizado"})</p> : null; })()}</div>}
                 {isDisposal && <div className="sm:col-span-2">
                   <FSelect label="Instituição destinada ao descarte" loading={disposalPartners.isFetching} value={form.disposal_partner_id || ""}
                     onChange={(event: any) => upF("disposal_partner_id", event.target.value)}
@@ -126,8 +134,8 @@ export function OrderInformationSection({
                 {!isDisposal && <>
                 {!editingOS && !needsScheduling && <EmployeeMultiSelect label="Técnicos" employees={employees} loading={employeesLoading} selectedIds={selectedTechnicianIds} onChange={setSelectedTechnicianIds} disabled={!hasPermission("orders.assign")} placeholder="Selecionar técnicos" clearLabel="Limpar Técnicos" />}
                 <EmployeeMultiSelect label="Vendedores" employees={employees} loading={employeesLoading} selectedIds={selectedSellerIds} onChange={setSelectedSellerIds} disabled={!hasPermission("orders.assign")} placeholder="Selecionar vendedores" clearLabel="Limpar Vendedores" />
+                <div className={invoiceField ? "col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2" : "contents"}>
                 <FSelect label="Prioridade" value={editingOS?.return_root_id ? "urgente" : form.priority} disabled={Boolean(editingOS?.return_root_id)} onChange={(e: any) => upF("priority", e.target.value)} options={[{ value: "baixa", label: "Baixa" }, { value: "normal", label: "Normal" }, { value: "alta", label: "Alta" }, { value: "urgente", label: "Urgente" }]} />
-                {(showExternalOrder || showAccessories) && <div className="col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2">
                   {showExternalOrder&&<FInput label="OS Externa" type="text" value={form.external_os_number} onChange={(e: any) => upF("external_os_number", e.target.value)} placeholder="Digite o número da OS externa" required={!editingOS&&rules.fields.external_os_number?.mode==="required"&&rules.fields.external_os_number?.stage==="create"}/>}
                   {showAccessories&&<div className="min-w-0 space-y-4">
                     <div>
@@ -151,7 +159,7 @@ export function OrderInformationSection({
                       />
                     )}
                   </div>}
-                </div>}
+                </div>
                 </>}
               </div>
               {!isDisposal && <div className="mt-4 space-y-4">

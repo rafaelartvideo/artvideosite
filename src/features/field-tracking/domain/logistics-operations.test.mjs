@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const migration=readFileSync(new URL("../../../../supabase/migrations/20261130004232_logistics_reschedule_incidents.sql",import.meta.url),"utf8");
+const migration=readFileSync(new URL("../../../../supabase/migrations-archive/20261130004232_logistics_reschedule_incidents.sql",import.meta.url),"utf8");
 const repo=readFileSync(new URL("../infrastructure/logistics-jobs.repository.ts",import.meta.url),"utf8");
 test("rescheduling keeps custody and records previous and new windows",()=>{
  assert.match(migration,/new.status is distinct from old.status or new.shift_id is distinct from old.shift_id/);
@@ -27,7 +27,7 @@ test("order logistics uses colored status and single dialog navigation for histo
  assert.match(workspace,/requested:"pending".*received:"success".*cancelled:"danger"/);
  assert.match(workspace,/embeddedAction=\{step as Exclude/);
  assert.match(workspace,/job=\{actionJob\} embedded onBusyChange/);
- assert.match(workspace,/aria-label="Voltar"[^>]*onClick=\{back\}/);
+ assert.match(workspace,/<AdminModalMenu open=\{open\}[^\n]*onBack=/);
  assert.match(workspace,/onAction\("cancel"\)/);
  assert.match(workspace,/event\.actor\?names\[event\.actor\]/);
  assert.match(tools,/if\(embeddedAction\)return content/);
@@ -53,7 +53,7 @@ test("operation details use a full modal with inline evidence navigation and foo
 });
 
 test("coleta sem agendamento aparece na logística e não pode ser atribuída antes de informar período",()=>{
- const sql=readFileSync(new URL("../../../../supabase/migrations/20261215170000_order_automatic_situations.sql",import.meta.url),"utf8");
+ const sql=readFileSync(new URL("../../../../supabase/migrations-archive/20261215170000_order_automatic_situations.sql",import.meta.url),"utf8");
  const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
  const editor=readFileSync(new URL("../../orders/application/useOrderEditorWorkflow.ts",import.meta.url),"utf8");
  const location=readFileSync(new URL("../../orders/presentation/OrderServiceLocationSection.tsx",import.meta.url),"utf8");
@@ -65,13 +65,14 @@ test("coleta sem agendamento aparece na logística e não pode ser atribuída an
  assert.match(workspace,/period\(job\)/);
  assert.match(repo,/status==="assigned"&&!hasLogisticsSchedule\(job\)/);
  assert.match(location,/<FToggle label="Usar endereço cadastrado do cliente"/);
- assert.match(location,/sm:grid-cols-3/);
- assert.match(location,/sm:col-span-3/);
- const labels=["CEP","Número","Estado","Cidade","Bairro","Rua","Complemento"];
- const addressStart=location.indexOf('{!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">');
- assert.ok(addressStart>=0,"campos manuais aparecem apenas sem endereço cadastrado selecionado");
+ assert.match(location,/sm:col-span-2/);
+ const addressStart=location.indexOf('{!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">');
+ assert.ok(addressStart>=0,"campos manuais em duas colunas aparecem apenas sem endereço cadastrado selecionado");
  const address=location.slice(addressStart,location.indexOf("{children}",addressStart));
- assert.ok(labels.every((label,i)=>address.indexOf('label="'+label+'"')>=0&&(i===0||address.indexOf('label="'+label+'"')>address.indexOf('label="'+labels[i-1]+'"'))));
+ const fields=['label="CEP"','label="Número"','<AddressLocationFields','label="Rua"','label="Complemento"'];
+ assert.ok(fields.every((field,i)=>address.indexOf(field)>=0&&(i===0||address.indexOf(field)>address.indexOf(fields[i-1]))));
+ const shared=readFileSync(new URL("../../../shared/ui/address/AddressLocationFields.tsx",import.meta.url),"utf8");
+ assert.match(shared,/label="Estado \(UF\)"[\s\S]*?label="Cidade"[\s\S]*?label="Bairro"/);
  assert.doesNotMatch(location,/AdminActiveStateButton|OrderAddressSelect/);
 });
 
@@ -85,4 +86,123 @@ test("operation and order history render scheduled periods without recursive for
  const date=value=>value;
  assert.equal(format(hasSchedule,date,{window_start:"2026-12-15T12:00:00Z",window_end:"2026-12-15T13:00:00Z"}),"2026-12-15T12:00:00Z – 2026-12-15T13:00:00Z");
  assert.equal(format(hasSchedule,date,{window_start:null,window_end:null}),"Pendente de agendamento");
+});
+
+
+test("modal de logística exibe contagem de operações e acompanhamento no rodapé",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const dialog=workspace.slice(workspace.indexOf("function OrderLogisticsDialog("),workspace.indexOf("export function LogisticsJobsWorkspace("));
+ const header=dialog.slice(dialog.indexOf("headerActions="),dialog.indexOf("footer="));
+ const footer=dialog.slice(dialog.indexOf("footer="),dialog.indexOf("{newJourney&&active?"));
+ assert.match(header,/Histórico/);
+ assert.match(header,/\{rows\.length\}/);
+ assert.doesNotMatch(header,/<LogisticsStatusBadge/);
+ assert.match(footer,/step==="request"&&active&&<AdminButton[^>]*>/);
+ assert.match(footer,/Acompanhar operação/);
+ assert.equal((dialog.match(/Acompanhar operação/g)||[]).length,1);
+ assert.doesNotMatch(dialog,/Solicitação registrada\.|setSuccess\(/);
+ assert.match(dialog,/aria-label="Status logístico"/);
+ assert.match(dialog,/Agendamento de/);
+ assert.match(dialog,/Agendamento até/);
+ assert.match(dialog,/role="alert"/);
+});
+
+ test("edição de operação solicitada mantém a mesma OS e estado",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const editMigration=readFileSync(new URL("../../../../supabase/migrations-archive/20261217193000_edit_requested_logistics.sql",import.meta.url),"utf8");
+ assert.match(editMigration,/old.status<>'requested' or old.shift_id is not null/);
+ assert.match(editMigration,/'action','edited'/);
+ assert.match(editMigration,/'previous_kind',old.kind,'kind',new.kind/);
+ assert.match(workspace,/manager&&canEditLogisticsRequest\(active\)/);
+ assert.match(workspace,/Editar solicitação/);
+ assert.match(workspace,/editLogisticsRequest\(org,editDraft.job/);
+ assert.match(repo,/job.status==="requested"&&!job.shift_id&&Boolean\(job.order_id\)/);
+ assert.match(repo,/\.eq\("status","requested"\)\.is\("shift_id",null\)/);
+ });
+
+
+test("solicitação cancelada permanece somente no histórico, sem resumo ou badge na OS",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const declaration=workspace.match(/const active=rows\.find\(j=>!terminal\(j\)\);[\s\S]*?const latest=([^;]+);/);
+ assert.ok(declaration);
+ const select=new Function("rows","terminal",`const active=rows.find(j=>!terminal(j));const delivered=rows.find(j=>j.kind==='delivery'&&j.status==='delivered');return `+declaration[1]);
+ const terminal=j=>["received","delivered","cancelled"].includes(j.status);
+ const cancelled={status:"cancelled"}, delivered={kind:"delivery",status:"delivered"}, requested={status:"requested"};
+ assert.equal(select([cancelled],terminal),undefined);
+ assert.equal(select([cancelled,delivered],terminal),delivered);
+ assert.match(workspace,/const canCreateRequest=canRequest&&jobs.isSuccess&&!active&&!delivered/);
+ assert.match(workspace,/\{canCreateRequest&&<>\s*<FSelect label="Operação"/);
+ assert.equal(select([cancelled,requested],terminal),requested);
+ assert.equal(select([delivered],terminal),delivered);
+ assert.equal(select([],terminal),undefined);
+ assert.match(workspace,/Logística\{latest&&<LogisticsStatusBadge/);
+ assert.match(workspace,/\{latest&&<section[^>]*aria-label="Status logístico"/);
+ assert.match(workspace,/rows\.map\(job=><OrderLogisticsHistoryCard/);
+});
+
+
+test("evidências só aparecem após operação física e cancelamento preserva evidências anteriores",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const evidence=readFileSync(new URL("../presentation/LogisticsEvidence.tsx",import.meta.url),"utf8");
+ const declaration=evidence.match(/^export const canShowLogisticsEvidence=\(job:LogisticsJob\)=>([^\n]+);$/m);
+ assert.ok(declaration);
+ const available=new Function("job","return "+declaration[1]);
+ for(const status of ["requested","assigned","cancelled"])assert.equal(available({status}),false);
+ for(const status of ["loaded","arrived","collected","received","delivered"])assert.equal(available({status}),true);
+ assert.equal(available({status:"cancelled",events:[{status:"arrived"}]}),true);
+ assert.match(workspace,/canShowLogisticsEvidence\(active\)&&/);
+ assert.match(workspace,/canShowLogisticsEvidence\(job\)&&/);
+ assert.match(workspace,/canShowLogisticsEvidence\(detail\)/);
+});
+test("modal de logística fecha sem trocar etapa e cria jornada com operação vinculada",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const close=workspace.match(/const close=\(\)=>\{[^\n]+/)[0];
+ assert.doesNotMatch(close,/setStep|setEditDraft|setActionJobId/);
+ assert.match(workspace,/viewKey=\{newJourney/);
+ const create=readFileSync(new URL("../presentation/CreateAssignedJourney.tsx",import.meta.url),"utf8");
+ assert.match(create,/await createJourney\(org,/);
+ assert.match(create,/jobs:\[job.id\]/);
+ assert.match(create,/originMode:"gps"/);
+});
+
+ test("confirmação direta preserva evidência, deslocamento, recebimento e proteção contra duplicidade",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261223140000_logistics_direct_confirmation.sql",import.meta.url),"utf8");
+ assert.match(sql,/old.kind='pickup' and old.status in \('assigned','arrived'\) and new.status='collected'/);
+ assert.match(sql,/old.kind='delivery' and old.status in \('loaded','arrived'\) and new.status='delivered'/);
+ assert.match(sql,/old.kind='pickup' and old.status='collected' and new.status='received'/);
+ assert.match(sql,/logistics_displacements/);
+ assert.match(sql,/private.owns_logistics_shift/);
+ assert.match(sql,/j.kind='delivery' and j.status='delivered'/);
+ assert.match(sql,/private.logistics_driver_photo/);
+ assert.doesNotMatch(sql,/disable trigger/i);
+});
+
+test("gestão só atribui e recebe a coleta; entrega cancelada não trava a OS",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const controls=readFileSync(new URL("../../../shared/ui/admin/AdminFormControls.tsx",import.meta.url),"utf8");
+ assert.doesNotMatch(workspace,/retirada na assistência|confirm_order_counter_receipt_v1|Confirmar carregamento|Confirmar chegada/i);
+ assert.ok(workspace.includes('return job.kind==="pickup"&&job.status==="collected"?"received":null;'));
+ assert.ok(workspace.includes('await uploadEvidence(org,job.id,"photo",await prepareEvidencePhoto(photo));'));
+ assert.ok(workspace.includes('submitAction={{label:operationLabels.received'));
+ assert.ok(workspace.includes('{active&&!delivered&&manager&&<div className="space-y-3">'));
+ assert.ok(controls.includes("if (!submitBlocked) submitAction.onClick();"));
+});
+test("confirmação única: foto obrigatória, comprovante quando há pagamento na entrega e foto no recebimento",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261224190000_logistics_single_confirmation.sql",import.meta.url),"utf8");
+ assert.ok(sql.includes("old.status in ('assigned','loaded','arrived') and new.status='delivered'"));
+ assert.ok(sql.includes("p_target='delivered' and j.status not in ('assigned','loaded','arrived')"));
+ assert.ok(sql.includes("Registre uma foto de evidência da operação antes de confirmar."));
+ assert.ok(sql.includes("Anexe a foto do comprovante de pagamento antes de confirmar a entrega."));
+ assert.ok(sql.includes("Anexe a foto do recebimento na assistência antes de confirmar."));
+ assert.ok(sql.includes("grant insert (collect_payment)"));
+ assert.doesNotMatch(sql,/grant[^;]*update \(collect_payment\)/i);
+ assert.ok(sql.includes("private.owns_logistics_shift(j.organization_id,j.shift_id) and j.status in ('assigned','loaded','arrived')"));
+ assert.doesNotMatch(sql,/última entrega foi cancelada|disable trigger|drop (table|column|function)/i);
+});
+
+test("financeiro aceita a evidência da logística reaproveitada pela OS", () => {
+  const sql = readFileSync("supabase/migrations/20261225120000_finance_accepts_logistics_evidence.sql", "utf8");
+  assert.ok(sql.includes("storage_bucket in ('service-images', 'logistics-evidence')"));
+  assert.ok(sql.includes("source_media_id is null and storage_bucket = 'financial-documents'"));
+  assert.ok(!/\b(delete|truncate|update)\b/i.test(sql.replace(/--.*$/gm, "")));
 });

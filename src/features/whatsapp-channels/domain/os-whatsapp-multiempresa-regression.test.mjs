@@ -489,7 +489,7 @@ test("Avatar compartilhado evita spinner infinito e utiliza a mesma foto nos qua
 
 
 test("Vinculação de terceiros à OS não altera os números do cadastro e permanece isolada por empresa",()=>{
-  const migration=read("supabase/migrations/20261117160500_union_whatsapp_order_contacts.sql");
+  const migration=read("supabase/migrations-archive/20261117160500_union_whatsapp_order_contacts.sql");
   const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
@@ -748,7 +748,8 @@ test("Ações Editar e Nova adotam contraste compartilhado em todo CRM escuro",(
   const css=read("src/styles/index.css");
   const admin=read("src/shared/ui/admin/AdminLayout.tsx");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
-  assert.match(admin,/data-admin-button-variant=\{variant\}/);
+  assert.match(admin,/data-admin-button-variant=\{effectiveVariant\}/);
+  assert.match(admin,/const effectiveVariant = pauseOrDeactivate \? "warning" : variant/);
   assert.match(admin,/data-admin-icon-button-variant=\{effectiveVariant\}/);
   assert.match(css, /html\[data-admin-theme="dark"\]\s*\{[^}]*--border:\s*#303c4f;/);
   assert.ok((css.match(/--border:\s*#303c4f;/g)||[]).length>=2,"tema escuro e portais mantêm a mesma borda");
@@ -1052,7 +1053,7 @@ test("Verificação de WhatsApp exibe selo dentro do campo e só mostra perfil a
 test("Permissões de contatos e botão Novo não bloqueiam abertura pela OS",()=>{
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const contacts=read("src/features/whatsapp-channels/presentation/UnionWhatsAppContactsDialog.tsx");
-  const migration=read("supabase/migrations/20261118154500_union_whatsapp_contact_action_permissions.sql");
+  const migration=read("supabase/migrations-archive/20261118154500_union_whatsapp_contact_action_permissions.sql");
   assert.match(edge,/start_new_conversation:\[false,true\]/);
   assert.match(edge,/create_contacts:\[true,true\]/);
   assert.match(edge,/const requiredCapability=action==="contacts_save"/);
@@ -1077,7 +1078,7 @@ test("Permissões de contatos e botão Novo não bloqueiam abertura pela OS",()=
 
 test("Gestor + Operador possui matriz independente no UI, servidor e RLS",()=>{
   const ui=read("src/features/whatsapp-channels/presentation/WhatsAppRolePermissions.tsx");
-  const migration=read("supabase/migrations/20261118160000_whatsapp_independent_combined_role.sql");
+  const migration=read("supabase/migrations-archive/20261118160000_whatsapp_independent_combined_role.sql");
   assert.match(ui,/type Role = "manager" \| "operator" \| "both"/);
   assert.match(ui,/const roles: Role\[\] = \["manager", "operator", "both"\]/);
   assert.match(ui,/initial\.both\[item\.key\] = item\.both/);
@@ -1102,7 +1103,7 @@ test("CRM WhatsApp verification persists by organization and number without rech
   const reg=read("src/features/registrations/presentation/RegistrationEditor.tsx");
   const order=read("src/features/orders/presentation/OrderCustomerSection.tsx");
   const detail=read("src/features/customers/presentation/CustomerDetailsPage.tsx");
-  const migration=read("supabase/migrations/20261118174500_whatsapp_crm_number_verification.sql");
+  const migration=read("supabase/migrations-archive/20261118174500_whatsapp_crm_number_verification.sql");
   assert.match(edge,/if\(action==="number_verification_status"\)/);
   assert.match(edge,/"union_whatsapp_crm_number_verifications"/);
   assert.match(edge,/\.upsert\(\{organization_id:org,phone_e164:inputE164/);
@@ -1136,7 +1137,7 @@ test("OS usa somente o cabeçalho da conversa e mostra Trocar número apenas par
 test("nome editado na Union precede CRM e WhatsApp em contatos e conversas",()=>{
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const contacts=read("src/features/whatsapp-channels/presentation/UnionWhatsAppContactsDialog.tsx");
-  const sql=read("supabase/migrations/20261118185000_union_whatsapp_crm_name_priority.sql");
+  const sql=read("supabase/migrations-archive/20261118185000_union_whatsapp_crm_name_priority.sql");
   assert.match(edge,/if\(action==="contact_names_batch"\)/);
   assert.match(edge,/resolved_names:union_whatsapp_resolved_names\(name,source,audience\)/);
   assert.match(edge,/const preferredResolvedName=\(rows:any\[\]\)=>rows.find\(row=>row.audience==="crm"\)\|\|rows.find\(row=>row.audience==="inbox"\)/);
@@ -1289,8 +1290,8 @@ test("WhatsApp multiline cresce o compositor para cima e reduz somente o histori
 });
 
 test("Fila WhatsApp mantem o tempo original ao assumir/devolver e reinicia somente em novo ciclo",()=>{
-  const migration=read("supabase/migrations/20261119141000_union_whatsapp_preserve_queue_cycle.sql");
-  const original=read("supabase/migrations/20261021184500_union_whatsapp_queue_wait_times.sql");
+  const migration=read("supabase/migrations-archive/20261119141000_union_whatsapp_preserve_queue_cycle.sql");
+  const original=read("supabase/migrations-archive/20261021184500_union_whatsapp_queue_wait_times.sql");
   const repository=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   assert.match(original,/queue_entered_at.*now\(\)/);
@@ -1329,7 +1330,7 @@ test("Atendimento finalizado nao volta para Aguardando sem primeira mensagem",()
   assert.match(inbox,/finishedSendGate\.current/);
   assert.match(inbox,/finishedSendRef\.current\?\.key!==key/);
   assert.match(repository,/linked_conversation_id:expectedClosedConversationId/);
-  const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+18000);
+  const composer=inbox.slice(inbox.indexOf("const renderConversationComposer="),inbox.indexOf("const renderConversationComposer=")+19500);
   assert.match(composer,/const value=finished\?finishedFirstMessage:draft/);
   assert.match(composer,/if\(first\)\{if\(finished\)void sendFinishedFirstMessage\(\);else if\(!imageOptimizing&&!recording\)void sendNewConversationFirstMessage\(value,attachment\);\}else sendText\(\)/);
   assert.match(composer,/<form[\s\S]*?onSubmit=\{event => \{ event\.preventDefault\(\); submit\(\); \}\}/);
@@ -1352,7 +1353,7 @@ test("OS and CRM share active additional registration contacts with scoped ident
   const inbox = read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const form = read("src/features/whatsapp-channels/presentation/CrmAdditionalContactDialog.tsx");
   const registrations = read("src/features/registrations/presentation/RegistrationContactsPage.tsx");
-  const lookup = read("supabase/migrations/20261124120000_union_whatsapp_registration_contact_lookup.sql");
+  const lookup = read("supabase/migrations-archive/20261124120000_union_whatsapp_registration_contact_lookup.sql");
   assert.match(edge, /recipients.push\(\{kind:"registered",field,entity_contact_id:contact.id/);
   assert.match(join, /\.eq\("legacy_customer_id",order.customer_id\)/);
   assert.match(join, /\.eq\("id",additionalId\)\.eq\("is_active",true\)/);
@@ -1416,7 +1417,7 @@ test("Nova OS can minimize and detach without remounting the order controller",a
   const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
   const detached=read("src/features/orders/presentation/useDetachedOrderEditor.ts");
   assert.match(editor,/minimizable=\{!saving\}/);
-  assert.match(editor,/ariaLabel="Destacar janela"/);
+  assert.match(editor,/<AdminButton[^>]*aria-label="Destacar janela"[^>]*className="hidden md:inline-flex"[^>]*>[\s\S]*?Destacar janela<\/AdminButton>/);
   assert.match(editor,/ariaLabel="Reintegrar janela"/);
   assert.match(tab,/createPortal\(<PortalContainerProvider/);
   assert.match(tab,/customerLookupScope\.current\.open && !customerLookupScope\.current\.customerId/);
@@ -1483,7 +1484,7 @@ test("SAC importado: texto com coordenadas vazias não é localização e anexos
 
 test("SAC importado: publicar vínculos não cria atendimento ativo nem duplica conversas",()=>{
   const history=read("supabase/functions/union-history-import/index.ts");
-  const migration=read("supabase/migrations/20261124220412_union_whatsapp_archive_conversation_anchor.sql");
+  const migration=read("supabase/migrations-archive/20261124220412_union_whatsapp_archive_conversation_anchor.sql");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   const manager=read("src/features/whatsapp-channels/presentation/WhatsAppHistoryImports.tsx");
   const start=history.indexOf("if(openArchive){");
@@ -1605,7 +1606,7 @@ test("Nova OS e Pré-OS vinculam a conversa de origem após salvar, sem liberar 
 
 test("vincular OS indica o mesmo número e vínculo existente sem adivinhar identidade ambígua",()=>{
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
-  const sql=read("supabase/migrations/20261124120000_union_whatsapp_registration_contact_lookup.sql");
+  const sql=read("supabase/migrations-archive/20261124120000_union_whatsapp_registration_contact_lookup.sql");
   assert.ok(edge.includes('const lookupRegisteredCustomer=async()=>'));
   assert.ok(edge.includes('Array.isArray(data)&&data.length===1 ? String(data[0].customer_id) : null'));
   assert.ok(edge.includes('same_registered_number:registeredCustomerId===order.customer_id'));
@@ -1647,7 +1648,7 @@ test("prévia local do anexo usa miniatura e visualizador existente",()=>{
   assert.match(preview,/<img src=\{url\}/);
   assert.match(preview,/onClick=\{\(\)=>setOpen\(true\)\}/);
   assert.match(preview,/<UnionWhatsAppMediaViewer url=\{url\}/);
-  assert.match(viewer,/<PdfInlineViewer source=\{pdfSource\}/);
+  assert.match(viewer,/<PdfInlineViewer source=\{effectivePdfSource\}/);
   assert.match(inbox,/setMediaPreview\(previewUrls.create\(prepared\)\)/);
   assert.doesNotMatch(preview,/supabase|operateUnionWhatsAppInbox/);
 });
@@ -1679,7 +1680,7 @@ test("ações de atendimento preservam a aba e finalização retira a conversa d
 test("Notas do Dia usa registros originais, datas e posição persistida sem duplicar conteúdo",async()=>{
  const ui=read("src/features/whatsapp-channels/presentation/AttendanceDailyNotes.tsx");
  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
- const schema=read("supabase/migrations/20261208153844_crm_daily_notes_existing_records.sql");
+ const schema=read("supabase/migrations-archive/20261208153844_crm_daily_notes_existing_records.sql");
  assert.match(inbox,/<AttendanceDailyNotes key=\{activeOrganizationId/);
  assert.match(ui,/type="date"/);
  assert.match(ui,/shiftDay\(day,-1\)/);
@@ -1698,7 +1699,7 @@ test("Notas do Dia usa registros originais, datas e posição persistida sem dup
 
 test("gestores consultam notas de trabalho da equipe sem alterar os registros dos operadores",async()=>{
  const ui=read("src/features/whatsapp-channels/presentation/AttendanceDailyNotes.tsx");
- const schema=read("supabase/migrations/20261208154517_crm_daily_notes_manager_read.sql");
+ const schema=read("supabase/migrations-archive/20261208154517_crm_daily_notes_manager_read.sql");
  const settings=read("src/features/whatsapp-channels/presentation/WhatsAppOperationsSettings.tsx");
  const registration=read("src/features/registrations/presentation/RegistrationDetails.tsx");
  const dashboard=read("src/features/dashboard/presentation/DashboardAttendances.tsx");
@@ -1781,7 +1782,7 @@ test("Nomes confirmados não piscam ao expirar cache ou receber uma linha bruta 
 test("Nomes persistidos chegam na mesma consulta e apenas contatos sem nome são consultados",async()=>{
   const repo=read("src/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository.ts");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
-  const sql=read("supabase/migrations/20261209133000_union_whatsapp_persistent_names.sql");
+  const sql=read("supabase/migrations-archive/20261209133000_union_whatsapp_persistent_names.sql");
   const start=repo.indexOf("type PersistedContactName=");
   const end=repo.indexOf("type FinishAttribution",start);
   assert.ok(start>=0 && end>start);
@@ -1829,7 +1830,7 @@ test("nova conversa da OS oferece documento, anexo e avatar sem abrir protocolo 
   assert.match(draft,/onPrepareOrderDocument=\{source.kind==="order"\?source.prepareDocument:undefined\}/);
   assert.match(draft,/avatarIdentity:/);
   assert.match(inbox,/const mediaEnabled=!first \|\| finished \|\| Boolean/);
-  assert.match(inbox,/osDraft.onSend\(value.trim\(\),attachment\)/);
+  assert.match(inbox,/osDraft.onSend\(restricted\?"":value.trim\(\),attachment[,)]/);
   assert.match(inbox,/embeddedDraft && canSend && \(canAction\("start"\)/);
   const firstAttachment=repository.slice(repository.indexOf("export async function startUnionWhatsAppWithFirstAttachment"),repository.indexOf("export async function startUnionWhatsAppWithFirstMessage"));
   assert.ok(firstAttachment.indexOf("first_attachment:true")<firstAttachment.indexOf('"prepare_media"'));
@@ -1866,7 +1867,7 @@ test("Imagens da OS compartilham o compositor, com visualização e envio explí
   assert.equal((modal.match(/sourceOrderId=\{source.kind==="order"\?source.orderId:undefined\}/g)||[]).length,2);
   assert.match(inbox,/Enviar imagem da OS/);
   assert.match(inbox,/orderId=\{sourceOrderId\}/);
-  assert.match(inbox,/await onChooseMedia\(file\)/);
+  assert.match(inbox,/await onChooseMedia\(file[,)]/);
   assert.match(inbox,/orderImageGate.current===gate&&organizationRef.current===org&&selectedIdRef.current===threadId&&accountRef.current===account/);
   assert.match(gallery,/aria-expanded=\{expanded===order.id\}/);
   assert.match(gallery,/onClick=\{\(\)=>setViewer\(image\)\}/);
@@ -1949,4 +1950,19 @@ test("rascunhos de novos clientes mostram a foto confirmada sem criar protocolo 
   assert.match(compact,/avatar\?\.scope===avatarScope && activeOrganizationId===organizationId/);
   for(const [name,source] of [["inbox",inbox],["compact",compact]])
     assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
+
+test("Atendimentos ocupa a área do CRM e mantém o botão voltar à esquerda",async()=>{
+ const inbox=readFileSync("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx","utf8");
+ const fallback=readFileSync("src/features/whatsapp-channels/presentation/WhatsAppInboxLoading.tsx","utf8");
+ const {transform}=await import("esbuild");
+ assert.match(inbox,/AdminIconButton ariaLabel="Voltar" onClick=\{onBack\}/);
+ assert.ok(inbox.indexOf('ariaLabel="Voltar" onClick={onBack}')<inbox.indexOf('>Atendimentos</h1>'));
+ for(const source of [inbox,fallback]){
+  assert.match(source,/flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden/);
+  assert.match(source,/min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl/);
+  assert.doesNotMatch(source,/100dvh-190px/);
+  assert.ok((await transform(source,{loader:"tsx"})).code);
+ }
+ assert.match(inbox,/conversationListRef\} onScroll=\{onConversationListScroll\} className="h-full min-h-0 overflow-y-auto overscroll-contain"/);
 });

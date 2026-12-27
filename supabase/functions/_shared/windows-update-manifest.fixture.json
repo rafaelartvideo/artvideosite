@@ -1,0 +1,31 @@
+{
+  "comment": "Gerado pela ferramenta C# (UnionWorld.ReleaseTool) com uma chave descartavel; so a chave publica e guardada. Prova que o TypeScript confere a assinatura do C#.",
+  "publicKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESbljuPmtbpjoGsoR5vVrXHSOSiolxm0J4KOjHPHxpGN41ZZU+vkGtzNbu72/4ttf19wnxDmMI3axWZ5sMygI2w==",
+  "history": {
+    "schema": 2,
+    "releases": [
+      {
+        "version": "0.9.7",
+        "url": "https://github.com/rafaelartvideo/artvideosite/releases/download/union-world-windows/UnionWorld-Windows-0.9.7-b42.exe",
+        "sha256": "e1feccba0a1e59cb8d569e8079376947596979f1da6818f3124b273460fbcfca",
+        "size": 3000,
+        "signature": "TltYaqIbcN3SnTsS1Bq8qtD4U8Ut0+p9BxzXIVttdo0+/acC9x2tsiFNbKL1gQjY6QrLEnmuKiLCMYM9w1RGOA==",
+        "schema": 2,
+        "channel": "stable",
+        "notes": [
+          "Atualização automática com assinatura",
+          "Correção de acentuação: ação, coração"
+        ],
+        "publishedAt": "2026-12-24T12:00:00Z",
+        "minVersion": "0.9.1",
+        "blocked": [
+          "0.9.3",
+          "0.9.2"
+        ],
+        "requireAuthenticode": false,
+        "signatureV2": "OAddjdaRFnwfc8t48HqpPeG9IjKzeu/U3bwqQJtnZO1O64CrYElQKBeJskNUFnh3yGPqPokOkM8my+n28A+NfQ==",
+        "isBlocked": false
+      }
+    ]
+  }
+}

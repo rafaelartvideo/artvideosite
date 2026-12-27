@@ -300,7 +300,7 @@ test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history an
  assert.match(history,/rpc\("pbx_mini_missed_groups",/);
  assert.match(history,/p_org:activeOrganizationId!,p_from:from,p_to:to,p_page:page/);
  assert.match(history,/row\.attempts>1/);
- const sql=read("supabase/migrations/20261204184536_pbx_mini_missed_groups.sql");
+ const sql=read("supabase/migrations-archive/20261204184536_pbx_mini_missed_groups.sql");
  assert.match(sql,/security invoker/i);
  assert.match(sql,/c\.organization_id=p_org and c\.direction='inbound'/);
  assert.match(sql,/c\.call_outcome in \('unanswered','queue_unanswered'\)/);

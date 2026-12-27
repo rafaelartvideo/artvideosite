@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { uploadServiceOrderMediaFile } from "@/shared/infrastructure/media.repository";
+import { isOrderVideoFile, isOrderVideoMimeType, MAX_ORDER_VIDEO_BYTES } from "../domain/order-image";
 
 export type OrderQuotePhoto = {
   id: string;
@@ -7,18 +8,21 @@ export type OrderQuotePhoto = {
   quoteItemId: string | null;
   fileName: string;
   url: string;
+  isVideo: boolean;
 };
+
+type QuoteMedia = { file_name: string | null; bucket_id: string; storage_path: string; mime_type?: string | null };
 
 type PhotoRow = {
   id: string;
   media_id: string;
   quote_item_id: string | null;
-  media: { file_name: string | null; bucket_id: string; storage_path: string } | { file_name: string | null; bucket_id: string; storage_path: string }[] | null;
+  media: QuoteMedia | QuoteMedia[] | null;
 };
 
 export async function listOrderQuotePhotos(organizationId: string, orderId: string): Promise<OrderQuotePhoto[]> {
   const { data, error } = await supabase.from("service_order_quote_photos")
-    .select("id,media_id,quote_item_id,media:media(file_name,bucket_id,storage_path)")
+    .select("id,media_id,quote_item_id,media:media(file_name,bucket_id,storage_path,mime_type)")
     .eq("organization_id", organizationId)
     .eq("service_order_id", orderId)
     .order("created_at", { ascending: true });
@@ -41,7 +45,7 @@ export async function listOrderQuotePhotos(organizationId: string, orderId: stri
     .map(link => [link.path, link.signedUrl] as const));
   return rows.flatMap(row => {
     const url = byPath.get(row.media!.storage_path);
-    return url ? [{ id: row.id, mediaId: row.mediaId, quoteItemId: row.quoteItemId, fileName: row.media!.file_name || "Foto do orçamento", url }] : [];
+    return url ? [{ id: row.id, mediaId: row.mediaId, quoteItemId: row.quoteItemId, fileName: row.media!.file_name || "Foto do orçamento", url, isVideo: isOrderVideoMimeType(row.media!.mime_type) || isOrderVideoFile({ type: "", name: row.media!.file_name }) }] : [];
   });
 }
 
@@ -49,8 +53,12 @@ const ALLOWED_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/
 const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 
 export function validateOrderQuotePhoto(file: File) {
+  if (isOrderVideoFile(file)) {
+    if (file.size > MAX_ORDER_VIDEO_BYTES) throw new Error(`O vídeo "${file.name}" excede 50 MB.`);
+    return;
+  }
   if (!ALLOWED_IMAGES.has(file.type.toLowerCase())) {
-    throw new Error("Selecione fotos JPEG, PNG, WEBP ou HEIC.");
+    throw new Error("Selecione fotos JPEG, PNG, WEBP ou HEIC, ou vídeos MP4, MOV ou WebM.");
   }
   if (file.size > MAX_IMAGE_SIZE) {
     throw new Error(`A foto "${file.name}" excede 20 MB.`);

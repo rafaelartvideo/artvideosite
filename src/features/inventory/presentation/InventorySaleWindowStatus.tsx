@@ -1,7 +1,7 @@
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Clock3, CheckCircle2 } from "lucide-react";
-import { cn, formatNumber } from "@/shared/domain/formatters";
+import { cn, formatDateTime, formatNumber } from "@/shared/domain/formatters";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import {
   listInventorySaleBatches,
@@ -91,7 +91,7 @@ export function InventorySaleBatchesPanel({
           </thead>
           <tbody className="divide-y divide-border">
             {query.data.map(batch => <tr key={batch.id}>
-              <td className="px-3 py-2">{new Date(batch.received_at).toLocaleDateString("pt-BR")}</td>
+              <td className="px-3 py-2">{formatDateTime(batch.received_at)}</td>
               <td className="px-3 py-2 tabular-nums">{formatQty(batch.initial_quantity, factor)} {unit}</td>
               <td className="px-3 py-2 font-semibold tabular-nums">{formatQty(batch.remaining_quantity, factor)} {unit}</td>
               <td className="px-3 py-2">{batch.sell_by_at ? new Date(batch.sell_by_at).toLocaleDateString("pt-BR") : "Sem prazo"}</td>

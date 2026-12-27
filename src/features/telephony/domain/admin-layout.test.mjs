@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { transformWithEsbuild } from 'vite';
 
-for (const file of ['UnionPbxToolPage', 'UnionPbxExtensionsPage', 'UnionPbxQueuesPage', 'UnionPbxInboundPage', 'UnionPbxAgentPanel']) {
+for (const file of ['UnionPbxToolPage', 'UnionPbxExtensionsPage', 'UnionPbxQueuesPage', 'UnionPbxInboundPage', 'UnionPbxAgentPanel', 'PbxManualRecoveryPanel', 'PbxInfrastructureDialog', 'PbxInitialSetupAssistant', 'PbxCentralActivationDialog']) {
   test(`${file} usa botões compartilhados e tema do CRM`, async () => {
     const path = `src/features/telephony/presentation/${file}.tsx`;
     const source = readFileSync(path, 'utf8');
@@ -14,7 +14,7 @@ for (const file of ['UnionPbxToolPage', 'UnionPbxExtensionsPage', 'UnionPbxQueue
     assert.ok((await transformWithEsbuild(source, path, { loader: 'tsx' })).code.length > 100);
   });
 }
-for (const file of ['UnionPbxExtensionsPage', 'UnionPbxQueuesPage', 'UnionPbxInboundPage', 'UnionPbxAgentPanel', 'UnionPbxQueueLiveStatus']) {
+for (const file of ['UnionPbxExtensionsPage', 'UnionPbxQueuesPage', 'UnionPbxInboundPage', 'PbxManualRecoveryPanel', 'UnionPbxQueueLiveStatus']) {
   test(`${file} limita consultas e cancela resultados na saída da empresa`, () => {
     const source = readFileSync(`src/features/telephony/presentation/${file}.tsx`, 'utf8');
     assert.ok(source.includes('pbxRequest('));
@@ -22,6 +22,14 @@ for (const file of ['UnionPbxExtensionsPage', 'UnionPbxQueuesPage', 'UnionPbxInb
     assert.ok(source.includes('.abortSignal('));
   });
 }
+test('estado da central consulta pelo hook limitado e cancela resultados na saída da empresa', () => {
+  const panel = readFileSync('src/features/telephony/presentation/UnionPbxAgentPanel.tsx', 'utf8');
+  const hook = readFileSync('src/features/telephony/application/use-central-progress.ts', 'utf8');
+  const repository = readFileSync('src/features/telephony/application/pbx-central.ts', 'utf8');
+  assert.ok(panel.includes('useCentralProgress(organizationId)'));
+  assert.ok(hook.includes('AbortController') && hook.includes('controller.abort()') && hook.includes('clearTimeout'));
+  assert.ok(repository.includes('pbxRequest(') && repository.includes('.abortSignal('));
+});
 test('planejamento de entrada não apresenta como atual um destino fixo antigo', () => {
   const source = readFileSync('src/features/telephony/presentation/UnionPbxInboundPage.tsx', 'utf8');
   assert.doesNotMatch(source, /Roteamento identificado no Asterisk|com ligação direta para/);

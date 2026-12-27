@@ -30,6 +30,7 @@ import { RegistrationDetailsToolbar } from "./RegistrationDetailsToolbar";
 import { TeamDailyNotesButton } from "@/features/whatsapp-channels/presentation/AttendanceDailyNotes";
 import { EmployeeAgendaSection } from "./EmployeeAgendaDialog";
 import { RegistrationLoginHistory } from "./RegistrationLoginHistory";
+import { PbxConnectionHistory } from "@/features/telephony/presentation/PbxConnectionHistory";
 
 const roleLabels: Record<RegistrationRole, string> = { customer: "Cliente", employee: "Funcionário", supplier: "Fornecedor", partner: "Parceiro" };
 
@@ -228,6 +229,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
               {detailValue("Restrição por IP", accessForm.restrict_by_ip ? "Ativada" : "Desativada")}
               {accessForm.restrict_by_ip && <div className="sm:col-span-2">{detailValue("IPs permitidos", accessForm.allowed_ips.split("\n").filter(Boolean).join(", ") || "—")}</div>}
               {accessExisting && <RegistrationLoginHistory organizationId={activeOrganizationId} userId={permissionUserId} />}
+              {activeOrganizationId===selected.organization_id && user?.id && selected.legacy_employee_id && <div className="sm:col-span-2 border-t border-border pt-4"><PbxConnectionHistory organizationId={selected.organization_id} viewerId={user.id} employeeId={selected.legacy_employee_id}/></div>}
             </div>}
           </div>
         </Section>}

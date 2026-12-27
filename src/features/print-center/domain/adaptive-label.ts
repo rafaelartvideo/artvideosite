@@ -60,17 +60,17 @@ export function assertPrintableCodes(design:LabelDesign,values:Record<string,str
 }
 type Measure=(line:string,font:number)=>number;
 let measurementCanvas:CanvasRenderingContext2D|null|undefined;
-function textMeasure(v:string,f:number,bold:boolean){
+function textMeasure(v:string,f:number,bold:boolean,italic=false){
  if(measurementCanvas===undefined&&typeof document!=="undefined"){
   try{measurementCanvas=document.createElement("canvas").getContext("2d");}catch{measurementCanvas=null;}
  }
  if(measurementCanvas){
-  measurementCanvas.font=(bold?"700 ":"400 ")+(f*96/25.4)+"px Arial, sans-serif";
+  measurementCanvas.font=(italic?"italic ":"")+(bold?"700 ":"400 ")+(f*96/25.4)+"px Arial, sans-serif";
   return measurementCanvas.measureText(v).width*25.4/96*1.04;
  }
  return Array.from(v).reduce((n,c)=>n+(/[ilI1.,:;| ]/.test(c)?.34:/[MW@%]/.test(c)?.98:.72),0)*f;
 }
-export function fitLabelText(value:string,e:LabelElement,measure:Measure=(v,f)=>textMeasure(v,f,e.bold)){
+export function fitLabelText(value:string,e:LabelElement,measure:Measure=(v,f)=>textMeasure(v,f,e.bold,e.italic)){
  const width=Math.max(.1,e.w-.5),height=Math.max(.1,e.h-.35),maxFont=e.font*25.4/72;
  function wrap(font:number){
   const lines:string[]=[];

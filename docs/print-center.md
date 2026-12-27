@@ -2,7 +2,7 @@
 
 ## Acesso e permissões
 
-A página `/admin/print-center` é visível a empresas com o módulo Documentos habilitado e `documents.print`. O atalho global abre o mesmo editor. As permissões existentes são reaproveitadas: `documents.create` cria modelos/perfis, `documents.edit` edita/arquiva, `documents.view` permite consultar as solicitações da empresa; operadores que só imprimem veem as próprias solicitações. As três tabelas novas têm RLS, filtros por organização e proteção contra mudança de empresa. O histórico registra solicitações, não confirma a saída física.
+Em Funções e Permissões → Ferramentas → Impressão, há duas permissões independentes: **Central de impressão** (`documents.print_center.manage`) abre a página de Ferramentas, permite imprimir e administrar modelos, perfis, servidores, calibração e histórico da empresa; **Impressão rápida** (`documents.quick_print.use`) habilita o botão do cabeçalho e a edição/impressão avulsa sem salvar modelos ou administrar servidores. Ambas exigem o módulo Documentos habilitado. A permissão existente `documents.print` continua autorizando a impressão operacional pela OS e estoque, sem dar acesso à Central nem ao atalho do cabeçalho. A migração concede a impressão rápida às funções que já tinham impressão de documentos e a Central apenas às funções Gestor e Gestor do Sistema que já imprimiam. A separação também é aplicada nas políticas do banco, inclusive pareamento, calibração, gravação de modelos e histórico. O histórico registra solicitações, não confirma saída física.
 
 ## Etiquetas
 
@@ -12,7 +12,7 @@ Variáveis: empresa/data, produto/preco/sku/codigo, cliente, os/os_externa, equi
 
 ## Union Print Agent (Windows)
 
-O projeto `tools/print-agent/UnionPrintAgent.csproj` é uma aplicação Windows .NET 8. O workflow Build Union Print Agent disponibiliza o EXE x64 como artefato; não há instalador assinado nem instalação automática nesta fase.
+O projeto `tools/print-agent/UnionPrintAgent.csproj` é uma aplicação Windows .NET 8. O workflow Build Union Print Agent compila um instalador EXE x64 em português e o executável self-contained. A assinatura Authenticode ainda não foi contratada.
 
 1. Instalar/configurar o driver com o configurador de impressoras existente.
 2. Abrir o executável. Escolher a impressora e marcar a autorização da sessão.
@@ -73,11 +73,23 @@ Uma fonte inválida/offline não impede a outra de iniciar; o status de cada fon
 
 ## Pacote de instalação Windows
 
-O workflow publica um pacote x64 com o executável self-contained, SHA256SUMS.txt, configuração de exemplo, Install-PrintAgent.ps1 e Uninstall-PrintAgent.ps1. Baixe somente do workflow oficial do repositório e confira o hash. O hash comprova integridade do artefato, não substitui assinatura Authenticode. O executável ainda não está assinado.
+Na Central de impressão > Impressoras, baixe **UnionWorld-PrintAgent-Setup.exe** do release oficial. Abra o instalador e siga o assistente. Não é preciso PowerShell, descompactar arquivos, instalar .NET ou executar como administrador.
 
-Extraia todos os arquivos. No PowerShell do usuário que operará o servidor, execute `& .\Install-PrintAgent.ps1 -StartNow` se a política de execução da empresa permitir. O instalador não muda a política de execução, não instala drivers e não exige administrador. Use `-NoStartup` para homologar sem criar o atalho de inicialização. A instalação fica em LocalAppData e a configuração protegida permanece no usuário Windows.
+- Instalação por usuário Windows em `%LOCALAPPDATA%\UnionWorld\PrintAgent\app`, o mesmo diretório da instalação legada.
+- Atalho no menu Iniciar, opções de inicialização automática e atalho na área de trabalho, abertura ao concluir.
+- Em computadores já instalados, aguarde as impressões e use Sair no ícone da bandeja antes de executar o Setup. O instalador não encerra à força um servidor em funcionamento.
+- Reinstalações preservam as preferências reais dos atalhos e o pareamento DPAPI fora da pasta app. Não é necessário gerar novo código. Não instala nem modifica drivers.
+- Remoção em Configurações > Aplicativos > Aplicativos instalados > Union Print Agent. Encerre o agente antes de desinstalar. Configuração protegida permanece para recuperação; desative o servidor no CRM se não for mais utilizado.
+- A atualização integrada continua baixando o EXE oficial, validando tamanho, SHA-256 e versão, aguardando o gate de impressão e reiniciando. A versão registrada no Windows é atualizada quando houver registro do Setup.
+- O pacote ZIP com scripts permanece disponível apenas para compatibilidade e recuperação de instalações antigas.
 
-Para atualizar, aguarde o fim dos trabalhos, feche o agente e execute o instalador do novo pacote. Para remover, feche o agente e execute Uninstall-PrintAgent.ps1. Revogue o servidor no CRM se não for mais utilizado. Não é necessário acessar a Fila para instalar ou testar o CRM.
+O Setup e o agente ainda são distribuídos sem assinatura Authenticode. O SHA-256 verifica integridade, não comprova identidade do editor. Não desative proteções do Windows.
+
+### Assinatura de código (próxima etapa)
+
+Contratar certificado de Code Signing público OV em nome da razão social que distribui o software, em autoridade certificadora confiável (por exemplo, Sectigo ou DigiCert). Verificar disponibilidade para CNPJ brasileiro e opção de assinatura em nuvem/HSM ou token. Azure Artifact Signing Public Trust tem restrições geográficas de validação de organizações; confirmar elegibilidade antes de contratar.
+
+Quando houver credencial de assinatura, integrar SignTool ao pipeline Windows: assinar o agente antes de compilar o Setup, utilizar a opção SignTool do Inno Setup para o instalador e SignedUninstaller=yes, aplicar timestamp RFC 3161/SHA-256, validar as assinaturas e só então calcular hashes/publicar o release. Nunca enviar chave privada ao GitHub ou gravá-la no repositório; usar identidade/credenciais protegidas da solução de assinatura. Certificado e integração efetiva ainda pendentes. O Inno Setup solicita que usuários comerciais adquiram licença; consultar https://jrsoftware.org/inno-setup/purchase antes de distribuição comercial.
 
 ## Pareamento automático (CRM)
 
@@ -85,10 +97,16 @@ Na Central de impressão > Impressoras, cadastre um servidor ou clique em Parear
 
 ## Atualização do agente
 
-A Central de impressão > Impressoras contém o download estável do pacote Windows. A primeira migração das versões anteriores exige fechar o agente, extrair o ZIP e executar o instalador novamente. Versões 1.1 em diante possuem Verificar atualizações no aplicativo: consulta sob demanda ao release oficial, validação de versão, tamanho e SHA-256, confirmação, troca do executável apenas com o gate de impressão livre, backup .previous e reinício. Configuração DPAPI e drivers não são alterados. O binário ainda não tem assinatura Authenticode; SHA-256 verifica integridade do release, não substitui assinatura do editor.
+A Central de impressão > Impressoras contém o download estável do pacote Windows. A migração para o instalador EXE exige fechar o agente pela bandeja e executar o Setup; as configurações existentes são preservadas. Versões 1.1 em diante possuem Verificar atualizações no aplicativo: consulta sob demanda ao release oficial, validação de versão, tamanho e SHA-256, confirmação, troca do executável apenas com o gate de impressão livre, backup .previous e reinício. Configuração DPAPI e drivers não são alterados. O binário ainda não tem assinatura Authenticode; SHA-256 verifica integridade do release, não substitui assinatura do editor.
 
 O agente apresenta a opção **Iniciar automaticamente com o Windows**, marcada por padrão nas novas instalações. O controle cria/remove o atalho de inicialização do usuário atual sem exigir administrador. Atualizações preservam a escolha; a conexão inicia ao entrar na sessão do Windows, não antes do login.
 
 O atualizador mostra uma barra de progresso nativa verde, percentual e etapa. Em caso de interrupção de rede, tenta até três vezes, preservando o download parcial e usando HTTP Range quando aceito; se o servidor enviar o arquivo completo, reinicia sem concatenar. O executável só é usado após validar tamanho e SHA-256. Nenhuma verificação TLS é desativada.
 
 O agente permanece na bandeja do Windows: fechar (X) ou minimizar oculta a janela, mas mantém o servidor em execução. O menu do ícone permite abrir, configurar, atualizar ou sair explicitamente. Ao iniciar com o Windows, abre em segundo plano após o login; ao salvar o pareamento, recarrega os workers automaticamente aguardando o gate de impressão, sem reiniciar o aplicativo. Não é serviço do Windows e não funciona com o computador desligado, suspenso ou sem sessão iniciada.
+
+## Organização da central e destino da impressão rápida
+
+O botão de engrenagem ao lado do título abre as configurações de servidores, impressão pelo navegador, etiquetas da OS, perfis de papel e drivers. Modelos personalizados são criados ou editados em modal e excluídos logicamente. Servidores removidos ficam desativados e arquivados, sem apagar as solicitações anteriores. A barra de formatação aplica o estilo ao elemento de texto inteiro (alinhamento, negrito, itálico e sublinhado), inclusive na rasterização.
+
+A impressão rápida prioriza a estação local identificada pela resposta de loopback e pertencente à empresa. Se o navegador bloquear a identificação, usa a preferência explícita do usuário neste navegador e nesta empresa, desde que o servidor esteja online e a impressora disponível. Sem preferência ou identificação, a primeira escolha é explícita e o destino é salvo após a fila aceitar o pedido. Não se infere a estação a partir de um servidor online nem se troca silenciosamente de impressora. Uma preferência indisponível usa o navegador; o operador pode alterar a preferência. Pesquisa CRM, seleção de variáveis e CSV ficam na Central de impressão, não no editor rápido; campos necessários de um modelo continuam disponíveis. Após rejeição do servidor, não se inicia impressão pelo navegador silenciosamente.

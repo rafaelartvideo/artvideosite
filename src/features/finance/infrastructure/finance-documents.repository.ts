@@ -70,7 +70,7 @@ export async function uploadFinancialAttachment(
 
 export async function createFinancialAttachmentSignedUrl(
   storagePath: string,
-  storageBucket: "financial-documents" | "service-images" = "financial-documents",
+  storageBucket: "financial-documents" | "service-images" | "logistics-evidence" = "financial-documents",
   fresh = false,
 ): Promise<string> {
   if(fresh){
@@ -89,7 +89,7 @@ export async function createFinancialAttachmentSignedUrl(
 
 /** Request a small signed image, never the original for a thumbnail. */
 export async function createFinancialAttachmentThumbnailUrl(
-  storagePath: string, storageBucket: "financial-documents" | "service-images" = "financial-documents",
+  storagePath: string, storageBucket: "financial-documents" | "service-images" | "logistics-evidence" = "financial-documents",
 ): Promise<string> {
   const { data, error } = await supabase.storage.from(storageBucket).createSignedUrl(storagePath, 300, {
     transform: { width: 240, height: 240, resize: "contain", quality: 65 },

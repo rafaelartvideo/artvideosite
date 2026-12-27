@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Database, List, MapPinned, MessageSquare, Phone, Store, Sparkles, ShieldCheck, Printer } from "lucide-react";
+import { Database, List, MapPinned, MessageSquare, Monitor, Phone, Store, Sparkles, ShieldCheck, Printer } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import type { AdminPageState, AdminTab } from "@/features/admin-shell/domain/admin.types";
@@ -19,10 +19,13 @@ import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, Pag
 import type { UnionPbxSection } from "@/features/telephony/presentation/UnionPbxSectionTabs";
 import { AdminDialogOwnerProvider, useAdminDialogManager } from "@/shared/ui/admin/AdminDialogManager";
 import { UnionWhatsAppActivityProvider } from "@/features/whatsapp-channels/presentation/UnionWhatsAppActivityProvider";
+import { WhatsAppConnectionNotice } from "@/features/whatsapp-channels/presentation/WhatsAppConnectionNotice";
 import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptanceGate";
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
 
+const ApplicationsPage = lazy(() => import("@/features/applications/presentation/ApplicationsPage").then(({ ApplicationsPage }) => ({ default: ApplicationsPage })));
+const WorkstationsPage = lazy(() => import("@/features/workstations/presentation/WorkstationsPage").then(({ WorkstationsPage }) => ({ default: WorkstationsPage })));
 const PrintCenterPage = lazy(() => import("@/features/print-center/presentation/PrintCenterPage").then(({ PrintCenterPage }) => ({ default: PrintCenterPage })));
 const TabDocuments = lazy(() => import("@/features/documents/presentation/TabDocuments").then(({ TabDocuments }) => ({ default: TabDocuments })));
 const TabOrders = lazy(() => import("@/features/orders/presentation/TabOrders").then(({ TabOrders }) => ({ default: TabOrders })));
@@ -72,6 +75,7 @@ const UnionAiToolPage = lazy(() => import("@/features/union-ai/presentation/Unio
 const UnionPbxToolPage = lazy(() => import("@/features/telephony/presentation/UnionPbxToolPage").then(({ UnionPbxToolPage }) => ({ default: UnionPbxToolPage })));
 const loadPbxSettingsDialog = () => import("@/features/telephony/presentation/UnionPbxSettingsDialog").then(({ UnionPbxSettingsDialog }) => ({ default: UnionPbxSettingsDialog }));
 const UnionPbxSettingsDialog = lazy(loadPbxSettingsDialog);
+const PbxInitialSetupAssistant = lazy(() => import("@/features/telephony/presentation/PbxInitialSetupAssistant").then(({ PbxInitialSetupAssistant }) => ({ default: PbxInitialSetupAssistant })));
 const UnionPbxExtensionsPage = lazy(() => import("@/features/telephony/presentation/UnionPbxExtensionsPage").then(({ UnionPbxExtensionsPage }) => ({ default: UnionPbxExtensionsPage })));
 const UnionPbxQueuesPage = lazy(() => import("@/features/telephony/presentation/UnionPbxQueuesPage").then(({ UnionPbxQueuesPage }) => ({ default: UnionPbxQueuesPage })));
 const UnionPbxInboundPage = lazy(() => import("@/features/telephony/presentation/UnionPbxInboundPage").then(({ UnionPbxInboundPage }) => ({ default: UnionPbxInboundPage })));
@@ -93,7 +97,7 @@ type AdminLocationState = {
 };
 
 const ACCESS_FALLBACK_TABS: AdminTab[] = [
-  "home", "dashboard", "management", "crm", "technicianPanel", "orders", "customers", "customerRequests", "agenda", "workItems", "fieldTracking", "inventory", "sales", "pdv", "finance", "printCenter", "siteRequests", "partnerCompanies", "serviceProviders", "audit", "site", "operation", "tools", "roles", "settings", "planUsage", "terms", "contact",
+  "home", "dashboard", "management", "crm", "technicianPanel", "orders", "customers", "customerRequests", "agenda", "workItems", "fieldTracking", "inventory", "sales", "pdv", "finance", "printCenter", "applications", "siteRequests", "partnerCompanies", "serviceProviders", "audit", "site", "operation", "tools", "roles", "settings", "planUsage", "terms", "contact",
 ];
 
 function RetainedAdminWorkspace({
@@ -147,6 +151,7 @@ export function AdminDashboard({
   const navigate = useNavigate();
   const route = resolveAdminRoute(location.pathname);
   const activeTab = route.tab;
+  const viewportWorkspace = activeTab === "fieldTracking" || (activeTab === "tools" && route.resourceId === "union-whatsapp");
   const locationState = (location.state as AdminLocationState | null) || null;
   const requestedCrmMode = activeTab === "crm" || new URLSearchParams(location.search).get("mode") === "crm";
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -229,12 +234,14 @@ export function AdminDashboard({
     if (tab === "operation") return !isPlatformOperatorOrganization && hasPermission("operation.view") && operationItems.some(item => hasPermission(item.permissionKey) && isAdminModuleEnabled(item.id as AdminTab, hasModule));
     if (tab === "tools") return (
       canAccessTab("printCenter")
+      || hasPermission("workstations.view")
       || hasPermission("tools.view")
       || (hasModule("uni") && hasPermission("uni.use"))
       || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
     ) && (
       canAccessTab("printCenter")
+      || hasPermission("workstations.view")
       || (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
       ||       (isPlatformOperatorOrganization && hasPermission("platform.catalog.view"))
       ||       (hasPermission("field_tracking.view")
@@ -268,7 +275,7 @@ export function AdminDashboard({
     sales: "Vendas", pdv: "PDV", finance: "Financeiro", agenda: "Agenda",
     workItems: "Compromissos e Tarefas", management: "Central de Gestão",
     partnerCompanies: "Empresas parceiras", orders: "Ordens de Serviço",
-    technicianPanel: "Painel do Técnico",
+    technicianPanel: "Painel do Técnico", applications: "Aplicativos",
   } as Partial<Record<AdminTab,string>>)[activeTab];
   const siteModule = activeTab === "site" || parentAdminTab(activeTab) === "site";
   const mobileLabelModule = operationModule || siteModule || activeTab === "inventory" || activeTab === "sales" || activeTab === "pdv" || activeTab === "partnerCompanies" || activeTab === "serviceProviders" || activeTab === "finance" || activeTab === "audit" || (isPlatformOperatorOrganization && activeTab === "orders");
@@ -408,7 +415,9 @@ export function AdminDashboard({
   const canAccessPbxModule = canAccessPbxTool || ((isPlatformOperatorOrganization || hasModule("pbx")) && canAccessPbxRecordings);
   const canManagePbxTool = canAccessPbxTool && hasPermission("pbx.manage");
   const unionQueueUrl = "https://fila.unionworld.com.br";
+  const canAccessWorkstationsTool = hasPermission("workstations.view");
   const toolItems = [
+    ...(canAccessWorkstationsTool ? [{ id: "workstations", label: "Estações de trabalho", icon: Monitor, description: "Computadores com o Union World Windows: vínculo, agentes, versões e atividade.", href: null }] : []),
     ...(canAccessTab("printCenter") ? [{ id: "printCenter", label: "Central de impressão", icon: Printer, description: "Crie etiquetas, modelos e gerencie os servidores e impressoras da empresa.", href: null }] : []),
     ...(hasPermission("tools.view") && hasPermission("tools.anatel.view") ? [{ id: "anatel", label: "Anatel", icon: ShieldCheck, description: "Consulte restrições de IMEI por roubo, furto ou extravio.", href: "https://www.gov.br/anatel/pt-br/assuntos/celular-legal/consulte-sua-situacao" }] : []),
     ...(canAccessUnionCatalogTool ? [{ id: "catalogo-inteligente", label: "Catálogo Inteligente", icon: Database, description: "Gerencie segmentos, equipamentos e marcas do catálogo oficial da Union.", href: null }] : []),
@@ -464,6 +473,10 @@ export function AdminDashboard({
         navigateAdmin("tools", "union-whatsapp", canAccessWhatsAppTool ? null : "configuracoes");
         return;
       }
+      if (id === "workstations" && canAccessWorkstationsTool) {
+        navigateAdmin("tools", "workstations");
+        return;
+      }
       if (id === "marketplace" && canAccessMarketplaceTool) {
         navigateAdmin("tools", "marketplace");
         return;
@@ -498,12 +511,16 @@ export function AdminDashboard({
               ? canAccessPbxRecordings ? <UnionPbxRecordingsPage key={activeOrganizationId || 'no-organization'} onBack={() => canAccessPbxTool ? navigateAdmin("tools", "union-pbx") : navigateAdmin("tools")} /> : <Navigate to={adminPath("tools", "union-pbx")} replace />
             : route.subpage === "historico"
               ? <UnionPbxHistoryPage key={activeOrganizationId || 'no-organization'} onBack={() => navigateAdmin("tools", "union-pbx")} />
-              : null /* Telefone persistente montado fora das rotas. */
+              : null /* Telefone persistente montado fora das rotas; o assistente abre por cima dele. */
     : route.resourceId === "uni"
     ? canAccessUniTool ? <UniToolPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} /> : <Navigate to={adminPath("tools")} replace />
     : route.resourceId === "union-ia"
     ? canAccessAiTool
       ? <UnionAiToolPage onBack={() => navigateAdmin("tools")} />
+      : <Navigate to={adminPath("tools")} replace />
+    : route.resourceId === "workstations"
+    ? canAccessWorkstationsTool
+      ? <WorkstationsPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} />
       : <Navigate to={adminPath("tools")} replace />
     : route.resourceId === "marketplace"
     ? canAccessMarketplaceTool
@@ -527,6 +544,8 @@ export function AdminDashboard({
               <UnionWhatsAppInboxPage
                 onBack={() => navigateAdmin("tools")}
                 onConfigure={() => navigateAdmin("tools","union-whatsapp",route.subpage==="configuracoes" ? null : "configuracoes")}
+                onOpenSection={section => navigate(adminPath("tools","union-whatsapp","configuracoes") + "?section=" + section)}
+                settingsOpen={route.subpage==="configuracoes"}
                 onOpenCustomer={hasPermission("customers.view")
                   ? customerId => openAuthenticatedAdminTab(adminPath("customers",customerId,"customer"))
                   : undefined}
@@ -584,7 +603,7 @@ export function AdminDashboard({
       username={(profile as any)?.username || user?.email?.split("@")[0] || ""}
       roleName={roleName}
       canViewPlanUsage={!isPlatformOperatorOrganization && hasPermission("settings.details.view")}
-      canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.print"))}
+      canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.quick_print.use"))}
       onOrganizationChange={handleOrganizationChange}
       onSignOut={() => signOut()}
       onToggleSidebar={() => setSidebarOpen(current => !current)}
@@ -596,7 +615,14 @@ export function AdminDashboard({
         isPageOpen={activeTab === "tools" && route.resourceId === "union-whatsapp"}
         onOpenFull={() => navigateAdmin("tools", "union-whatsapp")}
       >
-      <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] p-4 sm:p-6${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
+      {canViewWhatsAppChannels && user?.id && activeOrganizationId && (
+        <WhatsAppConnectionNotice
+          key={`${user.id}:${activeOrganizationId}`}
+          organizationId={activeOrganizationId}
+          onOpenConnections={() => navigate(adminPath("tools","union-whatsapp","configuracoes")+"?section=connections")}
+        />
+      )}
+      <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-x-hidden p-4 sm:p-6 ${viewportWorkspace ? "flex flex-col overflow-hidden" : "overflow-y-auto [scrollbar-gutter:stable]"}${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
           activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /></div>
@@ -665,6 +691,7 @@ export function AdminDashboard({
             <Route path="operation/order-statuses/*" element={<OrderStatusesAdminPanel onBack={() => backToParent("orderStatuses")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("orderStatuses")} />} />
             <Route path="operation/roles/*" element={<TabRoles onBack={() => backToParent("roles")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("roles")} />} />
             <Route path="operation/employees/*" element={<Navigate to="/admin/operation/roles" replace />} />
+            <Route path="aplicativos/*" element={<ApplicationsPage key={activeWorkspaceKey} />} />
             <Route path="print-center/*" element={<Navigate to={adminPath("printCenter") + location.search} replace />} />
             <Route path="tools/print-center/*" element={<PrintCenterPage key={activeWorkspaceKey} onBack={() => navigateAdmin("tools")} />} />
             <Route path="operation/documents/*" element={<TabDocuments onBack={() => backToParent("documents")} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("documents")} />} />
@@ -696,7 +723,7 @@ export function AdminDashboard({
             <Route path="technician-panel/*" element={<TechnicianPanel />} />
             <Route path="agenda/*" element={<TabAgenda key={activeOrganizationId || "none"} onOpenOrder={id => navigateAdmin("orders", id)} />} />
             <Route path="work-items/*" element={<TabWorkItems />} />
-            <Route path="field-map/*" element={<TabFieldTracking />} />
+            <Route path="field-map/*" element={<TabFieldTracking onBack={() => navigateAdmin("tools")} />} />
             <Route path="customer-requests/*" element={<TabCustomerRequests />} />
             <Route path="customers/*" element={<TabCustomers onOpenOrder={(id, customerId) => navigateAdmin("orders", id, null, { menuTab: "customers", origin: { tab: "customers", resourceId: customerId || route.resourceId || null, subpage: route.subpage === "customer" ? "customer" : null } })} routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={(id, subpage) => id || canAccessTab("customers") ? navigateAdmin("customers", id, subpage) : navigateAdmin(fallbackTab || "home", null, null, { replace: true })} />} />
             <Route path="inventory/*" element={<TabInventory routeResourceId={route.resourceId} routeSubpage={route.subpage} onRouteChange={routeChange("inventory")} />} />
@@ -730,6 +757,7 @@ export function AdminDashboard({
               onHistory={() => setPbxModalSection("historico")}
               onBack={() => navigateAdmin("tools")}
             />
+            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} settingsOpen={pbxModalSection !== null} onOpenSection={setPbxModalSection} onDismiss={() => navigateAdmin("tools")}/></Suspense>
             {pbxModalSection&&<Suspense fallback={<AdminDialog open onClose={()=>setPbxModalSection(null)} title="Configurações do PABX"
               minimizable={false}
               preparing preparingText="Preparando configurações..." preparingKey={pbxModalSection}><div/></AdminDialog>}>

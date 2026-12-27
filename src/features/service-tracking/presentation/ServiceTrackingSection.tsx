@@ -2,8 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { CheckCircle2, Package, Search, Wrench, X } from "lucide-react";
 import { PublicButton as Btn, PublicHeading as H2 } from "@/features/public-shell/presentation/PublicUi";
-import { findPublicServiceOrder } from "../application/find-public-service-order";
+import { findPublicServiceOrderByToken, resolveLegacyServiceOrder } from "../application/find-public-service-order";
 import { formatTrackingDate, type PublicTrackedOrder } from "../domain/service-tracking";
+import { normalizePhoneLast4, parseServiceTrackingToken } from "../domain/service-tracking-link.mjs";
 import { TrackingLoading } from "./TrackingLoading";
 import type { PickupTrackingLookup } from "@/features/public-store/infrastructure/storefront.repository";
 
@@ -20,6 +21,7 @@ export function ServiceTrackingSection() {
   const [trackingToken, setTrackingToken] = useState("");
   const [pickupLookup, setPickupLookup] = useState<PickupTrackingLookup | null>(null);
   const [osNumber, setOsNumber] = useState("");
+  const [phoneLast4, setPhoneLast4] = useState("");
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [order, setOrder] = useState<PublicTrackedOrder | null>(null);
@@ -27,11 +29,33 @@ export function ServiceTrackingSection() {
   const [readyTrackingToken, setReadyTrackingToken] = useState<string | null>(null);
   const markOrderReady = useCallback((token: string) => setReadyTrackingToken(token), []);
 
+  // OS pelo link privado (#acompanhar-servico&os=<token>): não depende do número sequencial.
+  const loadServiceOrder = useCallback(async (serviceToken: string) => {
+    setTrackingToken(""); setPickupLookup(null); setReadyTrackingToken(null);
+    setSearched(true); setOrder(null); setErrorMsg(""); setLoading(true);
+    try {
+      const tracked = await findPublicServiceOrderByToken(serviceToken);
+      if (tracked) setOrder(tracked);
+      else setErrorMsg("Link de acompanhamento inválido ou indisponível. Consulte com o número da OS e o final do telefone.");
+    } catch {
+      setErrorMsg("Não foi possível consultar sua OS agora. Tente novamente.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!hash.startsWith("#acompanhar-servico") && !hash.startsWith("#c=")) return;
     const linkParams=new URLSearchParams(hash.replace(/^#/,""));
     const token=linkParams.get("c")||"";
     const pin=linkParams.get("pin")||"";
+    const serviceToken=parseServiceTrackingToken(hash);
+    if (serviceToken) {
+      setOsNumber(""); setPhoneLast4("");
+      void loadServiceOrder(serviceToken);
+      window.requestAnimationFrame(() => document.getElementById("acompanhar-servico")?.scrollIntoView({ block: "start" }));
+      return;
+    }
     if (/^[a-f0-9]{64}$/i.test(token)) {
       setTrackingToken(token.toLowerCase());
       setPickupLookup(null);
@@ -47,14 +71,22 @@ export function ServiceTrackingSection() {
     setErrorMsg("");
     setSearched(false);
     window.requestAnimationFrame(() => document.getElementById("acompanhar-servico")?.scrollIntoView({ block: "start" }));
-  }, [hash]);
+  }, [hash, loadServiceOrder]);
 
   const handleTrack = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const input = osNumber.trim();
     if (!input || loading) return;
     setSearched(true); setOrder(null); setErrorMsg("");
-    if (/^\d{4}$/.test(input)) {
+    const serviceToken = parseServiceTrackingToken(input);
+    if (serviceToken) {
+      setOsNumber("");
+      window.history.replaceState(window.history.state, "", "/#acompanhar-servico&os=" + serviceToken);
+      await loadServiceOrder(serviceToken);
+      return;
+    }
+    // Com o final do telefone preenchido, o número é tratado como OS (mesmo que tenha 4 dígitos).
+    if (/^\d{4}$/.test(input) && !phoneLast4.trim()) {
       setTrackingToken("");
       setReadyTrackingToken(null);
       setPickupLookup({code:input});
@@ -79,11 +111,21 @@ export function ServiceTrackingSection() {
       return;
     }
     const cleanOs = input.replace(/^OS[\s#:-]*/i, "");
+    const last4 = normalizePhoneLast4(phoneLast4);
+    if (!last4) {
+      setErrorMsg("Para consultar pela OS, informe também os 4 últimos dígitos do telefone cadastrado.");
+      return;
+    }
     setLoading(true);
     try {
-      const tracked = await findPublicServiceOrder(cleanOs);
-      if (tracked) setOrder(tracked);
-      else setErrorMsg("OS não encontrada. Confira o número informado ou utilize o código privado do pedido.");
+      const result = await resolveLegacyServiceOrder(cleanOs, last4);
+      if ("token" in result) {
+        setOsNumber(""); setPhoneLast4("");
+        window.history.replaceState(window.history.state, "", "/#acompanhar-servico&os=" + result.token);
+        await loadServiceOrder(result.token);
+        return;
+      }
+      setErrorMsg(result.error);
     } catch {
       setErrorMsg("Não foi possível consultar sua OS agora. Tente novamente.");
     } finally {
@@ -100,7 +142,7 @@ export function ServiceTrackingSection() {
     <div className="grid items-center gap-x-8 gap-y-4 lg:grid-cols-[.95fr_1.05fr]">
       <div>
         <H2 className="!text-[20px] sm:!text-[23px]">Acompanhe seu serviço ou pedido</H2>
-        <p className="mt-1 text-[12px] leading-relaxed text-[#5d6e86] sm:text-[13px]">Consulte com o código de retirada, número da OS ou link do pedido.</p>
+        <p className="mt-1 text-[12px] leading-relaxed text-[#5d6e86] sm:text-[13px]">Consulte com o código de retirada, o link recebido ou o número da OS com o final do telefone cadastrado.</p>
       </div>
       <form onSubmit={handleTrack} className="flex min-w-0 flex-col gap-2 sm:flex-row sm:gap-3">
         <label htmlFor="artvideo-os-number" className="sr-only">Número da OS, código de retirada ou link do pedido</label>
@@ -108,6 +150,11 @@ export function ServiceTrackingSection() {
           onChange={event=>setOsNumber(event.target.value)}
           placeholder="Código de retirada, OS ou link do pedido" autoComplete="off"
           className="min-h-11 min-w-0 flex-1 rounded-md border border-[#dbe6f4] bg-white px-4 py-2.5 text-[13px] font-medium text-[#0d1b2e] placeholder:text-[#8a98ab] shadow-sm focus:border-[var(--art-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--art-primary)]/20" required/>
+        <label htmlFor="artvideo-os-phone-last4" className="sr-only">4 últimos dígitos do telefone cadastrado (para consulta pela OS)</label>
+        <input id="artvideo-os-phone-last4" type="text" inputMode="numeric" maxLength={4} value={phoneLast4}
+          onChange={event=>setPhoneLast4(event.target.value.replace(/\D/g, "").slice(0, 4))}
+          placeholder="Final do tel. (OS)" autoComplete="off" title="Para consultar pela OS: 4 últimos dígitos do telefone cadastrado"
+          className="min-h-11 w-full rounded-md border border-[#dbe6f4] bg-white px-4 py-2.5 text-[13px] font-medium text-[#0d1b2e] placeholder:text-[#8a98ab] shadow-sm focus:border-[var(--art-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--art-primary)]/20 sm:w-36"/>
         <Btn variant="primary" disabled={loading} className="!min-h-11 shrink-0 whitespace-nowrap px-6">
           {loading ? "Consultando..." : <><Search size={17}/> Acompanhar</>}
         </Btn>

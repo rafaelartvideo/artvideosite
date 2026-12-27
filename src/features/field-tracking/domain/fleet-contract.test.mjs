@@ -54,3 +54,45 @@ test("frota usa tabelas progressivas e miniaturas privadas das placas",async()=>
  assert.match(vehicle,/Visualizar foto da placa/);
  assert.match(vehicle,/<VehiclePhotoViewer image=\{platePreview\}/);
 });
+
+test("Mapa de Campo ocupa a área disponível, mantém scroll na lista e redimensiona Leaflet",async()=>{
+ const {transform}=await import("esbuild");
+ const app=readFileSync(new URL("../../../app/Admin.tsx",import.meta.url),"utf8");
+ assert.match(app,/viewportWorkspace = activeTab === "fieldTracking"/);
+ assert.match(app,/viewportWorkspace \? "flex flex-col overflow-hidden"/);
+ assert.match(map,/ariaLabel="Voltar" onClick=\{onBack\}/);
+ assert.match(map,/flex min-h-0 flex-1 flex-col overflow-hidden p-0/);
+ assert.match(map,/field-tracking-map relative z-0 h-full/);
+ assert.match(map,/<JourneyMapResize\/>/);
+ assert.match(map,/min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-card/);
+ assert.doesNotMatch(map,/clamp\(360px,62vh,720px\)/);
+ assert.ok((await transform(map,{loader:"tsx"})).code);
+ assert.ok((await transform(app,{loader:"tsx"})).code);
+});
+
+test("limpeza de rastreadores conserva histórico, jornada aberta e vínculos ativos por empresa",()=>{
+ const sql=readFileSync(new URL("../../../../supabase/migrations/20261222133702_retire_inactive_employee_trackers.sql",import.meta.url),"utf8");
+ assert.match(sql,/set is_active = false, is_sharing = false/);
+ assert.match(sql,/employee\.organization_id = unit\.organization_id[\s\S]*employee\.profile_id = unit\.linked_user_id/);
+ assert.match(sql,/not exists \([\s\S]*employee\.is_active = true/);
+ assert.match(sql,/shift\.organization_id = unit\.organization_id[\s\S]*shift\.tracker_id = unit\.id[\s\S]*shift\.ended_at is null/);
+ assert.match(sql,/private\.can_access_field_tracking\(p_organization_id, 'field_tracking.view'\)/);
+ assert.doesNotMatch(sql,/delete from/i);
+});
+
+test("driver location remains journey-scoped; deletion is permission checked and preserves history",()=>{
+ const app=readFileSync(new URL("../../../app/App.tsx",import.meta.url),"utf8");
+ const portal=readFileSync(new URL("../presentation/DriverPortal.tsx",import.meta.url),"utf8");
+ const reporter=readFileSync(new URL("../presentation/FieldTrackingReporter.tsx",import.meta.url),"utf8");
+ const dir=new URL("../../../../supabase/migrations/",import.meta.url);
+ const sql=readFileSync(new URL("20261222134500_driver_journey_scope.sql",dir),"utf8");
+ assert.doesNotMatch(app,/DriverLocationGate/);
+ assert.match(portal,/q.data&&!q.data.shift.start_pending&&q.data.tracker\?\.phone_tracking&&<DriverGpsStatus/);
+ assert.match(portal,/qc.setQueryData\(\["driver-portal",org,user\?\.id\],null\)/);
+ assert.match(reporter,/generalTrackingAllowed = driver.data === false && !driver.isError/);
+ assert.match(map,/ariaLabel="Excluir rastreador"/);
+ assert.match(sql,/archive_field_tracking_unit_v1[\s\S]*field_tracking.manage[\s\S]*ended_at is null[\s\S]*is_active=false,is_sharing=false/);
+ assert.match(sql,/not v_driver or v_live/);
+ assert.match(sql,/after update on public.logistics_shifts/);
+ assert.doesNotMatch(sql,/delete from public.field_tracking_points/i);
+});

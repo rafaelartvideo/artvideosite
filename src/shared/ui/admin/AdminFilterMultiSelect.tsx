@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, Search } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
-import { INPUT } from "./AdminFormControls";
+import { AdminFieldLabel, INPUT } from "./AdminFormControls";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 
 export type AdminFilterOption = { value: string; label: string };
@@ -42,7 +42,7 @@ export function AdminFilterMultiSelect({
   }, [options, normalizedSearch]);
 
   return <div className="min-w-0">
-    <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground md:mb-1">{label}</label>
+    <AdminFieldLabel label={label} />
     <Popover>
       <PopoverTrigger asChild>
         <button

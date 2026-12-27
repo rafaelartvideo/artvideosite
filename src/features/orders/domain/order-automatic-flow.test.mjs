@@ -20,7 +20,7 @@ test("situação inicial diferencia posse, coleta, visita e recebimento",()=>{
  assert.equal(initialAutomaticSituation({order_type:"external",order_intake_mode:"onsite"},config).key,"visit");
 });
 test("automação opt-in preserva situações históricas e usa eventos reais",()=>{
- const sql=read("supabase/migrations/20261215170000_order_automatic_situations.sql");
+ const sql=read("supabase/migrations-archive/20261215170000_order_automatic_situations.sql");
  assert.match(sql,/automatic_order_situations boolean not null default false/);
  assert.match(sql,/order_intake_mode is not null/);
  assert.match(sql,/private\.order_flow_from_logistics/);

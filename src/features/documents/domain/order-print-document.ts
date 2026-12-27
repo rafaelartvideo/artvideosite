@@ -11,7 +11,9 @@ import {
   formatPhone,
   normalizeDigits,
 } from "@/shared/domain/formatters";
-import { PRINT_FIELD_REGISTRY, normalizePrintSelectedFields } from "./print-field-registry";
+import { PRINT_FIELD_REGISTRY, normalizePrintSelectedFields, EQUIPMENT_PRINT_PHOTO_FIELDS } from "./print-field-registry";
+import { formatTechnicalDisplayText } from "@/features/equipment/domain/technical-catalog-text.mjs";
+import { quotePrintLineTotal, quotePrintUnitPrice } from "./quote-print-pricing.mjs";
 import type { OrderChecklist } from "@/features/checklists/domain/checklist";
 import type { PrintTemplateEditorValue } from "./print-template";
 
@@ -20,6 +22,7 @@ export type PrintOrderContext = {
   quote?: { version?: number; status?: string; diagnosis?: string; proposed_solution?: string; valid_until?: string | null; items?: any[]; discount_type?: string; discount_value?: number } | null;
   checklist?: OrderChecklist | null;
   checklistPhotoUrls?: Record<string, string>;
+  equipmentPhotos?: Array<{id:string;kind:"label"|"equipment";url:string}>;
   quotePhotos?: Array<{ id: string; fileName: string; url: string; quoteItemId?:string|null }>;
   usedItems?: any[];
   partRequests?: any[];
@@ -27,6 +30,8 @@ export type PrintOrderContext = {
   printedBy?: string | null;
   hidePrintedBy?: boolean;
   employeeCpf?: string | null;
+  /** Link privado e QR de acompanhamento (só OS da Artvideo); ver loadPublicTrackingPrint. */
+  publicTracking?: { url: string; qrSvg?: string | null } | null;
   company?: {
     name?: string | null;
     subtitle?: string | null;
@@ -41,6 +46,8 @@ export type PrintOrderContext = {
 };
 
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
+const isMissingPrintValue = (value: unknown) => String(value ?? "").split(/\\n|\r?\n/).every(part => !part.trim() || /^[-–—]+$/.test(part.trim()));
+const infoOrMissing = (value: unknown) => isMissingPrintValue(value) ? "Não informado" : text(value);
 const escapeHtml = (value: unknown) => text(value)
   .replaceAll("&", "&amp;")
   .replaceAll("<", "&lt;")
@@ -64,6 +71,11 @@ const formatForecastDays = (value: unknown) => {
   const rounded = Math.trunc(days);
   return `${formatNumber(rounded, { maximumFractionDigits: 0 })} ${rounded === 1 ? "dia" : "dias"}`;
 };
+/** Aceita só o SVG gerado localmente pelo QR Code (sem script, eventos ou links). */
+const safeQrSvg = (value: unknown) => {
+  const svg = typeof value === "string" ? value.trim() : "";
+  return /^<svg[\s>][\s\S]*<\/svg>$/.test(svg) && !/<script|<foreignObject|\son[a-z]+\s*=|javascript:|href\s*=/i.test(svg) ? svg : "";
+};
 const nameOf = (value: any) => value?.full_name || value?.name || value?.title || "—";
 
 function addressOf(order: any) {
@@ -83,7 +95,11 @@ function addressOf(order: any) {
   return (order.customer?.addresses || []).find((item: any) => item.is_default) || order.customer?.addresses?.[0] || {};
 }
 
-function resolveField(key: string, context: PrintOrderContext): string {
+function quoteDiscountAmount(quote: PrintOrderContext["quote"], subtotal: number) {
+  return quote?.discount_type === "percentage" ? subtotal * Number(quote.discount_value || 0) / 100 : Number(quote?.discount_value || 0);
+}
+
+function resolveField(key: string, context: PrintOrderContext, selectedFields?: Set<string>): string {
   const order = context.order || {};
   const customer = order.customer || {};
   const address = addressOf(order);
@@ -92,14 +108,14 @@ function resolveField(key: string, context: PrintOrderContext): string {
   const history = context.history || [];
   const quote = context.quote;
   const quoteItems: any[] = Array.isArray(quote?.items) ? quote.items : [];
-  const quoteProductsTotal = quoteItems.filter(item=>item.item_type==="product").reduce((sum,item)=>sum+Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0),0);
-  const quoteServicesTotal = quoteItems.filter(item=>item.item_type!=="product").reduce((sum,item)=>sum+Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0),0);
+  const quoteProductsTotal = quoteItems.filter(item=>item.item_type==="product").reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
+  const quoteServicesTotal = quoteItems.filter(item=>item.item_type!=="product").reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
   const quoteSubtotal = quoteProductsTotal+quoteServicesTotal;
-  const quoteDiscount = quote?.discount_type==="percentage" ? quoteSubtotal*Number(quote.discount_value||0)/100 : Number(quote?.discount_value||0);
+  const quoteDiscount = quoteDiscountAmount(quote, quoteSubtotal);
   const formattedZip = address.zip_code ? formatZipCode(String(address.zip_code)) : null;
   const values: Record<string, unknown> = {
     "customer.full_name": customer.full_name,
-    "customer.customer_type": customer.customer_type === "PJ" ? "Pessoa jurídica" : "Pessoa física",
+    "customer.customer_type": customer.customer_type ? (customer.customer_type === "PJ" ? "Pessoa jurídica" : "Pessoa física") : null,
     "customer.document": formatDocument(customer.cnpj || customer.document),
     "customer.legal_name": customer.legal_name,
     "customer.trade_name": customer.trade_name,
@@ -121,7 +137,7 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "address.source": address.source,
     "order.os_number": order.os_number,
     "order.external_os_number": order.external_os_number,
-    "order.order_type": order.order_type === "external" ? "Externa" : "Interna",
+    "order.order_type": order.order_type ? (order.order_type === "external" ? "Externa" : "Interna") : null,
     "order.service_type": nameOf(order.service_type),
     "order.completed_at": date(order.completed_at),
     "order.origin": order.origin,
@@ -132,6 +148,8 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "order.customer_notes": order.customer_notes,
     "order.created_at": date(order.created_at),
     "order.updated_at": date(order.updated_at),
+    "order.tracking_url": context.publicTracking?.url,
+    "order.tracking_qr": context.publicTracking?.url,
     "service.name": nameOf(order.general_service || order.service),
     "service.type": nameOf(order.service_type),
     "service.scheduled_at": date(order.scheduled_at),
@@ -152,8 +170,8 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "quote.version": quote?.version,
     "quote.status": ({draft:"Rascunho",awaiting_approval:"Aguardando aprovação",approved:"Aprovado",rejected:"Reprovado",renegotiation:"Renegociação"} as Record<string,string>)[quote?.status||""] || quote?.status,
     "quote.problem_description": order.customer_notes,
-    "quote.diagnosis": quote?.diagnosis,
-    "quote.proposed_solution": quote?.proposed_solution,
+    "quote.diagnosis": formatTechnicalDisplayText(quote?.diagnosis,quote?.proposed_solution,{solutionLabel:"Solução proposta"}).diagnosis,
+    "quote.proposed_solution": formatTechnicalDisplayText(quote?.diagnosis,quote?.proposed_solution,{solutionLabel:"Solução proposta",includeDiagnosis:selectedFields?.has("quote.diagnosis")??true}).solution,
     "quote.valid_until": quote?.valid_until ? formatDateOnly(quote.valid_until,"—") : null,
     "quote.products_total": quote ? money(quoteProductsTotal) : null,
     "quote.services_total": quote ? money(quoteServicesTotal) : null,
@@ -162,10 +180,10 @@ function resolveField(key: string, context: PrintOrderContext): string {
     "quote.total": quote ? money(Math.max(0,quoteSubtotal-quoteDiscount)) : null,
     "quote_items.title": quoteItems.map(item=>item.title_snapshot).join("\\n"),
     "quote_items.quantity": quoteItems.map(item=>text(item.quantity)).join("\\n"),
-    "quote_items.unit_price": quoteItems.map(item=>money(item.unit_price)).join("\\n"),
-    "quote_items.total": quoteItems.map(item=>money(Number(item.quantity||0)*Number(item.unit_price||0)+Number(item.additional_cost||0))).join("\\n"),
-    "resolution.diagnosis": order.diagnosis,
-    "resolution.solution": order.solution,
+    "quote_items.unit_price": quoteItems.map(item=>money(quotePrintUnitPrice(item))).join("\\n"),
+    "quote_items.total": quoteItems.map(item=>money(quotePrintLineTotal(item))).join("\\n"),
+    "resolution.diagnosis": formatTechnicalDisplayText(order.diagnosis,order.solution).diagnosis,
+    "resolution.solution": formatTechnicalDisplayText(order.diagnosis,order.solution,{includeDiagnosis:selectedFields?.has("resolution.diagnosis")??true}).solution,
     "resolution.solved_at": date(order.solved_at),
     "used_parts.items": usedItems.map((item: any) => nameOf(item.inventory_item || item.item)).join("\\n"),
     "used_parts.quantity": usedItems.map((item: any) => formatNumber(item.quantity, { maximumFractionDigits: 2 })).join("\\n"),
@@ -196,6 +214,7 @@ export function getOrderPrintFooterMetadata(template: PrintTemplateEditorValue, 
       ? "Impresso em " + resolveField("system.printed_at", context)
       : "",
     printedBy: !context.hidePrintedBy && template.selectedFields.has("system.printed_by")
+      && !isMissingPrintValue(context.printedBy)
       ? "Impresso por " + resolveField("system.printed_by", context)
       : "",
     pageNumber: template.show_page_number !== false,
@@ -228,11 +247,38 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
   const sectionSequence = template.document_type === "ORCAMENTO"
     ? ["customer", "order", "equipment", "quote_items", "quote", "quote_service_photos", "signatures"]
     : null;
+  const quoteSubtotal = (context.quote?.items || []).reduce((sum,item)=>sum+quotePrintLineTotal(item),0);
+  const hasQuoteValidity = !isMissingPrintValue(resolveField("quote.valid_until",context));
+  const hasQuoteDiscount = quoteDiscountAmount(context.quote, quoteSubtotal) >= 0.005;
+  // Retain selected essentials even without data, but never invent values.
+  const essentialFields = new Set([
+    "customer.full_name","customer.document","customer.phone","order.order_type","order.service_type",
+    "order.status","order.created_at","order.customer_notes","quote.problem_description",
+    "quote.diagnosis","quote.proposed_solution","quote.total","financial.final_total",
+  ]);
+  if (context.order?.is_solved || context.order?.solved_at || context.order?.diagnosis || context.order?.solution) {
+    essentialFields.add("resolution.diagnosis"); essentialFields.add("resolution.solution");
+  }
+  const hasField = (key:string,sectionKey:string) => {
+    if(!template.selectedFields.has(key)) return false;
+    if(key==="quote.valid_until") return hasQuoteValidity;
+    if(key==="quote.discount_amount") return hasQuoteDiscount;
+    if(key==="financial.discount_amount") return Number(context.order?.discount_amount || 0) >= 0.005;
+    if(key==="financial.discount_percentage") return Number(context.order?.discount_percentage || 0) > 0;
+    if(key==="order.tracking_qr") return Boolean(safeQrSvg(context.publicTracking?.qrSvg));
+    if(key===EQUIPMENT_PRINT_PHOTO_FIELDS.label || key===EQUIPMENT_PRINT_PHOTO_FIELDS.equipment) return Boolean(context.equipmentPhotos?.some(photo=>EQUIPMENT_PRINT_PHOTO_FIELDS[photo.kind]===key));
+    if(sectionKey==="signatures"||sectionKey==="checklists"||key==="equipment.general") return true;
+    if(sectionKey==="quote_items") return Boolean(context.quote?.items?.length || template.document_type==="ORCAMENTO");
+    if(sectionKey==="used_parts") return Boolean(context.usedItems?.length);
+    if(sectionKey==="part_requests" && !context.partRequests?.length) return false;
+    if(sectionKey==="quote" && !context.quote && template.document_type!=="ORCAMENTO") return false;
+    return essentialFields.has(key) || !isMissingPrintValue(resolveField(key,context));
+  };
   const sections = PRINT_FIELD_REGISTRY
     .filter((section) => section.key !== "system" && section.key !== "quote_service_photos")
     .map((section) => ({
       ...section,
-      fields: section.fields.filter((field) => template.selectedFields.has(field.key)),
+      fields: section.fields.filter((field) => hasField(field.key,section.key)),
     }))
     .filter((section) => section.fields.length > 0)
     .sort((a,b)=> sectionSequence
@@ -247,6 +293,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
 
   const fullWidthFields = new Set([
     "address.full",
+    "order.tracking_url",
     // Os campos de Informações da OS obedecem ao número de colunas do modelo.
     // Forçar as observações à largura total transforma uma grade de 3 colunas
     // em 3 linhas quando são os campos selecionados.
@@ -281,14 +328,13 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
       const extras = Array.isArray(order.technical_values) ? order.technical_values : [];
       const fields: Array<{label:string;value:unknown}> = [];
       if (section.fields.some(field=>field.key==="equipment.general")) {
-        const add = (label:string,value:unknown) => {
-          if (value!==null && value!==undefined && String(value).trim()!=="" && String(value)!=="—")
-            fields.push({label,value});
+        const add = (label:string,value:unknown,essential=false) => {
+          if (essential || !isMissingPrintValue(value)) fields.push({label,value:essential?infoOrMissing(value):value});
         };
-        add("Equipamento",nameOf(order.equipment_type));
-        add("Marca",nameOf(order.equipment_brand));
-        add("Modelo",nameOf(order.equipment_model)!=="—" ? nameOf(order.equipment_model) : order.model);
-        add("Número de série",order.serial_number);
+        add("Equipamento",nameOf(order.equipment_type),true);
+        add("Marca",nameOf(order.equipment_brand),true);
+        add("Modelo",nameOf(order.equipment_model)!=="—" ? nameOf(order.equipment_model) : order.model,true);
+        add("Número de série",order.serial_number,true);
         for (const extra of extras) {
           const label=String(extra.label_snapshot || extra.field_key_snapshot || "").trim();
           const value=extra.value_text ?? extra.value_number;
@@ -298,16 +344,22 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
         }
       }
       for(const field of section.fields) {
-        if(field.key==="equipment.general")continue;
+        if(field.key==="equipment.general" || field.kind==="image")continue;
         const value=resolveField(field.key,context);
-        if(value && value!=="—")fields.push({label:field.label,value});
+        if(!isMissingPrintValue(value))fields.push({label:field.label,value});
       }
-      if(!fields.length)fields.push({label:"Equipamento",value:"Não informado"});
+      const photos=(context.equipmentPhotos||[]).filter(photo=>section.fields.some(field=>field.key===EQUIPMENT_PRINT_PHOTO_FIELDS[photo.kind]))
+        .sort((a,b)=>Number(b.kind==="label")-Number(a.kind==="label"));
+      const photosHtml=photos.length?"<div class='equipment-photos'>"+photos.map(photo=>{
+        const caption=photo.kind==="label"?"Foto da etiqueta":"Foto do sintoma";
+        return "<figure><img src='"+escapeHtml(photo.url)+"' alt='"+escapeHtml(caption)+"' loading='eager'><figcaption>"+escapeHtml(caption)+"</figcaption></figure>";
+      }).join("")+"</div>":"";
+      if(!fields.length&&!photosHtml)return "";
       const equipmentColumns = Math.max(2,Math.min(3,template.layout.section_columns?.equipment ?? section.defaultColumns));
       return "<section class='equipment-section'><h2>"+escapeHtml(section.label)+
         "</h2><div class='grid columns-"+equipmentColumns+"'>" +
         fields.map(field=>"<div class='field'><span>"+escapeHtml(field.label)+"</span><strong>"+
-          escapeHtml(field.value)+"</strong></div>").join("")+"</div></section>";
+          escapeHtml(field.value)+"</strong></div>").join("")+"</div>"+photosHtml+"</section>";
     }
     if (section.key === "checklists") {
       const stages = (context.checklist?.stages || []).filter(stage => template.selectedFields.has("checklists." + stage.stage_type_snapshot) && stage.items.length > 0);
@@ -345,7 +397,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
       const renderField=(key:string) => {
         const field=quoteFields.get(key);
         if(!field)return "";
-        const value=resolveField(key,context);
+        const value=infoOrMissing(resolveField(key,context,template.selectedFields));
         return "<div class='field'><span>"+escapeHtml(field.label)+"</span><strong>"+
           escapeHtml(value)+"</strong></div>";
       };
@@ -353,7 +405,7 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
         const html=keys.filter(key=>quoteFields.has(key)).map(renderField).join("");
         if(!html)return "";
         const count=keys.filter(key=>quoteFields.has(key)).length;
-        return "<div class='quote-row quote-row-"+kind+" columns-"+Math.min(columns,Math.max(2,count))+"'>"+html+"</div>";
+        return "<div class='quote-row quote-row-"+kind+" columns-"+Math.min(columns,count)+"'>"+html+"</div>";
       };
       const rows=[
         // Standard fields honor the editor's 2/3 column choice. With 2 columns,
@@ -380,12 +432,12 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
             "</div>" + descriptionHtml + "</td>";
         }
         const value = field.key === "quote_items.quantity" ? String(item.quantity || 0) :
-          field.key === "quote_items.unit_price" ? money(item.unit_price) :
-          field.key === "quote_items.total" ? money(Number(item.quantity || 0) * Number(item.unit_price || 0) + Number(item.additional_cost || 0)) : "";
+          field.key === "quote_items.unit_price" ? money(quotePrintUnitPrice(item)) :
+          field.key === "quote_items.total" ? money(quotePrintLineTotal(item)) : "";
         return "<td" + numeric(field.key) + ">" + escapeHtml(value) + "</td>";
       }).join("") + "</tr>").join("");
       const subtotalValue = context.quote ? escapeHtml(money((context.quote.items || []).reduce((sum, item) =>
-        sum + Number(item.quantity || 0) * Number(item.unit_price || 0) + Number(item.additional_cost || 0), 0))) : "";
+        sum + quotePrintLineTotal(item), 0))) : "";
       const footer = !context.quote ? "" : columns.length === 1
         ? "<tfoot><tr class='subtotal-row'><th scope='row'>Subtotal: " + subtotalValue + "</th></tr></tfoot>"
         : "<tfoot><tr class='subtotal-row'><th scope='row' colspan='" + (columns.length - 1) +
@@ -398,14 +450,16 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     if (section.key === "used_parts") {
       const numeric = (key: string) => key !== "used_parts.items" ? " class='numeric'" : "";
       const rows = (context.usedItems || []).map((item) => "<tr>" + section.fields.map((field) =>
-        "<td" + numeric(field.key) + ">" + escapeHtml(resolveField(field.key, { ...context, usedItems: [item] })) + "</td>",
+        "<td" + numeric(field.key) + ">" + escapeHtml(infoOrMissing(resolveField(field.key, { ...context, usedItems: [item] }))) + "</td>",
       ).join("") + "</tr>").join("");
       return "<section class='section-list'><h2>" + escapeHtml(section.label) + "</h2><table class='items-table'><thead><tr>" + section.fields.map((field) =>
         "<th scope='col'" + numeric(field.key) + ">" + escapeHtml(field.label) + "</th>",
       ).join("") + "</tr></thead><tbody>" + (rows || "<tr><td colspan='" + section.fields.length + "'>Nenhum produto utilizado.</td></tr>") + "</tbody></table></section>";
     }
     const fields = section.fields.map((field) => {
-      const value = escapeHtml(resolveField(field.key, context)).replaceAll("\\n", "<br>");
+      const qr = field.key === "order.tracking_qr" ? safeQrSvg(context.publicTracking?.qrSvg) : "";
+      const value = qr ? "<span class='tracking-qr' style='display:inline-block;width:28mm;height:28mm'>" + qr.replace(/ (width|height)="\d+"/g, ' $1="100%"') + "</span>"
+        : escapeHtml(field.key === "order.tracking_qr" ? null : infoOrMissing(resolveField(field.key, context, template.selectedFields))).replaceAll("\\n", "<br>");
       const widthClass = (fullWidthFields.has(field.key) ? " field-wide" : "") + (field.key === "financial.final_total" ? " field-total" : "");
       return "<div class='field" + widthClass + "'><span>" + escapeHtml(field.label) + "</span><strong>" + value + "</strong></div>";
     }).join("");
@@ -476,7 +530,8 @@ export function buildOrderPrintDocumentHtml(template: PrintTemplateEditorValue, 
     "section{margin:0 0 " + layout.section_spacing + "px;max-width:100%;min-width:0;border:" + (layout.show_section_borders ? "1px solid #cbd5e1" : "0") + ";border-radius:" + (layout.section_style === "boxed" ? "6px" : "0") + ";padding:" + (layout.section_style === "boxed" ? "8px" : "0") + ";break-inside:auto;page-break-inside:auto}section>h2{break-after:avoid-page;page-break-after:avoid;display:block;margin:0;min-height:25px;padding:5px 8px 7px;background:#eef3f9;color:#24364b;border-bottom:" + (layout.show_section_borders ? "1px solid #cbd5e1" : "0") + ";font-size:" + layout.section_title_font_size + "pt;line-height:1.35;font-weight:700;text-transform:uppercase;letter-spacing:.035em;break-after:avoid-page;page-break-after:avoid}" +
     ".grid{display:grid;gap:" + layout.field_spacing + "px;align-items:stretch;min-width:0;border-left:" + (layout.show_field_borders ? "1px solid #cbd5e1" : "0") + ";}.columns-1{grid-template-columns:minmax(0,1fr)}.columns-2{grid-template-columns:repeat(2,minmax(0,1fr))}.columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}.field{min-width:0;padding:6px 8px 9px;break-inside:avoid;border:0;" + (layout.show_field_borders ? "box-shadow:inset -1px -1px #cbd5e1;" : "") + "}.field span{display:block;margin-bottom:1px;color:#526174;font-size:" + layout.label_font_size + "pt;line-height:1.3;font-weight:700;text-transform:uppercase}.field strong{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font-size:" + layout.body_font_size + "pt;font-weight:500;line-height:inherit}.field-wide{grid-column:1/-1}.field-total{background:#eef3f9}.field-total strong{font-size:1.15em;font-weight:800;color:#0057e7}" +
     ".signature-section{border:0;padding:0;margin:12px 0 4px;break-inside:avoid-page;page-break-inside:avoid}.signatures{display:flex;justify-content:space-between;align-items:stretch;gap:24px}.signature{flex:1;min-width:0;text-align:center;font-size:9pt;line-height:1.3;display:flex;flex-direction:column}.signature-line{border-top:1px solid #64748b;margin:22px 0 5px}.signature-label{font-size:8pt;color:#526174}.signature-document{margin-top:4px;font-weight:600;font-size:8.5pt}" +
-    ".quote-row{display:grid;min-width:0;break-inside:avoid-page;page-break-inside:avoid;grid-template-columns:repeat(2,minmax(0,1fr))}.quote-row.columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}.quote-row .field{border-bottom:1px solid #dbe2ea;min-height:41px}.quote-row .field:not(:last-child){border-right:1px solid #dbe2ea}.quote-row-final .field:last-child{background:#f0f4f8}.quote-row-final .field:last-child strong{font-size:1.17em;font-weight:800}.items-table,.checklist-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:inherit}.items-table th,.items-table td,.checklist-table th,.checklist-table td{padding:6px 8px 9px;line-height:1.4;border-bottom:" + (layout.show_field_borders ? "1px solid #cbd5e1" : "0") + ";vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.items-table th,.checklist-table th{text-align:left;font-size:" + layout.label_font_size + "pt;color:#526174;font-weight:700;line-height:1.3}.items-table .numeric{text-align:right;font-variant-numeric:tabular-nums}.quote-item-title{font-weight:600}.quote-item-description{margin-top:3px;font-size:.86em;line-height:1.4;font-weight:400;color:#526174;white-space:pre-line;overflow-wrap:anywhere}.items-table th:not(.numeric){width:47%}.items-table tr,.checklist-table tr{break-inside:avoid-page;page-break-inside:avoid}.items-table tfoot{display:table-row-group;break-inside:avoid-page}.items-table .subtotal-row{background:#f1f5fa;font-weight:800;border-top:1px solid #94a3b8}.items-table .subtotal-row th{text-align:right;color:#24364b;font-size:inherit}.items-table .subtotal-row td{font-weight:800;font-size:1.05em}.items-table thead,.checklist-table thead{display:table-header-group}.footer{position:static;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;border-top:1px solid #cbd5e1;padding-top:5px;color:#526174;font-size:8pt;line-height:1.4;break-inside:avoid}.footer-item{white-space:pre-wrap}" +
+    ".quote-row{display:grid;min-width:0;break-inside:avoid-page;page-break-inside:avoid;grid-template-columns:repeat(2,minmax(0,1fr))}.quote-row.columns-1{grid-template-columns:minmax(0,1fr)}.quote-row.columns-3{grid-template-columns:repeat(3,minmax(0,1fr))}.quote-row.columns-2 .field:last-child:nth-child(2n+1),.quote-row.columns-3 .field:last-child:nth-child(3n+1){grid-column:1/-1}.quote-row .field{border-bottom:1px solid #dbe2ea;min-height:41px}.quote-row .field:not(:last-child){border-right:1px solid #dbe2ea}.quote-row-final .field:last-child{background:#f0f4f8}.quote-row-final .field:last-child strong{font-size:1.17em;font-weight:800}.items-table,.checklist-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:inherit}.items-table th,.items-table td,.checklist-table th,.checklist-table td{padding:6px 8px 9px;line-height:1.4;border-bottom:" + (layout.show_field_borders ? "1px solid #cbd5e1" : "0") + ";vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}.items-table th,.checklist-table th{text-align:left;font-size:" + layout.label_font_size + "pt;color:#526174;font-weight:700;line-height:1.3}.items-table .numeric{text-align:right;font-variant-numeric:tabular-nums}.quote-item-title{font-weight:600}.quote-item-description{margin-top:3px;font-size:.86em;line-height:1.4;font-weight:400;color:#526174;white-space:pre-line;overflow-wrap:anywhere}.items-table th:not(.numeric){width:47%}.items-table tr,.checklist-table tr{break-inside:avoid-page;page-break-inside:avoid}.items-table tfoot{display:table-row-group;break-inside:avoid-page}.items-table .subtotal-row{background:#f1f5fa;font-weight:800;border-top:1px solid #94a3b8}.items-table .subtotal-row th{text-align:right;color:#24364b;font-size:inherit}.items-table .subtotal-row td{font-weight:800;font-size:1.05em}.items-table thead,.checklist-table thead{display:table-header-group}.footer{position:static;display:flex;flex-wrap:wrap;justify-content:center;gap:4px 12px;margin-top:8px;border-top:1px solid #cbd5e1;padding-top:5px;color:#526174;font-size:8pt;line-height:1.4;break-inside:avoid}.footer-item{white-space:pre-wrap}" +
+    ".equipment-photos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px}.equipment-photos figure{margin:0;min-width:0;break-inside:avoid-page;page-break-inside:avoid}.equipment-photos img{display:block;width:100%;height:42mm;object-fit:contain;background:#fff;border:1px solid #dbe2ea}.equipment-photos figcaption{margin-top:3px;font-size:8pt;font-weight:600;color:#526174;text-align:center}" +
     ".quote-photos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px}.quote-photo{margin:0;min-width:0;break-inside:avoid;page-break-inside:avoid}.quote-photo img{display:block;width:100%;height:45mm;object-fit:contain;background:#f8fafc;border:1px solid #e2e8f0}.quote-photo figcaption{margin-top:3px;font-size:7pt;color:#526174;text-align:center}" +
     ".checklist-photos{display:flex;gap:8px;white-space:normal}.checklist-photos figure{margin:0;width:calc((100% - 16px)/3);min-width:0;break-inside:avoid}.checklist-photos img{display:block;width:100%;height:38mm;object-fit:contain;background:#f8fafc}.checklist-photos figcaption{margin-top:3px;font-size:7pt;line-height:1.25;color:#526174}.checklist-photo-row{break-inside:avoid}" +
     "@media print{html{background:#fff}body{width:auto;max-width:none;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.header{break-inside:avoid-page}section>h2{break-after:avoid-page}table thead{display:table-header-group}table tfoot{display:table-row-group}tr{break-inside:avoid-page}p{orphans:3;widows:3}}" +

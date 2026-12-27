@@ -58,7 +58,7 @@ test("cadastro de produtos tem prazo comercial opcional e remove consulta autom�
 });
 
 test("gatilho cria lotes por entrada, consome os mais antigos e não altera prazos anteriores", () => {
-  const migration = read("supabase/migrations/20261106154320_inventory_sale_window_batch_tracking.sql");
+  const migration = read("supabase/migrations-archive/20261106154320_inventory_sale_window_batch_tracking.sql");
   assert.match(migration, /add column if not exists sale_window_days integer/);
   assert.match(migration, /create table if not exists public\.inventory_sale_batches/);
   assert.match(migration, /alter table public\.inventory_sale_batches enable row level security/);
@@ -79,7 +79,7 @@ test("estoque mostra avisos da quantidade certa, inclusive entradas sem prazo re
   const product = read("src/features/products/presentation/TabProducts.tsx");
   const stock = read("src/features/inventory/presentation/TabInventoryV2.tsx");
   const repo = read("src/features/inventory/infrastructure/inventory-sale-batches.repository.ts");
-  const summary = read("supabase/migrations/20261106154654_inventory_sale_batch_summaries.sql");
+  const summary = read("supabase/migrations-archive/20261106154654_inventory_sale_batch_summaries.sql");
   for (const [name, content] of [
     ["InventorySaleWindowStatus.tsx", ui],
     ["TabInventoryV2.tsx", stock],
@@ -106,8 +106,8 @@ test("estoque mostra avisos da quantidade certa, inclusive entradas sem prazo re
 test("movimentação apresenta NCM e prazo por entrada e usa operação atômica com Financeiro", async () => {
   const ui = read("src/features/inventory/presentation/InventoryMovementFinancePage.tsx");
   const repo = read("src/features/inventory/infrastructure/inventory-finance.repository.ts");
-  const sql = read("supabase/migrations/20261110140000_inventory_movement_easy_ncm_and_sale_window.sql");
-  const legacy = read("supabase/migrations/20261110143000_inventory_movement_legacy_items_compatibility.sql");
+  const sql = read("supabase/migrations-archive/20261110140000_inventory_movement_easy_ncm_and_sale_window.sql");
+  const legacy = read("supabase/migrations-archive/20261110143000_inventory_movement_legacy_items_compatibility.sql");
   assert.ok((await transformWithEsbuild(ui, "InventoryMovementFinancePage.tsx", { loader: "tsx" })).code);
   assert.ok((await transformWithEsbuild(repo, "inventory-finance.repository.ts", { loader: "ts" })).code);
   assert.ok(ui.includes('label="NCM (Mercosul)"'));

@@ -17,8 +17,8 @@ import {
 import { AddressFields } from "@/shared/ui/address/AddressFields";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminCard, AdminCardContent, AdminCardHeader, AdminIconButton, AdminPage, AdminSegmentedControl, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
-import { Toast } from "@/shared/ui/admin/AdminFeedback";
-import { FCnpjInput, FCpfInput, FEmailInput, FInput, FIntegerInput, FPhoneInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { AdminFieldLabel, FCnpjInput, FCpfInput, FEmailInput, FInput, FIntegerInput, FPhoneInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { ImageUpload } from "@/shared/ui/admin/AdminMedia";
 import {
   createPartnerCompany,
@@ -27,6 +27,7 @@ import {
   type PartnerCompanySettings,
   type PartnerMonitoredServiceTypeDraft,
 } from "../infrastructure/partner-companies.repository";
+import { getPartnerResponsibleName } from "../domain/partner-company-identity";
 import { toPartnerCompanyError } from "../infrastructure/partner-companies.errors";
 
 type PersonType = "PF" | "PJ";
@@ -34,6 +35,7 @@ type PersonType = "PF" | "PJ";
 type CompanyDraft = {
   personType: PersonType;
   name: string;
+  responsibleName: string;
   legalName: string;
   document: string;
   stateRegistration: string;
@@ -65,6 +67,7 @@ type MonitoringDraft = {
 const emptyDraft: CompanyDraft = {
   personType: "PJ",
   name: "",
+  responsibleName: "",
   legalName: "",
   document: "",
   stateRegistration: "",
@@ -103,6 +106,7 @@ function toDraft(company?: any | null): CompanyDraft {
   return {
     personType: settings.person_type === "PF" ? "PF" : "PJ",
     name: company.name || "",
+    responsibleName: getPartnerResponsibleName(company),
     legalName: company.legal_name || "",
     document: company.document || "",
     stateRegistration: settings.state_registration || "",
@@ -130,10 +134,11 @@ function validateCompany(form: CompanyDraft): FormErrors {
   const hasAddress = Boolean(zipDigits || form.street.trim() || form.number.trim() || form.neighborhood.trim() || form.city.trim() || form.state.trim());
 
   if (!form.name.trim()) {
-    errors.name = form.personType === "PJ" ? "Informe o nome fantasia ou nome da empresa." : "Informe o nome completo.";
+    errors.name = "Informe o nome da empresa.";
   }
 
   if (form.personType === "PF") {
+    if (!form.responsibleName.trim()) errors.responsibleName = "Informe o nome completo do responsável.";
     if (!isValidCpf(documentDigits)) errors.document = "Informe um CPF válido.";
     if (!form.birthDate || !isPastOrTodayIsoDate(form.birthDate)) errors.birthDate = "Informe uma data de nascimento válida.";
   } else {
@@ -177,7 +182,6 @@ export function PartnerCompanyEditorPage({
   const [saving, setSaving] = useState(false);
   const [consultingCpf, setConsultingCpf] = useState(false);
   const [consultingCnpj, setConsultingCnpj] = useState(false);
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const lastCnpjLookupRef = useRef("");
 
   useEffect(() => {
@@ -185,7 +189,6 @@ export function PartnerCompanyEditorPage({
     const draft = toDraft(company);
     setForm(draft);
     setErrors({});
-    setToast(null);
     setMonitoringTypes([]);
     lastCnpjLookupRef.current = normalizeDigits(draft.document);
   }, [open, company]);
@@ -227,7 +230,7 @@ export function PartnerCompanyEditorPage({
             state: data.state || current.state,
           };
         });
-        setToast({ msg: "CNPJ consultado e dados preenchidos automaticamente.", type: "success" });
+        notifyAdmin("CNPJ consultado e dados preenchidos automaticamente.", "success");
       })
       .catch(error => {
         if (!active) return;
@@ -235,7 +238,7 @@ export function PartnerCompanyEditorPage({
         if (/cnpj.*(?:não encontrado|inválido)|(?:não encontrado|inválido).*cnpj/i.test(message)) {
           setErrors(current => ({ ...current, document: message }));
         } else {
-          setToast({ msg: message, type: "error" });
+          notifyAdmin(message, "error");
         }
       })
       .finally(() => {
@@ -261,7 +264,7 @@ export function PartnerCompanyEditorPage({
 
   const lookupCpfIdentity = async () => {
     if (!activeOrganizationId) {
-      setToast({ msg: "Selecione a organização da plataforma antes de consultar o CPF.", type: "error" });
+      notifyAdmin("Selecione a organização da plataforma antes de consultar o CPF.", "error");
       return;
     }
     if (!isValidCpf(form.document)) {
@@ -278,17 +281,17 @@ export function PartnerCompanyEditorPage({
         if (current.personType !== "PF" || normalizeDigits(current.document) !== requestedCpf) return current;
         return {
           ...current,
-          name: result.name || current.name,
+          responsibleName: result.name || current.responsibleName,
           birthDate: result.birthDate || current.birthDate,
         };
       });
-      setErrors(current => ({ ...current, name: undefined, birthDate: undefined }));
-      setToast({
-        msg: result.birthDate
+      setErrors(current => ({ ...current, responsibleName: undefined, birthDate: undefined }));
+      notifyAdmin(
+        result.birthDate
           ? "Nome e data de nascimento preenchidos pela consulta de CPF."
           : "Nome preenchido pela consulta de CPF.",
-        type: "success",
-      });
+        "success",
+      );
     } catch (error) {
       setErrors(current => ({
         ...current,
@@ -349,6 +352,7 @@ export function PartnerCompanyEditorPage({
     const settings: PartnerCompanySettings = {
       ...existingSettings,
       person_type: form.personType,
+      responsible_name: form.personType === "PF" ? form.responsibleName.trim() : "",
       phone: form.phone.trim(),
       whatsapp: form.whatsapp.trim(),
       email: form.email.trim(),
@@ -391,7 +395,7 @@ export function PartnerCompanyEditorPage({
       if (normalizedError.code === "duplicate_document") {
         setErrors(current => ({ ...current, document: normalizedError.message }));
       } else {
-        setToast({ msg: normalizedError.message, type: "error" });
+        notifyAdmin(normalizedError.message, "error");
       }
     } finally {
       setSaving(false);
@@ -407,13 +411,12 @@ export function PartnerCompanyEditorPage({
     maxW="max-w-5xl"
     fullPage
   >
-    {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     <div className="space-y-5 p-4 sm:p-5">
       <AdminCard>
         <AdminCardHeader>
           <div className="min-w-0">
             <h3 className="text-sm font-black text-[#0d1b2e]">Dados cadastrais</h3>
-            <p className="mt-0.5 text-xs text-[#5a6a82]">Identifique a pessoa física ou jurídica responsável pela empresa.</p>
+            <p className="mt-0.5 text-xs text-[#5a6a82]">Informe o nome da empresa e os dados da pessoa física ou jurídica responsável.</p>
           </div>
         </AdminCardHeader>
         <AdminCardContent>
@@ -429,13 +432,15 @@ export function PartnerCompanyEditorPage({
             </div>
 
             {form.personType === "PF" ? <>
+              <div className="min-w-0 md:col-span-2"><FInput label="Nome da empresa" required error={errors.name} value={form.name} onChange={(event: any) => setField("name", event.target.value)} /></div>
               <div className="min-w-0">
-                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-                  <FCpfInput label="CPF" required error={errors.document} value={form.document} onChange={(event: any) => setField("document", event.target.value)} />
-                  <AdminButton variant="secondary" size="sm" loading={consultingCpf} loadingText="Consultar" onClick={() => void lookupCpfIdentity()} disabled={saving || !isValidCpf(form.document)} className="h-[42px] shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5">Consultar</AdminButton>
+                <AdminFieldLabel label="CPF" required htmlFor="partner-company-cpf" />
+                <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <FCpfInput id="partner-company-cpf" required error={errors.document} value={form.document} onChange={(event: any) => setField("document", event.target.value)} />
+                  <AdminButton variant="secondary" size="sm" loading={consultingCpf} loadingText="Consultar" onClick={() => void lookupCpfIdentity()} disabled={saving || !isValidCpf(form.document)} className="!h-10 shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5">Consultar</AdminButton>
                 </div>
               </div>
-              <FInput label="Nome completo" required error={errors.name} value={form.name} onChange={(event: any) => setField("name", event.target.value)} />
+              <FInput label="Nome completo do responsável" required error={errors.responsibleName} value={form.responsibleName} onChange={(event: any) => setField("responsibleName", event.target.value)} />
               <FInput label="Data de nascimento" type="date" required max={todayDateOnly()} error={errors.birthDate} value={form.birthDate} onChange={(event: any) => setField("birthDate", event.target.value)} />
               <FPhoneInput label="Telefone" copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => setField("phone",phone)} error={errors.phone} value={form.phone} onChange={(event: any) => setField("phone", event.target.value)} />
               <FPhoneInput label="WhatsApp" mobile copyFromPhone={form.phone} onCopyPhone={phone => setField("whatsapp",phone)} error={errors.whatsapp} value={form.whatsapp} onChange={(event: any) => setField("whatsapp", event.target.value)} />
@@ -450,7 +455,7 @@ export function PartnerCompanyEditorPage({
                 value={form.document}
                 onChange={(event: any) => setField("document", event.target.value)}
               />
-              <FInput label="Nome fantasia" required error={errors.name} value={form.name} onChange={(event: any) => setField("name", event.target.value)} />
+              <FInput label="Nome da empresa (nome fantasia)" required error={errors.name} value={form.name} onChange={(event: any) => setField("name", event.target.value)} />
               <FInput label="Razão social" required error={errors.legalName} value={form.legalName} onChange={(event: any) => setField("legalName", event.target.value)} />
               <FInput label="Inscrição estadual" value={form.stateRegistration} onChange={(event: any) => setField("stateRegistration", event.target.value)} />
               <FInput label="Inscrição municipal" value={form.municipalRegistration} onChange={(event: any) => setField("municipalRegistration", event.target.value)} />

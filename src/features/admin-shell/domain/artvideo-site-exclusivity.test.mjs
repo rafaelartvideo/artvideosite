@@ -39,7 +39,7 @@ test("painéis, funções e módulos de parceiras não oferecem a loja ou o orç
   const dashboard=read("src/features/dashboard/presentation/TabDashboard.tsx");
   const perms=read("src/features/access/domain/permission-scope.ts");
   const partner=read("src/features/partner-companies/presentation/PartnerCompanyPermissionsSection.tsx");
-  const sql=read("supabase/migrations/20261028233000_artvideo_site_and_quotes_only.sql");
+  const sql=read("supabase/migrations-archive/20261028233000_artvideo_site_and_quotes_only.sql");
   assert.match(dashboard,/quotes: activeOrganization\?\.is_artvideo_tenant === true/);
   assert.match(perms,/return key.startsWith\("quotes\."\)/);
   assert.match(partner,/isArtvideoOnlyModule/);

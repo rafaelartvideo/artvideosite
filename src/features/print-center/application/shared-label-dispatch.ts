@@ -6,7 +6,10 @@ import {preparePrinterLabel} from "../domain/adaptive-label";
 import {serverOnline,type SharedPrinterServer} from "../domain/printer-preference";
 const db=supabase as any;
 export async function fetchSharedPrinters(org:string):Promise<SharedPrinterServer[]>{
- const {data,error}=await db.from("union_print_servers").select("id,name,enabled,last_seen_at,printers,printer_offsets,printer_media").eq("organization_id",org).order("name").limit(100);
+ const fields="id,name,enabled,last_seen_at,printers,printer_offsets,printer_media";
+ let {data,error}=await db.from("union_print_servers").select(fields).eq("organization_id",org).eq("archived",false).order("name").limit(100);
+ // Compatibility during the migration rollout, without masking unrelated failures.
+ if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(fields).eq("organization_id",org).order("name").limit(100));}
  if(error)throw error;return (data||[]) as SharedPrinterServer[];
 }
 export async function dispatchSharedLabel({org,destination,design,quantity,start,name,values,inventory=false}:{org:string;destination:string;servers:SharedPrinterServer[];design:LabelDesign;quantity:number;start:number;name:string;values:Record<string,string>;inventory?:boolean}){

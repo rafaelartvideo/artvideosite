@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
 const read=p=>readFileSync(p,"utf8");
 test("overview uses independently cached aggregate queries and fetches drilldowns only when selected",async()=>{
- const tab=read("src/features/dashboard/presentation/TabDashboard.tsx"),panel=read("src/features/dashboard/presentation/DashboardOverviewFast.tsx"),sql=read("supabase/migrations/20261217142500_dashboard_overview_aggregates.sql");
+ const tab=read("src/features/dashboard/presentation/TabDashboard.tsx"),panel=read("src/features/dashboard/presentation/DashboardOverviewFast.tsx"),sql=read("supabase/migrations-archive/20261217142500_dashboard_overview_aggregates.sql");
  assert.match(tab,/activeModule !== "overview" && activeModule !== "orders"/);
  assert.match(tab,/<DashboardOverviewFast/);
  assert.match(panel,/useQueries\(/);

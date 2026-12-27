@@ -24,9 +24,16 @@ const APP_TARGET = __APP_TARGET__;
 const DRIVER_HOST = window.location.hostname === "motorista.unionworld.com.br" && APP_TARGET !== "site";
 const PUBLIC_SITE_URL = __PUBLIC_SITE_URL__.replace(/\/+$/, "");
 
+// Catálogo interno do Design System: existe só em desenvolvimento. Em produção
+// import.meta.env.DEV vira `false` e o chunk inteiro é eliminado do build.
+const DesignSystemCatalog = import.meta.env.DEV
+  ? lazy(() => import("@/features/design-system/presentation/DesignSystemCatalog"))
+  : null;
+const DesignSystemShellPreview = import.meta.env.DEV
+  ? lazy(() => import("@/features/design-system/presentation/DesignSystemShellPreview"))
+  : null;
 const DriverPortal = lazy(() => import("@/features/field-tracking/presentation/DriverPortal").then(m=>({default:m.DriverPortal})));
 const DriverTermsGate = lazy(() => import("@/features/terms/presentation/TermsAcceptanceGate").then(m=>({default:m.TermsAcceptanceGate})));
-const DriverLocationGate = lazy(() => import("@/features/field-tracking/presentation/FieldTrackingReporter").then(m=>({default:m.FieldTrackingReporter})));
 const AdminLogin = lazy(() =>
   import("@/features/auth/presentation/AdminLogin").then(({ AdminLogin }) => ({ default: AdminLogin })),
 );
@@ -231,7 +238,7 @@ export default function App() {
     <AuthProvider key={scope} scope={scope}>
       <ScrollToTop />
       <LocalPerformanceObserver />
-      {scope === "crm" && pathname === "/admin" && <AdminCodeWarmup />}
+      {scope === "crm" && pathname.startsWith("/admin") && <AdminCodeWarmup />}
       {scope === "crm" && <LocalPerformancePanel />}
       <AuthenticatedAdminRealtimeSync />
       {APP_TARGET === "site" ? (
@@ -285,6 +292,8 @@ function CrmApplication() {
       <Route path="/marketplace/solicitar" element={<MarketplaceRouteContent />} />
       <Route path="/marketplace/conta" element={<MarketplaceRouteContent />} />
       <Route path="/marketplace/*" element={<Navigate to="/marketplace" replace />} />
+      {DesignSystemCatalog && <Route path="/design-system" element={<Suspense fallback={null}><DesignSystemCatalog /></Suspense>} />}
+      {DesignSystemShellPreview && <Route path="/design-system/shell" element={<Suspense fallback={null}><DesignSystemShellPreview /></Suspense>} />}
       <Route path="/admin/*" element={<AdminEntry />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Routes>
@@ -322,6 +331,7 @@ function AdminEntry() {
     loading,
     loadingProgress,
     activeOrganization,
+    role,
     organizations,
     accessError,
     accessWindow,
@@ -358,6 +368,15 @@ function AdminEntry() {
     if (!shouldSwitchOrganization || !requestedOrganizationId) return;
     void setActiveOrganization(requestedOrganizationId);
   }, [shouldSwitchOrganization, requestedOrganizationId, setActiveOrganization]);
+
+  // Resolve the authenticated organization's role before mounting any CRM page.
+  const driverOnly = role?.driver_portal_only === true || String(role?.name || "").trim().toLocaleLowerCase("pt-BR") === "motorista";
+  const redirectDriver = Boolean(session && !loading && !accessError && activeOrganization && !shouldSwitchOrganization && driverOnly && !DRIVER_HOST);
+  useEffect(() => {
+    if (redirectDriver) window.location.replace("https://motorista.unionworld.com.br/");
+  }, [redirectDriver]);
+
+  if (redirectDriver) return <AdminFallback progress={99} status="Abrindo aplicativo do motorista" />;
 
   if ((loading && session) || shouldSwitchOrganization) {
     return (
@@ -431,7 +450,7 @@ function AdminEntry() {
   if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) {
     return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
       <AdminDialogManagerProvider key={activeOrganization.organization_id}>
-        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms}/></div> : <><DriverPortal/><DriverLocationGate/></>}
+        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <DriverPortal/>}
       </AdminDialogManagerProvider>
     </Suspense>;
   }

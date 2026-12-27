@@ -9,6 +9,8 @@ type JourneyEvent = { key: string; kind: EventKind; at: string; label: string; d
 type Result = { data: any[] | null; error: unknown };
 type Source = { label: string; load: () => PromiseLike<Result>; map: (row: any) => JourneyEvent[] };
 const labels: Record<EventKind,string> = {cadastro:"Cadastro",os:"Ordens de serviço",orcamento:"Orçamentos",venda:"Vendas",financeiro:"Financeiro",fiscal:"Fiscal",whatsapp:"WhatsApp",solicitacao:"Solicitações",agenda:"Agendamentos",equipamento:"Equipamentos",atividade:"Atividades comerciais",lead:"Leads comerciais",negocio:"Negócios comerciais"};
+import {STATUS_TONE_CLASSES,type StatusTone} from "@/shared/domain/status-tone";
+const kindTones:Record<EventKind,StatusTone>={cadastro:"neutral",os:"progress",orcamento:"warning",venda:"success",financeiro:"success",fiscal:"neutral",whatsapp:"success",solicitacao:"warning",agenda:"progress",equipamento:"neutral",atividade:"warning",lead:"review",negocio:"review"};
 const LIMIT = 50;
 function event(kind: EventKind, id: string, suffix: string, at: string | null, label: string, detail?: string, orderId?: string): JourneyEvent[] {
   return at && Number.isFinite(Date.parse(at)) ? [{key:kind+":"+id+":"+suffix,kind,at,label,detail,orderId}] : [];
@@ -109,7 +111,7 @@ export function CustomerJourney({organizationId,entityId,customerId,createdAt,on
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">Histórico vinculado ao cadastro, conforme as permissões dos módulos. Até 50 registros recentes por origem.</p>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar jornada">
-        {(["all",...Object.keys(labels)] as (EventKind|"all")[]).map(k=><button key={k} type="button" aria-pressed={filter===k} onClick={()=>{setFilter(k);setVisible(15);}} className={"rounded-lg border px-3 py-1.5 text-xs font-semibold "+(filter===k?"border-primary text-primary":"border-border text-muted-foreground hover:text-foreground")}>{k==="all"?"Todos":labels[k]}</button>)}
+        {(["all",...Object.keys(labels)] as (EventKind|"all")[]).map(k=><button key={k} type="button" aria-pressed={filter===k} onClick={()=>{setFilter(k);setVisible(15);}} className={"inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold "+(filter===k?"border-primary bg-primary/10 text-primary":"border-border text-muted-foreground hover:text-foreground")}>{k!=="all"&&<span className={"size-2 rounded-full "+STATUS_TONE_CLASSES[kindTones[k]].dot}/>}{k==="all"?"Todos":labels[k]}</button>)}
       </div>
       {query.isPending&&<p className="text-xs text-muted-foreground" role="status">Consultando histórico vinculado…</p>}
       {query.isError&&<p className="text-sm text-destructive" role="alert">Não foi possível consultar o histórico.</p>}
@@ -118,9 +120,9 @@ export function CustomerJourney({organizationId,entityId,customerId,createdAt,on
       {!query.isPending&&!filtered.length&&<p className="py-5 text-center text-sm text-muted-foreground">Nenhum evento disponível neste filtro.</p>}
       <ol className="space-y-0 border-l border-border pl-4">
         {filtered.slice(0,visible).map(e=><li key={e.key} className="relative border-b border-border/60 py-3 last:border-0">
-          <span className="absolute -left-[21px] top-5 size-2.5 rounded-full border border-background bg-primary" aria-hidden="true"/>
+          <span className={"absolute -left-[21px] top-5 size-2.5 rounded-full border border-background "+STATUS_TONE_CLASSES[kindTones[e.kind]].dot} aria-hidden="true"/>
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="min-w-0"><p className="text-xs text-muted-foreground">{labels[e.kind]}</p><p className="text-sm font-semibold text-foreground">{e.label}</p>{e.detail&&<p className="text-xs text-muted-foreground">{e.detail}</p>}</div>
+            <div className="min-w-0"><p className={"text-xs font-medium "+STATUS_TONE_CLASSES[kindTones[e.kind]].text}>{labels[e.kind]}</p><p className="text-sm font-semibold text-foreground">{e.label}</p>{e.detail&&<p className="text-xs text-muted-foreground">{e.detail}</p>}</div>
             <div className="text-right"><p className="text-xs text-muted-foreground">{formatDateTime(e.at,"—")}</p>{e.orderId&&onOpenOrder&&<button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={()=>onOpenOrder(e.orderId!,customerId||undefined)}>Abrir OS</button>}</div>
           </div>
         </li>)}

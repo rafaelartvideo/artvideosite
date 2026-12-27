@@ -85,3 +85,18 @@ export function summarizeGpsCoverage(points,maxGapSeconds=120){
  }
  return {missingSeconds,gaps,lastFix:previous??0};
 }
+
+// Tempo em movimento observado: só entre registros próximos; lacunas nunca são contadas.
+export function summarizeMovingSeconds(points,{minSpeedMps=1,maxGapSeconds=120}={}){
+ let previous=null,seconds=0;
+ for(const p of points){
+  if(!valid(p))continue;
+  if(previous){
+   const elapsed=(Date.parse(p.recorded_at)-Date.parse(previous.recorded_at))/1000;
+   if(elapsed<=0)continue;
+   if(elapsed<=maxGapSeconds&&distanceKm(previous,p)*1000/elapsed>=minSpeedMps)seconds+=elapsed;
+  }
+  previous=p;
+ }
+ return seconds;
+}

@@ -4,10 +4,32 @@ import {
   orderImageKindFromSortOrder,
   type OrderImage,
   type OrderImageKind,
+  isOrderVideoFile,
+  isOrderVideoImage,
+  MAX_ORDER_VIDEO_BYTES,
+  MAX_ORDER_VIDEOS,
 } from "../domain/order-image";
 
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGES = 5;
+
+/** Imagens e vídeos têm limites independentes: um vídeo não consome vaga de foto. */
+export function selectOrderMediaFiles(current: OrderImage[], files: FileList | File[] | null) {
+  let images = current.filter(item => !isOrderVideoImage(item)).length;
+  let videos = current.filter(item => isOrderVideoImage(item)).length;
+  const selected: File[] = [];
+  for (const file of Array.from(files || [])) {
+    if (isOrderVideoFile(file)) {
+      if (file.size > MAX_ORDER_VIDEO_BYTES || videos >= MAX_ORDER_VIDEOS) continue;
+      videos += 1;
+      selected.push(file);
+    } else if (ACCEPTED_IMAGE_TYPES.has(file.type) && images < MAX_IMAGES) {
+      images += 1;
+      selected.push(file);
+    }
+  }
+  return selected;
+}
 
 function revokeTemporaryUrls(images: OrderImage[]) {
   images.forEach(image => {
@@ -63,9 +85,7 @@ export function useOrderImages() {
   const addOrderImages = useCallback((files: FileList | File[] | null, kind: Exclude<OrderImageKind, "solution"> = "equipment", captureEventId?:number) => {
     setOrderImages(current => {
       if (captureEventId !== undefined && current.some(image => image.key === `capture-${captureEventId}`)) return current;
-      const selected = Array.from(files || [])
-        .filter(file => ACCEPTED_IMAGE_TYPES.has(file.type))
-        .slice(0, Math.max(0, MAX_IMAGES - current.length));
+      const selected = selectOrderMediaFiles(current, files);
       return [...current, ...selected.map(file => ({
         key: captureEventId!==undefined?`capture-${captureEventId}`:`new-${kind}-${Date.now()}-${Math.random()}`,
         file,
@@ -112,9 +132,8 @@ export function useOrderImages() {
 
   const addSolutionImages = useCallback((files: FileList | null, keyPrefix = "solution") => {
     setSolutionImages(current => {
-      const selected = Array.from(files || [])
-        .filter(file => ACCEPTED_IMAGE_TYPES.has(file.type))
-        .slice(0, Math.max(0, MAX_IMAGES - current.length));
+      // Fotos e vídeos da solução têm limites independentes, como nas imagens da OS.
+      const selected = selectOrderMediaFiles(current, files);
       return [...current, ...selected.map(file => ({
         key: `${keyPrefix}-${Date.now()}-${Math.random()}`,
         file,

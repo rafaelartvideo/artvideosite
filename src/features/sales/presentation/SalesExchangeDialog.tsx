@@ -76,7 +76,7 @@ export function SalesExchangeDialog({organizationId,entry,onClose,onCompleted}:{
     bodyClassName="max-h-[min(74dvh,730px)] overflow-y-auto"
     footer={<div className="flex w-full justify-end gap-2">
       <AdminButton size="sm" variant="secondary" disabled={mutation.isPending}
-        onClick={onClose}>Voltar</AdminButton>
+        onClick={onClose}>Fechar</AdminButton>
       <AdminButton size="sm" disabled={!valid||mutation.isPending}
         loading={mutation.isPending} onClick={()=>{setError(null);mutation.mutate();}}>
         <ArrowLeftRight size={15}/> Registrar entrega da troca

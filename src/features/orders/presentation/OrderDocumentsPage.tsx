@@ -1,6 +1,8 @@
 import { hasPendingEquipment } from "../domain/order-provisional-equipment";
+import { OrderInvoiceImportNotice } from "./OrderInvoiceImportNotice";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useRef, useState } from "react";
+import { AdminSubnav } from "@/shared/ui/admin/AdminSubnav";
 import {
   Camera,
   ChevronDown,
@@ -148,6 +150,8 @@ function AttachmentCard({
         <div className="min-w-0">
           <p className="truncate text-xs font-black text-[#0d1b2e]" title={name}>{name}</p>
           <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wide text-[#0057e7]">{classification}</p>
+          <p className="mt-2 text-xs text-muted-foreground">Anexado por: {(Array.isArray(document.uploaded_by_profile) ? document.uploaded_by_profile[0] : document.uploaded_by_profile)?.full_name || "Usuário não identificado"}</p>
+          <p className="text-xs text-muted-foreground">{new Date(document.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>
         </div>
         <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-[#0d1b2e]/7 pt-2">
           {url ? isImage ? (
@@ -167,7 +171,7 @@ function AttachmentCard({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : <button type="button" onClick={() => void downloadAttachment()} disabled={downloading} aria-label={`Baixar ${name}`} title="Baixar" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#0057e7] disabled:opacity-50">{downloading ? <LoadingSpinner size="sm" /> : <Download size={12} className="shrink-0" />}<span className="hidden sm:inline">Baixar</span></button> : <span />}
-          {canRemove && <button type="button" disabled={removing} onClick={() => onRemove(document)} aria-label={`Remover ${name}`} title="Remover" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-red-600 disabled:opacity-50"><X size={12} className="shrink-0" /><span className="hidden sm:inline">Remover</span></button>}
+          {canRemove && media?.bucket_id !== "logistics-evidence" && <button type="button" disabled={removing} onClick={() => onRemove(document)} aria-label={`Remover ${name}`} title="Remover" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-red-600 disabled:opacity-50"><X size={12} className="shrink-0" /><span className="hidden sm:inline">Remover</span></button>}
         </div>
       </div>
     </AdminCard>
@@ -401,18 +405,20 @@ export function OrderDocumentsPage({
   return (
     <>
       <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb={`Ordens de Serviço > ${order.os_number || "OS"} > Documentos`} title="Documentos" subtitle="Arquivos, imagens e assinaturas da ordem de serviço" maxW="max-w-4xl">
-        <div className="border-b border-border px-5 pt-2">
-          <nav className="flex items-center gap-6 overflow-x-auto" aria-label="Seções de documentos">
-            <button type="button" onClick={() => setActiveTab("attachments")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "attachments" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Anexos</button>
-            {canViewSignatures && <button type="button" onClick={() => setActiveTab("signatures")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "signatures" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Assinaturas</button>}
-            {!pendingEquipment && <button type="button" onClick={() => setActiveTab("checklist")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "checklist" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Checklist</button>}
-            <button type="button" onClick={() => setActiveTab("situations")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "situations" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Situações</button>
-            {!pendingEquipment && <button type="button" onClick={() => setActiveTab("solution")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "solution" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Solução</button>}
-          </nav>
+        <div className="px-5 pt-2">
+          <AdminSubnav ariaLabel="Seções de documentos" value={activeTab} onSelect={setActiveTab} items={[
+            { id: "attachments" as const, label: "Anexos" },
+            ...(canViewSignatures ? [{ id: "signatures" as const, label: "Assinaturas" }] : []),
+            ...(!pendingEquipment ? [{ id: "checklist" as const, label: "Checklist" }] : []),
+            { id: "situations" as const, label: "Situações" },
+            ...(!pendingEquipment ? [{ id: "solution" as const, label: "Solução" }] : []),
+          ]} />
         </div>
 
         <div className="min-w-0 max-w-full space-y-4 overflow-hidden p-5">
           {message && <div className={cn("flex min-w-0 items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs", message.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700")}><span className="flex min-w-0 items-center gap-2"><span className="shrink-0">{message.type === "success" ? <CheckCircle size={14} /> : <FileText size={14} />}</span><span className="min-w-0 break-words">{message.text}</span></span><button type="button" onClick={() => setMessage(null)} className="shrink-0"><X size={13} /></button></div>}
+
+          {activeTab === "attachments" && order.organization_id && <OrderInvoiceImportNotice organizationId={order.organization_id} orderId={order.id} />}
 
           {activeTab !== "solution" && activeTab !== "checklist" && activeTab !== "signatures" && controller.loading ? (
             <OrderDocumentsSkeleton />

@@ -99,12 +99,17 @@ function DialogClose({
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
-function DialogOverlay({
+// forwardRef: o Presence do Radix precisa do elemento para aguardar a animação de saída.
+const DialogOverlay = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Overlay>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
+>(function DialogOverlay({
   className,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
+}, forwardedRef) {
   return (
     <DialogPrimitive.Overlay
+      ref={forwardedRef}
       data-slot="dialog-overlay"
       className={cn(
         "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50",
@@ -113,7 +118,7 @@ function DialogOverlay({
       {...props}
     />
   );
-}
+});
 
 function useDialogMinimizeAction(title: string, description?: React.ReactNode) {
   const runtime = React.useContext(DialogRuntimeContext);
@@ -149,8 +154,9 @@ function DialogMinimizeButton({
   return <button
     type="button"
     onClick={minimize}
+    data-admin-modal-control="true"
     className={cn(
-      "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+      "inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
       className,
     )}
     aria-label={`Minimizar ${title}`}
@@ -187,29 +193,28 @@ const DialogContent = React.forwardRef<
   const isAdminDialog = typeof className === "string" && className.includes("admin-crm");
   const runtime = React.useContext(DialogRuntimeContext);
   const manager = useOptionalAdminDialogManager();
+  const instant = isAdminDialog || Boolean(manager);
   const canMinimize = Boolean((minimizable ?? isAdminDialog) && runtime && manager);
   const fallbackTitle = typeof props["aria-label"] === "string" ? props["aria-label"] : "Janela minimizada";
   const dockTitle = minimizedTitle || fallbackTitle;
   const minimize = useDialogMinimizeAction(dockTitle, minimizedDescription);
   const minimizing = Boolean(canMinimize && runtime?.minimized);
 
-  // The minimized card owns the minimize animation. Removing the full dialog
-  // immediately avoids mobile browsers stretching the closing portal.
+  // Minimizar remove o diálogo na hora: o dock é o feedback.
   if (minimizing) return null;
 
   return (
     <DialogPortal data-slot="dialog-portal">
-      {showOverlay && <DialogOverlay className={cn(isAdminDialog && "admin-dialog-overlay z-[140]", overlayClassName)} />}
+      {showOverlay && <DialogOverlay className={cn(isAdminDialog && "admin-dialog-overlay z-[140]", instant && "admin-dialog-motion", overlayClassName)} />}
       <DialogPrimitive.Content
         ref={forwardedRef}
         data-slot="dialog-content"
         data-admin-dialog-content={isAdminDialog ? "true" : undefined}
         className={cn(
           "bg-background fixed top-[50%] left-[50%] z-50 grid translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 motion-reduce:animate-none",
-          // Dialogs do CRM não deslocam nem redimensionam o conteúdo durante a abertura.
-          // Manter só o fade evita zoom/tremor com formulários, teclado mobile e animação do Radix.
-          isAdminDialog
-            ? "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
+          // Modais administrativos usam a transição curta tokenizada (design-tokens.css).
+          instant
+            ? "admin-dialog-motion"
             : "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-4",
           dialogSizingClass(isAdminDialog),
           isAdminDialog && "z-[150]",
@@ -222,17 +227,18 @@ const DialogContent = React.forwardRef<
         {canMinimize && showMinimizeControl && <button
           type="button"
           onClick={minimize}
+          data-admin-modal-control="true"
           className={cn(
-            "absolute top-4 inline-flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-            "right-12",
+            "absolute top-4 inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+            "right-[3.75rem]",
           )}
           aria-label={`Minimizar ${dockTitle}`}
           title="Minimizar"
         >
           <Minimize2 size={15} />
         </button>}
-        {showClose && <DialogPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
-          <XIcon />
+        {showClose && <DialogPrimitive.Close data-admin-modal-control="true" aria-label="Fechar" title="Fechar" className="absolute top-4 right-4 inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none">
+          <XIcon size={15} />
           <span className="sr-only">Fechar</span>
         </DialogPrimitive.Close>}
       </DialogPrimitive.Content>

@@ -57,7 +57,7 @@ export function OrderWorkflowModals({
   } = workspace;
   const {
     quickEquipment, setQuickEquipment, quickCustomer, setQuickCustomer,
-    form, setForm,
+    form, setForm, whatsAppDismissal,
   } = formState;
   const {
     orderImages, solutionImages, viewImage, setViewImage, addSolutionImages,
@@ -133,6 +133,7 @@ export function OrderWorkflowModals({
         initialWhatsappFromConversation={Boolean(initialIntake?.customerDraft)}
         onClose={() => setQuickCustomer(false)}
         onSaved={selectCustomer}
+        onCreatedWithoutValidation={whatsAppDismissal.set}
       />}
       <OrderResolutionPage
         open={solveOpen}

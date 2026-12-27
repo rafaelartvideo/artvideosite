@@ -88,3 +88,33 @@ test("OS aberta sem equipamento tem barra verde e amarela e legenda corresponden
  assert.match(table,/hasPendingEquipment\(order\) && !isCancelled\(order\) && !order.completed_at/);
  assert.match(table,/canPrint && !hasPendingEquipment\(order\)/);
 });
+
+test("cancelamento de OS usa motivos persistentes por empresa e rodapé compacto", async () => {
+  const dialog = read("src/features/orders/presentation/OrderCancelDialog.tsx");
+  const migration = read("supabase/migrations/20261221215526_service_order_cancellation_reason_catalog.sql");
+  assert.ok((await transformWithEsbuild(dialog,"OrderCancelDialog.tsx",{loader:"tsx"})).code);
+  assert.match(dialog, /<FSelect label="Motivo do cancelamento"/);
+  assert.match(dialog, /ariaLabel="Adicionar motivo"/);
+  assert.match(dialog, /\.eq\("organization_id", organizationId\)/);
+  assert.match(dialog, /\.insert\(\{ organization_id: organizationId, reason: name \}\)/);
+  assert.match(dialog, /!creating && reason\.trim\(\)\.length >= 3/);
+  assert.match(dialog, /onClick=\{onClose\} className="shrink-0">Fechar/);
+  assert.doesNotMatch(dialog, /<textarea|flex-col-reverse/);
+  assert.match(migration, /enable row level security/);
+  assert.match(migration, /has_effective_organization_permission\(organization_id,'orders.cancel'\)/);
+  assert.match(migration, /grant insert \(organization_id, reason\)/);
+  assert.match(migration, /created_by=\(select auth.uid\(\)\)/);
+});
+
+test("Fechar de modal tem X e Voltar de navegação conserva a seta", async () => {
+  const layout = read("src/shared/ui/admin/AdminLayout.tsx");
+  const finance = read("src/features/finance/presentation/FinanceEntriesSection.tsx");
+  const footer = read("src/features/orders/presentation/OrderDetailsActions.tsx");
+  assert.ok((await transformWithEsbuild(layout,"AdminLayout.tsx",{loader:"tsx"})).code);
+  assert.match(layout, /const isCloseAction/);
+  assert.match(layout, /onClick === dialogDismiss/);
+  assert.match(layout, /<X size=\{17\} className="shrink-0" aria-hidden="true" \/><span>Fechar<\/span>/);
+  assert.match(layout, /!isCloseAction && \/\^voltar/);
+  assert.match(footer, /ariaLabel="Voltar"/);
+  assert.match(finance, /onClick=\{closePaymentCorrection\}>Voltar/);
+});

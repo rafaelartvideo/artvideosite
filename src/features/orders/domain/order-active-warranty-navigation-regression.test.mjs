@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
 const read=p=>readFileSync(p,"utf8");
 test("return family number search retains exact R suffix and existing filters",()=>{
- const sql=read("supabase/migrations/20261214204500_order_return_family_search_and_warranty_lookup.sql");
+ const sql=read("supabase/migrations-archive/20261214204500_order_return_family_search_and_warranty_lookup.sql");
  assert.equal((sql.match(/service_order\.return_root_id is not null and search\.os_needle ~ '\^\[0-9\]\+\$'/g)||[]).length,2);
  assert.equal((sql.match(/'r\[0-9\]\+\$'/g)||[]).length,2);
  assert.match(sql,/security invoker set search_path/);

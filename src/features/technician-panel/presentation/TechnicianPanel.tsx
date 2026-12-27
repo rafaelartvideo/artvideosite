@@ -1,4 +1,5 @@
 import { UniOrderEntry } from "@/features/union-ai/presentation/UniToolPage";
+import {OrderTechnicalReadout} from "@/features/orders/presentation/OrderTechnicalReadout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -677,7 +678,7 @@ export function TechnicianPanel() {
 
   const renderEquipmentPhotos = (kind: "equipment" | "label") => {
     const files = (orderDetails?.equipment_photos || []).filter(image => image.kind === kind);
-    if (!files.length) return <AdminSectionEmpty compact>{kind === "label" ? "Nenhuma foto da etiqueta cadastrada." : "Nenhuma foto do sintoma cadastrada."}</AdminSectionEmpty>;
+    if (!files.length) return <AdminSectionEmpty compact>{kind === "label" ? "Nenhuma foto da etiqueta cadastrada." : "Nenhum registro do sintoma cadastrado."}</AdminSectionEmpty>;
     return <div className="flex flex-wrap gap-3">
       {files.map(image => {
         const view = { key: image.id, name: image.name || "Imagem do equipamento", kind, url: equipmentPhotoUrls[image.path] };
@@ -857,7 +858,7 @@ export function TechnicianPanel() {
                 {renderEquipmentPhotos("label")}
               </div>
               <div>
-                <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">Foto do sintoma</p>
+                <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">Registros do sintoma</p>
                 {renderEquipmentPhotos("equipment")}
               </div>
             </div>
@@ -873,7 +874,7 @@ export function TechnicianPanel() {
           actions={orderDetails.can_edit_diagnosis && !orderDetails.closed && !orderDetails.solved
             ? <BtnSecondary onClick={() => { setDiagnosisDraft(orderDetails.diagnosis || ""); setDiagnosisDialogOpen(true); }}><Pencil size={16} className="shrink-0" aria-hidden="true" /><span>Editar</span></BtnSecondary>
             : undefined}>
-          {orderDetails.diagnosis?<p className="whitespace-pre-wrap break-words text-sm text-foreground">{orderDetails.diagnosis}</p>:<AdminSectionEmpty>Ainda não informado.</AdminSectionEmpty>}
+          {orderDetails.diagnosis?<OrderTechnicalReadout diagnosis={orderDetails.diagnosis} solutionVisible={false}/>:<AdminSectionEmpty>Ainda não informado.</AdminSectionEmpty>}
         </Section>}
       </> : <>
       <Section title={<span className="flex flex-wrap items-center gap-2">

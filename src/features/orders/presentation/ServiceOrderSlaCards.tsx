@@ -32,10 +32,10 @@ export function ServiceOrderSlaCards({
 
   useEffect(() => {
     setNow(Date.now());
-    if (order.completed_at) return;
+    if (order.completed_at || order.cancelled_at) return;
     const interval = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(interval);
-  }, [order.id, order.situation_id, order.situation_started_at, order.completed_at]);
+  }, [order.id, order.situation_id, order.situation_started_at, order.completed_at, order.cancelled_at]);
 
   const currentSituationVisits = useMemo(
     () => visits
@@ -44,7 +44,7 @@ export function ServiceOrderSlaCards({
     [visits, order.situation_id],
   );
 
-  const endAt = order.completed_at || null;
+  const endAt = order.completed_at || order.cancelled_at || null;
   const situationStart = order.situation_started_at || order.updated_at || order.created_at;
   const situationStartTime = new Date(situationStart).getTime();
   const situationElapsed = elapsedHours(situationStart, endAt, now);
@@ -80,7 +80,7 @@ export function ServiceOrderSlaCards({
             >{currentSituationVisits.length}</span>}
           </div>
           <p className="mt-1 min-h-14 break-words text-2xl font-black leading-[1.15] text-foreground">{formatElapsedHours(situationElapsed)}</p>
-          <p className="break-words text-[11px] leading-relaxed text-muted-foreground">Tempo corrido nesta passagem pela situação</p>
+          <p className="break-words text-[11px] leading-relaxed text-muted-foreground">{endAt ? "Tempo encerrado nesta situação" : "Tempo corrido nesta passagem pela situação"}</p>
         </div>
         <button
           type="button"
@@ -122,7 +122,7 @@ export function ServiceOrderSlaCards({
         <div className="min-w-0">
           <p className="break-words text-[10px] font-black uppercase tracking-wider text-primary">Tempo total da ordem de serviço</p>
           <p className="mt-1 min-h-14 break-words text-2xl font-black leading-[1.15] text-foreground">{formatElapsedHours(orderElapsed)}</p>
-          <p className="break-words text-[11px] leading-relaxed text-muted-foreground">{order.completed_at ? "Tempo encerrado na conclusão" : "Correndo desde a abertura da OS"}</p>
+          <p className="break-words text-[11px] leading-relaxed text-muted-foreground">{order.cancelled_at ? "Tempo encerrado no cancelamento" : order.completed_at ? "Tempo encerrado na conclusão" : "Correndo desde a abertura da OS"}</p>
         </div>
       </div>
       <div className="mt-4 flex min-w-0 flex-col rounded-lg border-2 border-blue-200 bg-card/70 px-3 py-3 text-[11px] sm:flex-row sm:items-center">

@@ -6,7 +6,7 @@ const read = path => readFileSync(path,"utf8");
 test("contatos adicionais podem ser excluídos com confirmação e autorização tenant-scoped",async()=>{
   const page=read("src/features/registrations/presentation/RegistrationContactsPage.tsx");
   const repo=read("src/features/registrations/infrastructure/registration-contacts.repository.ts");
-  const sql=read("supabase/migrations/20261124130357_registration_contacts_delete.sql");
+  const sql=read("supabase/migrations-archive/20261124130357_registration_contacts_delete.sql");
   assert.ok((await transformWithEsbuild(page,"RegistrationContactsPage.tsx",{loader:"tsx"})).code);
   assert.ok((await transformWithEsbuild(repo,"registration-contacts.repository.ts",{loader:"ts"})).code);
   assert.ok(page.includes('!contact.is_primary && <AdminIconButton ariaLabel="Excluir contato"'));

@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
 import { useEffect, useState, type FormEvent } from "react";
 import { CalendarDays, ClipboardList, MapPin } from "lucide-react";
@@ -61,7 +62,7 @@ function details(item: MarketplaceRequestLead, categories: MarketplaceCategory[]
     <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
       <span className="flex items-center gap-1"><MapPin size={13} /> {item.city} · {item.state}</span>
       {item.preferred_date && <span className="flex items-center gap-1"><CalendarDays size={13} /> Data desejada: {item.preferred_date.split("-").reverse().join("/")}</span>}
-      <span className="flex items-center gap-1"><ClipboardList size={13} /> {new Date(item.created_at).toLocaleDateString("pt-BR")}</span>
+      <span className="flex items-center gap-1"><ClipboardList size={13} /> {formatDateTime(item.created_at)}</span>
     </div>
   </>;
 }

@@ -1,3 +1,6 @@
+import { loadOrderPrintEquipmentPhotos } from "../application/loadOrderPrintEquipmentPhotos";
+import { isFlowSituation } from "@/features/service-types/domain/situation-flow.mjs";
+import {probeLocalPrintStation} from "@/features/print-center/domain/printer-preference";
 import {useLabelDestinationDialog} from "@/features/print-center/presentation/useLabelDestinationDialog";
 import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import type { ReactNode } from "react";
@@ -23,13 +26,14 @@ import { getOrderChecklist } from "@/features/checklists/infrastructure/checklis
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ChevronDown, Download, FileText, Mail, PackagePlus, Phone, Printer, Tag } from "lucide-react";
-import { AdminButton, AdminDialog, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { ChevronDown, Download, FileText, Link2, Mail, PackagePlus, Phone, Printer, Tag, Timer } from "lucide-react";
+import { AdminButton, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { OrderChecklistsPage } from "@/features/checklists/presentation/OrderChecklistsPage";
 import { OrderChecklistToolbarButton } from "@/features/checklists/presentation/OrderChecklistToolbarButton";
 import { OrderDetailsActions } from "./OrderDetailsActions";
+import { OrderOpeningMetricsDialog } from "./OrderOpeningMetricsDialog";
 import { OrderCustomerDetailsSection, OrderDetailsContent, OrderEquipmentDetailsSection } from "./OrderDetailsContent";
 import { OrderDetailSectionTabs } from "./OrderDetailSectionTabs";
 import { UniOrderEntry } from "@/features/union-ai/presentation/UniToolPage";
@@ -60,12 +64,14 @@ import { OrderProductsServicesSection } from "./OrderProductsServicesSection";
 import { OrderReturnSwitcher } from "./OrderReturnsPanel";
 import { OrderReturnDiagnosisGate } from "./OrderReturnDiagnosisGate";
 import { OrderQuoteWorkspace } from "./OrderQuoteWorkspace";
-import { OrderQuoteStatusBadge, type OrderQuoteStatus } from "./OrderQuoteStatusBadge";
+import { OrderQuoteStatusBadge, situationMatchesQuoteStatus, type OrderQuoteStatus } from "./OrderQuoteStatusBadge";
 import { preloadEmbeddedWhatsAppConversation, useWhatsAppConversationModal } from "@/features/whatsapp-channels/presentation/WhatsAppConversationModal";
 import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-contact-actions";
 import { PRINT_TEMPLATE_TYPE_LABELS, type PrintTemplate } from "@/features/documents/domain/print-template";
 import { buildOrderPrintDocumentHtml, openPrintWindow, renderOrderPrintDocument } from "@/features/documents/domain/order-print-document";
 import { freezeOrderPrintPdf } from "@/features/documents/domain/order-print-pdf-freeze";
+import { loadPublicTrackingPrint } from "@/features/service-tracking/application/public-tracking-print";
+import { buildServiceTrackingUrl } from "@/features/service-tracking/domain/service-tracking-link.mjs";
 import { orderLabelHeading } from "../domain/order-label-print";
 import { createWarrantyCertificatePdfFile, issueWarrantyCertificate, loadWarrantyCertificate, printWarrantyCertificate } from "../application/order-warranty";
 import { loadPrintTemplateEditorValue } from "@/features/documents/infrastructure/documents.repository";
@@ -140,7 +146,7 @@ export function OrderDetailsPage(props: Props) {
     onEdit: openEdit, onClose, monitorView = false, monitorContact = null,
   } = props;
   const queryClient = useQueryClient();
-  const { activeOrganizationId, hasModule, user } = useAuth();
+  const { activeOrganization, activeOrganizationId, hasModule, user } = useAuth();
   const labelDestination=useLabelDestinationDialog();
   const [labelPrinting,setLabelPrinting]=useState(false);
   const [printMenuOpen,setPrintMenuOpen]=useState(false);
@@ -152,6 +158,7 @@ export function OrderDetailsPage(props: Props) {
   const [emailingTemplateId, setEmailingTemplateId] = useState<string | null>(null);
   const [emailMessage, setEmailMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [solutionRecordsOpen, setSolutionRecordsOpen] = useState(false);
+  const [openingMetricsOrderId, setOpeningMetricsOrderId] = useState<string | null>(null);
   const { detail, detailUsedItems, detailSolutionImages, closeDetail } = details;
   const pendingEquipment = Boolean(detail && hasPendingEquipment(detail));
   const automaticFlowSettings = useCompanySettingsQuery(detail?.organization_id || activeOrganizationId);
@@ -321,7 +328,8 @@ export function OrderDetailsPage(props: Props) {
   // Solucionar e concluir já pressupõem a aprovação: a tag fica redundante.
   // Mantemos o estado da proposta intacto para permissões, auditoria e execução.
   const showQuoteStatusBadge = quoteWorkflowEnabled && quoteState?.orderId === detail?.id &&
-    !(quoteState.status === "approved" && (detail?.is_solved || detail?.completed_at));
+    !(quoteState.status === "approved" && (detail?.is_solved || detail?.completed_at)) &&
+    !(!returnDiagnosisActive && !(detail?.completed_at && detail?.closure_outcome === "rejected_quote_return") && (detail?.situation as any)?.name && situationMatchesQuoteStatus(detail?.situation as any, quoteState.status));
 
 
   const partsRule = useEffectiveOrderRules(detail?.organization_id, detail?.service_type_id, detail?.equipment_type_id);
@@ -552,6 +560,7 @@ export function OrderDetailsPage(props: Props) {
         customerId: detail.customer_id || undefined,
         phone: String((detail.customer as any)?.whatsapp || (detail.customer as any)?.phone || ""),
         customerName: String((detail.customer as any)?.full_name || (detail.customer as any)?.trade_name || (detail.customer as any)?.legal_name || ""),
+        onOpenQuote:()=>setDetailSection("products-services"),
         documentOptions:getWhatsAppDocumentOptions(),
         loadDocumentOptions:loadWhatsAppDocumentOptions,
         prepareDocument: !pendingEquipment && (canPrintDocuments || canSendFiscalFiles) ? buildWhatsAppTemplateDocument : undefined,
@@ -588,7 +597,7 @@ export function OrderDetailsPage(props: Props) {
           queryKey: ["orders", "quote-photos", detail.organization_id, detail.id],
           queryFn: () => listOrderQuotePhotos(detail.organization_id, detail.id),
           staleTime: 120_000,
-        }) : [];
+        }).then(photos => photos.filter(photo => !photo.isVideo)) : []; // vídeos não entram no documento impresso
 
     const quoteRotations=await readCrmMediaRotations(detail.organization_id,originalQuotePhotos.map(photo=>photo.mediaId));
     const quotePhotos=await Promise.all(originalQuotePhotos.map(async photo=>{
@@ -614,12 +623,15 @@ export function OrderDetailsPage(props: Props) {
       ] as const),
     ));
 
+    const publicTracking = await loadPublicTrackingPrint(detail, configuredTemplate.selectedFields);
     return {
       configuredTemplate,
       context: {
         order: detail,
+        publicTracking,
         quote,
         quotePhotos,
+        equipmentPhotos: await loadOrderPrintEquipmentPhotos(detail, configuredTemplate.selectedFields, queryClient),
         checklist,
         checklistPhotoUrls,
         usedItems: detailUsedItems,
@@ -731,14 +743,24 @@ export function OrderDetailsPage(props: Props) {
     } finally { setPrintingWarranty(false); }
   };
 
+  // Link privado do site (token aleatório): só OS da Artvideo, aberta na própria empresa.
+  const publicTrackingUrl = activeOrganization?.is_artvideo_tenant === true && detail?.organization_id === activeOrganizationId
+    ? buildServiceTrackingUrl(detail?.tracking_token || "") : "";
+  const copyPublicTrackingUrl = async () => {
+    if (!publicTrackingUrl) return;
+    try { await navigator.clipboard.writeText(publicTrackingUrl); notifyAdmin("Link de acompanhamento copiado. Envie ao cliente pelo WhatsApp.", "success"); }
+    catch (error) { notifyAdmin(systemErrorMessage(error, "Não foi possível copiar o link de acompanhamento."), "error"); }
+  };
+
   const printLabel = async (numberMode:"both"|"external-only"="both") => {
     if(labelPrinting||!detail?.os_number||!canPrintDocuments)return;
     setLabelPrinting(true);
     const labelOrder={...detail,service_type:{is_disposal:isDisposal}};
     try{
       if(activeOrganizationId&&user?.id&&hasModule("documents")&&detail.organization_id===activeOrganizationId){
+        const stationProbe=probeLocalPrintStation();
         const {printOrderLabelDirect}=await import("@/features/print-center/application/print-order-label-direct");
-        const result=await printOrderLabelDirect(activeOrganizationId,user.id,labelOrder,labelDestination.choose,numberMode);
+        const result=await printOrderLabelDirect(activeOrganizationId,user.id,labelOrder,labelDestination.choose,numberMode,stationProbe);
         if(result==="cancelled")return;
         if(result){
           notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");return;
@@ -776,7 +798,7 @@ export function OrderDetailsPage(props: Props) {
           await resolveMediaStorageUrl(link.media!.bucket_id, link.media!.storage_path, 3600, queryClient),
         ] as const),
       ));
-      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, detail), hidePrintedBy: true, company });
+      const html = buildOrderPrintDocumentHtml(configuredTemplate, { order: detail, publicTracking: await loadPublicTrackingPrint(detail, configuredTemplate.selectedFields), equipmentPhotos: await loadOrderPrintEquipmentPhotos(detail, configuredTemplate.selectedFields, queryClient, false), checklist, checklistPhotoUrls, usedItems: detailUsedItems, partRequests: detailPartRequests, history: details.detailHistory, employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, detail), hidePrintedBy: true, company });
       const result = await sendOrderDocumentEmail({ orderId: detail.id, documentName: template.name, documentHtml: html });
       setEmailMessage({ text: `Documento enviado para ${result.recipient}.`, type: "success" });
     } catch (error) { setEmailMessage({ text: systemErrorMessage(error, "Não foi possível enviar o documento."), type: "error" }); }
@@ -827,11 +849,10 @@ export function OrderDetailsPage(props: Props) {
       onReturnChanged={async(attempt,previousSituationId)=>{
         const situationId=attempt?.waiting_situation_id||previousSituationId;
         if(!situationId){void details.retryDetailLoad();return;}
-        const situation=attempt
-          ? {id:situationId,name:terminalOutcome==="disposal_confirmed"?"Aguardando descarte":"Aguardando retirada sem reparo",slug:terminalOutcome==="disposal_confirmed"?"aguardando-descarte":"aguardando-retirada-sem-reparo",color:"#d97706"}
-          : getSituationsForType(detail.service_type_id,situationId,undefined).find((item:any)=>item.id===situationId);
+        const situation=situations.find((item:any)=>item.id===situationId)||getSituationsForType(detail.service_type_id,situationId,undefined).find((item:any)=>item.id===situationId);
         await details.syncConfirmedOrderPatch(detail.id,{
           situation_id:situationId,
+          terminal_pending_kind:attempt?(terminalOutcome==="disposal_confirmed"?"disposal":"unrepaired"):null,
           situation:situation||null,
           situation_started_at:attempt?.started_at||new Date().toISOString(),
         });
@@ -839,13 +860,13 @@ export function OrderDetailsPage(props: Props) {
       onDone={result=>{
         setTerminalOutcome(null);setTerminalInitialAttempt(null);
         const closedStatus=statuses.find((item:any)=>String(item.name||"").toLowerCase()==="fechada");
-        const closedSituation=situations.find((item:any)=>item.slug===(result.outcome==="disposal_confirmed"?"descarte":"equipamento-devolvido-sem-reparo"));
+        const closedSituation=situations.find((item:any)=>result.situation_id?item.id===result.situation_id:item.slug===(result.outcome==="disposal_confirmed"?"descarte":"equipamento-devolvido-sem-reparo"));
         void details.syncConfirmedOrderPatch(detail.id,{
-          is_solved:result.outcome==="disposal_confirmed",completed_at:result.completed_at,
+          is_solved:result.outcome==="disposal_confirmed",completed_at:result.completed_at,terminal_pending_kind:null,
           completed_by:userId,closure_outcome:result.outcome,service_price:0,parts_total:0,subtotal:0,final_total:0,
           discount_type:"amount",discount_percentage:0,discount_amount:0,
           ...(closedStatus?{status_id:closedStatus.id,order_status:closedStatus}:{order_status:{name:"Fechada"}}),
-          ...(closedSituation?{situation_id:closedSituation.id,situation:closedSituation,situation_started_at:result.completed_at}:{}),
+          ...(result.situation_id||closedSituation?{situation_id:result.situation_id||closedSituation.id,situation:closedSituation||null,situation_started_at:result.completed_at}:{}),
         });
         notifyAdmin(result.outcome==="disposal_confirmed"
           ? "Descarte confirmado. OS fechada com evidência."
@@ -896,6 +917,7 @@ export function OrderDetailsPage(props: Props) {
     {detail && <OrderChecklistsPage open={checklistsPageOpen} order={detail} canManage={hasPermission("orders.checklists.manage")} canReopen={hasPermission("orders.checklists.reopen")} onClose={onCloseSubpage} />}
     {partRequestsPageOpen && detail && <AdminPage open onClose={onCloseSubpage} breadcrumb={`Ordens de Serviço > ${detail.os_number || "OS"} > Solicitações de peças`} title="Solicitações de peças" subtitle="Acompanhe os pedidos e o fluxo das peças desta OS" maxW="max-w-2xl"><div className="p-5"><OrderPartRequestsSection requests={detailPartRequests} assignedTo={detail.assigned_to} currentUserId={userId} hasPermission={hasPermission} formatDate={fmtDate} getCommittedQuantity={getTestCommittedQuantity} getPendingQuantity={getTestPendingQuantity} onApprove={openPartApproval} onReject={openPartRejection} onDelivery={openDeliveryRequest} onTestResult={openTestResult} /></div><AdminStickyToolbar><BtnSecondary onClick={onCloseSubpage}>Voltar</BtnSecondary></AdminStickyToolbar></AdminPage>}
     </>}
+    {visible && !routedSubpageOpen && !solutionRecordsOpen && !monitorView && !detail.return_root_id && hasPermission("orders.opening_metrics.order_view") && hasPermission("orders.details.view") && <OrderOpeningMetricsDialog orderId={detail.id} orderNumber={detail.os_number} open={openingMetricsOrderId === detail.id} onClose={() => setOpeningMetricsOrderId(null)} />}
     {visible && !routedSubpageOpen && !solutionRecordsOpen && <AdminPage open onClose={closePage} smoothMotion={false} breadcrumb="Ordens de Serviço" title={detail.os_number || "OS"} titleVariant="order-number" maxW="max-w-[1440px]">
       {transitionPending ? <div className="space-y-5 p-5" aria-busy="true">
         <OrderReturnSwitcher order={detail}/>
@@ -903,11 +925,11 @@ export function OrderDetailsPage(props: Props) {
       </div> : <>
       <div className="space-y-5 p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} /><span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{detail.return_root_id && <span className="inline-flex items-center rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">Retorno</span>}{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{pendingEquipment && <StatusBadge status="Equipamento pendente" />}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
+          <div className="flex flex-wrap items-center gap-2"><OrderReturnSwitcher order={detail} />{!monitorView && !detail.return_root_id && hasPermission("orders.opening_metrics.order_view") && hasPermission("orders.details.view") && <AdminIconButton variant="secondary" onClick={() => setOpeningMetricsOrderId(detail.id)} ariaLabel="Tempo de abertura" title="Tempo de abertura" className="h-8 w-8 min-w-0 shrink-0"><Timer size={16} /></AdminIconButton>}<span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${getOrderStatusBadgeClass((detail.order_status as any)?.name)}`}>{(detail.order_status as any)?.name || "—"}</span>{detail.return_root_id && <span className="inline-flex items-center rounded-full border border-orange-500/30 bg-orange-500/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">Retorno</span>}{!returnDiagnosisActive && !(detail.completed_at && detail.closure_outcome === "rejected_quote_return") && (detail.situation as any)?.name && <StatusBadge status={(detail.situation as any).name} color={(detail.situation as any)?.color} />}{pendingEquipment && <StatusBadge status="Equipamento pendente" />}{showQuoteStatusBadge && <OrderQuoteStatusBadge status={quoteState!.status} />}{detail.completed_at ? <OrderLifecycleTag status="completed" /> : detail.is_solved ? <OrderLifecycleTag status="solved" situation={detail.situation} /> : null}{detail.closure_outcome === "rejected_quote_return" && <span className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2.5 py-0.5 text-[10px] font-bold text-foreground">DEVOLVIDA SEM REPARO</span>}</div>
           <div className="flex w-full min-w-0 flex-col gap-2 border-t border-border pt-3 md:w-auto md:border-l md:border-t-0 md:pl-3 md:pt-0 md:flex-row md:flex-wrap md:items-center">
             <div className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2 max-md:[&>div>button]:h-full max-md:[&>div>button]:min-h-11 max-md:[&>div>button]:w-full max-md:[&>div>button]:flex-wrap max-md:[&>div>button]:whitespace-normal max-md:[&>div>button]:px-2 max-md:[&>div>button]:text-center max-md:[&>div>button]:text-xs md:flex md:w-auto md:flex-wrap">
               {pendingEquipment && canPrintDocuments && <div className="min-w-0 flex-1 md:flex-none"><button type="button" disabled={labelPrinting} onClick={()=>void printLabel()} aria-label="Imprimir etiqueta" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Tag size={14} /> Etiqueta</button></div>}
-              {!pendingEquipment && (canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu open={printMenuOpen} onOpenChange={setPrintMenuOpen}><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel()} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintDocuments&&!orderLabelHeading({...detail,service_type:{is_disposal:isDisposal}})&&String(detail.external_os_number||"").trim()&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel("external-only")} className="flex min-w-0 items-center gap-3"><Tag size={15}/><span className="font-semibold">Etiqueta somente OS externa</span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
+              {!pendingEquipment && (canPrintDocuments||canPrintFiscalFiles) && <div className="min-w-0 flex-1 md:flex-none"><DropdownMenu open={printMenuOpen} onOpenChange={setPrintMenuOpen}><DropdownMenuTrigger asChild><button type="button" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold transition-colors"><Printer size={14} /> Imprimir <ChevronDown size={13} /></button></DropdownMenuTrigger><DropdownMenuContent align="start" collisionPadding={12} className="w-[calc(100vw-2rem)] max-w-[23rem] min-w-0 overflow-x-hidden">{canPrintDocuments&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel()} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Tag size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Etiqueta</span><span className="block truncate text-[10px] text-[#5a6a82]">Elgin L-42 • 3 colunas • medidas ajustáveis</span></span></DropdownMenuItem>}{canPrintDocuments&&publicTrackingUrl&&<DropdownMenuItem onSelect={()=>void copyPublicTrackingUrl()} className="flex min-w-0 cursor-pointer items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#eef5ff] text-[#0057e7]"><Link2 size={15} /></span><span className="min-w-0 flex-1"><span className="block truncate font-semibold">Copiar link de acompanhamento</span><span className="block truncate text-[10px] text-[#5a6a82]">Link privado do site para enviar ao cliente</span></span></DropdownMenuItem>}{canPrintDocuments&&!orderLabelHeading({...detail,service_type:{is_disposal:isDisposal}})&&String(detail.external_os_number||"").trim()&&<DropdownMenuItem disabled={labelPrinting} onSelect={()=>void printLabel("external-only")} className="flex min-w-0 items-center gap-3"><Tag size={15}/><span className="font-semibold">Etiqueta somente OS externa</span></DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isFetching&&!fiscalFilesQuery.data&&<DropdownMenuItem disabled>Consultando notas fiscais...</DropdownMenuItem>}{canPrintFiscalFiles&&fiscalFilesQuery.isError&&<DropdownMenuItem onSelect={e=>{e.preventDefault();void fiscalFilesQuery.refetch();}}>Tentar consultar notas fiscais novamente</DropdownMenuItem>}{canPrintFiscalFiles&&!fiscalFilesQuery.isError&&fiscalFilesQuery.data?.map(d=><div key={"fiscal:"+d.id} className="flex w-full min-w-0 items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-sm text-popover-foreground outline-none transition-colors hover:bg-muted/75 focus-within:bg-muted/60 dark:hover:bg-accent dark:focus-within:bg-accent">
                 <div className="min-w-0 flex-1 overflow-hidden px-1">
                   <span className="block break-words text-xs font-semibold leading-5">Nota fiscal · {d.model==="NFSE"?"Serviço":"Produto"}</span>
                   <span className="block break-all text-[10px] text-muted-foreground">Nº {d.number}</span>
@@ -992,7 +1014,8 @@ export function OrderDetailsPage(props: Props) {
                 detail={detail}
                 hasPermission={hasPermission}
                 onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
-                onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp) ? openOrderWhatsApp : undefined}
+                onOpenQuote={()=>setDetailSection("products-services")}
+                 onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp) ? openOrderWhatsApp : undefined}
               />
               <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
                 orderImages={orderImages} onViewImage={setViewImage} />
@@ -1028,7 +1051,8 @@ export function OrderDetailsPage(props: Props) {
               setTerminalOutcome("disposal_confirmed");
               void details.syncConfirmedOrderPatch(detail.id,{
                 situation_id:attempt.waiting_situation_id,
-                situation:{id:attempt.waiting_situation_id,name:"Aguardando descarte",slug:"aguardando-descarte",color:"#d97706"},
+                terminal_pending_kind:"disposal",
+                situation:situations.find((item:any)=>item.id===attempt.waiting_situation_id)||null,
                 situation_started_at:attempt.started_at,
               });
             }}
@@ -1039,7 +1063,8 @@ export function OrderDetailsPage(props: Props) {
              setTerminalOutcome("returned_unrepaired");
              void details.syncConfirmedOrderPatch(detail.id,{
                situation_id:attempt.waiting_situation_id,
-               situation:{id:attempt.waiting_situation_id,name:"Aguardando retirada sem reparo",slug:"aguardando-retirada-sem-reparo",color:"#d97706"},
+               terminal_pending_kind:"unrepaired",
+               situation:situations.find((item:any)=>item.id===attempt.waiting_situation_id)||null,
                situation_started_at:attempt.started_at,
              });
            }}
@@ -1065,7 +1090,8 @@ export function OrderDetailsPage(props: Props) {
             orderImages={orderImages}
             onViewImage={setViewImage}
             onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
-            onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp)
+            onOpenQuote={()=>setDetailSection("products-services")}
+                 onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp)
               ? openOrderWhatsApp
               : undefined}
           />
@@ -1081,7 +1107,7 @@ export function OrderDetailsPage(props: Props) {
             variant="secondary"
             title={monitorContact?.owner_name ? `Ligar para a empresa · proprietário: ${monitorContact.owner_name}` : "Ligar para a empresa"}
             aria-label="Ligar para a empresa parceira"
-            onClick={() => { if (!notifyPhoneCallIntegration(phoneContactLinks(contactPhone).phone, detail.id)) window.location.href = `tel:${contactPhone}`; }}
+            onClick={() => { if (!notifyPhoneCallIntegration(phoneContactLinks(contactPhone).phone)) window.location.href = `tel:${contactPhone}`; }}
           >
             <Phone size={15} /> Ligar
           </AdminButton>}
@@ -1096,7 +1122,7 @@ export function OrderDetailsPage(props: Props) {
       </AdminStickyToolbar> : <OrderDetailsActions
         detail={detail}
         statuses={statuses}
-        situations={getSituationsForType(detail.service_type_id, detail.situation_id, detail.situation).filter(s=>!detail.order_intake_mode || !automaticFlowSettings.data?.automatic_order_situations || !s.automation_key || s.id===detail.situation_id)}
+        situations={getSituationsForType(detail.service_type_id, detail.situation_id, detail.situation).filter(s=>!detail.order_intake_mode || !isFlowSituation(workspace.serviceTypes.find((t:any)=>t.id===detail.service_type_id),s,automaticFlowSettings.data?.automatic_order_situations) || s.id===detail.situation_id)}
         hasPermission={hasPermission}
         onClose={closePage}
         onStatusChange={statusId => updateOrderStatus(detail, statusId)}

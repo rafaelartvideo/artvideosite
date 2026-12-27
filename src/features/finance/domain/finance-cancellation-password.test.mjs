@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const read=p=>readFileSync(new URL("../../../../"+p,import.meta.url),"utf8");
 test("cancellation password is validated server-side and history is read from original reversed settlements",()=>{
- const sql=read("supabase/migrations/20261215120000_finance_cancellation_password.sql");
+ const sql=read("supabase/migrations-archive/20261215120000_finance_cancellation_password.sql");
  assert.match(sql,/revoke all on function public\.reverse_financial_settlement\(uuid,uuid,text\) from public,anon,authenticated/);
  assert.match(sql,/extensions\.crypt\(p_password,v_hash\)/);
  assert.match(sql,/v_attempt\.failures>=5/);
@@ -47,7 +47,7 @@ test("cancellation shortcuts and live finance loss queries share the established
 
 
 test("numeric cancellation passwords require previous secret or dedicated reset permission",()=>{
- const sql=read("supabase/migrations/20261215163918_finance_cancellation_password_reset_permissions.sql");
+ const sql=read("supabase/migrations-archive/20261215163918_finance_cancellation_password_reset_permissions.sql");
  const ui=read("src/features/finance/presentation/FinanceCancellationDialogs.tsx");
  const input=read("src/features/finance/presentation/FinancePasswordInput.tsx");
  assert.ok(sql.includes("^[0-9]{6,72}$"));
@@ -63,7 +63,7 @@ test("numeric cancellation passwords require previous secret or dedicated reset 
 
 
 test("reported receipts can be cancelled without fabricating a settlement",()=>{
- const sql=read("supabase/migrations/20261215164940_finance_reported_receipt_cancellation.sql");
+ const sql=read("supabase/migrations-archive/20261215164940_finance_reported_receipt_cancellation.sql");
  const ui=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
  assert.ok(sql.includes("reported_receipt_cancelled"));
  assert.ok(sql.includes("security_invoker=true"));
@@ -88,7 +88,7 @@ test("statement allows cancellation of original active settlements from the deta
 
 
 test("cancelled reported receipt clears defaults without removing outstanding principal",async()=>{
- const sql=read("supabase/migrations/20261216121820_finance_clear_cancelled_receipt_defaults.sql");
+ const sql=read("supabase/migrations-archive/20261216121820_finance_clear_cancelled_receipt_defaults.sql");
  const domain=read("src/features/finance/domain/finance-reported-receipts.ts");
  const dialog=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
  assert.match(sql,/cancelled_receipt_installments/);
@@ -108,7 +108,7 @@ test("cancelled reported receipt clears defaults without removing outstanding pr
 
 
 test("cancelamento e estorno encerram o título sem dívida",()=>{
- const sql=read("supabase/migrations/20261216122802_finance_cancel_title_for_reversal.sql");
+ const sql=read("supabase/migrations-archive/20261216122802_finance_cancel_title_for_reversal.sql");
  const reason=read("src/features/finance/presentation/FinanceCancellationReasonField.tsx");
  const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
  assert.match(sql,/case when lower\(btrim\(p_reason\)\) in \('estorno','estorno ou devolução do pagamento'\) then 'reversal' else 'void' end/);
@@ -147,7 +147,7 @@ test("canceladas tem contagem própria e abre extrato de auditoria sem mudar de 
 
 
 test("conta não recebida ou paga pode ser cancelada sem criar baixa fictícia",()=>{
- const sql=read("supabase/migrations/20261216130453_finance_cancel_unpaid_entry.sql");
+ const sql=read("supabase/migrations-archive/20261216130453_finance_cancel_unpaid_entry.sql");
  const entries=read("src/features/finance/presentation/FinanceEntriesSection.tsx");
  const hook=read("src/features/finance/application/useFinanceEntries.ts");
  const view=read("src/features/finance/presentation/FinanceCancellationDialogs.tsx");

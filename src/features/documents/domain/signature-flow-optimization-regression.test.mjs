@@ -45,7 +45,7 @@ test("PDF section heading has breathing room below the text", () => {
 });
 
 test("signature preparation notifications are suppressed, only signed is announced, and own alerts are excluded", () => {
-  const sql = read("supabase/migrations/20261105200000_signature_notifications_only_on_signed_exclude_self.sql");
+  const sql = read("supabase/migrations-archive/20261105200000_signature_notifications_only_on_signed_exclude_self.sql");
   const notifications = read("src/features/notifications/infrastructure/notifications.repository.ts");
   assert.match(sql, /if v_after_status is distinct from 'signed' then return null/);
   assert.match(sql, /new\.title := 'Documento assinado'/);

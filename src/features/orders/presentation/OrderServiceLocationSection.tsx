@@ -4,6 +4,7 @@ import { useAuth } from "@/lib/auth";
 import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
 import { classifyOrderRegion, completeServiceAddress, orderNeedsServiceAddress } from "../domain/order-automatic-flow.mjs";
 import { formatZipCode, getAddressMapUrl } from "@/lib/address";
+import { AddressLocationFields } from "@/shared/ui/address/AddressLocationFields";
 import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { Section } from "@/shared/ui/admin/AdminLayout";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
@@ -116,16 +117,14 @@ export function OrderServiceLocationSection({
                     </div>}
                   </div>
                   {serviceAddressMessage && <p role="status" className="text-xs text-muted-foreground">{serviceAddressMessage}</p>}
-                  {!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-3">
+                  {!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
                     <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e:any)=>{const value=formatZipCode(String(e?.target?.value??""));setForm(current=>({...current,service_zip_code:value}));}}/>
                     <FInput label="Número" required value={form.service_number} onChange={(e:any)=>upF("service_number",e.target.value)}/>
-                    <FSelect label="Estado" required value={form.service_state} loading={ibgeStatesLoading} onChange={(e:any)=>{const value=e.target.value;upF("service_state",value);upF("service_city","");void loadIbgeCities(value);}} options={[{value:"",label:"Selecionar estado..."},...ibgeStates.map(state=>({value:state.sigla,label:state.sigla+" — "+state.nome}))]}/>
-                    {form.service_state && !ibgeCitiesLoading && ibgeCities.length===0
-                      ? <FInput label="Cidade" required value={form.service_city} onChange={(e:any)=>upF("service_city",e.target.value)}/>
-                      : <FSelect label="Cidade" required value={form.service_city} loading={ibgeCitiesLoading} disabled={!form.service_state} onChange={(e:any)=>upF("service_city",e.target.value)} options={[{value:"",label:form.service_state?"Selecionar cidade...":"Selecione o estado primeiro"},...(form.service_city&&!ibgeCities.some(city=>city.nome===form.service_city)?[{value:form.service_city,label:form.service_city}]:[]),...ibgeCities.map(city=>({value:city.nome,label:city.nome}))]}/>}
-                    <FInput label="Bairro" value={form.service_neighborhood} onChange={(e:any)=>upF("service_neighborhood",e.target.value)}/>
+                    <AddressLocationFields required neighborhoodRequired={false}
+                      value={{state:form.service_state,city:form.service_city,neighborhood:form.service_neighborhood}}
+                      onChange={location=>setForm(current=>({...current,service_state:location.state,service_city:location.city,service_neighborhood:location.neighborhood}))}/>
                     <FInput label="Rua" required value={form.service_street} onChange={(e:any)=>upF("service_street",e.target.value)}/>
-                    <div className="sm:col-span-3"><FInput label="Complemento" value={form.service_complement} onChange={(e:any)=>upF("service_complement",e.target.value)}/></div>
+                    <div className="sm:col-span-2"><FInput label="Complemento" value={form.service_complement} onChange={(e:any)=>upF("service_complement",e.target.value)}/></div>
                   </div>}
                 </>}
                 {children}

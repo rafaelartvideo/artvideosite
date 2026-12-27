@@ -107,7 +107,7 @@ export function OrderTerminalExitDialog({
   onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
   onNotifyCustomer?:(message:string,onSent:(conversationId:string,providerMessageId:string)=>Promise<void>)=>void;
   notificationConversationOpen?:boolean;
-  onDone:(result:{id:string;outcome:OrderTerminalOutcome;completed_at:string;returned_to_stock:number})=>void;
+  onDone:(result:{id:string;outcome:OrderTerminalOutcome;completed_at:string;situation_id?:string;returned_to_stock:number})=>void;
 }){
   const cfg=TERMINAL_CONFIG[outcome];
   const org=String(order.organization_id||"");
@@ -376,7 +376,7 @@ export function OrderTerminalExitDialog({
     preparingKey={orderId+":"+outcome}
     preparingText={outcome==="disposal_confirmed"?"Preparando descarte...":"Preparando devolução..."}
     footer={step==="form" ? <div className="flex flex-wrap justify-end gap-2">
-      <AdminButton variant="secondary" disabled={submitting||uploading} onClick={onClose}>Voltar</AdminButton>
+      <AdminButton variant="secondary" disabled={submitting||uploading} onClick={onClose}>Fechar</AdminButton>
       {attempt&&<AdminButton variant="quaternary" disabled={submitting||uploading||loading||signedRequests.length>0} onClick={()=>setCancelConfirm(true)}><Ban size={16}/> Cancelar</AdminButton>}
       <AdminButton disabled={initiating?!canStart:!canFinish} loading={submitting} onClick={()=>void (initiating?beginReturn():confirm())}>
         {initiating?<>Confirmar <ArrowRight size={16}/></>:<><CheckCircle2 size={16}/> Confirmar</>}

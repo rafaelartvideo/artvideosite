@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ClipboardCopy, ExternalLink, PanelTop, QrCode, X } from "lucide-react";
+import { ClipboardCopy, ExternalLink, PanelTop, QrCode, X, LockKeyhole } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
@@ -9,7 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstAttachment, startUnionWhatsAppWithFirstMessage } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
+import { operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstAttachment, startUnionWhatsAppWithFirstMessage, type WhatsAppOrderAttachment } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
 import { formatWhatsAppPhone, WhatsAppContactAvatar } from "./WhatsAppInboxVisuals";
 import {
   addDetachedReattachListener, detachedWhatsAppOrderUrl, detachedWhatsAppPopupName,
@@ -73,6 +74,7 @@ export type WhatsAppModalContext = {
         documentOptions?: Array<{id:string;label:string}>;
         loadDocumentOptions?: ()=>Promise<Array<{id:string;label:string}>>;
         prepareDocument?: (templateId:string)=>Promise<File>;
+        onOpenQuote?:()=>void;
         preferredRecipient?: {kind:"registered"|"linked";phone:string;field?:"whatsapp"|"phone";conversation_id?:string;entity_contact_id?:string};
       }
     | {
@@ -136,6 +138,22 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
   const canViewInbox = hasPermission("whatsapp.inbox.view");
   const canCreateOrder = hasPermission("orders.create");
   const orderId=source.kind==="order"?source.orderId:"";
+  const quoteContact=useQuery({
+    queryKey:["orders","quote-contact-gate",organizationId,orderId],
+    enabled:Boolean(open&&orderId&&canViewInbox&&organizationId===activeOrganizationId),
+    queryFn:async()=>{
+      const result=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"order_quote_contact_gate",{service_order_id:orderId});
+      if(!result.quote_contact_state)throw Error("Não foi possível consultar a regra de comunicação.");
+      return result.quote_contact_state;
+    },staleTime:0,refetchOnWindowFocus:"always",refetchInterval:15000,refetchIntervalInBackground:false,retry:false,
+  });
+  const quoteContactBlocked=Boolean(orderId&&(quoteContact.isError||quoteContact.data!=="allowed"));
+  const quoteContactAction=quoteContactBlocked?<AdminButton type="button" size="sm" className="!h-10 shrink-0" disabled={quoteContact.isPending} onClick={()=>{
+    if(quoteContact.isError){void quoteContact.refetch();return;}
+    if(source.kind!=="order")return;
+    if(source.onOpenQuote){onClose();source.onOpenQuote();}else window.open(adminPath("orders",orderId),"_blank","noopener,noreferrer");
+  }}>{quoteContact.isError?"Tentar novamente":quoteContact.isPending?"Verificando…":quoteContact.data==="resend"?"Reencaminhar orçamento":quoteContact.data==="forward"?"Encaminhar orçamento":"Preencher orçamento"}</AdminButton>:null;
+  const quoteContactFeedback=quoteContactBlocked?<div className="flex items-center gap-2" role="status"><div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2 text-xs text-muted-foreground"><LockKeyhole size={15}/> Orçamento pendente</div>{quoteContactAction}</div>:null;
   const [state, setState] = useState<State>({ status: "loading" });
   const [orderRecipients,setOrderRecipients] = useState<Recipient[]>([]);
   const [chosenRecipient,setChosenRecipient] = useState<Recipient|null>(null);
@@ -316,9 +334,10 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     newOrderGateRef.current = false;
   };
 
-  const sendFirstMessage = async (message: string, attachment?:File|null) => {
+  const sendFirstMessage = async (message: string, attachment?:File|null, orderAttachment?:WhatsAppOrderAttachment|null) => {
     // Opening the draft never writes a conversation. Only an explicit send does.
-    if (source.kind==="conversation" || startGateRef.current || state.status!=="empty" ||
+    // Com o orçamento pendente, só documentos e mídias da própria OS, sem texto ou legenda.
+    if ((quoteContactBlocked && (!attachment || !orderAttachment || message.trim())) || source.kind==="conversation" || startGateRef.current || state.status!=="empty" ||
         !state.canStart || (!message.trim() && !attachment) || message.length>3900 ||
         organizationId!==activeOrganizationId || !canViewInbox)return;
     const number=phoneCandidates(state.phone||chosenRecipient?.phone||phone)[0];
@@ -334,12 +353,12 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       // an attendance/protocol after it confirms the first message delivery.
       const name=(state.contactName||chosenRecipient?.name||customerName).trim();
       const conversationId=attachment
-        ? await startUnionWhatsAppWithFirstAttachment(organizationId,number,name,message,attachment,firstSendIdRef.current.id,state.shortcutToken)
-        : await startUnionWhatsAppWithFirstMessage(organizationId,number,name,message,firstSendIdRef.current.id,confirmNotification,undefined,state.shortcutToken);
+        ? await startUnionWhatsAppWithFirstAttachment(organizationId,number,name,message,attachment,firstSendIdRef.current.id,state.shortcutToken,orderId||undefined,orderAttachment)
+        : await startUnionWhatsAppWithFirstMessage(organizationId,number,name,message,firstSendIdRef.current.id,confirmNotification,undefined,state.shortcutToken,orderId||undefined);
       firstSendIdRef.current=null;
       if(signatureLink)setNotificationSent(true);
       setEmbeddedReady(false);
-      setState({status:"ready",conversationId});
+      setState({status:"ready",conversationId,shortcutToken:state.shortcutToken});
     }catch(reason){
       setStartError(systemErrorMessage(reason,"Não foi possível enviar a primeira mensagem."));
     }finally{
@@ -368,11 +387,11 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
   };
   const headerActions=<>
     {signatureLink&&<><AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}><ClipboardCopy size={15}/> Copiar link</AdminButton></>}
-    {canDetach && <AdminButton variant="secondary" size="sm" aria-label="Destacar janela"
+    {canDetach && <AdminButton variant="secondary" size="sm" className="hidden md:inline-flex" aria-label="Destacar janela"
       title="Abrir o Atendimento WhatsApp em uma janela independente"
       disabled={documentsLoading}
       onClick={detachOrder}>
-      <ExternalLink size={15}/> <span className="hidden sm:inline">Destacar janela</span>
+      <ExternalLink size={15}/> <span>Destacar janela</span>
     </AdminButton>}
     {detached && onReintegrate && <AdminButton variant="secondary" size="sm"
       title="Reintegrar o atendimento ao modal na OS"
@@ -445,6 +464,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             onEmbeddedNewOrder={!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox ? openNewOrder : undefined}
             embeddedNewOrderDisabled={Boolean(newOrder)}
             sourceOrderId={source.kind==="order"?source.orderId:undefined}
+            orderContactBlocked={quoteContactBlocked} orderContactFeedback={quoteContactAction}
             orderDocumentOptions={documentOptions}
             orderDocumentsLoading={documentsLoading}
             onPrepareOrderDocument={source.kind==="order" ? source.prepareDocument : undefined}
@@ -467,6 +487,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         onEmbeddedNewOrder={!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox ? openNewOrder : undefined}
             embeddedNewOrderDisabled={Boolean(newOrder)}
             sourceOrderId={source.kind==="order"?source.orderId:undefined}
+            orderContactBlocked={quoteContactBlocked} orderContactFeedback={quoteContactAction}
             orderDocumentOptions={documentOptions}
         orderDocumentsLoading={documentsLoading}
         onPrepareOrderDocument={source.kind==="order"?source.prepareDocument:undefined}
@@ -483,7 +504,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         onBack={onClose}
         onConfigure={()=>{onClose();navigate(adminPath("tools","union-whatsapp","configuracoes"));}}
       />
-    </Suspense> : state.status === "empty" && state.canStart ? <WhatsAppDraftConversation
+    </Suspense> : state.status === "empty" && state.canStart && quoteContactBlocked ? <div className="mt-auto border-t border-border p-3">{quoteContactFeedback}</div> : state.status === "empty" && state.canStart ? <WhatsAppDraftConversation
       organizationId={organizationId}
       shortcutToken={state.shortcutToken}
       phone={state.phone || chosenRecipient?.phone || phone}

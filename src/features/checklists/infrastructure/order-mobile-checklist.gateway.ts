@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
-import { prepareFileForUpload, prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { assertFileContentMatches } from "@/shared/application/file-content-check";
+import { isVideoUploadFile, prepareFileForUpload, prepareImageForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type MobileOrderChecklistSession = {
   id: string;
@@ -173,7 +174,10 @@ export async function uploadMobileOrderChecklistPhoto(
   itemId: string,
   file: File,
 ) {
-  const preparedFile = await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024);
+  // Vídeos seguem originais (sem recompressão), com limite próprio de 50 MB.
+  const preparedFile = isVideoUploadFile(file)
+    ? prepareVideoForUpload(file)
+    : await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
   body.append("action", "upload_photo");
   body.append("session_id", sessionId);
@@ -192,12 +196,15 @@ export async function uploadMobileOrderDocument(
 ) {
   // Anexos enviados como fotos (comprovantes, evidências, notas) também precisam
   // ser comprimidos. PDFs e documentos originais não devem ser reprocessados.
+  await assertFileContentMatches(file);
   const photo = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
   const prepared = kind === "situation"
     ? await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024)
     : photo
       ? await prepareImageForUpload(file, "evidence-photo", 10 * 1024 * 1024)
-      : await prepareFileForUpload(file, "document-image");
+      : isVideoUploadFile(file)
+        ? prepareVideoForUpload(file)
+        : await prepareFileForUpload(file, "document-image");
   const body = new FormData();
   body.append("action", "upload_document");
   body.append("session_id", sessionId);

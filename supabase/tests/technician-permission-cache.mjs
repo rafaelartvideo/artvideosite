@@ -20,17 +20,17 @@ try {
  await db.exec('set check_function_bodies=off;'+read('./technician-permission-cache-fixture.sql')+'set check_function_bodies=on;');
  // This production assignment/tenant/module helper is executed unchanged. Its lower
  // permission, membership and access-window dependencies use synthetic fixture grants.
- const secure=read('../migrations/20261014190000_technician_order_secure_details_actions.sql');
+ const secure=read('../migrations-archive/20261014190000_technician_order_secure_details_actions.sql');
  const helperStart=secure.indexOf('create or replace function private.can_access_technician_order_v1(');
  const helper=secure.slice(helperStart,secure.indexOf('$$;',helperStart)+3);
  await db.exec(helper.replace('private.can_access_technician_order_v1(','private.fixture_real_access('));
  await db.exec(`create function private.can_access_technician_order_v1(ord uuid,perm text default 'technician_panel.view')
  returns boolean language plpgsql stable security definer set search_path='' as $$
  begin perform nextval('private.access_calls'); return private.fixture_real_access(ord,perm); end $$;`);
- const detailBaseline=definition(read('../migrations/20261028124442_technician_customer_document_permission.sql'),'get_my_technician_order_details_v1');
+ const detailBaseline=definition(read('../migrations-archive/20261028124442_technician_customer_document_permission.sql'),'get_my_technician_order_details_v1');
  // Exact live list baseline: it intentionally excludes order_services_completed.
- const listBaseline=definition(read('../migrations/20261015084000_employee_self_schedule_and_technician_order_counts.sql'),'list_my_technician_tasks_v1');
- const candidate=read('../migrations/20261124125650_optimize_technician_permission_evaluation.sql');
+ const listBaseline=definition(read('../migrations-archive/20261015084000_employee_self_schedule_and_technician_order_counts.sql'),'list_my_technician_tasks_v1');
+ const candidate=read('../migrations-archive/20261124125650_optimize_technician_permission_evaluation.sql');
  for(const [name,baseline] of [['get_my_technician_order_details_v1',detailBaseline],['list_my_technician_tasks_v1',listBaseline]]) {
   await db.exec(baseline.replace('public.'+name+'(','public.fixture_baseline_'+name+'('));
   await db.exec(definition(candidate,name).replace('public.'+name+'(','public.fixture_candidate_'+name+'('));

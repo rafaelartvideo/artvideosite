@@ -173,7 +173,7 @@ test("fotos dos serviços do orçamento ficam nos cards e aparecem na impressão
   const photos = read("src/features/orders/presentation/OrderQuotePhotosSection.tsx");
   const repository = read("src/features/orders/infrastructure/order-quote-photos.repository.ts");
   const printer = read("src/features/documents/domain/order-print-document.ts");
-  const migration = read("supabase/migrations/20261029163040_order_quote_photos.sql");
+  const migration = read("supabase/migrations-archive/20261029163040_order_quote_photos.sql");
   const editor = read("src/features/orders/presentation/OrderQuoteCommercialEditor.tsx");
   assert.doesNotMatch(workspace, /<OrderQuotePhotosSection/);
   assert.match(workspace, /canUploadPhotos=\{editable&&canManagePhotos&&!busy\}/);
@@ -255,12 +255,13 @@ test("navegação da OS distingue retorno de fechamento de modal", () => {
     "src/features/orders/presentation/OrderDetailsPage.tsx",
     "src/features/registrations/presentation/RegistrationDetails.tsx",
     "src/features/customers/presentation/CustomerDetailsPage.tsx",
-    "src/features/terms/presentation/WarrantyTemplateEditor.tsx",
   ]) {
     const source=read(path);
     assert.match(source, />Voltar<\/BtnSecondary>/, path);
     assert.doesNotMatch(source, />Voltar para a OS<\/BtnSecondary>/, path);
   }
+  const warranty=read("src/features/terms/presentation/WarrantyTemplateEditor.tsx");
+  assert.match(warranty, /<BtnSecondary onClick=\{onClose\} disabled=\{saving\}>Fechar<\/BtnSecondary>/);
   const actions=read("src/features/orders/presentation/OrderDetailsActions.tsx");
   assert.match(actions,/ariaLabel="Voltar" title="Voltar"/);
   assert.match(actions,/<ArrowLeft size=\{17\}/);

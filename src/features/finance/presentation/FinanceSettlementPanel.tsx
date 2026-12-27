@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect } from "react";
@@ -54,7 +55,7 @@ export function FinanceSettlementPanel({
               ? <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-muted-foreground">Nenhuma baixa registrada para esta conta.</td></tr>
               : detail.settlements.map(item => <tr key={item.id} className="align-top transition-colors hover:bg-muted/30">
                 <td className="px-4 py-3">
-                  <p className="font-semibold tabular-nums text-foreground">{formatDateTime(item.occurred_at)}</p>
+                  <p className="font-semibold tabular-nums text-foreground"><TableDateTime value={formatDateTime(item.occurred_at)} /></p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {item.settlement_status === "scheduled" ? "Previsão: " + formatDateTime(item.expected_settlement_at) : item.posted_at ? "Liquidada: " + formatDateTime(item.posted_at) : "Movimentação financeira"}
                   </p>

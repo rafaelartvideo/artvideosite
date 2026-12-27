@@ -5,7 +5,7 @@ const read = p => readFileSync(p, "utf8");
 test("external signatures do not require an email in any template", () => {
   const dialog = read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
   const admin = read("supabase/functions/document-signature-admin/main.ts");
-  const migration = read("supabase/migrations/20261128113000_document_signature_email_optional.sql");
+  const migration = read("supabase/migrations-archive/20261128113000_document_signature_email_optional.sql");
   assert.doesNotMatch(dialog, /cliente precisa ter um e-mail/);
   assert.doesNotMatch(dialog,/contactEmail|selectedSignerEmail|E-mail \(opcional\)/);
   assert.match(dialog,/skip_email: true/);

@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
-const read=p=>readFileSync(p,"utf8");
+const read=p=>readFileSync(p,"utf8").replace(/\r\n/g,"\n");
 test("quote photos are linked to commercial services, not execution tasks",async()=>{
  const workspace=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
  const editor=read("src/features/orders/presentation/OrderQuoteCommercialEditor.tsx");
  const section=read("src/features/orders/presentation/OrderQuotePhotosSection.tsx");
  const mobile=read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
- const sql=read("supabase/migrations/20261214215000_quote_service_photo_targets.sql");
+ const sql=read("supabase/migrations-archive/20261214215000_quote_service_photo_targets.sql");
  const print=read("src/features/documents/domain/order-print-document.ts");
  assert.doesNotMatch(workspace,/<OrderQuotePhotosSection/);
  assert.match(editor,/actions=\{photoActions\} flush/);
@@ -39,7 +39,7 @@ test("mobile quote gallery waits for actual receipt and requests scoped authoriz
  const mobile=read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
  const workspace=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
  const repository=read("src/features/orders/infrastructure/order-quote-photos.repository.ts");
- const sql=read("supabase/migrations/20261214220000_quote_capture_photo_gallery.sql");
+ const sql=read("supabase/migrations-archive/20261214220000_quote_capture_photo_gallery.sql");
  assert.match(sql,/s\.created_by=auth\.uid\(\)/);
  assert.match(sql,/s\.service_order_id=new\.service_order_id/);
  assert.match(sql,/unique index service_order_quote_photos_capture_event_uidx/);
@@ -71,7 +71,7 @@ test("quote removal reacts to row updates and reconciles missed notifications",(
  assert.ok(bridge.includes("window.clearInterval(removalFallback)"));
  assert.ok(edge.includes("quote_remove_requested_at"));
  assert.ok(mobile.includes("removeCapturePhoto(viewQuotePhoto)"));
- assert.ok(mobile.includes("Fotos enviadas nesta sessão"));
+ assert.ok(mobile.includes("Fotos e vídeos enviados nesta sessão"));
 });
 
 

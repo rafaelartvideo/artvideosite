@@ -13,7 +13,7 @@ import {inventoryLabelSeed,inventoryLabelDesign} from "../domain/inventory-label
 import {printerPaper,safePrintDesign,readBrowserLabelPaper} from "../domain/adaptive-label";
 import {DEFAULT_PAPER,validDesign} from "../domain/label-design";
 import {resolveStationDestination,detectLocalPrintStation,isMobilePrintClient,printerOptions,readPreferredPrinter,savePreferredPrinter,availableSharedPrinter,isUnavailableQueueRejection,canRememberStationPrinter} from "../domain/printer-preference";
-import {dispatchSharedLabel,recordBrowserLabel} from "../application/shared-label-dispatch";
+import {dispatchSharedLabel,recordBrowserLabel,fetchSharedPrinters} from "../application/shared-label-dispatch";
 import {usePrintServers} from "./PrintServersPanel";
 import {LabelCanvas,renderLabelPrint} from "./LabelCanvas";
 import {PrintCenterPage} from "./PrintCenterPage";
@@ -29,7 +29,7 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
  const [selection,setSelection]=useState<string|null>(null);
  const family=useQuery({queryKey:["products","print-variation-family",organizationId,product.id],queryFn:()=>listProductVariations(organizationId,String(product.id)),enabled:allowed,staleTime:0,retry:false,refetchOnWindowFocus:false});
  const servers=usePrintServers(organizationId,uid,allowed);
- const station=useQuery({queryKey:["print-local-station",organizationId,uid],queryFn:detectLocalPrintStation,enabled:allowed,staleTime:0,retry:false,refetchOnWindowFocus:false});
+ const station=useQuery({queryKey:["print-local-station",organizationId,uid],queryFn:()=>detectLocalPrintStation(false),enabled:allowed,staleTime:0,retry:false,refetchOnWindowFocus:false});
  const members=family.data||[];
  const selected=members.find(v=>v.product_id===selectedId);
  const catalogProduct=products.find(p=>String(p.id)===selectedId);
@@ -49,14 +49,17 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
  const print=async()=>{
   if(!canPrint||!seed||!design||inFlight.current)return;
   inFlight.current=true;setBusy(true);
-  let popup=browser?openPrintWindow():null;
+  let popup:Window|null=null;
   try{
    // Re-check the local station at dispatch time; a cached detection must not redirect to another PC.
    const mobile=isMobilePrintClient();
-   const useBrowser=browser||(!selection&&!mobile&&resolveStationDestination(servers.data||[],saved,await detectLocalPrintStation(),false)!==destination);
-   if(useBrowser){if(!popup&&!browser)popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir.");const localDesign=inventoryLabelDesign(localPaper,seed.values),localStart=Math.min(start,localPaper.columns);await recordBrowserLabel({org:organizationId,design:localDesign,quantity,start:localStart,name:seed.name,values:seed.values});renderLabelPrint(popup,localDesign,quantity,localStart,[],seed.values);notifyAdmin("Prévia preparada.","success");}
+   const localCheck=!selection&&!mobile?await Promise.all([fetchSharedPrinters(organizationId),detectLocalPrintStation()]):null;
+   const actual=selection??(localCheck?resolveStationDestination(localCheck[0],saved,localCheck[1],false):destination);
+   if(actual==="choose"||actual==="none"){notifyAdmin("Selecione a impressora deste computador.","error");return;}
+   const useBrowser=actual==="browser";
+   if(useBrowser){popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir.");const localDesign=inventoryLabelDesign(localPaper,seed.values),localStart=Math.min(start,localPaper.columns);await recordBrowserLabel({org:organizationId,design:localDesign,quantity,start:localStart,name:seed.name,values:seed.values});renderLabelPrint(popup,localDesign,quantity,localStart,[],seed.values);notifyAdmin("Prévia preparada.","success");}
    else{
-    try{await dispatchSharedLabel({org:organizationId,destination,servers:servers.data||[],design:inventoryLabelDesign(localPaper,seed.values),quantity,start,name:seed.name,values:seed.values,inventory:true});notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}
+    try{await dispatchSharedLabel({org:organizationId,destination:actual,servers:servers.data||[],design:inventoryLabelDesign(localPaper,seed.values),quantity,start,name:seed.name,values:seed.values,inventory:true});notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}
     catch(error){
      if(!isUnavailableQueueRejection(error))throw error;
      popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir.");
@@ -77,7 +80,7 @@ export function InventoryLabelDialog({organizationId,product,products,onClose}:{
  {!seed?.values.sku||!design?<p className="text-sm text-muted-foreground">Este item não possui SKU. Complete o cadastro antes de imprimir.</p>:advanced?<PrintCenterPage key={organizationId+":"+selectedId} quick initialLabel={seed}/>:<>
  <div className="rounded-lg border border-border bg-muted/30 p-4"><div className="mx-auto w-full max-w-[210px] overflow-hidden rounded-sm border border-border bg-white" style={{aspectRatio:paper.width+"/"+paper.height}}><LabelCanvas design={safePrintDesign(design,seed.values)} values={seed.values}/></div><p className="mt-2 text-center text-xs text-muted-foreground">{paper.width} × {paper.height} mm · SKU {seed.values.sku}</p></div>
  <div className="grid grid-cols-2 gap-3"><FInput label="Quantidade" type="number" min={1} max={90} value={quantity} disabled={busy} onChange={e=>setQuantity(Number(e.target.value))}/><FInput label="Posição inicial" type="number" min={1} max={paper.columns} value={start} disabled={busy} onChange={e=>setStart(Number(e.target.value))}/></div>
- <div className="space-y-2"><div className="flex items-center justify-between"><label className="text-xs font-semibold text-muted-foreground">Impressora</label><AdminIconButton ariaLabel="Atualizar impressoras" disabled={busy||servers.isFetching} onClick={()=>void servers.refetch()}><RefreshCw size={14}/></AdminIconButton></div>
+ <div className="space-y-2"><div className="flex items-center justify-between"><label className="text-xs font-semibold text-muted-foreground">Impressora</label><AdminIconButton ariaLabel="Atualizar impressoras" disabled={busy||servers.isFetching} onClick={()=>{void servers.refetch();void station.refetch();}}><RefreshCw size={14}/></AdminIconButton></div>
  <AdminSelect disabled={busy||servers.isPending||station.isPending} value={destination} onValueChange={v=>{setSelection(v);setStart(1);}} options={[{value:"none",label:servers.isPending||station.isPending?"Consultando impressoras...":"Selecionar impressora"},{value:"browser",label:"Imprimir pelo navegador"},...options.filter(o=>o.online).map(o=>({value:o.value,label:o.label})),...(destination!=="none"&&!browser&&!chosen?[{value:destination,label:"Impressora padrão indisponível"}]:[])]}/>
  {chosen?.online?<div className="flex items-center justify-between gap-2 text-xs"><span className="text-emerald-600 font-semibold">{station.data?.serverId===JSON.parse(chosen.value)[0]?"Impressora deste computador":"Servidor conectado"}</span>{canRemember&&saved!==destination&&<button type="button" disabled={busy} onClick={remember} className="font-semibold text-primary">Usar como padrão</button>}</div>:!browser&&!servers.isPending&&<p className="text-xs text-muted-foreground">{servers.isError?"Falha ao consultar impressoras. Atualize a lista.":destination==="none"?"Selecione o destino da impressão.":"Servidor indisponível. Confira o agente."}</p>}
  </div>

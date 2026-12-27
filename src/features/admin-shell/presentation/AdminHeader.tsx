@@ -140,22 +140,22 @@ function ThemeToggle({
     title={dark ? "Tema escuro" : "Tema claro"}
     onClick={() => onChange(dark ? "light" : "dark")}
     className={cn(
-      "relative inline-flex shrink-0 items-center rounded-full border border-border bg-muted/80 shadow-inner transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+      "relative inline-flex shrink-0 items-center rounded-full border border-border bg-muted/80 shadow-inner motion-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
       compact ? "h-8 w-[62px]" : "h-9 w-[68px]",
     )}
   >
     <span
       aria-hidden="true"
       className={cn(
-        "absolute top-1 rounded-full border border-border/70 bg-card shadow-sm transition-all duration-200 ease-out",
+        "absolute left-1 top-1 rounded-full border border-border/70 bg-card shadow-sm motion-state",
         circleSize,
-        dark ? "right-1" : "left-1",
+        dark ? (compact ? "translate-x-[30px]" : "translate-x-[32px]") : "translate-x-0",
       )}
     />
     <span
       aria-hidden="true"
       className={cn(
-        "absolute left-1 top-1 z-10 flex items-center justify-center transition-colors",
+        "absolute left-1 top-1 z-10 flex items-center justify-center motion-state",
         circleSize,
         !dark ? "text-primary" : "text-muted-foreground",
       )}
@@ -165,7 +165,7 @@ function ThemeToggle({
     <span
       aria-hidden="true"
       className={cn(
-        "absolute right-1 top-1 z-10 flex items-center justify-center transition-colors",
+        "absolute right-1 top-1 z-10 flex items-center justify-center motion-state",
         circleSize,
         dark ? "text-primary" : "text-muted-foreground",
       )}

@@ -1,5 +1,8 @@
+import {OrderTechnicalPairEditor} from "./OrderTechnicalCatalogField";
+import {appendTechnicalNote,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import type { Dispatch, SetStateAction } from "react";
 import { requiredAt, type RuleSet } from "../domain/order-rules";
+import { isOrderVideoImage, MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "../domain/order-image";
 import { Camera, Upload } from "lucide-react";
 import { AdminSectionEmpty,
   AdminButton,
@@ -10,7 +13,6 @@ import { AdminSectionEmpty,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
 import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
-import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
 import { UnionQuoteAiActions, UnionQuoteAiUsage } from "./UnionQuoteAiActions";
 import { InfoRow } from "./OrderDetailsContent";
 import { OrderResolutionCommercialItems } from "./OrderResolutionCommercialItems";
@@ -53,11 +55,12 @@ export function OrderResolutionPage({
   const diagnosisVisible = ruleFields?.diagnosis?.mode !== "hidden";
   const solutionVisible = ruleFields?.solution?.mode !== "hidden";
   const diagnosisRequired = ruleFields?.diagnosis ? requiredAt(ruleFields.diagnosis,"finish") : true;
-  const solutionRequired = ruleFields?.solution ? requiredAt(ruleFields.solution,"finish") : true;
   const technicalValues = Array.isArray(detail.technical_values) ? detail.technical_values : [];
   const diagnosis = String(solveDraft.diagnosis || "");
   const solution = String(solveDraft.solution || "");
   const looseParts = String(solveDraft.looseParts || "");
+  const solutionVideoCount = solutionImages.filter(image => isOrderVideoImage(image)).length;
+  const solutionPhotoCount = solutionImages.length - solutionVideoCount;
 
   return (
 <AdminPage open={true} onClose={onClose} breadcrumb="Ordens de Serviço" title="Solucionar OS" subtitle="Diagnóstico, solução e produtos utilizados" maxW="max-w-5xl">
@@ -77,28 +80,17 @@ export function OrderResolutionPage({
             {detail.customer_notes ? <p className="text-sm text-[#0d1b2e] whitespace-pre-line">{detail.customer_notes}</p> : <AdminSectionEmpty>Nenhuma descrição do problema registrada.</AdminSectionEmpty>}
           </Section>
 
-          {diagnosisVisible && <Section title="Diagnóstico">
-            <div className="space-y-1">
-              <FTextarea aria-label="Diagnóstico" required={diagnosisRequired} autoCapitalize="sentences"
-                value={diagnosis} onChange={(e: any) => { const value = capitalizeSentenceStarts(String(e?.target?.value ?? "")); setSolveDraft(current => ({ ...current, diagnosis: value })); }} rows={5} />
-              <p className="text-right text-[11px] tabular-nums text-muted-foreground">{diagnosis.length} caracteres</p>
-              {detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
-                organizationId={detail.organization_id} orderId={detail.id} field="diagnosis"
-                currentText={diagnosis} diagnosisText={diagnosis}
-                onApply={text => setSolveDraft(current => ({ ...current, diagnosis: text }))} />}
-            </div>
-          </Section>}
-
-          {solutionVisible && <Section title="Solução">
-            <div className="space-y-1">
-              <FTextarea aria-label="Solução" required={solutionRequired} autoCapitalize="sentences"
-                value={solution} onChange={(e: any) => { const value = capitalizeSentenceStarts(String(e?.target?.value ?? "")); setSolveDraft(current => ({ ...current, solution: value })); }} rows={5} />
-              <p className="text-right text-[11px] tabular-nums text-muted-foreground">{solution.length} caracteres</p>
-              {detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
-                organizationId={detail.organization_id} orderId={detail.id} field="proposed_solution"
-                currentText={solution} diagnosisText={diagnosis}
-                onApply={text => setSolveDraft(current => ({ ...current, solution: text }))} />}
-            </div>
+          {(diagnosisVisible||solutionVisible) && <Section title="Diagnóstico e solução">
+            <OrderTechnicalPairEditor order={detail} diagnosis={diagnosis} solution={solution} diagnosisRequired={diagnosisRequired} solutionVisible={solutionVisible} solutionLabel="Solução executada" onChange={(diagnosis,solution)=>setSolveDraft(current=>({...current,diagnosis,solution}))}/>
+            {hasReplacementChange(solveDraft.approvedSolution,solution)&&<p role="alert" className="text-sm text-destructive">A substituição difere do orçamento aprovado. Revise e aprove o orçamento antes de solucionar.</p>}
+            {diagnosisVisible && detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
+              organizationId={detail.organization_id} orderId={detail.id} field="diagnosis"
+              currentText={diagnosis} diagnosisText={diagnosis}
+              onApply={text => {const value=appendTechnicalNote(diagnosis,text);setSolveDraft(current=>({...current,diagnosis:value}));}} />}
+            {solutionVisible && detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
+              organizationId={detail.organization_id} orderId={detail.id} field="proposed_solution"
+              currentText={solution} diagnosisText={diagnosis}
+              onApply={text => {const value=appendTechnicalNote(solution,text);setSolveDraft(current=>({...current,solution:value}));}} />}
           </Section>}
           {detail.organization_id && <UnionQuoteAiUsage organizationId={detail.organization_id} />}
 
@@ -149,22 +141,22 @@ export function OrderResolutionPage({
 
           <Section title="Imagens da solução">
             <div className="flex items-center justify-between gap-3 mb-3">
-              <p className="text-xs text-[#5a6a82]">{solutionImages.length}/5 imagens</p>
+              <p className="text-xs text-[#5a6a82]">{solutionPhotoCount}/5 imagens · {solutionVideoCount}/{MAX_ORDER_VIDEOS} vídeos</p>
               <div className="flex items-center gap-2 flex-wrap">
-                <AdminButton variant="secondary" size="sm" disabled={saving || solutionImages.length >= 5} onClick={() => {
+                <AdminButton variant="secondary" size="sm" disabled={saving || (solutionPhotoCount >= 5 && solutionVideoCount >= MAX_ORDER_VIDEOS)} onClick={() => {
                   const input = document.createElement("input");
                   input.type = "file";
-                  input.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+                  input.accept = ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp," + ORDER_VIDEO_ACCEPT;
                   input.multiple = true;
                   input.onchange = (event: any) => {
                     onAddSolutionImages(event.target.files as FileList | null, "solution");
                   };
                   input.click();
-                }} className="border-[#0057e7]/30 text-[#0057e7] hover:bg-[#0057e7]/5"><Upload size={13} /> Adicionar imagens</AdminButton>
-                <AdminButton variant="secondary" size="sm" disabled={saving || solutionImages.length >= 5} onClick={() => {
+                }} className="border-[#0057e7]/30 text-[#0057e7] hover:bg-[#0057e7]/5"><Upload size={13} /> Adicionar imagens ou vídeos</AdminButton>
+                <AdminButton variant="secondary" size="sm" disabled={saving || (solutionPhotoCount >= 5 && solutionVideoCount >= MAX_ORDER_VIDEOS)} onClick={() => {
                   const input = document.createElement("input");
                   input.type = "file";
-                  input.accept = "image/*";
+                  input.accept = "image/*,video/*";
                   input.capture = "environment";
                   input.onchange = (event: any) => {
                     onAddSolutionImages(event.target.files as FileList | null, "solution-cam");

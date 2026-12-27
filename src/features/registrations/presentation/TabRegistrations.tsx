@@ -69,6 +69,8 @@ import { CrmSegmentsWorkspace } from "@/features/customers/presentation/CrmSegme
 import { CrmPortfolioWorkspace } from "@/features/customers/presentation/CrmPortfolioWorkspace";
 import { CrmDealsWorkspace } from "@/features/customers/presentation/CrmDealsWorkspace";
 import { RegistrationEditor } from "./RegistrationEditor";
+import { useUnvalidatedWhatsAppGate } from "@/features/customers/application/useUnvalidatedWhatsAppGate";
+import { CUSTOMER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "@/features/customers/presentation/UnvalidatedWhatsAppPrompt";
 import { saveRegistrationPhoto, listCustomerPhotoUrls } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
 import { saveEmployeeAccessHours } from "../infrastructure/employee-access-hours.repository";
@@ -321,6 +323,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const [addresses, setAddresses] = useState<RegistrationAddressForm[]>([emptyRegistrationAddress(true)]);
   const [supplierItems, setSupplierItems] = useState<SupplierInventoryItem[]>([]);
   const [accessForm, setAccessForm] = useState<EmployeeAccessFormState>(()=>({...emptyEmployeeAccessForm(),enabled:driverQuickCreate}));
+  const motoristaRole=useQuery({queryKey:["motorista-role",organizationKey,user?.id],enabled:driverQuickCreate&&Boolean(activeOrganizationId)&&canCreateAccess,queryFn:async()=>{const {data,error}=await supabase.rpc("ensure_motorista_role",{p_org:organizationKey});if(error)throw error;if(!data)throw Error("Função Motorista indisponível.");return String(data);},staleTime:0,retry:false,refetchOnWindowFocus:false});
+  useEffect(()=>{if(driverQuickCreate&&motoristaRole.data)setAccessForm(current=>current.role_id===motoristaRole.data?current:{...current,enabled:true,role_id:motoristaRole.data});},[driverQuickCreate,motoristaRole.data]);
   const [accessExisting, setAccessExisting] = useState(false);
   const [accessDirty, setAccessDirty] = useState(driverQuickCreate);
   const [hoursOpen, setHoursOpen] = useState(false);
@@ -331,6 +335,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const editorSupplierHydratedRef = useRef<string | null>(null);
   const editorAccessHydratedRef = useRef<string | null>(null);
   const editorOriginRef = useRef<RegistrationEditorOrigin | null>(null);
+  const whatsAppGate = useUnvalidatedWhatsAppGate({ organizationId: activeOrganizationId, customerRef: null, phone: form.whatsapp });
 
   const lookups = useRegistrationLookups({
     organizationId: activeOrganizationId,
@@ -369,6 +374,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
 
   useEffect(() => {
     if (!editorOpen) {
+      whatsAppGate.dismiss();
       leadConversionRef.current=null;
       editorBaseHydratedRef.current = null;
       editorSupplierHydratedRef.current = null;
@@ -391,7 +397,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       setAddresses([emptyRegistrationAddress(true)]);
       setAddressValidationAttempted(false);
       setSupplierItems([]);
-      setAccessForm({...emptyEmployeeAccessForm(),enabled:driverQuickCreate});
+      setAccessForm({...emptyEmployeeAccessForm(),enabled:driverQuickCreate,role_id:driverQuickCreate?motoristaRole.data||"":""});
       setAccessExisting(false);
       setAccessDirty(driverQuickCreate);
       setHoursOpen(false);
@@ -519,6 +525,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   };
 
   const validateAccess = () => {
+    if (driverQuickCreate && (!motoristaRole.data || accessForm.role_id!==motoristaRole.data)) return "Não foi possível preparar a função Motorista. Confira as permissões e tente novamente.";
     if (driverQuickCreate && (!form.is_active || !accessForm.enabled)) return "O motorista deve estar ativo e possuir acesso ao sistema.";
     if (!form.roles.includes("employee") || !accessDirty) return null;
     if (accessExisting && !canEditAccess) return "Você não possui permissão para editar o acesso deste funcionário.";
@@ -561,6 +568,11 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       setToast({ msg: "Desative o acesso ao sistema antes de remover o vínculo Funcionário.", type: "error" });
       return;
     }
+
+    // Só ao criar o cliente (cadastro novo ou vínculo Cliente adicionado agora); edições não perguntam.
+    const creatingCustomer = !savedRegistrationId.current && form.roles.includes("customer")
+      && !(selected && activeRegistrationRoles(selected).includes("customer"));
+    if (creatingCustomer && (await whatsAppGate.confirm()) === "cancel") return;
 
     setSaving(true);
     try {
@@ -837,6 +849,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     if (!creating && (registrationPreparing || registrationPreparationError || !routeRegistration || editorHydrating)) return registrationPreparationPage(closeEditor);
     return <>
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+      <div ref={whatsAppGate.scopeRef} className="contents">
       <RegistrationEditor
         creating={creating}
         form={form}
@@ -868,10 +881,15 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         onToggleRole={toggleRole}
         employeeOnly={platformUsersOnly || driverQuickCreate}
         driverQuickCreate={driverQuickCreate}
+        driverRoleError={driverQuickCreate&&motoristaRole.isError?systemErrorMessage(motoristaRole.error):undefined}
+        driverRoleLoading={driverQuickCreate&&motoristaRole.isPending}
+        onRetryDriverRole={()=>void motoristaRole.refetch()}
         photoFile={photoFile}
         photoEntityId={selected?.id || savedRegistrationId.current}
         onPhotoChange={setPhotoFile}
       />
+      </div>
+      <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...CUSTOMER_CREATION_PROMPT} />
     </>;
   }
 

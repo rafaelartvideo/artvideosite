@@ -8,9 +8,9 @@ const read = path => readFileSync(path, "utf8");
 test("seções de produtos e certificado não ficam presas a altura fixa nem esticadas", async () => {
   const modal = read("src/features/orders/presentation/OrderCompletionModal.tsx");
   assert.ok((await transformWithEsbuild(modal, "OrderCompletionModal.tsx", { loader: "tsx" })).code);
-  assert.match(modal, /grid min-w-0 items-start gap-4/);
-  assert.match(modal, /<Section title="Produtos e serviços" className="self-start">/);
-  assert.match(modal, /<Section title="Certificado de garantia" className="self-start">/);
+  assert.match(modal, /<Section title="Produtos e serviços">/);
+  assert.match(modal, /Certificado de garantia<\/p>/);
+  assert.match(modal, /xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0/);
   assert.doesNotMatch(modal, /h-\[360px\]/);
   assert.doesNotMatch(modal, /min-h-\[240px\]/);
 });
@@ -59,7 +59,7 @@ test("extrato e contas a receber mostram carregamento de anexo e prévia de imag
 test("extrato prepara dados antes de expandir, usa totais filtrados e três colunas",async()=>{
  const view=read("src/features/finance/presentation/FinanceMovementsSection.tsx");
  const accounts=read("src/features/finance/presentation/FinanceAccountsSection.tsx");
- const sql=read("supabase/migrations/20261208204202_finance_statement_filtered_totals.sql");
+ const sql=read("supabase/migrations-archive/20261208204202_finance_statement_filtered_totals.sql");
  assert.doesNotMatch(view,/movimentações registradas|accounts.slice\(0, 2\)/);
  assert.match(view,/get_financial_movement_totals_v1/);
  assert.match(view,/label:"Entradas"/);
@@ -123,7 +123,7 @@ test("datas da movimentação, registro da baixa e conclusão são distintas, se
 
 
 test("conclusão usa o relógio do banco e quitação homogênea registra uma baixa com rateio",()=>{
- const sql=read("supabase/migrations/20261216152348_order_completion_timestamp_and_grouped_settlement.sql");
+ const sql=read("supabase/migrations-archive/20261216152348_order_completion_timestamp_and_grouped_settlement.sql");
  const dialog=read("src/features/finance/presentation/FinanceSettlementDialog.tsx");
  assert.match(sql,/jsonb_build_object\('occurred_at',v_completed_at\)/);
  assert.match(sql,/public.register_financial_bulk_settlement\(/);

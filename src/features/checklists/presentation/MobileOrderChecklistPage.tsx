@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Save,
   Smartphone,
+  Video,
 } from "lucide-react";
 import {
   completeMobileOrderChecklistStage,
@@ -153,7 +154,7 @@ function MobileChecklistItemCard({
       await uploadMobileOrderChecklistPhoto(pairing.id, pairing.token, item.id, file);
       uploaded=true;
       await onRefresh();
-      onNotice({ type: "success", text: "Foto adicionada ao checklist." });
+      onNotice({ type: "success", text: file.type.startsWith("video/") ? "Vídeo adicionado ao checklist." : "Foto adicionada ao checklist." });
     } catch (error) {
       if(!uploaded)onUnconfirmedFiles([file]);
       onNotice({ type: "error", text: uploaded?"Foto enviada, mas não foi possível atualizar o checklist.":error instanceof Error ? error.message : "Não foi possível adicionar a foto." });
@@ -256,7 +257,7 @@ function MobileChecklistItemCard({
         <div className="flex items-center gap-2">
           {item.media_count > 0 && (
             <span className="rounded-lg bg-[#eef3f9] px-2.5 py-2 text-[11px] font-bold text-[#52647c]">
-              {item.media_count} foto{item.media_count === 1 ? "" : "s"}
+              {item.media_count} anexo{item.media_count === 1 ? "" : "s"}
             </span>
           )}
           {!disabled && item.photo_requirement_snapshot !== "none" && (
@@ -268,6 +269,24 @@ function MobileChecklistItemCard({
                 accept="image/*"
                 capture="environment"
                 className="sr-only"
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void uploadPhoto(file);
+                }}
+              />
+            </label>
+          )}
+          {!disabled && item.photo_requirement_snapshot !== "none" && (
+            <label className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white px-3 text-xs font-black text-[#334155] ${uploading ? "pointer-events-none opacity-60" : ""}`}>
+              <Video size={15} />
+              Vídeo
+              <input
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm"
+                capture="environment"
+                className="sr-only"
+                data-testid="mobile-checklist-video-input"
                 onChange={event => {
                   const file = event.target.files?.[0];
                   event.currentTarget.value = "";

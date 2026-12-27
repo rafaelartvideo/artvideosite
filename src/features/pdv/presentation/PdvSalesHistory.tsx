@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -250,7 +251,7 @@ export function PdvSalesHistory({
             <tbody>
               {sales.map(sale => <tr key={sale.id}>
                 <td className="font-black text-[#0d1b2e]">#{sale.sale_number}</td>
-                <td className="text-sm text-[#5a6a82]">{formatDateTime(sale.sold_at)}</td>
+                <td className="text-sm text-[#5a6a82]"><TableDateTime value={formatDateTime(sale.sold_at)} /></td>
                 <td>
                   <p className="max-w-[220px] truncate text-sm font-bold text-[#0d1b2e]">{sale.customer_name || "Consumidor não identificado"}</p>
                   {sale.customer_document && <p className="mt-0.5 text-xs text-[#7a8aa0]">{formatPdvDocument(sale.customer_document)}</p>}
@@ -318,7 +319,7 @@ export function PdvSalesHistory({
       description="Esta ação devolve os produtos ao estoque e estorna todos os recebimentos vinculados à venda."
       className="max-w-lg"
       footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <AdminButton variant="secondary" disabled={cancelMutation.isPending} onClick={() => setCancelOpen(false)}>Voltar</AdminButton>
+        <AdminButton variant="secondary" disabled={cancelMutation.isPending} onClick={() => setCancelOpen(false)}>Fechar</AdminButton>
         <AdminButton
           variant="danger"
           disabled={!cancelReason.trim()}

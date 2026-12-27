@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { contactCardsFromMessage, encodeContactCards, hasContactMessage } from "../_shared/whatsapp-contact-card.mjs";
 
 // Public WuzAPI webhook. Per-channel HMAC-SHA256 signatures are preferred;
 // existing high-entropy session-token digests are a temporary compatibility
@@ -219,7 +220,7 @@ Deno.serve(async request => {
       : message.audioMessage || message.AudioMessage ? "audio"
       : message.documentMessage || message.DocumentMessage ? "file"
       : message.locationMessage || message.LocationMessage || message.liveLocationMessage || message.LiveLocationMessage ? "location"
-      : message.contactMessage || message.ContactMessage ? "contact" : "text";
+      : hasContactMessage(message) ? "contact" : "text";
     const extended = obj(get(message, "extendedTextMessage", "ExtendedTextMessage"));
     const media = obj(get(message, "imageMessage", "ImageMessage", "videoMessage", "VideoMessage", "audioMessage", "AudioMessage", "documentMessage", "DocumentMessage", "stickerMessage", "StickerMessage"));
     const body = str(get(message, "conversation", "Conversation") ?? get(extended, "text", "Text") ?? get(media, "caption", "Caption"), 4000);
@@ -236,6 +237,9 @@ Deno.serve(async request => {
       Math.abs(latitude)<=90&&Math.abs(longitude)<=180;
     const locationName=str(get(locationPayload,"name","Name"),140).replaceAll(String.fromCharCode(13)," ").replaceAll(String.fromCharCode(10)," ").trim();
     const locationAddress=str(get(locationPayload,"address","Address"),240).replaceAll(String.fromCharCode(13)," ").replaceAll(String.fromCharCode(10)," ").trim();
+    // Um ou vários contatos (vCard): o corpo guarda os cartões para a tela desenhar nome, telefones e ações.
+    const contactCards = typeHint === "contact" ? contactCardsFromMessage(message) : [];
+    const contactBody = contactCards.length ? encodeContactCards(contactCards) : body;
     const locationBody=validLocation ? "geo:"+latitude+","+longitude+"\n"+locationName+"\n"+locationAddress : body;
     // Whatsmeow quote metadata is carried inside ExtendedTextMessage or the
     // corresponding media caption. Never use arbitrary quoted URLs or JIDs.
@@ -260,6 +264,19 @@ Deno.serve(async request => {
     if (isFromMe && typeHint === "text" &&
         /^Artvideo: seu codigo de acesso e [0-9]{6}\. Valido por 30 minutos\. Nao compartilhe\.$/.test(body)) {
       return json({ok:true,ignored:"customer_auth_otp"});
+    }
+    // Notificações automáticas (ex.: senha do Union Senhas) são enviadas pela ponte com um Id reservado em
+    // union_whatsapp_system_notifications ANTES do envio. O eco dessa mensagem NUNCA vira conversa, mensagem,
+    // protocolo ou fila: criar a conversa abriria protocolo histórico e a mensagem exigiria protocolo.
+    // A busca é restrita à empresa e ao canal do webhook autenticado.
+    if (isFromMe && /^[A-Za-z0-9_-]{4,180}$/.test(providerMessageId)) {
+      const {data:systemNotification,error:systemNotificationError}=await admin
+        .from("union_whatsapp_system_notifications").select("id")
+        .eq("organization_id",channel.organization_id).eq("channel_id",channelId)
+        .or("provider_message_id.eq."+providerMessageId+",confirmed_provider_message_id.eq."+providerMessageId)
+        .limit(1).maybeSingle();
+      if(systemNotificationError)throw systemNotificationError;
+      if(systemNotification)return json({ok:true,ignored:"system_notification"});
     }
     // WuzAPI can emit a sent/echo envelope without an actual message body.
     // These blank "text" events previously created a phantom contact and
@@ -514,7 +531,7 @@ Deno.serve(async request => {
       .upsert({
         organization_id: org, channel_id: channelId, account_phone:accountPhone, conversation_id: thread.id,
         provider_message_id: providerMessageId, direction: isFromMe ? "outgoing" : "incoming",
-        message_type: typeHint, body_text: typeHint==="location" ? locationBody : body, sender_name: name || null, sent_at: timestamp,
+        message_type: typeHint, body_text: typeHint==="location" ? locationBody : typeHint==="contact" ? contactBody : body, sender_name: name || null, sent_at: timestamp,
         delivery_status: isFromMe ? "sent" : null,
         origin:isFromMe?"whatsapp_device":"whatsapp_contact",
         media_name:mediaKind ? (originalName || null) : null,
