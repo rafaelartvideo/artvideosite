@@ -323,8 +323,22 @@ class DriverApi implements DriverBackend {
           // Mesmo nome em qualquer nova tentativa: o reenvio não duplica o arquivo.
           final target = '$org/${op.shiftId}/$user/expense-${_uuid.v5(Namespace.url.value, op.id)}.$ext';
           final file = File(receipt);
-          if (await file.exists()) await _uploadPhoto(target, await file.readAsBytes(), ext: ext, bucket: receiptsBucket);
-          await _rpc('driver_add_expense_v2', {...params, 'p_receipt': target});
+          StorageException? refused;
+          if (await file.exists()) {
+            try {
+              await _uploadPhoto(target, await file.readAsBytes(), ext: ext, bucket: receiptsBucket);
+            } on StorageException catch (e) {
+              // Num reenvio com a jornada já encerrada o envio é negado; o servidor ainda
+              // reconhece a despesa gravada.
+              refused = e;
+            }
+          }
+          try {
+            await _rpc('driver_add_expense_v2', {...params, 'p_receipt': target});
+          } on PostgrestException {
+            if (refused != null) throw refused;
+            rethrow;
+          }
         }
       case OpKind.syncEvidence:
         await db.functions

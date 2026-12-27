@@ -78,10 +78,17 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
     return row == null ? null : str(row['path']);
   }
 
+  /// Equipamento da OS quando o servidor informa; senão o texto anotado na coleta.
+  String _equipment(Json job, Json? extra) {
+    final known = Equipment.fromJson(asJson(extra?['equipment']));
+    final named = [known.type, known.brand, known.model].any((p) => p.isNotEmpty);
+    return named ? known.label : str(job['pickup_equipment']);
+  }
+
   Widget _job(BuildContext context, int index, Json job) {
     final id = str(job['id']);
     final extra = rows(_extras?['jobs']).where((j) => str(j['id']) == id).firstOrNull;
-    final equipment = asJson(job['pickup_equipment'] ?? extra?['equipment']);
+    final equipment = _equipment(job, extra);
     final evidences = _evidences(id);
     final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
     return Card(
@@ -104,7 +111,7 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
               ],
             ),
             const SizedBox(height: UwSpace.xs),
-            if (equipment.isNotEmpty) Text(Equipment.fromJson(equipment).label),
+            if (equipment.isNotEmpty) Text(equipment),
             Text(str(job['address']), style: muted),
             const SizedBox(height: UwSpace.xs),
             Text('Chegada ${formatHour(job['arrived_at'])} · Conclusão ${formatHour(job['finished_at'] ?? job['collected_at'])}', style: muted),

@@ -268,6 +268,23 @@ test('avisos e mídias do motorista: tabelas fechadas, funções restritas e mig
   }
 });
 
+test('comprovantes e histórico do motorista: migration aditiva, bucket privado e sem edição', () => {
+  const sql = read('supabase/migrations/20261227210000_driver_expense_receipts_and_history.sql').replace(/\r\n/g, '\n');
+  const code = sql.replace(/^\s*--.*$/gm, '');
+  assert.ok(!/\bdrop\b|\btruncate\b|\bdelete\s+from\b/i.test(code), 'migration deve ser aditiva');
+  assert.ok(code.includes("'logistics-expense-receipts', 'logistics-expense-receipts', false"), 'bucket privado');
+  for (const guard of ['read_guard', 'insert_guard', 'no_overwrite', 'no_delete', 'no_anon']) {
+    assert.ok(code.includes(`create policy driver_receipts_${guard} on storage.objects as restrictive`), guard);
+  }
+  assert.ok(code.includes('create unique index if not exists logistics_expenses_receipt_path'), 'um arquivo por despesa');
+  for (const fn of ['driver_add_expense_v2', 'driver_history_extras_v1']) {
+    assert.match(code, new RegExp(`revoke all on function public\\.${fn}\\([^)]*\\) from public, anon`));
+  }
+  // Depois de encerrada a jornada, o motorista só lê o que ele mesmo enviou.
+  assert.ok(code.includes("split_part(p_name, '/', 3) = (select auth.uid())::text"));
+  assert.ok(code.includes('(not p_write and (private.can_read_linked_logistics_evidence(p_name) or private.driver_owns_closed_evidence(p_name)))'));
+});
+
 function listDart(dir) {
   return readdirSync(dir, {withFileTypes: true}).flatMap((e) =>
     e.isDirectory() ? listDart(`${dir}/${e.name}`) : e.name.endsWith('.dart') ? [`${dir}/${e.name}`] : []);
