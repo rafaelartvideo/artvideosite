@@ -47,7 +47,7 @@ O Firebase é só o transporte; dados, login e arquivos continuam no Supabase. O
 
 Sem as duas configurações abaixo o aplicativo funciona normalmente, apenas sem avisos com ele fechado:
 1. `google-services.json` do app Android (pacote `br.com.unionworld.app`) no segredo de repositório
-   `MOTORISTA_GOOGLE_SERVICES_JSON` (nunca versionar o arquivo).
+   `UNION_GOOGLE_SERVICES_JSON` (nunca versionar o arquivo).
 2. Chave da conta de serviço no segredo `FCM_SERVICE_ACCOUNT_JSON` das Edge Functions do Supabase.
 
 ## Versão e assinatura

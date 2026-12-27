@@ -188,7 +188,7 @@ jobs:
       # No APK de piloto usa-se uma configuração fictícia só para compilar o mesmo caminho.
       - name: Configuração do Firebase (notificações push)
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.MOTORISTA_GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.UNION_GOOGLE_SERVICES_JSON }}
           SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           set -euo pipefail
@@ -198,7 +198,7 @@ jobs:
               printf '%s' "$GOOGLE_SERVICES_JSON" > "$FILE"
               node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!c.client?.some(x=>x.client_info?.android_client_info?.package_name==="br.com.unionworld.app")){console.error("google-services.json sem o pacote do aplicativo");process.exit(1)}' "$FILE"
             else
-              echo "::warning::Segredo MOTORISTA_GOOGLE_SERVICES_JSON ausente: APK oficial sem notificações push."
+              echo "::warning::Segredo UNION_GOOGLE_SERVICES_JSON ausente: APK oficial sem notificações push."
             fi
           else
             node -e '

@@ -244,6 +244,10 @@ test('push no núcleo: nenhum módulo é conhecido pelo núcleo e a credencial d
   }
   for (const file of listDart(root)) assert.ok(!/private_key|service_account|FCM_SERVICE/i.test(read(file)), `${file} cita credencial de envio`);
   assert.ok(read('apps/motorista/android/.gitignore').includes('/app/google-services.json'));
+  const workflow = read('.github/workflows/build-motorista-apk.yml');
+  assert.ok(workflow.includes('GOOGLE_SERVICES_JSON: ${{ secrets.UNION_GOOGLE_SERVICES_JSON }}'));
+  assert.doesNotMatch(workflow, /MOTORISTA_GOOGLE_SERVICES_JSON/);
+  assert.ok(workflow.includes('rm -f android/app/google-services.json'));
   const boot = read('apps/motorista/android/app/src/main/kotlin/br/com/unionworld/app/BootReceiver.kt');
   assert.ok(boot.includes('store/tracking_intent.json'), 'o lembrete pós-reinício lê o mesmo arquivo que o app grava');
   const worker = read('supabase/functions/app-push-dispatch/index.ts');
