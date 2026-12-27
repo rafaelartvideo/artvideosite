@@ -53,6 +53,7 @@ import { OrderLifecycleTag } from "./OrderLifecycleTag";
 import { OrderSolutionRecordsPage } from "./OrderSolutionRecordsPage";
 import { OrderUndoSolutionDialog } from "./OrderUndoSolutionDialog";
 import { OrderFinancialSummary } from "./OrderFinancialSummary";
+import { OrderReturnFinancialSummary } from "./OrderReturnFinancialSummary";
 import { OrderFiscalPreviewButton } from "@/features/fiscal/presentation/OrderFiscalPreviewButton";
 import { fiscalWorkspaceCall } from "@/features/fiscal/infrastructure/fiscal-workspace.repository";
 type OrderFiscalFile = {id:string;model:"55"|"NFSE";number:string};
@@ -1094,6 +1095,7 @@ export function OrderDetailsPage(props: Props) {
               : undefined}
           />
           {!pendingEquipment && !isDisposal && <OrderFinancialSummary detail={detail} formatCurrency={formatCurrency} />}
+          {!pendingEquipment && !isDisposal && !monitorView && <OrderReturnFinancialSummary order={detail} hasPermission={hasPermission} />}
           {!pendingEquipment && !isDisposal && <OrderSolutionSummary detail={detail} usedItems={detailUsedItems} solutionImages={detailSolutionImages} usedItemsTotal={detailUsedItemsTotal} solutionCount={solutionCount} activeAttempt={activeSolutionAttempt} canUndo={!monitorView && hasPermission("orders.solve") && !detail.completed_at} formatSolvedAt={formatSolvedAt} formatCurrency={formatCurrency} onViewImage={setViewImage} onOpenRecords={openSolutionRecords} onUndo={openUndoSolution} />}
         </>}
         </>}
