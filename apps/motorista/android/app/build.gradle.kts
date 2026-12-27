@@ -16,7 +16,7 @@ if (file("google-services.json").exists()) {
 val releaseKeystore: String? = System.getenv("MOTORISTA_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 
 android {
-    namespace = "br.com.unionworld.motorista_union"
+    namespace = "br.com.unionworld.app"
     // O SDK de rastreamento do Traccar exige compileSdk 37 ou superior.
     compileSdk = 37
     ndkVersion = flutter.ndkVersion
@@ -27,7 +27,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "br.com.unionworld.motorista_union"
+        applicationId = "br.com.unionworld.app"
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
         // versionName vem do pubspec.yaml; versionCode vem de --build-number (número da execução da CI).

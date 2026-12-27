@@ -37,7 +37,7 @@ test('app do motorista é nativo e rastreia pelo SDK oficial do Traccar, só dur
   assert.ok(manifest.includes('android:allowBackup="false"'));
   assert.ok(manifest.includes('android:label="Union World"'));
   // applicationId preservado: quem já instalou o app atualiza por cima.
-  assert.ok(read('apps/motorista/android/app/build.gradle.kts').includes('applicationId = "br.com.unionworld.motorista_union"'));
+  assert.ok(read('apps/motorista/android/app/build.gradle.kts').includes('applicationId = "br.com.unionworld.app"'));
 });
 
 test('regras de operação: confirmação única, liberação para entrega e idempotência', () => {
@@ -148,7 +148,7 @@ test('arquitetura modular: núcleo compartilhado, módulo Motorista isolado e m�
 
 test('atualização por cima do APK já distribuído: pacote, certificado e versionCode conferidos no pipeline', () => {
   const workflow = read('.github/workflows/build-motorista-apk.yml');
-  assert.ok(workflow.includes('br.com.unionworld.motorista_union'));
+  assert.ok(workflow.includes('br.com.unionworld.app'));
   assert.ok(workflow.includes('Conferir atualização por cima da versão publicada'));
   assert.ok(workflow.includes('certificate SHA-256 digest'));
   assert.ok(workflow.includes('verify --verbose --print-certs "$1"'), 'sem --verbose o apksigner não imprime o certificado do v2');
@@ -191,7 +191,7 @@ test('atualizador integrado: SHA-256, pacote e assinatura conferidos; jornada nu
   assert.ok(controller.includes('installBlocker'));
   assert.ok(controller.includes('installedBuild'), 'a comparação é por versionCode');
   // A confirmação da instalação é do Android: nada de instalação silenciosa.
-  const kotlin = read(`${app}/android/app/src/main/kotlin/br/com/unionworld/motorista_union/MainActivity.kt`);
+  const kotlin = read(`${app}/android/app/src/main/kotlin/br/com/unionworld/app/MainActivity.kt`);
   assert.ok(kotlin.includes('ACTION_VIEW') && kotlin.includes('application/vnd.android.package-archive'));
   assert.ok(kotlin.includes('canRequestPackageInstalls') && kotlin.includes('ACTION_MANAGE_UNKNOWN_APP_SOURCES'));
   assert.ok(!kotlin.includes('PackageInstaller.Session'), 'sem instalação silenciosa');
@@ -244,7 +244,7 @@ test('push no núcleo: nenhum módulo é conhecido pelo núcleo e a credencial d
   }
   for (const file of listDart(root)) assert.ok(!/private_key|service_account|FCM_SERVICE/i.test(read(file)), `${file} cita credencial de envio`);
   assert.ok(read('apps/motorista/android/.gitignore').includes('/app/google-services.json'));
-  const boot = read('apps/motorista/android/app/src/main/kotlin/br/com/unionworld/motorista_union/BootReceiver.kt');
+  const boot = read('apps/motorista/android/app/src/main/kotlin/br/com/unionworld/app/BootReceiver.kt');
   assert.ok(boot.includes('store/tracking_intent.json'), 'o lembrete pós-reinício lê o mesmo arquivo que o app grava');
   const worker = read('supabase/functions/app-push-dispatch/index.ts');
   assert.ok(worker.includes('app_push_worker_check_v1') && worker.includes('FCM_SERVICE_ACCOUNT_JSON'));
@@ -268,3 +268,30 @@ function listDart(dir) {
   return readdirSync(dir, {withFileTypes: true}).flatMap((e) =>
     e.isDirectory() ? listDart(`${dir}/${e.name}`) : e.name.endsWith('.dart') ? [`${dir}/${e.name}`] : []);
 }
+
+test('identificador definitivo br.com.unionworld.app; o antigo só aparece na troca única do pipeline', () => {
+  const app = 'apps/motorista';
+  const gradle = read(`${app}/android/app/build.gradle.kts`);
+  assert.ok(gradle.includes('namespace = "br.com.unionworld.app"'));
+  assert.ok(gradle.includes('applicationId = "br.com.unionworld.app"'));
+  assert.ok(read(`${app}/lib/core/config/app_config.dart`).includes("const appPackage = 'br.com.unionworld.app';"));
+  for (const name of ['MainActivity', 'BootReceiver', 'NotificationChannels']) {
+    assert.ok(read(`${app}/android/app/src/main/kotlin/br/com/unionworld/app/${name}.kt`).startsWith('package br.com.unionworld.app'));
+  }
+  assert.ok(!gradle.includes('motorista_union'));
+
+  const workflow = read('.github/workflows/build-motorista-apk.yml');
+  assert.ok(workflow.includes('[ "$OLD_PKG" = "br.com.unionworld.motorista_union" ] && [ "$NEW_PKG" = "br.com.unionworld.app" ]'));
+  // Certificado e versionCode continuam obrigatórios também na troca.
+  assert.ok(workflow.includes('[ "$NEW_CERT" = "$OLD_CERT" ]'));
+  assert.ok(workflow.includes('[ "$NEW_CODE" -gt "$OLD_CODE" ]'));
+});
+
+test('APK de teste assinado sai só como artefato e nunca publica a release', () => {
+  const workflow = read('.github/workflows/build-motorista-apk.yml').replace(/\r\n/g, '\n');
+  assert.ok(workflow.includes('apk_de_teste:'));
+  assert.ok(workflow.includes('BASE=UnionWorld-Teste'));
+  const publish = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  policy:'));
+  assert.ok(publish.includes("github.ref == 'refs/heads/main'"));
+  assert.ok(publish.includes("!(github.event_name == 'workflow_dispatch' && inputs.apk_de_teste)"));
+});
