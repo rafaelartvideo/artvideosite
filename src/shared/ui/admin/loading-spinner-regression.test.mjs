@@ -11,6 +11,7 @@ const files = (directory) => readdirSync(directory, { withFileTypes: true }).fla
 const normalized = path => relative("src", path).split(sep).join("/");
 const feedbackPath = "shared/ui/admin/AdminFeedback.tsx";
 const inboxPath = "features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx";
+const inboxLoadingPath = "features/whatsapp-channels/presentation/WhatsAppInboxLoading.tsx";
 
 test("carregamentos globais e modais exibem spinner circular, não três pontos", () => {
   const source = read("src/" + feedbackPath);
@@ -31,16 +32,22 @@ test("três pontos ficam exclusivos de Selecionar/Preparando conversa", () => {
     const code = read(path);
     const name = normalized(path);
     if (code.includes("LoadingDots")) {
-      assert.ok([feedbackPath, inboxPath].includes(name), `Uso de LoadingDots fora de conversas: ${name}`);
+      assert.ok([feedbackPath, inboxPath, inboxLoadingPath].includes(name), `Uso de LoadingDots fora de conversas: ${name}`);
     }
     if (code.includes("animate-bounce")) {
       assert.ok([feedbackPath].includes(name), `Pontos pulando fora de conversas: ${name}`);
     }
   }
   const inbox = read("src/" + inboxPath);
-  assert.match(inbox, /Selecione uma conversa/);
+  const loading = read("src/" + inboxLoadingPath);
+  const placeholder = loading.slice(loading.indexOf("export function SelectConversationPlaceholder"), loading.indexOf("export function WhatsAppInboxLoading"));
+  assert.match(placeholder, /Selecione uma conversa/);
+  assert.match(placeholder, /<LoadingDots\s*\/>/);
   assert.match(inbox, /Preparando conversa\.\.\./);
-  assert.equal((inbox.match(/<LoadingDots\s*\/>/g) || []).length, 2);
+  assert.match(inbox, /<SelectConversationPlaceholder\/>/);
+  assert.match(loading.slice(loading.indexOf("export function WhatsAppInboxLoading")), /<SelectConversationPlaceholder\/>/);
+  assert.equal((inbox.match(/<LoadingDots\s*\/>/g) || []).length, 1);
+  assert.equal((loading.match(/<LoadingDots\s*\/>/g) || []).length, 1);
 });
 
 test("modal de orçamento, PDF e configuração do WhatsApp usam spinner", () => {

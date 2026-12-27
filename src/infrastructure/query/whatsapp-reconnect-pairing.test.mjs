@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const source = readFileSync(new URL("../../../supabase/functions/whatsapp-channels/index.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../../../supabase/functions/whatsapp-channels/index.ts", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const block = source.match(/    const verifiedPhone = [^\n]+;\n    const samePairing = [\s\S]*?patch\.last_connected_at = new Date\(\)\.toISOString\(\);\n    }/);
 assert.ok(block, "pairing boundary block must exist");
 const evaluate = new Function("loggedIn", "phone", "channel", "previous", "patch", block[0] + "\nreturn patch.last_connected_at;");

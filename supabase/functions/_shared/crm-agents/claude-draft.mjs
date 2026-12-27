@@ -16,6 +16,6 @@ export async function generateClaudeDraft({authorization,apiKey,model,apiVersion
   if(!response.ok) throw new Error("Claude request failed (HTTP "+response.status+")");
   const data=await response.json();
   const text=Array.isArray(data.content)?data.content.filter(b=>b?.type==="text"&&typeof b.text==="string").map(b=>b.text).join("\n").trim():"";
-  if(!text||data.stop_reason==="max_tokens"||data.stop_reason==="tool_use") throw new Error("Claude draft incomplete");
+  if(!text||!["end_turn","stop_sequence"].includes(data.stop_reason)) throw new Error("Claude draft incomplete");
   return {text,requiresApproval:true,provider:"anthropic",model:String(data.model||model),usage:{inputTokens:Number(data.usage?.input_tokens||0),outputTokens:Number(data.usage?.output_tokens||0)}};
 }

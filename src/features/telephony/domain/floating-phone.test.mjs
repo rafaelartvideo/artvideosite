@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read=path=>readFileSync(path,"utf8");
+const read=path=>readFileSync(path,"utf8").replaceAll("\r\n","\n");
 
 test("mini-PABX uses the real dialer and never disconnects the SIP session from a quick control",async()=>{
   const floatingPath="src/features/telephony/presentation/UnionPbxFloatingPhone.tsx";
@@ -147,7 +147,7 @@ test("Mini-PABX e mini-Atendimentos usam a mesma borda de destaque da toolbar fi
     assert.match(floating,/data-admin-floating-panel="true"/);
     assert.match(floating,/rounded-2xl border border-border bg-card/);
   }
-  assert.match(css,/\.admin-crm\[data-admin-floating-panel="true"\] \{/);
+  assert.match(css,/\.admin-crm\[data-admin-floating-panel="true"\],\s*\.admin-crm \.admin-back-to-top-button \{/);
   assert.match(css,/border-color: var\(--primary\) !important/);
   assert.match(css,/\.dark \.admin-crm\[data-admin-floating-panel="true"\]/);
   assert.match(css,/border-color: var\(--primary-light\) !important/);
@@ -300,7 +300,7 @@ test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history an
  assert.match(history,/rpc\("pbx_mini_missed_groups",/);
  assert.match(history,/p_org:activeOrganizationId!,p_from:from,p_to:to,p_page:page/);
  assert.match(history,/row\.attempts>1/);
- const sql=read("supabase/migrations/20261204184536_pbx_mini_missed_groups.sql");
+ const sql=read("supabase/migrations-archive/20261204184536_pbx_mini_missed_groups.sql");
  assert.match(sql,/security invoker/i);
  assert.match(sql,/c\.organization_id=p_org and c\.direction='inbound'/);
  assert.match(sql,/c\.call_outcome in \('unanswered','queue_unanswered'\)/);
@@ -311,10 +311,11 @@ test("mini-PABX missed-call badge uses grouped tenant-scoped incoming history an
  assert.match(history,/removeChannel\(channel\)/);
  assert.match(history,/usePbxSavedContactCards/);
  assert.match(floating,/missed\.count>99\?"99\+":missed\.count/);
- assert.match(floating,/disabled=\{callState!=="idle"\}/);
+ assert.match(floating,/disabled=\{callState!=="idle"&&!queueDeferred\}/);
  assert.match(floating,/setMissedOpen\(false\);\s*setExpanded\(true\)/);
  const callback=phone.slice(phone.indexOf("const returnMissedCall ="),phone.indexOf("const callExternal ="));
- for(const guard of ["normalizeNationalDestination(number)","isOwnPbxLine(number,ownLineNumbers)",'registration!=="registered"','callState!=="idle"',"!canUseExternal","!canMakeExternalCalls","sessionRef.current","uaOrganizationRef.current!==activeOrganizationId","originateExternal(destination,number)"])assert.ok(callback.includes(guard),guard);
+  for(const guard of ["normalizeNationalDestination(number)","isOwnPbxLine(number,ownLineNumbers)","registration!==\"registered\"","!outboundAvailable()","!canUseExternal","!canMakeExternalCalls","!uaRef.current?.isRegistered?.()","outputPendingRef.current","uaOrganizationRef.current!==activeOrganizationId","originateExternal(destination,number)"])assert.ok(callback.includes(guard),guard);
+  assert.match(phone,/const outboundAvailable = \(\) => \(!sessionRef\.current&&callState==="idle"\)\|\|Boolean\(deferredOffer\(\)\)/);
  assert.match(phone,/onReturnMissed=\{returnMissedCall\}/);
  for(const name of ["PbxMiniMissedCalls.tsx","UnionPbxFloatingPhone.tsx","UnionPbxToolPage.tsx"])await transformWithEsbuild(read(base+name),base+name,{loader:"tsx"});
 });
@@ -335,4 +336,23 @@ test("mini-PABX missed calls keep dialer height and append results on internal s
  assert.match(history,/bg-gradient-to-t from-card via-card\/60 to-transparent/);
  assert.doesNotMatch(history,/Página anterior|Próxima página/);
  assert.match(history,/shrink-0 text-xs text-muted-foreground/);
+});
+
+test("conectar ramal usa a borda neutra compartilhada e pulsa somente desconectado",()=>{
+ const button=read("src/features/telephony/presentation/PbxConnectionButton.tsx");
+ assert.match(button,/offline: "border-\[var\(--admin-button-border\)\] bg-card text-muted-foreground/);
+ assert.match(button,/error: "border-\[var\(--admin-button-border\)\]/);
+ assert.match(button,/status!=="registered"&&<span className="absolute inset-0 rounded-full bg-red-500\/70 motion-safe:animate-ping"/);
+ assert.match(button,/rounded-lg border px-2.5/);
+});
+
+test("navegação entre módulos não reinicia a consulta do ramal nem a assinatura de um telefone registrado",()=>{
+ const page=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
+ const lookup=page.slice(page.indexOf("setCheckingManaged(true)"),page.indexOf("setCheckingManaged(true)")+1800);
+ assert.match(lookup,/\}, \[activeOrganizationId,Boolean\(pendingDialRequest\),directoryRevision\]\);/);
+ assert.doesNotMatch(lookup.slice(0,lookup.indexOf("}, [activeOrganizationId,Boolean(pendingDialRequest),directoryRevision]);")+75),/\[activeOrganizationId,isPageOpen,Boolean/);
+ assert.match(page,/const watchPbxDirectory=isPageOpen\|\|registration==="registered"/);
+ assert.match(page,/\}, \[activeOrganizationId, watchPbxDirectory\]\);/);
+ assert.match(page,/ua.on\("registered",[\s\S]*?setRegistration\("registered"\)/);
+ assert.match(page,/ua.on\("disconnected",[\s\S]*?setRegistration\("connecting"\)/);
 });

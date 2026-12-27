@@ -1,5 +1,6 @@
+import { LoadingSpinner } from "./AdminLoadingSpinner";
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Copy, LoaderCircle } from "lucide-react";
+import { Check, Copy, Send } from "lucide-react";
 import type { CustomerType } from "@/features/customers/domain/customer-form";
 import {
   cn,
@@ -17,7 +18,7 @@ import { Switch } from "@/shared/ui/primitives/switch";
 import { RadioGroup, RadioGroupItem } from "@/shared/ui/primitives/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/primitives/select";
 
-export const INPUT = "admin-input w-full min-w-0 rounded-lg border border-border bg-input-background px-3 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/80 hover:border-primary/30 focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/20 disabled:cursor-default disabled:opacity-60";
+export const INPUT = "admin-input w-full min-w-0 rounded-lg border border-border bg-input-background px-3 py-2 text-sm text-foreground outline-none motion-interactive placeholder:text-muted-foreground/80 hover:border-primary/30 focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/20 disabled:cursor-default disabled:opacity-60";
 const EMPTY_SELECT_VALUE = "__admin_select_empty__";
 
 // Shared required-field indicator for light and dark themes. Accepts both
@@ -44,18 +45,29 @@ export function AdminFieldLabel({ label, required = false, htmlFor, className }:
 }
 
 
-export function AdminSelect({ value, defaultValue, onValueChange, options, disabled, required, name, className, ariaLabel, dropdownClassName, loading = false }: { value?: string | number; defaultValue?: string | number; onValueChange: (value: string) => void; options: { value: string | number; label: string }[]; disabled?: boolean; required?: boolean; name?: string; className?: string; ariaLabel?: string; dropdownClassName?: string; loading?: boolean }) {
+type AdminSelectOptionBadge = { text: string; description?: string };
+type AdminSelectOption = { value: string | number; label: string; badge?: AdminSelectOptionBadge; colorDot?: string | null };
+
+export function AdminSelect({ value, defaultValue, onValueChange, options, disabled, required, name, className, ariaLabel, dropdownClassName, loading = false }: { value?: string | number; defaultValue?: string | number; onValueChange: (value: string) => void; options: AdminSelectOption[]; disabled?: boolean; required?: boolean; name?: string; className?: string; ariaLabel?: string; dropdownClassName?: string; loading?: boolean }) {
   const toSelectValue = (optionValue: unknown) => optionValue === "" || optionValue == null ? EMPTY_SELECT_VALUE : String(optionValue);
   return <Select value={value !== undefined ? toSelectValue(value) : undefined} defaultValue={defaultValue !== undefined ? toSelectValue(defaultValue) : undefined} onValueChange={nextValue => onValueChange(nextValue === EMPTY_SELECT_VALUE ? "" : nextValue)} disabled={disabled || loading} required={required} name={name}>
-    <SelectTrigger className={cn(INPUT, "h-auto min-h-[42px] cursor-default text-left", className)} aria-label={ariaLabel} loading={loading}><SelectValue /></SelectTrigger>
-    <SelectContent position="popper" side="bottom" align="start" sideOffset={4} collisionPadding={8} className={cn("z-[300] max-h-[min(20rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] border-border bg-popover text-popover-foreground shadow-xl", dropdownClassName)}>{options.map(option => <SelectItem key={String(option.value) || EMPTY_SELECT_VALUE} value={toSelectValue(option.value)} className="cursor-default focus:bg-primary-soft focus:text-primary">{option.label}</SelectItem>)}</SelectContent>
+    <SelectTrigger className={cn(INPUT, "h-auto min-h-10 cursor-default text-left", options.some(option => option.badge || option.colorDot) && "[&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:flex-1", className)} aria-label={ariaLabel} loading={loading}><SelectValue /></SelectTrigger>
+    <SelectContent position="popper" side="bottom" align="start" sideOffset={4} collisionPadding={8} className={cn("z-[300] max-h-[min(20rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)] border-border bg-popover text-popover-foreground shadow-xl", dropdownClassName)}>{options.map(option => <SelectItem key={String(option.value) || EMPTY_SELECT_VALUE} value={toSelectValue(option.value)} textValue={option.label} className="cursor-default focus:bg-primary-soft focus:text-primary">{option.badge || option.colorDot ? <span className={cn("flex min-w-0 max-w-full items-center gap-x-2 gap-y-1", option.badge && "flex-wrap")}>{option.colorDot && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full ring-1 ring-inset ring-foreground/15" style={{ backgroundColor: option.colorDot }} />}<span className="min-w-0 truncate">{option.label}</span>{option.badge && <span title={option.badge.description} className="shrink-0 rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold leading-none text-blue-700 ring-1 ring-inset ring-blue-500/30 dark:text-blue-300">{option.badge.text}</span>}</span> : option.label}</SelectItem>)}</SelectContent>
   </Select>;
 }
 
 export function FInput({ label, required, hint, error, disabled = false, loading = false, ...props }: { label?: string; required?: boolean; hint?: string; error?: string; disabled?: boolean; loading?: boolean; [key: string]: any }) {
   const isColorInput = props.type === "color";
-  const { className, type, onChange, value, rightAction, rightActionWide = false, rightText, ...restProps } = props;
-  const commonClassName = cn(INPUT, disabled && "disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground disabled:opacity-65 disabled:hover:bg-muted disabled:focus:ring-0", error && "border-red-500 focus:border-red-500 focus:ring-red-500/40", className);
+  const { className, type, onChange, value, rightAction, rightActionWide = false, rightText, submitAction, onKeyDown, ...restProps } = props;
+  // Botão de envio incorporado ao campo, como o do compositor de Atendimentos. Enter envia sem submeter o formulário pai.
+  const submitBlocked = Boolean(disabled || submitAction?.disabled || submitAction?.loading);
+  const handleKeyDown = submitAction ? (event: React.KeyboardEvent<HTMLInputElement>) => {
+    onKeyDown?.(event);
+    if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (!submitBlocked) submitAction.onClick();
+  } : onKeyDown;
+  const commonClassName = cn(INPUT, "min-h-10", disabled && "disabled:cursor-default disabled:bg-muted disabled:text-muted-foreground disabled:opacity-65 disabled:hover:bg-muted disabled:focus:ring-0", error && "border-red-500 dark:border-red-400 focus:border-red-500 dark:focus:border-red-400 focus:ring-red-500/40 dark:focus:ring-red-400/40", className);
   const colorText = String(value ?? "");
   const pickerColor = /^#[0-9A-Fa-f]{6}$/.test(colorText.trim()) ? colorText.trim() : "#1032DC";
 
@@ -80,10 +92,10 @@ export function FInput({ label, required, hint, error, disabled = false, loading
         disabled={disabled}
         value={pickerColor}
         onChange={(event) => onChange?.({ target: { value: event.target.value.toUpperCase() } })}
-        className="h-[42px] w-14 shrink-0 cursor-pointer rounded-lg border border-border bg-card p-1 disabled:cursor-default disabled:opacity-60"
+        className="h-10 w-14 shrink-0 cursor-pointer rounded-lg border border-border bg-card p-1 disabled:cursor-default disabled:opacity-60"
       />
-    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} aria-busy={loading || undefined} className={cn(commonClassName, loading ? cn("pr-12", type === "date" && "[&::-webkit-calendar-picker-indicator]:opacity-0") : rightText ? "pr-[55%]" : rightAction && (rightActionWide ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} />{loading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-primary"><LoaderCircle size={16} className="shrink-0 animate-spin"/></span> : rightText ? <span className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[50%] items-center text-xs text-muted-foreground"><span className="truncate" title={rightText}>{rightText}</span></span> : rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
-    {error ? <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600">{error}</p> : (hint || isColorInput) && <p className="mt-1 break-words text-[10px] leading-relaxed text-muted-foreground">{hint || "Digite o HEX ou clique no seletor de cor."}</p>}
+    </div> : <div className="relative min-w-0"><input aria-invalid={Boolean(error) || undefined} aria-busy={loading || undefined} className={cn(commonClassName, loading ? cn("pr-12", type === "date" && "[&::-webkit-calendar-picker-indicator]:opacity-0") : rightText ? "pr-[55%]" : submitAction ? "pr-14" : rightAction && (rightActionWide ? "pr-[194px] max-[430px]:pr-[145px]" : "pr-12"))} disabled={disabled} {...restProps} type={type} value={value} onChange={onChange} onKeyDown={handleKeyDown} />{submitAction ? <button type="button" aria-label={submitAction.label} title={submitAction.label} aria-busy={submitAction.loading || undefined} disabled={submitBlocked} onClick={submitAction.onClick} className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg border-l border-primary/20 bg-primary text-primary-foreground motion-interactive hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-45">{submitAction.loading ? <LoadingSpinner size="sm" /> : <Send size={18} aria-hidden="true" />}</button> : loading ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute inset-y-0 right-3 flex items-center justify-center text-primary"><LoadingSpinner size="sm" /></span> : rightText ? <span className="pointer-events-none absolute inset-y-0 right-3 flex max-w-[50%] items-center text-xs text-muted-foreground"><span className="truncate" title={rightText}>{rightText}</span></span> : rightAction && <div className="absolute inset-y-0 right-1 flex items-center">{rightAction}</div>}</div>}
+    {error ? <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600 dark:text-red-400">{error}</p> : (hint || isColorInput) && <p className="mt-1 break-words text-[10px] leading-relaxed text-muted-foreground">{hint || "Digite o HEX ou clique no seletor de cor."}</p>}
   </div>;
 }
 
@@ -294,9 +306,9 @@ export function CustomerTypeToggle({ value, onChange, disabled = false }: { valu
   </div>;
 }
 
-export function FTextarea({ label, rows = 3, error, ...props }: { label?: string; rows?: number; error?: string; [key: string]: any }) { return <div className="min-w-0">{label && <AdminFieldLabel label={label} required={Boolean(props.required)} htmlFor={props.id} />}<textarea aria-invalid={Boolean(error) || undefined} rows={rows} className={cn(INPUT, "resize-none", error && "border-red-500 focus:border-red-500 focus:ring-red-500/40")} {...props} />{error && <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600">{error}</p>}</div>; }
+export function FTextarea({ label, rows = 3, error, ...props }: { label?: string; rows?: number; error?: string; [key: string]: any }) { return <div className="min-w-0">{label && <AdminFieldLabel label={label} required={Boolean(props.required)} htmlFor={props.id} />}<textarea aria-invalid={Boolean(error) || undefined} rows={rows} className={cn(INPUT, "resize-none", error && "border-red-500 dark:border-red-400 focus:border-red-500 dark:focus:border-red-400 focus:ring-red-500/40 dark:focus:ring-red-400/40")} {...props} />{error && <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600 dark:text-red-400">{error}</p>}</div>; }
 
-export function FSelect({ label, options, error, ...props }: { label?: string; options: { value: string; label: string }[]; error?: string; [key: string]: any }) { const { value, defaultValue, onChange, disabled, required, name, className } = props; return <div className="min-w-0">{label && <AdminFieldLabel label={label} required={required} />}<AdminSelect value={value} defaultValue={defaultValue} onValueChange={nextValue => onChange?.({ target: { value: nextValue } })} options={options} disabled={disabled} required={required} name={name} className={cn(error && "border-red-500 focus:ring-red-500/40", className)} ariaLabel={label} />{error && <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600">{error}</p>}</div>; }
+export function FSelect({ label, options, error, loading = false, ...props }: { label?: string; options: (AdminSelectOption & { value: string })[]; error?: string; loading?: boolean; [key: string]: any }) { const { value, defaultValue, onChange, disabled, required, name, className } = props; return <div className="min-w-0">{label && <AdminFieldLabel label={label} required={required} />}<AdminSelect value={value} defaultValue={defaultValue} onValueChange={nextValue => onChange?.({ target: { value: nextValue } })} options={options} disabled={disabled} loading={loading} required={required} name={name} className={cn(error && "border-red-500 dark:border-red-400 focus:ring-red-500/40 dark:focus:ring-red-400/40", className)} ariaLabel={label} />{error && <p className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600 dark:text-red-400">{error}</p>}</div>; }
 
 export function FToggle({ label, description, checked, onChange, disabled = false }: { label: string; description?: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
   return <label className={cn("flex min-w-0 items-center gap-3 text-left", disabled ? "cursor-default opacity-65" : "cursor-default")}><Switch disabled={disabled} checked={checked} onCheckedChange={onChange} className="h-6 w-11 shrink-0 data-[state=checked]:bg-primary data-[state=unchecked]:bg-[#0d1b2e]/20" /><div className="min-w-0"><span className="break-words text-sm font-semibold text-foreground">{label}</span>{description && <p className="mt-0.5 break-words text-xs leading-relaxed text-muted-foreground">{description}</p>}</div></label>;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { ArrowLeft, CalendarDays, History, ExternalLink, FileText, Image as ImageIcon, Link as LinkIcon, LoaderCircle, Music2, Pencil, Play, Video } from "lucide-react";
+import { X, ArrowLeft, CalendarDays, History, ExternalLink, FileText, Image as ImageIcon, Link as LinkIcon, LoaderCircle, Music2, Pencil, Play, Video } from "lucide-react";
 import { WhatsAppContactAvatar, formatWhatsAppPhone } from "./WhatsAppInboxVisuals";
 import {
   listUnionWhatsAppSharedItems, listContactOnlyHistoricalSharedItems, getHistoricalWhatsAppMedia,
@@ -126,7 +126,7 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
   });
   const requests=useRef(new Set<UnionWhatsAppSharedTab>());
   const drawerRef=useRef<HTMLElement|null>(null);
-  const [preview,setPreview]=useState<{url:string;downloadUrl:string|null;type:string;name:string;item:UnionWhatsAppMessage}|null>(null);
+  const [preview,setPreview]=useState<{url:string;downloadUrl:string|null;type:string;name:string;item?:UnionWhatsAppMessage}|null>(null);
   const [previewError,setPreviewError]=useState("");
   const [previewLoading,setPreviewLoading]=useState(false);
   const name=conversation?.contact_name||archiveContact?.name||"Contato WhatsApp";
@@ -216,7 +216,8 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
           <div className="rounded-full ring-4 ring-primary/10">
             <WhatsAppContactAvatar name={name} size="detail"
               identity={{organizationId,accountPhone:conversation.account_phone,
-                chatJid:conversation.chat_jid,conversationId:conversation.id}} gender={gender}/>
+                chatJid:conversation.chat_jid,conversationId:conversation.id}} gender={gender}
+              onPhotoClick={url=>setPreview({url,downloadUrl:null,type:"image",name:"Foto - "+name})}/>
           </div>
           <h3 className="max-w-full break-words text-lg font-bold">{name}</h3>
           <p className="text-sm text-muted-foreground">{formatWhatsAppPhone(conversation.contact_phone)}</p>
@@ -307,6 +308,7 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
       name={preview.name} placement={inline?"viewport":"drawer"}
       onDocumentAction={preview.type==="file"?async(action,owner)=>{
         const item=preview.item;
+        if(!item)return;
         if(item.read_only){
           const asset=item.historical_attachments?.[0];if(!asset?.available)throw Error("Arquivo indisponível.");
           await actOnSharedDocument(action,owner,async()=>{const result=await getHistoricalWhatsAppMedia(item,asset.id,action==="download");return {url:result.url,downloadUrl:result.url};});
@@ -318,7 +320,7 @@ function ContactDetailsContent({conversation,archiveContact,organizationId,gende
     {previewError&&<div role="alert" className={inline?"fixed bottom-4 left-4 right-4 z-[80] rounded-lg border border-destructive/30 bg-card p-3 text-xs text-destructive":"pointer-events-auto absolute bottom-4 left-4 right-4 z-50 rounded-lg border border-destructive/30 bg-card p-3 text-xs text-destructive"}>
       {previewError}
       <button type="button" className="ml-3 font-semibold underline"
-        onClick={()=>setPreviewError("")}>Fechar</button>
+        onClick={()=>setPreviewError("")}><X size={14} className="inline-block mr-1 align-middle" aria-hidden="true"/>Fechar</button>
     </div>}
   </div>;
 }

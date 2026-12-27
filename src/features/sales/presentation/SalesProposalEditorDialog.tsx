@@ -26,19 +26,20 @@ type ProposalCartItem = {
 };
 
 export function SalesProposalEditorDialog({
-  organizationId, initial, cartItems = [], onClose, onSaved,
+  organizationId, initial, initialCustomer, cartItems = [], onClose, onSaved,
 }: {
   organizationId: string;
   initial?: SalesProposalDetail | null;
+  initialCustomer?: {id:string;name:string;document?:string|null};
   cartItems?: ProposalCartItem[];
   onClose: () => void;
-  onSaved: (message: string) => void;
+  onSaved: (message: string, proposalId:string) => void;
 }) {
   const { hasPermission } = useAuth();
   const [quickCustomerOpen,setQuickCustomerOpen]=useState(false);
   const [customer, setCustomer] = useState<{ id: string; name: string; document?: string | null } | null>(
     initial ? { id: initial.customer_id, name: initial.customer_name_snapshot,
-      document: initial.customer_document_snapshot } : null);
+      document: initial.customer_document_snapshot } : initialCustomer||null);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [productSearch, setProductSearch] = useState("");
@@ -129,7 +130,7 @@ export function SalesProposalEditorDialog({
       items:lines.map(line=>({productId:line.productId,quantity:line.quantity,expectedUnitPrice:line.price})),
     }),
     onSuccess: saved => onSaved("Proposta #"+saved.proposal_number+
-      (initial ? " atualizada." : " criada. Envie ao cliente e registre a resposta.")),
+      (initial ? " atualizada." : " criada. Envie ao cliente e registre a resposta."),saved.id),
     onError: error => setErrorText(systemErrorMessage(error,"Não foi possível salvar a proposta.")),
   });
 
@@ -151,7 +152,7 @@ export function SalesProposalEditorDialog({
       <section className="space-y-2">
 <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 text-sm font-semibold"><UserRound size={16}/> Cliente</h3>
-          {hasPermission("sales.quick_customer")&&<button type="button" onClick={()=>setQuickCustomerOpen(true)}
+          {!initialCustomer&&hasPermission("sales.quick_customer")&&<button type="button" onClick={()=>setQuickCustomerOpen(true)}
             className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
             <Plus size={14}/> Novo cliente
           </button>}
@@ -161,8 +162,8 @@ export function SalesProposalEditorDialog({
             <p className="truncate text-sm font-semibold">{customer.name}</p>
             {customer.document && <p className="text-xs text-muted-foreground">{customer.document}</p>}
           </div>
-          <button type="button" className="text-xs font-semibold text-primary"
-            onClick={()=>{setCustomer(null);setSearch("");}}>Alterar</button>
+          {!initialCustomer&&<button type="button" className="text-xs font-semibold text-primary"
+            onClick={()=>{setCustomer(null);setSearch("");}}>Alterar</button>}
         </div> : <>
           <div className="relative">
             <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
@@ -187,12 +188,12 @@ export function SalesProposalEditorDialog({
         <h3 className="flex items-center gap-2 text-sm font-semibold"><FileText size={16}/> Produtos</h3>
         <div className="relative">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
-          <input value={productSearch} onChange={event=>setProductSearch(event.target.value)}
+          <input value={productSearch} aria-busy={productQuery.isFetching || undefined} onChange={event=>setProductSearch(event.target.value)}
             placeholder="Adicionar produto por nome, SKU ou código"
-            className={INPUT+" h-[42px] pl-9 md:h-9 md:py-1.5 md:text-xs"}/>
+            className={INPUT+" h-[42px] pl-9 pr-10 md:h-9 md:py-1.5 md:text-xs"}/>{productQuery.isFetching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
         </div>
-        {productDebounced.trim().length>=2 && <div className="max-h-36 overflow-y-auto rounded-lg border border-border">
-          {productQuery.isPending?<LoadingState text="Buscando produtos..."/>:productQuery.isError
+        {productDebounced.trim().length>=2 && !productQuery.isFetching && <div className="max-h-36 overflow-y-auto rounded-lg border border-border">
+          {productQuery.isError
             ?<p className="p-3 text-xs text-destructive">Não foi possível carregar produtos.</p>
             :(productQuery.data||[]).length?(productQuery.data||[]).map(product=>
               <button type="button" key={product.product_id} onClick={()=>addProduct(product)}

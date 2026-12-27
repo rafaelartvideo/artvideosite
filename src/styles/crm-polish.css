@@ -1,0 +1,57 @@
+/*
+ * Acabamento do CRM (Design System do Union World).
+ *
+ * Direção visual: CRM profissional e sóbrio. Aqui só entram sombras neutras e
+ * sutis. Sem brilho, neon, sombra colorida, gradiente decorativo, sombra branca
+ * interna ou elevação no hover: o botão fica no mesmo lugar.
+ *
+ * Só afeta componentes do CRM (atributos `data-admin-*`). O site público e a loja
+ * não carregam esses atributos. Nada aqui altera dimensões de layout.
+ */
+
+:root {
+  /* Única sombra de botão do CRM: neutra, discreta e igual em todas as variantes. */
+  --uw-btn-shadow: 0 1px 1px rgba(0, 0, 0, 0.045);
+}
+
+.dark,
+html[data-admin-theme="dark"] {
+  --uw-btn-shadow: 0 1px 1px rgba(0, 0, 0, 0.12);
+}
+
+/* ─── Botões: sombra neutra constante (hover/foco mudam só cor e borda) ─── */
+:is(
+  [data-admin-button-variant="primary"],
+  [data-admin-button-variant="secondary"],
+  [data-admin-button-variant="tertiary"],
+  [data-admin-button-variant="quaternary"],
+  [data-admin-button-variant="success"],
+  [data-admin-button-variant="warning"],
+  [data-admin-button-variant="danger"],
+  [data-admin-icon-button-variant]:not([data-admin-icon-button-variant="ghost"])
+):not(:disabled):not(:focus-visible) {
+  box-shadow: var(--uw-btn-shadow);
+}
+
+:is([data-admin-button-variant], [data-admin-icon-button-variant]):disabled {
+  box-shadow: none;
+}
+
+/* Controles sem fundo (ex. X e minimizar do modal) são planos. */
+:is([data-admin-button-variant="ghost"], [data-admin-icon-button-variant="ghost"]):not(:focus-visible) {
+  box-shadow: none;
+}
+
+/* Cabeçalhos de modais: controles com borda, sem relevo. */
+[data-admin-modal-control="true"]:not(:disabled):not(:focus-visible) {
+  box-shadow: none;
+}
+
+/* O anel de foco (acessibilidade) continua vindo de focus-visible no componente. */
+
+/* ─── Controle segmentado: a pílula selecionada é o indicador deslizante ─── */
+:root[data-admin-theme]:not(#uw-id) [data-segmented-sliding="true"] > button.admin-segment-control:is([aria-pressed="true"], [aria-selected="true"]) {
+  color: var(--admin-selected-text, var(--primary)) !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+}

@@ -10,8 +10,8 @@ const compile=async(path,loader="tsx")=>
 test("calendário do WhatsApp permite empresa, departamentos, escalas, feriados e retroatividade auditada",async()=>{
   const settings=read("src/features/whatsapp-channels/presentation/WhatsAppBusinessCalendarSettings.tsx");
   const menu=read("src/features/whatsapp-channels/presentation/WhatsAppAttendanceSettings.tsx");
-  const schema=read("supabase/migrations/20261119225000_union_whatsapp_business_calendars.sql");
-  const history=read("supabase/migrations/20261119233000_union_whatsapp_calendar_confirm_history.sql");
+  const schema=read("supabase/migrations-archive/20261119225000_union_whatsapp_business_calendars.sql");
+  const history=read("supabase/migrations-archive/20261119233000_union_whatsapp_calendar_confirm_history.sql");
   await compile("src/features/whatsapp-channels/presentation/WhatsAppBusinessCalendarSettings.tsx");
   await compile("src/features/whatsapp-channels/presentation/WhatsAppAttendanceSettings.tsx");
   for(const section of ["company","department","operator"])assert.ok(settings.includes(section));
@@ -28,8 +28,8 @@ test("calendário do WhatsApp permite empresa, departamentos, escalas, feriados 
 });
 
 test("first-response uses incoming messages and later human reply, not opening time",async()=>{
-  const report=read("supabase/migrations/20261119234500_dashboard_operator_schedule_coverage.sql");
-  const hours=read("supabase/migrations/20261119230000_union_wa_business_minutes_and_sender.sql");
+  const report=read("supabase/migrations-archive/20261119234500_dashboard_operator_schedule_coverage.sql");
+  const hours=read("supabase/migrations-archive/20261119230000_union_wa_business_minutes_and_sender.sql");
   const bridge=read("supabase/functions/union-whatsapp-inbox/index.ts");
   assert.ok(report.includes("customer_starts AS MATERIALIZED"));
   assert.ok(report.includes("human_replies AS MATERIALIZED"));
@@ -55,8 +55,8 @@ test("dashboard carrega análises de respostas sob demanda e mostra SLA pausado"
   const ui=read("src/features/dashboard/presentation/DashboardAttendances.tsx");
   const repo=read("src/features/dashboard/infrastructure/dashboard-attendances.repository.ts");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
-  const clock=read("supabase/migrations/20261119232500_union_wa_business_clock.sql");
-  const followup=read("supabase/migrations/20261119233500_dashboard_attendance_followups.sql");
+  const clock=read("supabase/migrations-archive/20261119232500_union_wa_business_clock.sql");
+  const followup=read("supabase/migrations-archive/20261119233500_dashboard_attendance_followups.sql");
   await compile("src/features/dashboard/presentation/DashboardAttendances.tsx");
   await compile("src/features/dashboard/infrastructure/dashboard-attendances.repository.ts","ts");
   await compile("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");

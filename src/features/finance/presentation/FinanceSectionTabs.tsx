@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, ChartNoAxesCombined, CreditCard, FolderTree, Landmark, LayoutDashboard, List, Settings2, TrendingDown } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChartNoAxesCombined, CreditCard, FolderTree, Landmark, LayoutDashboard, List, RotateCcw, Settings2, TrendingDown } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { AdminSubsectionTabs, ADMIN_SUBSECTION_TAB_CLASS, ADMIN_SUBSECTION_TAB_ACTIVE_CLASS, ADMIN_SUBSECTION_TAB_INACTIVE_CLASS } from "@/shared/ui/admin/AdminSubsectionTabs";
@@ -9,6 +9,7 @@ const LABELS: Record<FinanceSection, string> = {
   overview: "Resumo",
   receivables: "A receber",
   payables: "A pagar",
+  cancelled: "Canceladas",
   movements: "Extrato",
   accounts: "Contas e caixas",
   losses: "Perdas",
@@ -20,6 +21,7 @@ const ICONS: Record<FinanceSection, LucideIcon> = {
   overview: LayoutDashboard,
   receivables: ArrowDownLeft,
   payables: ArrowUpRight,
+  cancelled: RotateCcw,
   movements: List,
   accounts: Landmark,
   losses: TrendingDown,
@@ -58,16 +60,17 @@ export function FinanceSectionTabs({
   return <AdminSubsectionTabs
     value={section} items={primary.map(id => ({
       id, label: LABELS[id], Icon: ICONS[id],
-      count: counts?.[id], countUnavailable: countErrors.includes(id),
-      countTone: id === "receivables" || id === "payables" ? "pending" as const : undefined,
+      reserveCount: ["receivables","payables","cancelled","movements","losses"].includes(id),
+      count: id==="accounts"?undefined:counts?.[id], countUnavailable: id!=="accounts"&&countErrors.includes(id),
+      countTone: id === "receivables" || id === "payables" ? "pending" as const : id==="movements"?"progress" as const:id==="losses"||id==="cancelled"?"danger" as const:undefined,
     }))}
-    onChange={onSelect} ariaLabel="Áreas do financeiro"
+    onChange={onSelect} ariaLabel="Áreas do financeiro" countSize="md"
     trailing={hasRegistryMenu ? <>
       {primary.length > 0 && <span className="h-6 w-px shrink-0 bg-border" aria-hidden="true" />}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button type="button" aria-label="Configurações do financeiro" title="Configurações do financeiro"
-            aria-current={isOptionsActive ? "page" : undefined}
+            aria-current={isOptionsActive ? "page" : undefined} data-indicator-active={isOptionsActive ? "true" : undefined}
             className={cn(ADMIN_SUBSECTION_TAB_CLASS, isOptionsActive ? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS)}>
             <Settings2 size={14} aria-hidden="true" />
           </button>

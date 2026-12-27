@@ -7,8 +7,8 @@ const read = path => readFileSync(path, "utf8");
 const section = read("src/features/orders/presentation/OrderProductsServicesSection.tsx");
 const calendar = read("src/features/orders/presentation/OrderServiceScheduleDraftDialog.tsx");
 const repository = read("src/features/orders/infrastructure/order-commercial-items.repository.ts");
-const migration = read("supabase/migrations/20261014172500_service_item_scheduled_creation_v1.sql");
-const teamGuard = read("supabase/migrations/20261014174500_lock_scheduled_service_technician.sql");
+const migration = read("supabase/migrations-archive/20261014172500_service_item_scheduled_creation_v1.sql");
+const teamGuard = read("supabase/migrations-archive/20261014174500_lock_scheduled_service_technician.sql");
 
 test("a seção de incluir serviço pergunta agendamento e abre calendário de disponibilidade", () => {
   assert.match(section, /Necessita agendamento/);
@@ -36,8 +36,8 @@ test("dropdown de técnicos respeita o card e permite rolar até o último nome"
   assert.match(picker, /inlineDropdown = false/);
   assert.match(picker, /inlineDropdown \? "relative mb-3 mt-2 w-full" : "absolute/);
   assert.match(picker, /max-h-48 overflow-y-auto overscroll-contain pb-3 pr-1/);
-  assert.match(segmented, /cursor-default rounded-md border border-transparent/);
-  assert.match(segmented, /bg-primary-soft text-primary ring-1 ring-inset ring-primary/);
+  assert.match(segmented, /admin-segment-control cursor-default rounded-lg border border-transparent/);
+  assert.match(segmented, /bg-primary-soft text-primary border-primary/);
   assert.doesNotMatch(segmented, /value === option.value \? "border-primary bg-primary-soft/);
 });
 

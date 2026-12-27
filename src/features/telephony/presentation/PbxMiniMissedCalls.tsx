@@ -1,3 +1,4 @@
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, LoaderCircle, Phone, PhoneMissed, RefreshCw } from "lucide-react";
@@ -93,7 +94,7 @@ export function PbxMiniMissedCalls({history,canReturn,onReturn,ownLineNumbers}:{
     const valid=Boolean(normalizeNationalDestination(number));
     const enabled=canReturn&&valid;
     return <div key={row.id} className="flex min-w-0 items-center gap-2 p-2.5">
-     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-500/10 text-red-600 dark:text-red-400"><PhoneMissed size={16}/></span>
+     <ContactPhotoPreview url={contact?.avatarUrl} name={contact?.name||formatPbxNumber(number)} className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-red-500/10 text-red-600 dark:text-red-400"><PhoneMissed size={16}/>{contact?.avatarUrl&&<img src={contact.avatarUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" onError={event=>{event.currentTarget.hidden=true;}}/>}</ContactPhotoPreview>
      <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{contact?.name||formatPbxNumber(number)||"Número não identificado"}</p>{contact?.name&&<p className="truncate text-xs text-muted-foreground">{formatPbxNumber(number)}</p>}<p className="text-[11px] text-muted-foreground">Última: {new Date(row.started_at).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})}</p></div>
      {row.attempts>1&&<span className="inline-flex min-w-6 shrink-0 items-center justify-center rounded-full bg-red-500/10 px-2 py-1 text-xs font-semibold text-red-600 dark:text-red-400" title={row.attempts+" chamadas não atendidas"} aria-label={row.attempts+" chamadas não atendidas"}>{row.attempts}</span>}
      <button type="button" disabled={!enabled} aria-label={"Retornar ligação para "+(contact?.name||formatPbxNumber(number)||"número não identificado")} title={!valid?"Número indisponível":!canReturn?"Conecte um ramal autorizado e aguarde o fim da chamada atual":"Retornar ligação"} onClick={()=>onReturn(number)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 disabled:opacity-40 dark:text-emerald-400"><Phone size={16}/></button>

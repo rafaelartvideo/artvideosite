@@ -1,6 +1,9 @@
+import { LoadingSpinner } from "./AdminLoadingSpinner";
+export { LoadingSpinner } from "./AdminLoadingSpinner";
+import { ADMIN_LOADING_DELAY_MS, useDelayedLoading } from "./useDelayedLoading";
 import { getStatusTone, STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle, CheckCircle, Package, Plus, X } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { AdminButton, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
@@ -23,7 +26,9 @@ type FeedbackType = "success" | "warning" | "error";
 type AdminFeedbackEvent =
   | { kind: "loading-start"; token: string; text: string }
   | { kind: "loading-end"; token: string }
-  | { kind: "toast"; message: string; type: FeedbackType };
+  | { kind: "toast"; message: string; type: FeedbackType }
+  | { kind: "pinned-toast"; id: string; message: string; type: FeedbackType }
+  | { kind: "pinned-dismiss"; id: string };
 
 type LifecycleTone = "active" | "inactive" | "disabled";
 
@@ -88,6 +93,19 @@ export function notifyAdmin(message: unknown, type: FeedbackType = "success") {
   dispatchAdminFeedback({ kind: "toast", message: normalizeFeedbackMessage(message), type });
 }
 
+/**
+ * Aviso fixo: permanece até o usuário fechar, não some sozinho e ocupa um
+ * espaço próprio, então outros avisos do CRM não o substituem. Chamar de novo
+ * com o mesmo id substitui o aviso anterior (nunca acumula).
+ */
+export function notifyAdminPinned(id: string, message: unknown, type: FeedbackType = "warning") {
+  dispatchAdminFeedback({ kind: "pinned-toast", id, message: normalizeFeedbackMessage(message), type });
+}
+
+export function dismissAdminPinned(id: string) {
+  dispatchAdminFeedback({ kind: "pinned-dismiss", id });
+}
+
 export function isHexColor(value: string) {
   return /^#[0-9A-Fa-f]{6}$/.test(value.trim());
 }
@@ -147,21 +165,11 @@ export function LoadingDots({ className = "", size = "md" }: {
   </span>;
 }
 
-/** Spinner circular para botões, inputs, seletores e carregamentos compactos. */
-export function LoadingSpinner({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
-  return <span aria-hidden="true" className={cn(
-    "inline-block shrink-0 animate-spin rounded-full border-solid border-current border-r-transparent text-current motion-reduce:animate-none",
-    size === "sm" && "h-4 w-4 border-2",
-    size === "md" && "h-6 w-6 border-[3px]",
-    size === "lg" && "h-9 w-9 border-[3px]",
-  )} />;
-}
-
 /** Carregamento inline padronizado: spinner circular para todas as telas e modais do CRM. */
 export function InlineLoading({ text = "Carregando...", className = "", size = "sm" }: {
   text?: React.ReactNode;
   className?: string;
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
 }) {
   return <span role="status" aria-live="polite" aria-busy="true"
     className={cn("inline-flex min-w-0 items-center justify-center gap-2.5 text-xs font-medium text-muted-foreground", className)}>
@@ -185,7 +193,22 @@ export function LoadingOverlay({ show = true, text = "Carregando..." }: { show?:
   </div>;
 }
 
-export function LoadingState({ text = "Carregando..." }: { text?: React.ReactNode }) {
+/** Keep one real subtitle line in place even before the delayed count appears. */
+export function StableQuerySubtitle({loading,text,children}:{loading:boolean;text?:React.ReactNode;children:React.ReactNode}) {
+  return <span className="block min-h-[1.625em] tabular-nums" aria-live="polite">{loading ? <DelayedLoadingText text={text || "Consultando quantidade..."} /> : children}</span>;
+}
+
+/** Use for passive query indicators, mounted only while the query is pending. */
+export function DelayedLoadingText({ text }: { text: React.ReactNode }) {
+  const visible = useDelayedLoading();
+  return visible ? <InlineLoading size="xs" text={text} className="align-middle leading-none" /> : null;
+}
+
+/** Explicit preparation and user actions may pass delayMs={0} for instant feedback. */
+export function LoadingState({ text = "Carregando...", delayMs }: { text?: React.ReactNode; delayMs?: number }) {
+  const immediate = typeof text === "string" && /^(preparando|abrindo|salvando|enviando|gerando|excluindo|processando)\b/i.test(text.trim());
+  const visible = useDelayedLoading(delayMs ?? (immediate ? 0 : undefined));
+  if (!visible) return null;
   return <div
     data-admin-loading-state="true"
     className="flex min-h-[180px] w-full flex-col items-center justify-center gap-3 px-4 py-10 text-center"
@@ -198,14 +221,63 @@ export function LoadingState({ text = "Carregando..." }: { text?: React.ReactNod
   </div>;
 }
 
-export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar" }: {
+/** Keep the result area stable, without flashing a loader on a fast request. */
+export const OPERATION_LOADING_DELAY_MS = ADMIN_LOADING_DELAY_MS;
+export function OperationPreparing({ text = "Preparando operação..." }: { text?: string }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    setVisible(false);
+    const timer = window.setTimeout(() => setVisible(true), OPERATION_LOADING_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return visible ? <LoadingState text={text} delayMs={0} /> : null;
+}
+
+/** Opt-in for full-page empty lists: measure the space beneath the real header and
+ * filters inside the existing scroll container, without introducing nested scroll. */
+function ViewportEmptyState({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    let root = node.parentElement;
+    while (root && !/auto|scroll/.test(window.getComputedStyle(root).overflowY)) root = root.parentElement;
+    const update = () => {
+      if (!node.getClientRects().length) return;
+      const top = node.getBoundingClientRect().top;
+      const bottom = root
+        ? root.getBoundingClientRect().top + root.clientTop + root.clientHeight - (parseFloat(window.getComputedStyle(root).paddingBottom) || 0)
+        : window.innerHeight;
+      const scrollTop = root?.scrollTop ?? window.scrollY;
+      // Use the unscrolled content position, so the surface cannot grow while scrolling.
+      const height = Math.max(180, Math.floor(bottom - top - scrollTop - 1));
+      node.style.minHeight = height + "px";
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    if (root) observer?.observe(root);
+    // Resizing the search panel, header or legend changes the available height.
+    for (let element: HTMLElement | null = node; element && element !== root; element = element.parentElement) {
+      for (let sibling = element.previousElementSibling; sibling; sibling = sibling.previousElementSibling) observer?.observe(sibling);
+    }
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+  return <div ref={ref} className="flex min-h-[180px] w-full flex-col items-center justify-center">{children}</div>;
+}
+
+export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLabel = "Adicionar", fillViewport = false }: {
   icon?: React.ElementType;
   title: string;
   message?: string;
   onAdd?: () => void;
   addLabel?: string;
+  fillViewport?: boolean;
 }) {
-  return <AdminSectionEmpty className="min-h-[180px] gap-4 py-12">
+  const content = <AdminSectionEmpty className="min-h-[180px] gap-4 py-12">
     <div className="w-16 h-16 bg-[#0057e7]/8 rounded-2xl flex items-center justify-center">
       <Icon size={28} className="text-[#0057e7]/50" />
     </div>
@@ -217,30 +289,38 @@ export function EmptyState({ icon: Icon = Package, title, message, onAdd, addLab
       <Plus size={16} /> {addLabel}
     </AdminButton>}
   </AdminSectionEmpty>;
+  return fillViewport ? <ViewportEmptyState>{content}</ViewportEmptyState> : content;
 }
 
-export function Toast({ message, type = "success", onClose, persistent = false, onRetry }: { message: unknown; type?: FeedbackType; onClose: () => void; persistent?: boolean; onRetry?: () => void }) {
-  const displayMessage = type === "error" ? systemErrorMessage(message) : normalizeFeedbackMessage(message);
+export function Toast({ message, type = "success", onClose, persistent = false, onRetry, pinned = false }: { message: unknown; type?: FeedbackType; onClose: () => void; persistent?: boolean; onRetry?: () => void; pinned?: boolean }) {
+  // Avisos fixos são textos de negócio já prontos: nunca passam pelo tradutor de erros técnicos.
+  const displayMessage = type === "error" && !pinned ? systemErrorMessage(message) : normalizeFeedbackMessage(message);
   useEffect(() => {
     if (persistent) return;
     const timeout = setTimeout(onClose, type === "error" ? 6000 : type === "warning" ? 4500 : 3000);
     return () => clearTimeout(timeout);
   }, [displayMessage, type, persistent, onClose]);
 
-  return <div className={cn(
-    "fixed bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] left-1/2 z-[300] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-start gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-semibold shadow-[0_16px_40px_rgba(13,27,46,0.18)] md:bottom-auto md:left-auto md:right-6 md:top-6 md:w-auto md:min-w-[320px] md:max-w-md md:translate-x-0",
+  return <div data-admin-pinned-toast={pinned ? "true" : undefined} className={cn(
+    "fixed left-1/2 z-[var(--z-toast)] [animation:uw-feedback-in_var(--motion-duration-overlay-in)_var(--motion-ease-out)_both] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-start gap-3 rounded-xl border px-4 py-3.5 text-left text-sm font-semibold shadow-[0_16px_40px_rgba(13,27,46,0.18)] md:left-auto md:right-6 md:w-auto md:min-w-[320px] md:max-w-md md:translate-x-0",
+    // Aviso comum: rodapé no celular e canto superior no desktop. Aviso fixo usa
+    // o lado oposto, para os dois nunca se sobreporem.
+    pinned
+      ? "top-[calc(1rem+env(safe-area-inset-top,0px))] md:bottom-6 md:top-auto pointer-events-auto"
+      : "bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] md:bottom-auto md:top-6",
     type === "success" ? "admin-semantic-success" : type === "warning" ? "admin-semantic-warning" : "admin-semantic-error",
   )} role={type === "error" ? "alert" : "status"} aria-live={type === "error" ? "assertive" : "polite"}>
     {type === "success" ? <CheckCircle size={18} className="mt-0.5 shrink-0" /> : type === "warning" ? <AlertTriangle size={18} className="mt-0.5 shrink-0" /> : <AlertCircle size={18} className="mt-0.5 shrink-0" />}
     <span className="min-w-0 flex-1 leading-relaxed">{displayMessage}</span>
-    {onRetry && <button type="button" onClick={onRetry} className="shrink-0 rounded-md border border-current/30 px-2 py-1 text-[11px] font-bold transition-colors hover:bg-current/10">Tentar novamente</button>}
-    <button type="button" onClick={onClose} className="shrink-0 rounded-md p-0.5 opacity-70 transition hover:opacity-100" aria-label="Fechar mensagem"><X size={15} /></button>
+    {onRetry && <button type="button" onClick={onRetry} className="shrink-0 rounded-md border border-current/30 px-2 py-1 text-[11px] font-bold motion-press hover:bg-current/10">Tentar novamente</button>}
+    <button type="button" onClick={onClose} className="shrink-0 rounded-md p-0.5 opacity-70 motion-press hover:opacity-100" aria-label="Fechar mensagem"><X size={15} /></button>
   </div>;
 }
 
 export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: { busy?: boolean; busyText?: string }) {
   const [loaders, setLoaders] = useState<Array<{ token: string; text: string }>>([]);
   const [toast, setToast] = useState<{ message: string; type: FeedbackType; serial: number } | null>(null);
+  const [pinnedToast, setPinnedToast] = useState<{ id: string; message: string; type: FeedbackType; serial: number } | null>(null);
 
   useEffect(() => {
     const listener = (event: Event) => {
@@ -252,6 +332,15 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
       }
       if (detail.kind === "loading-end") {
         setLoaders(current => current.filter(item => item.token !== detail.token));
+        return;
+      }
+      if (detail.kind === "pinned-toast") {
+        // Mesmo id: substitui o aviso anterior, ainda que o usuário já o tenha fechado.
+        setPinnedToast(current => ({ id: detail.id, message: detail.message, type: detail.type, serial: (current?.serial || 0) + 1 }));
+        return;
+      }
+      if (detail.kind === "pinned-dismiss") {
+        setPinnedToast(current => current && current.id === detail.id ? null : current);
         return;
       }
       setToast(current => ({ message: detail.message, type: detail.type, serial: (current?.serial || 0) + 1 }));
@@ -295,7 +384,15 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
     };
 
     syncAdminUi();
-    const observer = new MutationObserver(syncAdminUi);
+    // Coalesce as mutações: no máximo uma varredura por quadro. Sem isso, cada
+    // alteração do DOM (digitação, realtime, linhas de tabela) varria todos os
+    // botões e badges da tela de forma síncrona.
+    let frame = 0;
+    const scheduleSync = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => { frame = 0; syncAdminUi(); });
+    };
+    const observer = new MutationObserver(scheduleSync);
     observer.observe(root, {
       childList: true,
       subtree: true,
@@ -303,7 +400,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
       attributes: true,
       attributeFilter: ["disabled", "aria-busy", "class"],
     });
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); if (frame) window.cancelAnimationFrame(frame); };
   }, []);
 
   const activeLoader = loaders[loaders.length - 1];
@@ -321,7 +418,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
         border: 2px solid currentColor;
         border-right-color: transparent;
         border-radius: 9999px;
-        animation: admin-button-loading-spin .65s linear infinite;
+        animation: admin-button-loading-spin .85s linear infinite;
       }
       .admin-crm button[data-admin-loading="true"] > svg:not(.animate-spin):first-child {
         display: none !important;
@@ -380,6 +477,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
     `}</style>
     <LoadingOverlay show={busy || loaders.length > 0} text={activeLoader?.text || busyText} />
     {toast && <Toast key={toast.serial} message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+    {pinnedToast && <Toast key={"pinned-" + pinnedToast.serial} pinned persistent message={pinnedToast.message} type={pinnedToast.type} onClose={() => setPinnedToast(null)} />}
   </>;
 }
 

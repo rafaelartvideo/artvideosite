@@ -424,7 +424,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
         </table>
       </div></AdminCard>}
     </section>}
-    {section==="ramais"&&!formOpen&&canManage && activeOrganizationId && <UnionPbxAgentPanel organizationId={activeOrganizationId} legacyProfile={isPlatformOperatorOrganization} hideHealthyStatus />}
+    {section==="ramais"&&!formOpen&&canManage && activeOrganizationId && <UnionPbxAgentPanel organizationId={activeOrganizationId} hideHealthyStatus canConfigure />}
     <p className="text-xs text-muted-foreground">{isPlatformOperatorOrganization ? "O ramal 301 existente permanece protegido." : null}</p>
     {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >Voltar para o telefone</AdminButton>}
   </div>;

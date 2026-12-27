@@ -7,7 +7,7 @@ test("Claude adapter generates only an approval-required draft",async()=>{
     assert.equal(url,"https://api.anthropic.com/v1/messages");
     assert.equal(init.headers["x-api-key"],"test-only");
     assert.equal(JSON.parse(init.body).tools,undefined);
-    return new Response(JSON.stringify({content:[{type:"text",text:"Olá!"}],usage:{input_tokens:10,output_tokens:2}}));
+    return new Response(JSON.stringify({content:[{type:"text",text:"Olá!"}],stop_reason:"end_turn",usage:{input_tokens:10,output_tokens:2}}));
   }});
   assert.equal(result.text,"Olá!");assert.equal(result.requiresApproval,true);assert.equal(result.usage.inputTokens,10);
 });
@@ -16,6 +16,12 @@ test("wrong tenant, missing configuration and denied actions do not contact Clau
   await assert.rejects(generateClaudeDraft({...config,fetchImpl,authorization:{...config.authorization,targetOrg:"b"}}));
   await assert.rejects(generateClaudeDraft({...config,fetchImpl,apiKey:""}));
   await assert.rejects(generateClaudeDraft({...config,fetchImpl,authorization:{...config.authorization,action:"message.send"}}));
+});
+test("refused, paused or cut answers never become drafts",async()=>{
+  for(const stop_reason of ["refusal","pause_turn","max_tokens","tool_use","model_context_window_exceeded",undefined]){
+    const fetchImpl=async()=>new Response(JSON.stringify({content:[{type:"text",text:"parcial"}],stop_reason}));
+    await assert.rejects(generateClaudeDraft({...config,fetchImpl}),/incomplete/);
+  }
 });
 test("provider errors do not expose response bodies",async()=>{
   await assert.rejects(generateClaudeDraft({...config,fetchImpl:async()=>new Response("secret response",{status:429})}),/HTTP 429/);

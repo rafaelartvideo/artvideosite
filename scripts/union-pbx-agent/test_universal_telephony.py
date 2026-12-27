@@ -48,6 +48,8 @@ class UniversalTelephonyTests(unittest.TestCase):
         b=compile_document(d,ORG,[{'id':uid(7),'enabled':True}], [{'connection_id':uid(3),'password':'safe-pass'}],{'transport-udp':'udp'},legacy_coverage=True)
         self.assertIn(b'line=yes',b.pjsip)
         self.assertEqual(b.routes.count(b'Dial('),1)
+        self.assertIn(b'Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},,b(',b.routes)
+        self.assertNotIn(b'${UWUT_ENDPOINT},30,',b.routes)
         self.assertNotIn(b'password',b.routes)
 
     def test_carrier_password_special_characters_remain_literal(self):

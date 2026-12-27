@@ -200,8 +200,8 @@ export function WhatsAppAttendanceSettings({
       transitionKey={section ? section+":"+(inlinePane?.key||"list") : null}
       className={inlinePane?.compact ? "w-full max-w-xl" : section==="history-imports"?"w-full max-w-6xl":"w-full max-w-5xl"}
       bodyClassName="min-h-0 max-h-[76dvh] overflow-y-auto"
-      footer={<div className="flex w-full flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <AdminButton variant="secondary" disabled={Boolean(inlinePane?.blocked)} onClick={backToPrevious}>
             <ArrowLeft size={16}/> Voltar
           </AdminButton>

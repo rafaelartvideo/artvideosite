@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { renewOwnedMobileLease } from "../_shared/mobile-session-lease.mjs";
 import { normalizeEmployeeIds, normalizeTechnicalValues, sanitizeMobileOrderPatch } from "./order-mobile-edit-policy.mjs";
 
 const corsHeaders = {
@@ -16,7 +17,7 @@ const SESSION_MINUTES = 20;
 const PAIRING_CODE_DIGITS = 8;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id";
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id";
 
 type AdminClient = ReturnType<typeof createClient>;
 type MobileSession = {
@@ -27,6 +28,7 @@ type MobileSession = {
   pairing_code_hash: string | null;
   status: "active" | "closed" | "expired";
   expires_at: string;
+  created_at: string;
   connected_at: string | null;
   last_seen_at: string | null;
   purpose: "capture" | "order_edit";
@@ -158,7 +160,7 @@ async function currentEmployeeRelations(admin: AdminClient, session: MobileSessi
 
 async function orderById(admin: AdminClient, organizationId: string, orderId: string) {
   const { data, error } = await admin.from("service_orders").select(
-    "id,organization_id,os_number,customer_id,created_at,updated_at,is_solved,completed_at,cancelled_at,serial_number,general_service_id,service_type_id,status_id,situation_id,equipment_type_id,equipment_brand_id,equipment_model_id,model,accessories,equipment_condition,priority,scheduled_at,started_at,internal_notes,customer_notes,estimated_price,order_type,service_state,service_city,service_street,service_zip_code,service_neighborhood,service_number,service_complement,external_os_number,customer:customers(id,full_name,document,phone,whatsapp,email)"
+    "id,organization_id,os_number,customer_id,created_at,updated_at,is_solved,completed_at,cancelled_at,equipment_provisional_fields,equipment_received_at,serial_number,general_service_id,service_type_id,status_id,situation_id,equipment_type_id,equipment_brand_id,equipment_model_id,model,accessories,equipment_condition,priority,scheduled_at,started_at,internal_notes,customer_notes,estimated_price,order_type,service_state,service_city,service_street,service_zip_code,service_neighborhood,service_number,service_complement,external_os_number,customer:customers(id,full_name,document,phone,whatsapp,email)"
   ).eq("organization_id", organizationId).eq("id", orderId).maybeSingle();
   if (error) throw error;
   if (!data) throw Object.assign(new Error("OS não encontrada."), { status: 404 });
@@ -166,6 +168,9 @@ async function orderById(admin: AdminClient, organizationId: string, orderId: st
 }
 
 function assertEditableOrder(order: any) {
+  if (Array.isArray(order?.equipment_provisional_fields) && order.equipment_provisional_fields.length > 0 && !order.equipment_received_at) {
+    throw Object.assign(new Error("Edição bloqueada. Use Preencher equipamento nos detalhes da OS para registrar o recebimento."), { status: 409 });
+  }
   if (order?.is_solved || order?.completed_at || order?.cancelled_at) {
     throw Object.assign(new Error("Esta OS não pode mais ser editada por esta conexão móvel."), { status: 409 });
   }
@@ -189,7 +194,7 @@ async function sessionByToken(admin: AdminClient, sessionId: unknown, rawToken: 
   const session = data as MobileSession;
   if (session.status !== "active" || !session.service_order_id) return null;
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
     return null;
   }
   return session;
@@ -404,8 +409,13 @@ async function ownerPoll(context: any) {
   if (!user) throw Object.assign(new Error("Usuário não autenticado."), { status: 401 });
   const session = await ownedSession(admin, input.session_id, user.id);
   if (!session) throw Object.assign(new Error("Sessão móvel não encontrada."), { status: 404 });
+  if (session.status === "active") {
+    await requireSessionPermission(admin, session, "orders.edit", "Seu acesso para editar esta OS foi removido.");
+  assertEditableOrder(await orderById(admin, session.organization_id, session.service_order_id!));
+    await renewOwnedMobileLease(admin, session);
+  }
   const expired = new Date(session.expires_at).getTime() <= Date.now();
-  if (expired && session.status === "active") await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+  if (expired && session.status === "active") await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
   const lastSeen = session.last_seen_at ? new Date(session.last_seen_at).getTime() : 0;
   return { success: true, status: expired ? "expired" : session.status, connected: Boolean(session.connected_at) && Date.now() - lastSeen < 35_000 && !expired && session.status === "active", expires_at: session.expires_at, order_updated_at: session.order_updated_at };
 }

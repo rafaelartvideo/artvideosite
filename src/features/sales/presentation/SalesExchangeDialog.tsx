@@ -76,7 +76,7 @@ export function SalesExchangeDialog({organizationId,entry,onClose,onCompleted}:{
     bodyClassName="max-h-[min(74dvh,730px)] overflow-y-auto"
     footer={<div className="flex w-full justify-end gap-2">
       <AdminButton size="sm" variant="secondary" disabled={mutation.isPending}
-        onClick={onClose}>Voltar</AdminButton>
+        onClick={onClose}>Fechar</AdminButton>
       <AdminButton size="sm" disabled={!valid||mutation.isPending}
         loading={mutation.isPending} onClick={()=>{setError(null);mutation.mutate();}}>
         <ArrowLeftRight size={15}/> Registrar entrega da troca
@@ -91,9 +91,9 @@ export function SalesExchangeDialog({organizationId,entry,onClose,onCompleted}:{
       </div>
       <section className="space-y-2">
         <h3 className="text-sm font-semibold">Escolher produtos substitutos</h3>
-        <AdminSearchTextField label="" value={search} onChange={setSearch}
+        <AdminSearchTextField label="" loading={productsQuery.isFetching} value={search} onChange={setSearch}
           placeholder="Nome, código, modelo compatível..." ariaLabel="Buscar produtos para troca"/>
-        {productsQuery.isPending?<LoadingState text="Buscando produtos..."/>
+        {productsQuery.isFetching?null
           :productsQuery.isError?<p role="alert" className="text-xs text-destructive">
             {systemErrorMessage(productsQuery.error,"Não foi possível buscar produtos.")}
           </p>

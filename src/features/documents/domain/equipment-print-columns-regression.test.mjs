@@ -32,12 +32,12 @@ test("orçamento organiza problema/diagnóstico e solução/validade em duas col
   assert.match(printer, /row\(\["quote\.discount_amount","quote\.total"\],2,"final"\)/);
   assert.match(printer, /\.quote-row-final \.field:last-child\{background:#f0f4f8\}/);
   assert.match(printer, /\.quote-row\.columns-3\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/);
-  assert.match(editor, /!\["quote_items","signatures","used_parts","checklists"\]\.includes\(section\.key\)/);
+  assert.match(editor, /!\["quote_items","quote_service_photos","signatures","used_parts","checklists"\]\.includes\(section\.key\)/);
   assert.match(editor, /\[section\.key\]:columns==="3"\?3:2/);
 });
 
 test("segmentos oferecem documentos editáveis com assinatura online sem sobrescrever modelos anteriores", () => {
-  const migration = read("supabase/migrations/20261105172500_union_segment_document_templates_online_signature.sql");
+  const migration = read("supabase/migrations-archive/20261105172500_union_segment_document_templates_online_signature.sql");
   assert.match(migration, /private\.union_segment_document_blueprints/);
   assert.match(migration, /private\.seed_union_segment_document_templates/);
   assert.match(migration, /after insert on public\.organization_segments/);
@@ -48,7 +48,7 @@ test("segmentos oferecem documentos editáveis com assinatura online sem sobresc
 });
 
 test("documentos padrão por segmento permanecem somente entrada e orçamento", () => {
-  const migration = read("supabase/migrations/20261105174000_limit_union_segment_documents_to_order_and_quote_refresh_test.sql");
+  const migration = read("supabase/migrations-archive/20261105174000_limit_union_segment_documents_to_order_and_quote_refresh_test.sql");
   assert.match(migration, /delete from private\.union_segment_document_blueprints where document_type='ENTRADA'/);
   assert.match(migration, /foreach v_type in array array\['OS','ORCAMENTO'\]/);
   assert.match(migration, /v_source\.settings \|\| jsonb_build_object\('section_columns'/);
@@ -100,7 +100,7 @@ test("termos só ficam visíveis quando a OS foi fechada com a saída correspond
   const detail=read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const requests=read("src/features/orders/presentation/OrderSignatureRequestsSection.tsx");
   const send=read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
-  assert.match(detail,/visiblePrintTemplates\.filter\(template => quoteWorkflowEnabled/);
+  assert.match(detail,/templatesForQuoteAvailability = \(available: boolean\) => documentTemplates\.filter/);
   assert.match(detail,/isOrderTerminalDocumentVisible\(template.document_type, detail\)/);
   assert.match(requests,/visibleRequests\.map\(request/);
   assert.match(requests,/isOrderTerminalSignatureEligible/);
@@ -108,4 +108,38 @@ test("termos só ficam visíveis quando a OS foi fechada com a saída correspond
   assert.match(send,/preferredDocumentType === template.document_type && isTerminalDocumentType\(preferredDocumentType\)/);
   // O encerramento ainda tem acesso ao modelo para colher assinaturas antes da confirmação.
   assert.match(detail,/templates=\{printTemplates.templates\}/);
+});
+
+
+test("orçamento só está disponível nos documentos da OS quando existe uma proposta imprimível", async () => {
+  const source=read("src/features/orders/domain/order-quote-document-availability.ts");
+  const {code}=await transformWithEsbuild(source,"order-quote-document-availability.ts",{loader:"ts"});
+  const {isPrintableQuoteStatus}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  for(const status of [null,undefined,"draft","renegotiation",""]) assert.equal(isPrintableQuoteStatus(status),false);
+  for(const status of ["awaiting_approval","approved","rejected"]) assert.equal(isPrintableQuoteStatus(status),true);
+  const detail=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+  assert.match(detail,/quoteState\?\.orderId === detail\?\.id &&\s*isPrintableQuoteStatus\(quoteState\?\.status\)/);
+  assert.match(detail,/visiblePrintTemplates = templatesForQuoteAvailability/);
+  assert.match(detail,/visiblePrintTemplates\.map\(template =>/);
+  assert.match(detail,/templatesForQuoteAvailability\(available\)\.map/);
+  assert.match(detail,/available = isPrintableQuoteStatus\(quote\?\.status\)/);
+  assert.match(detail,/signatureTemplates=\{pendingEquipment \? \[\] : signatureTemplates\}/);
+  assert.match(detail,/!isPrintableQuoteStatus\(quote\?\.status\)/);
+  assert.ok((await transformWithEsbuild(detail,"OrderDetailsPage.tsx",{loader:"tsx"})).code.length>0);
+});
+
+test("preço unitário impresso incorpora custo adicional sem mudar o total do item", async()=>{
+  const {quotePrintLineTotal,quotePrintUnitPrice}=await import("./quote-print-pricing.mjs");
+  const item={item_type:"service",quantity:1,unit_price:590,additional_cost:260};
+  assert.equal(quotePrintUnitPrice(item),850);
+  assert.equal(quotePrintLineTotal(item),850);
+  assert.equal(item.unit_price,590);
+  const multi={quantity:2,unit_price:590,additional_cost:260};
+  assert.equal(quotePrintUnitPrice(multi),720);
+  assert.equal(quotePrintLineTotal(multi),1440);
+  assert.equal(quotePrintUnitPrice({quantity:1,unit_price:90,additional_cost:0}),90);
+  const printer=read("src/features/documents/domain/order-print-document.ts");
+  assert.match(printer, /"quote_items.unit_price": quoteItems.map\(item=>money\(quotePrintUnitPrice\(item\)\)\)/);
+  assert.match(printer, /field.key === "quote_items.unit_price" \? money\(quotePrintUnitPrice\(item\)\)/);
+  assert.match(printer, /field.key === "quote_items.total" \? money\(quotePrintLineTotal\(item\)\)/);
 });

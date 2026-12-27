@@ -24,7 +24,7 @@ export function useLogisticsEquipment(org:string,jobs:LogisticsJob[]){
    for(const o of allowed){const image=((media.data??[]) as unknown as MediaLink[]).find(m=>m.service_order_id===o.id&&m.media?.storage_path);rows[o.id]={customerName:o.customer?.full_name||o.customer?.trade_name||o.customer?.legal_name||undefined,type:o.customer_equipment?.equipment_type_name||o.equipment_type?.name||"",brand:o.customer_equipment?.equipment_brand_name||o.equipment_brand?.name||"",model:o.customer_equipment?.equipment_model_name||o.equipment_model?.name||o.model||"",image:image?{key:image.id,mediaId:image.media_id,media:image.media,name:image.media?.file_name??"Foto da etiqueta",kind:"label"}:undefined};}
   }
   const labels=await supabase.rpc("list_logistics_label_photos",{p_org:org,p_jobs:jobIds.slice(0,201)});
-  if(!labels.error){const items=(labels.data??[]) as {job_id:string;path:string}[];const urls=await evidenceUrls(items.map(x=>x.path)).catch(()=>({} as Record<string,string>));for(const item of items){const url=urls[item.path];if(url)rows["job:"+item.job_id]={type:"",brand:"",model:"",image:{key:item.path,name:"Foto da etiqueta.jpg",url,kind:"label"}};}}
+  if(!labels.error){const items=(labels.data??[]) as {job_id:string;path:string}[];const urls=await evidenceUrls(items.map(x=>x.path)).catch(()=>({} as Record<string,string>));for(const item of items){const url=urls[item.path];if(url)rows["job:"+item.job_id]={type:"",brand:"",model:"",image:{key:item.path,name:"Foto da etiqueta.jpg",url,kind:"label",storageImage:{bucket:"logistics-evidence",path:item.path}}};}}
   return rows;
  }});
 }

@@ -206,7 +206,8 @@ export function PdfInlineViewer({ source, className = "", title = "Documento PDF
     };
   }, [viewportElement, pdfDocument, loading, loadError]);
 
-  const inlineFallbackUrl = fallbackUrl || (typeof source === "string" ? source : "");
+  // Só o blob local (conferido com %PDF- e forçado a application/pdf) pode ir ao iframe; nunca a URL bruta.
+  const inlineFallbackUrl = fallbackUrl;
 
   return <div className={`flex min-h-0 min-w-0 flex-col overflow-hidden ${className}`}>
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/50 px-3 py-2">

@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -84,6 +85,9 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
   const registerInFlight = useRef(false);
   const [statusError, setStatusError] = useState("");
   const [qr, setQr] = useState<string | null>(null);
+  const [qrError, setQrError] = useState("");
+  const [qrAttempt, setQrAttempt] = useState(0);
+  const restartPairingRef = useRef(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<WhatsAppChannel | null>(null);
   const [confirmSwitch, setConfirmSwitch] = useState(false);
@@ -140,6 +144,7 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     setChannel(null);
     setChannels([]);
     setQr(null);
+    setQrError("");
     setQrOpen(false);
     setCreateConnectionOpen(false);
     setCreatingWhatsApp(false);
@@ -155,7 +160,7 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
   // connection is paused or logged out, do not schedule ANY WuzAPI status
   // checks; a user-initiated reconnect resumes the state machine.
   useEffect(() => {
-    if (!activeOrganizationId || !channel?.id || !canView ||
+    if (qrOpen || !activeOrganizationId || !channel?.id || !canView ||
       (channel.state!=="connected" && channel.state!=="connecting"))return;
     const org = activeOrganizationId;
     const connectionId = channel.id;
@@ -209,90 +214,123 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [activeOrganizationId, channel?.id, channel?.state, canView, applyChannel]);
+  }, [activeOrganizationId, channel?.id, channel?.state, canView, applyChannel, qrOpen]);
 
-  // Refresh the QR less often than the connection status. The QR can expire;
-  // a failed QR retrieval must never stop the status poll.
+  // Pairing uses one serialized loop: status and QR never race the initial
+  // connect request. Stop on an explicit failure instead of spinning forever.
   useEffect(() => {
     if (!qrOpen || !activeOrganizationId || !channel?.id || !canManage) return;
-    let cancelled = false;
-    let qrUnavailableCount = 0;
-    let automaticReconnects = 0;
     const org = activeOrganizationId;
     const id = channel.id;
+    const restartRequested = restartPairingRef.current;
+    const resumeRequested = channelRef.current?.state === "connecting";
+    let cancelled = false;
     let timer: number | undefined;
-    const schedule = (delay: number) => {
-      if (!cancelled) timer = window.setTimeout(() => { void refresh(); }, delay);
+    let startedAt = 0;
+    let lastQrAt = 0;
+    let connectedAttemptAt = 0;
+    let automaticReconnects = 0;
+    let initial = true;
+    let lastError = "";
+    let finished = false;
+    const apply = (result: Awaited<ReturnType<typeof operateWhatsAppChannel>>) => {
+      if (cancelled) return false;
+      if (result.channel?.organization_id === org && result.channel.id === id) {
+        applyChannel(result.channel);
+        if (result.channel.state === "connected") {
+          finished = true;
+          return true;
+        }
+      }
+      return false;
     };
-    const refresh = async () => {
-      if (cancelled) return;
-      if (document.visibilityState !== "visible" || qrInFlight.current) {
-        schedule(15000);
+    const schedule = (delay: number) => {
+      if (!cancelled && !finished) timer = window.setTimeout(() => void tick(), delay);
+    };
+    const startConnection = async () => {
+      connectedAttemptAt = Date.now();
+      const result = await operateWhatsAppChannel(org, "connect", id);
+      return apply(result);
+    };
+    const tick = async () => {
+      if (cancelled || finished) return;
+      if (document.visibilityState !== "visible" || qrInFlight.current || statusInFlight.current) {
+        schedule(2000);
         return;
       }
       qrInFlight.current = true;
+      if (!startedAt) startedAt = Date.now();
       try {
-        const result = await operateWhatsAppChannel(org, "qr", id);
-        if (cancelled) return;
-        if (result.qr) {
-          qrUnavailableCount = 0;
-          setQr(result.qr);
-        }
-      } catch {
-        // WuzAPI stops the pairing channel when its QR expires. Calling
-        // /session/qr again cannot revive it; verify the provider state first.
-        qrUnavailableCount += 1;
-        if (!cancelled && automaticReconnects < 2) {
-          try {
+        if (initial) {
+          initial = false;
+          let resumeExisting = false;
+          if (restartRequested || resumeRequested) {
             const status = await operateWhatsAppChannel(org, "status", id);
-            if (cancelled) return;
-            if (status.channel) applyChannel(status.channel);
-            if (status.logged_in) return;
-            if (status.channel?.state === "disconnected") {
-              // Only restart an explicitly disconnected channel. Keep the
-              // saved WuzAPI credentials and never force a logout.
-              automaticReconnects += 1;
-              const restarted = await operateWhatsAppChannel(org, "connect", id);
+            if (cancelled || apply(status)) return;
+            resumeExisting = !restartRequested && status.channel?.state === "connecting";
+            // A restart is requested explicitly by the user only after a QR
+            // failure. Disconnect preserves the device credentials/history.
+            if (status.channel?.state === "connecting") {
+              const stopped = await operateWhatsAppChannel(org, "disconnect", id);
               if (cancelled) return;
-              if (restarted.channel) applyChannel(restarted.channel);
-              if (restarted.logged_in) return;
-              const next = await operateWhatsAppChannel(org, "qr", id);
-              if (cancelled) return;
-              if (next.qr) {
-                setQr(next.qr);
-                qrUnavailableCount = 0;
-              }
+              apply(stopped);
             }
-          } catch {
-            // Network/provider trouble still uses the bounded retry delay.
+          }
+          if (!resumeExisting && (await startConnection() || cancelled)) return;
+          if (resumeExisting) connectedAttemptAt = Date.now();
+        } else {
+          const status = await operateWhatsAppChannel(org, "status", id);
+          if (cancelled || apply(status)) return;
+          // Wait for the provider to finish opening its QR channel. Only
+          // restart an explicitly disconnected session, once per attempt.
+          if (status.channel?.state === "disconnected" && automaticReconnects < 1 &&
+              Date.now() - connectedAttemptAt >= 12000 && (!lastQrAt || Date.now() - lastQrAt >= 15000)) {
+            automaticReconnects += 1;
+            if (await startConnection() || cancelled) return;
           }
         }
-        if (!cancelled && qrUnavailableCount >= 2 &&
-            channelRef.current?.state !== "connected") {
-          setQr(null);
+        try {
+          const result = await operateWhatsAppChannel(org, "qr", id);
+          if (cancelled) return;
+          if (result.qr) {
+            lastQrAt = Date.now();
+            lastError = "";
+            setQr(result.qr);
+            setQrError("");
+          } else {
+            lastError = "O provedor ainda não disponibilizou o QR Code.";
+          }
+        } catch (error) {
+          lastError = systemErrorMessage(error, "Não foi possível obter o QR Code.");
         }
+      } catch (error) {
+        lastError = systemErrorMessage(error, "Não foi possível iniciar a conexão.");
       } finally {
         qrInFlight.current = false;
-        if (!cancelled) {
-          const delay = qrUnavailableCount === 0
-            ? 15000
-            : Math.min(120000, 15000 * (2 ** Math.min(qrUnavailableCount - 1, 3)));
-          schedule(delay);
+        if (!cancelled && !finished) {
+          const now = Date.now();
+          if (lastError && lastQrAt && now - lastQrAt >= 15000) setQr(null);
+          if (lastError && now - (lastQrAt || startedAt) >= 45000) {
+            setQr(null);
+            setQrError(lastError + " Tente novamente para reiniciar a tentativa sem excluir a sessão.");
+            finished = true;
+          } else {
+            schedule(lastQrAt && !lastError ? 5000 : 3000);
+          }
         }
       }
     };
-    schedule(15000);
+    void tick();
     return () => {
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [qrOpen, activeOrganizationId, channel?.id, canManage]);
+  }, [qrOpen, qrAttempt, activeOrganizationId, channel?.id, canManage, applyChannel]);
 
   const perform = useCallback(async (operation: "activate" | "status" | "qr" | "disconnect" | "logout" | "webhook_setup", connectionId?:string) => {
     if (!activeOrganizationId || (!canManage && operation !== "status") || action) return;
     setAction(operation);
     
-    if (operation !== "status") 
     try {
       const result = await operateWhatsAppChannel(activeOrganizationId, operation, connectionId || channelRef.current?.id);
       if (result.channel) applyChannel(result.channel);
@@ -321,42 +359,25 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     }
   }, [activeOrganizationId, action, canManage, applyChannel]);
 
-  const openQr = async (target?:WhatsAppChannel) => {
-    const chosen=target||channelRef.current;
-    if(chosen?.purpose==="operational"){showError("Canal operacional aguardando liberação do recebimento isolado.");return;}
+  const openQr = (target?: WhatsAppChannel) => {
+    const chosen = target || channelRef.current;
+    if (chosen?.purpose === "operational") { showError("Canal operacional aguardando liberação do recebimento isolado."); return; }
     if (!activeOrganizationId || !chosen || !canManage || action) return;
-    channelRef.current=chosen;
+    channelRef.current = chosen;
     setChannel(chosen);
-    
     setStatusError("");
-    
     setQr(null);
+    setQrError("");
+    restartPairingRef.current = false;
+    setQrAttempt(value => value + 1);
     setQrOpen(true);
-    setAction("connect");
-    try {
-      // Explicitly connect before fetching /session/qr. If the session was
-      // already paired on the phone, status is authoritative: don't log out.
-      const connection = await operateWhatsAppChannel(activeOrganizationId, "connect", chosen.id);
-      if (connection.channel) applyChannel(connection.channel);
-      if (connection.logged_in) {
-        showSuccess("Sessão reconectada. O mesmo número e seus atendimentos foram recuperados.");
-        return;
-      }
-      try {
-        const code = await operateWhatsAppChannel(activeOrganizationId, "qr", chosen.id);
-        setQr(code.qr || null);
-      } catch {
-        // A retained session can reconnect after /session/connect returns.
-        // Don't abort the entire flow on a temporary unavailable QR.
-        setQr(null);
-        showSuccess("Conexão iniciada. Aguardando a sessão ou um QR Code válido.");
-      }
-    } catch (e) {
-      showError(systemErrorMessage(e, "Não foi possível iniciar o QR Code."));
-      setQrOpen(false);
-    } finally {
-      setAction(null);
-    }
+  };
+  const retryQr = () => {
+    if (!qrOpen || !canManage || !qrError) return;
+    restartPairingRef.current = true;
+    setQr(null);
+    setQrError("");
+    setQrAttempt(value => value + 1);
   };
 
   const addConnection = async () => {
@@ -487,7 +508,7 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
         {cancel}
         <AdminButton variant="danger" disabled={Boolean(action)} loading={action==="logout"}
           onClick={()=>void perform("logout")}>Encerrar sessão</AdminButton>
-      </> : inlineStage==="qr" ? <AdminButton variant="secondary" onClick={closeInlineStage}>Fechar QR Code</AdminButton>
+      </> : inlineStage==="qr" ? <>{qrError && <AdminButton onClick={retryQr}>Tentar novamente</AdminButton>}<AdminButton variant="secondary" onClick={closeInlineStage}>Fechar QR Code</AdminButton></>
       : null;
     return <div className="min-w-0 space-y-4" data-whatsapp-inline-stage={inlineStage}>
       {inlineStage==="connection-progress" ?
@@ -534,10 +555,11 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
       : inlineStage==="qr" ?
         <div className="flex min-h-[300px] flex-col items-center justify-center gap-4 p-3">
           {qr ? <img src={qr} width={240} height={240} alt="QR Code para conectar WhatsApp"
-            className="rounded-lg bg-white p-3"/> :
+            className="rounded-lg bg-white p-3"/> : qrError ?
+            <div role="alert" className="flex max-w-sm flex-col items-center gap-3 text-center text-sm text-muted-foreground"><CircleAlert size={32} className="text-amber-600 dark:text-amber-400"/><strong className="text-foreground">Não foi possível gerar o QR Code</strong><span>{qrError}</span></div> :
             <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground">
               <LoaderCircle size={40} className="animate-spin text-primary motion-reduce:animate-none"/>
-              <span>{action==="connect"?"Gerando QR Code...":"Aguardando QR Code ou confirmação..."}</span>
+              <span>Gerando QR Code ou reconectando a sessão...</span>
             </div>}
           <p className="max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
             Após escanear, a Union reconhece a conexão e ativa o recebimento automaticamente.
@@ -653,20 +675,20 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
                   <td className="whitespace-nowrap font-medium tabular-nums">{formatPhone(item.phone)}</td>
                   <td><StatusBadge status={status}/></td>
                   <td><StatusBadge status={receiving?"Ativo":connected?"Configurando":"Inativo"}/></td>
-                  <td className="whitespace-nowrap text-xs text-muted-foreground">{dateLabel(item.last_connected_at)}</td>
-                  <td><div className="flex flex-wrap justify-end gap-2">
+                  <td className="whitespace-nowrap text-xs text-muted-foreground"><TableDateTime value={dateLabel(item.last_connected_at)} /></td>
+                  <td className="w-px whitespace-nowrap"><div className="flex flex-nowrap items-center justify-end gap-2">
                     {item.purpose!=="operational" && connected && onOpenInbox && <AdminButton variant="secondary" size="sm"
                       disabled={Boolean(action)||!receiving} onClick={onOpenInbox}>Abrir conversas</AdminButton>}
                     {canManage && connected && <AdminButton variant="danger" size="sm"
                       disabled={Boolean(action)} onClick={()=>{
                         channelRef.current=item;setChannel(item);setConfirmLogout(true);
                       }}><Unplug size={15}/> Desconectar</AdminButton>}
-                    {canManage && item.purpose!=="operational" && !connected && item.state!=="connecting" &&
+                    {canManage && item.purpose!=="operational" && !connected &&
                       <AdminButton variant="secondary" size="sm"
                         disabled={Boolean(action)||anotherActive(item.id)}
                         loading={action==="connect"} onClick={()=>void openQr(item)}
                         title={anotherActive(item.id)?"Desconecte o número ativo antes.":"Conectar esta sessão"}>
-                        <RefreshCw size={15}/> {canResumeSameSession?"Reconectar":"Conectar"}
+                        <RefreshCw size={15}/> {item.state==="connecting"?"Continuar conexão":canResumeSameSession?"Reconectar":"Conectar"}
                       </AdminButton>}
                     {item.purpose==="operational"&&<span className="self-center text-xs text-muted-foreground">Ativação pendente</span>}
                     {item.purpose!=="operational" && !connected && anotherActive(item.id) &&
@@ -764,12 +786,13 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     </AdminDialog>
     <AdminDialog open={qrOpen} onClose={() => { setQrOpen(false); setQr(null); }}
       title="Conectar número" description="No WhatsApp, acesse Aparelhos conectados e leia o QR Code."
-      footer={<AdminButton variant="secondary" onClick={() => { setQrOpen(false); setQr(null); }}>Fechar</AdminButton>}>
+      footer={<>{qrError && <AdminButton onClick={retryQr}>Tentar novamente</AdminButton>}<AdminButton variant="secondary" onClick={() => { setQrOpen(false); setQr(null); }}>Fechar</AdminButton></>}>
       <div className="flex min-h-[310px] flex-col items-center justify-center gap-4 p-5">
-        {qr ? <img src={qr} width={240} height={240} className="rounded-lg bg-white p-3" alt="QR Code para conectar o WhatsApp"/> :
+        {qr ? <img src={qr} width={240} height={240} className="rounded-lg bg-white p-3" alt="QR Code para conectar o WhatsApp"/> : qrError ?
+          <div role="alert" className="flex max-w-sm flex-col items-center gap-3 text-center text-sm text-muted-foreground"><CircleAlert size={32} className="text-amber-600 dark:text-amber-400"/><strong className="text-foreground">Não foi possível gerar o QR Code</strong><span>{qrError}</span></div> :
           <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground">
             <LoaderCircle size={40} className="animate-spin text-primary motion-reduce:animate-none"/>
-            <span>{action === "connect" ? "Gerando QR Code..." : "Aguardando QR Code ou confirmação..."}</span>
+            <span>Gerando QR Code ou reconectando a sessão...</span>
           </div>}
         <p className="max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
           Após escanear, a Union reconhece a conexão e ativa o recebimento automaticamente, sem etapas adicionais.

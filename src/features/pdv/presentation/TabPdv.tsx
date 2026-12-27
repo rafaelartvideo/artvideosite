@@ -299,10 +299,6 @@ export function TabPdv({
     }
   };
 
-  if (bootstrapQuery.isPending) {
-    return <AdminWorkspaceSkeleton pageHeader variant="details" rows={3} columns={4} />;
-  }
-
   const cashOptions = (bootstrap?.cash_accounts || []).map(account => ({ value: account.id, label: account.name }));
   const readiness = bootstrap?.readiness || { active_products: 0, active_payment_methods: 0, ready_payment_methods: 0 };
 
@@ -323,7 +319,7 @@ export function TabPdv({
       </div>}
     />
 
-    {!bootstrap?.configured ? <Section
+    {bootstrapQuery.isPending ? <AdminWorkspaceSkeleton variant="details" rows={3} columns={4} /> : !bootstrap?.configured ? <Section
       title="Configuração inicial do PDV"
       description="O PDV usa o mesmo caixa do Financeiro para não existir saldo duplicado em dois módulos."
       contentClassName="space-y-5"
@@ -461,7 +457,7 @@ export function TabPdv({
       description="Vendas realizadas, comprovantes e estornos."
       className="h-[min(850px,calc(100dvh-1.5rem))] w-[calc(100vw-1.5rem)] max-w-6xl"
       bodyClassName="overscroll-contain"
-      footer={<div className="flex flex-wrap justify-between gap-2">
+      footer={<div className="flex flex-wrap justify-end gap-2">
         <AdminButton variant="secondary" onClick={() => setWorkspaceModal(null)}>Fechar</AdminButton>
         {canSell && <AdminButton disabled={!canStartSale} onClick={openNewSale}><ShoppingCart size={16} /> Nova venda</AdminButton>}
       </div>}

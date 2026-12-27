@@ -1,3 +1,4 @@
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { myCallMode, boundCallMode, canOriginate, type BoundCallMode } from "../application/call-modes";
 import { FInput, AdminSelect, AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { useEffect, useRef, useState } from "react";
@@ -5,6 +6,7 @@ import { createPortal } from "react-dom";
 import { Headphones, LoaderCircle, Mic, MicOff, Phone, PhoneIncoming, PhoneOff, ChevronDown, ChevronUp, ShieldCheck, Unplug, Delete, Radio, ArrowLeft, RefreshCw } from "lucide-react";
 import { PageHeader, AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { useAuth } from "@/lib/auth";
+import { checkOrderCallQuoteGate, orderCallQuoteFeedback } from "@/features/orders/infrastructure/order-call-quote-gate.repository";
 import { PHONE_CALL_EVENT } from "@/features/orders/domain/order-contact-actions";
 import { CHAT_PBX_PREFILL, publishChatPbxState } from "@/features/internal-chat/application/pbx-chat-bridge";
 import { supabase } from "@/lib/supabase";
@@ -67,7 +69,7 @@ type SipSession = CallControlSession & PbxDigitSession & {
   connection?: RTCPeerConnection;
   on: (event: string, handler: (...args: any[]) => void) => void;
   answer: (options: Record<string, unknown>) => void;
-  terminate: () => void;
+  terminate: (options?: { status_code?: number; reason_phrase?: string }) => void;
   mute: (options: { audio: boolean }) => void;
   unmute: (options: { audio: boolean }) => void;
 };
@@ -102,8 +104,8 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   const [dialTarget, setDialTarget] = useState("");
   const [dialMode, setDialMode] = useState<"internal" | "external">("internal");
   const [externalTarget, setExternalTarget] = useState("");
-  const [pendingDialRequest, setPendingDialRequest] = useState<{ phone: string } | null>(null);
-  const armedDialRef=useRef<{phone:string}|null>(null);
+  const [pendingDialRequest, setPendingDialRequest] = useState<{ phone: string; orderId?:string; organizationId?:string } | null>(null);
+  const armedDialRef=useRef<{phone:string;orderId?:string;organizationId?:string}|null>(null);
   const [callResult,setCallResult]=useState("");
   useEffect(()=>{if(!callResult)return;const timer=setTimeout(()=>{setCallResult("");setNotice(current=>current===callResult?"":current);},6500);return()=>clearTimeout(timer);},[callResult]);
   const [registration, setRegistration] = useState<RegistrationState>("offline");
@@ -155,8 +157,9 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   // A lista de ramais só é relida quando existe uma mudança publicada
   // no Supabase. A assinatura existe enquanto o painel está aberto ou
   // o ramal está registrado; nunca inicia polling de toda a tabela.
+  const watchPbxDirectory=isPageOpen||registration==="registered";
   useEffect(() => {
-    if (!activeOrganizationId || (!isPageOpen && registration !== "registered")) return;
+    if (!activeOrganizationId || !watchPbxDirectory) return;
     // Uma alteração pode publicar vários registros; agrupe o diretório em uma leitura.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const schedule = () => {
@@ -184,7 +187,7 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
       if (timer !== undefined) clearTimeout(timer);
       void supabase.removeChannel(channel);
     };
-  }, [activeOrganizationId, isPageOpen, registration]);
+  }, [activeOrganizationId, watchPbxDirectory]);
   const [callState, setCallState] = useState<CallState>("idle");
   const [queueDeferred,setQueueDeferred]=useState(false);
   const [queueReofferSeconds,setQueueReofferSeconds]=useState(0);
@@ -214,22 +217,22 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
   useEffect(()=>{if(callState!=="idle")setMiniClosed(false);},[callState]);
   useEffect(()=>{
     if(!activeOrganizationId)return;
-    publishChatPbxState(activeOrganizationId,callState!=="idle");
+    publishChatPbxState(activeOrganizationId,callState!=="idle"&&!queueDeferred);
     return()=>publishChatPbxState(activeOrganizationId,false);
-  },[activeOrganizationId,callState]);
+  },[activeOrganizationId,callState,queueDeferred]);
   useEffect(()=>{
     if(!activeOrganizationId)return;
     const onChatDial=(event:Event)=>{
       const detail=(event as CustomEvent<{organizationId:string;number:number}>).detail;
       if(detail?.organizationId!==activeOrganizationId||!Number.isSafeInteger(detail.number)||detail.number<1)return;
-      if(callState!=="idle"||sessionRef.current||outputPendingRef.current){
+      if(!outboundAvailable()||outputPendingRef.current){
         setNotice("Já existe uma chamada em andamento.");onOpen();event.preventDefault();return;
       }
       setDialMode("internal");setDialTarget(String(detail.number));onOpen();event.preventDefault();
     };
     window.addEventListener(CHAT_PBX_PREFILL,onChatDial);
     return()=>window.removeEventListener(CHAT_PBX_PREFILL,onChatDial);
-  },[activeOrganizationId,callState,onOpen]);
+  },[activeOrganizationId,callState,queueDeferred,onOpen]);
   const [callKeypadExpanded, setCallKeypadExpanded] = useState(false);
   useEffect(() => { if (callState !== "active") setCallKeypadExpanded(false); }, [callState]);
   const [remoteParty, setRemoteParty] = useState("");
@@ -361,7 +364,9 @@ export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onM
       } })
       .finally(() => { if (!cancelled) setCheckingManaged(false); });
     return () => { cancelled = true; controller.abort(); };
-  }, [activeOrganizationId,isPageOpen,Boolean(pendingDialRequest),directoryRevision]);
+  // A consulta do ramal pertence ao telefone persistente, não à rota.
+  // Navegar entre módulos não deve reiniciar o indicador do cabeçalho.
+  }, [activeOrganizationId,Boolean(pendingDialRequest),directoryRevision]);
 
   useEffect(() => {
     let cancelled = false;
@@ -435,7 +440,7 @@ setTestFlowError('');
   ]);
 
   const internalDestinationReady = dialTarget === "900" || dialableNumbers.has(Number(dialTarget));
-  const registeredAndIdle = registration === "registered" && callState === "idle" && !outputPending;
+  const registeredAndIdle = registration === "registered" && (callState === "idle" || queueDeferred) && !outputPending;
   const selectSection = (section: UnionPbxSection) => {
     if (section === "historico") onHistory?.();
     else if (section === "gravacoes") onRecordings?.();
@@ -838,10 +843,32 @@ setTestFlowError('');
     } catch { ringbackRef.current = null; setRingbackBlocked(true); }
   };
 
+  // Deferring silences an unanswered queue offer, not an established call.
+  // Keep the offer until an explicitly requested, authorized outbound call.
+  const deferredOffer = () => {
+    const offered=sessionRef.current;
+    return offered&&offered===queueOfferRef.current&&offered.direction==="incoming"&&
+      queueReofferTimer.current!==null&&!answerPendingRef.current&&offered.isInProgress()&&!offered.isEnded()
+      ?offered:null;
+  };
+  const outboundAvailable = () => (!sessionRef.current&&callState==="idle")||Boolean(deferredOffer());
+  const releaseDeferredOffer = () => {
+    if(!sessionRef.current)return callState==="idle";
+    const offered=deferredOffer();
+    if(!offered)return false;
+    // 486 applies only to this member's unanswered INVITE. Queue() owns
+    // the caller and may offer it to another available member.
+    try { offered.terminate({status_code:486,reason_phrase:"Busy Here"}); }
+    catch { setNotice("Não foi possível liberar a chamada adiada. Tente novamente.");return false; }
+    if(sessionRef.current===offered&&offered.isEnded())finishSessionRef.current?.(false);
+    if(sessionRef.current){setNotice("Aguarde a liberação da chamada adiada e tente novamente.");return false;}
+    return true;
+  };
+
   const callEcho = () => {
     if (!canMakeInternalCalls) { setNotice("Só recebe: este tipo de ligação está bloqueado para o ramal."); return; }
     if (outputPendingRef.current) { setNotice('Aguarde a confirmação da saída de áudio antes de ligar.'); return; }
-    if (registration !== "registered" || !uaRef.current?.isRegistered?.() || sessionRef.current) return;
+    if (registration !== "registered" || !uaRef.current?.isRegistered?.() || !releaseDeferredOffer()) return;
     setNotice("Chamando extensao de teste 900...");
     try {
       prepareRingback();
@@ -862,7 +889,7 @@ setTestFlowError('');
     const destination = Number(dialTarget);
     if (!dialTarget || !Number.isInteger(destination) ||
         !dialableNumbers.has(destination) ||
-        registration !== "registered" || !uaRef.current?.isRegistered?.() || sessionRef.current) return;
+        registration !== "registered" || !uaRef.current?.isRegistered?.() || !releaseDeferredOffer()) return;
     setNotice("Chamando destino interno " + destination + "...");
     try {
       prepareRingback();
@@ -878,7 +905,7 @@ setTestFlowError('');
 
   const originateExternal = (destination: string, label: string) => {
     if (!canMakeExternalCalls) { setNotice("Só recebe: este tipo de ligação está bloqueado para o ramal."); return; }
-    if (!canUseExternal || !uaRef.current?.isRegistered?.() || sessionRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId) return;
+    if (!canUseExternal || !uaRef.current?.isRegistered?.() || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId || !releaseDeferredOffer()) return;
     setCallResult("");
     setNotice("Chamando " + label + " pela operadora configurada...");
     try {
@@ -895,8 +922,8 @@ setTestFlowError('');
 
   const returnMissedCall = (number:string) => {
     const destination=normalizeNationalDestination(number);
-    if(!destination||isOwnPbxLine(number,ownLineNumbers)||registration!=="registered"||callState!=="idle"||
-        !canUseExternal||!canMakeExternalCalls||!uaRef.current?.isRegistered?.()||sessionRef.current||
+    if(!destination||isOwnPbxLine(number,ownLineNumbers)||registration!=="registered"||!outboundAvailable()||
+        !canUseExternal||!canMakeExternalCalls||!uaRef.current?.isRegistered?.()||
         outputPendingRef.current||uaOrganizationRef.current!==activeOrganizationId)return;
     setMiniClosed(false);
     setDialMode("external");
@@ -907,7 +934,7 @@ setTestFlowError('');
   const callExternal = () => {
     const destination = normalizeNationalDestination(externalTarget);
     if (!canUseExternal || !destination || outputPendingRef.current ||
-        registration !== "registered" || !uaRef.current?.isRegistered?.() || sessionRef.current) return;
+        registration !== "registered" || !uaRef.current?.isRegistered?.() || !outboundAvailable()) return;
     originateExternal(destination, externalTarget);
   };
 
@@ -917,13 +944,14 @@ setTestFlowError('');
   useEffect(() => {
     if (!activeOrganizationId) return;
 
-    const requestCall = (rawPhone: string, requestedOrganizationId?: string | null) => {
+    let integrationDisposed=false;
+    const requestCall = (rawPhone: string, requestedOrganizationId?: string | null, orderId?:string) => {
       if (requestedOrganizationId && requestedOrganizationId !== activeOrganizationId) {
         setNotice("Este contato pertence a outra empresa. Confira a empresa ativa antes de ligar.");
         setMiniClosed(false);
         return true;
       }
-      if (callState !== "idle" || sessionRef.current || outputPendingRef.current) {
+      if (!outboundAvailable() || outputPendingRef.current) {
         setNotice("Já existe uma chamada em andamento ou o áudio está sendo preparado.");
         setMiniClosed(false);
         return true;
@@ -935,19 +963,19 @@ setTestFlowError('');
 
       if (!destination) {
         setNotice("Telefone inválido. Informe um número nacional com DDD.");
-        setPendingDialRequest({ phone: rawPhone });
+        setPendingDialRequest({ phone: rawPhone, ...(orderId?{orderId,organizationId:activeOrganizationId}:{}) });
         return true;
       }
       if (registration !== "registered" || !uaRef.current?.isRegistered?.()) {
         setNotice("Conecte seu ramal para ligar.");
-        const request={phone:rawPhone};
+        const request={phone:rawPhone,...(orderId?{orderId,organizationId:activeOrganizationId}:{})};
         if(registration==="connecting")armedDialRef.current=request;
         setPendingDialRequest(request);
         return true;
       }
       if (!canUseExternal || !canMakeExternalCalls) {
         setNotice(!canMakeExternalCalls?"Só recebe: este tipo de ligação está bloqueado para o ramal.":"Aguardando autorização de saída do ramal.");
-        const request={phone:rawPhone};
+        const request={phone:rawPhone,...(orderId?{orderId,organizationId:activeOrganizationId}:{})};
         if(canMakeExternalCalls&&externalGrant?.allowed!==false)armedDialRef.current=request;
         setPendingDialRequest(request);
         return true;
@@ -959,8 +987,17 @@ setTestFlowError('');
     };
 
     const handleIntegrationCall = (event: Event) => {
-      const detail = (event as CustomEvent<{phone?: string; organizationId?: string | null}>).detail;
-      if (detail?.phone && requestCall(detail.phone, detail.organizationId)) event.preventDefault();
+      const detail = (event as CustomEvent<{phone?: string; organizationId?: string | null; serviceOrderId?:string|null}>).detail;
+      if(!detail?.phone)return;
+      if(!detail.serviceOrderId){if(requestCall(detail.phone,detail.organizationId))event.preventDefault();return;}
+      event.preventDefault();
+      const orderId=detail.serviceOrderId, org=detail.organizationId||activeOrganizationId, phone=detail.phone;
+      if(org!==activeOrganizationId){setNotice("Este contato pertence a outra empresa.");setMiniClosed(false);return;}
+      void checkOrderCallQuoteGate(org,orderId).then(state=>{
+        if(integrationDisposed)return;
+        if(state!=="allowed"){setNotice(orderCallQuoteFeedback(state));setMiniClosed(false);return;}
+        requestCall(phone,org,orderId);
+      }).catch(()=>{if(!integrationDisposed){setNotice("Não foi possível verificar o orçamento. Tente novamente.");setMiniClosed(false);}});
     };
     const handlePhoneAnchorClick = (event: MouseEvent) => {
       if (event.defaultPrevented || event.button!==0 || !(event.target instanceof Element)) return;
@@ -974,10 +1011,11 @@ setTestFlowError('');
     window.addEventListener(PHONE_CALL_EVENT, handleIntegrationCall);
     document.addEventListener("click", handlePhoneAnchorClick, true);
     return () => {
+      integrationDisposed=true;
       window.removeEventListener(PHONE_CALL_EVENT, handleIntegrationCall);
       document.removeEventListener("click", handlePhoneAnchorClick, true);
     };
-  }, [activeOrganizationId, canUseExternal, canMakeExternalCalls, registration, callState, microphoneId,externalGrant?.allowed]);
+  }, [activeOrganizationId, canUseExternal, canMakeExternalCalls, registration, callState, queueDeferred, microphoneId,externalGrant?.allowed]);
 
   // A click on Connect explicitly authorizes this one destination, not a
   // background queue. Consume the request before originating (including StrictMode).
@@ -1001,10 +1039,23 @@ setTestFlowError('');
       return;
     }
     if (!canMakeExternalCalls || !canUseExternal || !destination || !uaRef.current?.isRegistered?.() || sessionRef.current || outputPendingRef.current || uaOrganizationRef.current!==activeOrganizationId || (!isPlatformOperatorOrganization&&!appliedCallMode)) return;
-    armedDialRef.current=null;
-    setPendingDialRequest(null);
-    setMiniClosed(false);
-    originateExternal(destination, raw);
+    const finishDial=()=>{
+      if(armedDialRef.current!==pendingDialRequest||sessionRef.current||outputPendingRef.current||!uaRef.current?.isRegistered?.()||uaOrganizationRef.current!==activeOrganizationId)return;
+      armedDialRef.current=null;
+      setPendingDialRequest(null);
+      setMiniClosed(false);
+      originateExternal(destination, raw);
+    };
+    if(!pendingDialRequest.orderId){finishDial();return;}
+    let disposed=false;
+    const refuse=(message:string)=>{if(disposed||armedDialRef.current!==pendingDialRequest)return;armedDialRef.current=null;setPendingDialRequest(null);setNotice(message);setMiniClosed(false);};
+    if(pendingDialRequest.organizationId!==activeOrganizationId){refuse("Este contato pertence a outra empresa.");return;}
+    void checkOrderCallQuoteGate(activeOrganizationId!,pendingDialRequest.orderId).then(state=>{
+      if(disposed||armedDialRef.current!==pendingDialRequest)return;
+      if(state!=="allowed"){refuse(orderCallQuoteFeedback(state));return;}
+      finishDial();
+    }).catch(()=>refuse("Não foi possível verificar o orçamento. Tente novamente."));
+    return()=>{disposed=true;};
   },[pendingDialRequest,registration,callState,canMakeExternalCalls,canUseExternal,externalGrant?.allowed,appliedCallMode,outputPending,activeOrganizationId,sipUser,microphoneId,isPlatformOperatorOrganization]);
   useEffect(()=>{
     if(!pendingDialRequest||registration!=="registered"||armedDialRef.current!==pendingDialRequest)return;
@@ -1172,12 +1223,12 @@ setTestFlowError('');
               {callState === "incoming" ? "Chamada recebida" : callState === "dialing" ? "Chamando..." : held ? "Em espera" : "Em ligação"}
             </p>
             <div className="flex min-w-0 items-center justify-center gap-2.5">
-              {pbxContactPhoneKey(remoteParty) && <span className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
+              {pbxContactPhoneKey(remoteParty) && <ContactPhotoPreview url={currentCallerCard?.avatarUrl} name={currentCallerCard?.name||formatPbxNumber(remoteParty)} className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-xs font-bold text-primary">
                 {callerInitials}
                 {currentCallerCard?.avatarUrl && <img src={currentCallerCard.avatarUrl} alt="" referrerPolicy="no-referrer"
                   className="absolute inset-0 h-full w-full object-cover"
                   onError={event=>{event.currentTarget.hidden=true;}}/>}
-              </span>}
+              </ContactPhotoPreview>}
               <div className="min-w-0 text-left">
                 {currentCallerCard?.name && <p className="truncate text-sm font-semibold" title={currentCallerCard.name}>
                   {currentCallerCard.name}
@@ -1232,7 +1283,7 @@ setTestFlowError('');
           </button>}
           {(showIdleDialer || (callState === "active" && callKeypadExpanded)) && <div data-pbx-keypad className={isPageOpen?"grid grid-cols-3 gap-1.5 sm:gap-2":"grid grid-cols-3 gap-2"} aria-label="Teclado de discagem">
             {([["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]] as const).map(([digit, letters]) =>
-              <button key={digit} type="button" aria-label={`Tecla ${digit}`}
+              <button key={digit} type="button" data-pbx-number-key aria-label={`Tecla ${digit}`}
                 disabled={showIdleDialer && (digit === "*" || digit === "#") || (!showIdleDialer && callState !== "active") || (callState === "active" && dtmfDisabled)}
                 onClick={() => {
                   if (callState === "active") sendDigit(digit);
@@ -1246,7 +1297,7 @@ setTestFlowError('');
                     }
                   }
                 }}
-                className={`flex ${isPageOpen?"h-12 sm:h-14 xl:h-[60px]":"h-[60px]"} min-w-0 flex-col items-center justify-center rounded-lg border border-border bg-background text-xl font-semibold leading-tight text-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-35`}>
+                className={`flex ${isPageOpen?"h-12 sm:h-14 xl:h-[60px]":"h-[60px]"} min-w-0 flex-col items-center justify-center rounded-lg border bg-background text-xl font-semibold leading-tight text-foreground transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-35`}>
                 {digit}<span className="text-[10px] font-normal tracking-wide text-muted-foreground">{letters || "\u00a0"}</span>
               </button>)}
           </div>}
@@ -1317,7 +1368,7 @@ setTestFlowError('');
         ownLineNumbers={ownLineNumbers}
         lineLabel={configuredLineLabel || (isPlatformOperatorOrganization ? "(11) 4290-1575 · Union World" : canUseExternal ? "Telefonia interna e externa" : "Telefonia interna")}
         extensionLabel={ownNumber ? `Ramal ${ownNumber}` : registration === "registered" ? "Ramal conectado" : "Ramal não conectado"}
-        connectionStatus={displayRegistration} extensionNumber={ownNumber} checkingConnection={checkingManaged} connectedElsewhere={connectedElsewhere} callState={callState} remoteParty={queueDeferred?"":remoteParty} callerCard={queueDeferred?undefined:currentCallerCard} completedCall={completedCall}
+        connectionStatus={displayRegistration} extensionNumber={ownNumber} checkingConnection={checkingManaged} connectedElsewhere={connectedElsewhere} callState={queueDeferred?"idle":callState} remoteParty={queueDeferred?"":remoteParty} callerCard={queueDeferred?undefined:currentCallerCard} completedCall={completedCall}
         directory={directory} queues={testQueues} directoryLoading={directoryLoading}
         onBack={onBack} onConnectionSettings={connectDirectly}
         onDeviceSettings={() => setDeviceDialogOpen(true)} onDirectoryChange={() => setDirectoryRevision(value => value + 1)}
@@ -1325,7 +1376,7 @@ setTestFlowError('');
         canManageInbound={Boolean(isPlatformOperatorOrganization && onManageInbound)}
         canRecordings={Boolean(onRecordings)}
         onReturnCall={rawPhone => {
-          if (callState !== "idle" || sessionRef.current || outputPendingRef.current) return;
+          if (!outboundAvailable() || outputPendingRef.current) return;
           const digits = rawPhone.replace(/\D/g, "");
           const internal = digits.length <= 4 && dialableNumbers.has(Number(digits));
           if (!(internal ? canMakeInternalCalls : canMakeExternalCalls)) { setNotice("Só recebe: este tipo de ligação está bloqueado para o ramal."); return; }
@@ -1339,6 +1390,7 @@ setTestFlowError('');
             return;
           }
           if (internal) {
+            if(!releaseDeferredOffer())return;
             try {
               prepareRingback();
               uaRef.current.call(`sip:${digits}@${SIP_HOST}`, {
@@ -1377,7 +1429,7 @@ setTestFlowError('');
         registration={displayRegistration} callState={callState} queueDeferred={queueDeferred} callResult={connectedElsewhere?"Conectado em outra aba":callResult}
         extension={ownNumber ?? null}
         caller={displayingCall ? currentCallerCard?.name || formatPbxNumber(remoteParty) : undefined}
-        canReturnMissed={registration==="registered"&&callState==="idle"&&canUseExternal&&canMakeExternalCalls&&!outputPending}
+        canReturnMissed={registeredAndIdle&&canUseExternal&&canMakeExternalCalls}
         onReturnMissed={returnMissedCall}
         ownLineNumbers={ownLineNumbers}
         onOpenFull={onOpen}

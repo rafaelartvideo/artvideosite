@@ -5,7 +5,7 @@ import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path, "utf8");
 
-test("Nova OS e Editar OS alinham retorno à esquerda e ações à direita", async () => {
+test("Nova OS e Editar OS alinham todas as ações à direita nos modais", async () => {
   const actions = read("src/features/orders/presentation/OrderFormActions.tsx");
   const editor = read("src/features/orders/presentation/OrderEditorPage.tsx");
   const bridge = read("src/features/orders/presentation/OrderMobileEditBridge.tsx");
@@ -19,11 +19,12 @@ test("Nova OS e Editar OS alinham retorno à esquerda e ações à direita", asy
   }
 
   const backIndex = actions.indexOf("<BtnSecondary");
-  const rightGroupIndex = actions.indexOf('className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2"');
+  const rightGroupIndex = actions.indexOf('className={`${inDialog ? "" : "ml-auto "}flex min-w-0 flex-wrap items-center justify-end gap-2`}');
   const mobileIndex = actions.indexOf("{rightActions}");
   const saveIndex = actions.indexOf("<BtnPrimary");
   assert.ok(backIndex >= 0 && backIndex < rightGroupIndex && rightGroupIndex < mobileIndex && mobileIndex < saveIndex,
-    "Voltar deve ficar à esquerda e Usar celular imediatamente antes de Salvar");
+    "Voltar deve preceder Usar celular e Salvar, com grupo alinhado à direita no modal");
+  assert.ok(actions.includes('if (inDialog) return <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2">'));
   assert.ok(actions.includes('className="!justify-between gap-2 sm:gap-3"'));
   assert.ok(editor.includes("editing={Boolean(editingOS)}"));
   assert.ok(editor.includes("rightActions={editingOS && hasPermission(\"orders.edit\")"));
@@ -52,14 +53,14 @@ test("Usar celular usa UI sem gradiente e indicador verde compartilhado", async 
   assert.match(ui, /animate-ping rounded-full bg-emerald-300/);
   assert.doesNotMatch(ui, /admin-primary-gradient|bg-\[#0057e7\]/);
   for (const file of files) assert.match(read(file), /<AdminUseMobileButton/);
-  assert.match(read(files[2]), /showOnMobile=\{scope === "payment-proof"\}/);
+  assert.match(read(files[2]), /showOnMobile=\{scope === "payment-proof" \|\| terminalEvidence\}/);
 });
 
 test("retorno e reabertura ficam apenas na lista, navegação junto ao número e modal apenas com motivo", async () => {
   const controls = read("src/features/orders/presentation/OrderReturnsPanel.tsx");
   const details = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const editor = read("src/features/orders/presentation/OrderInformationSection.tsx");
-  const migration = read("supabase/migrations/20261110123500_force_return_urgent_priority.sql");
+  const migration = read("supabase/migrations-archive/20261110123500_force_return_urgent_priority.sql");
 
   assert.ok((await transformWithEsbuild(controls, "OrderReturnsPanel.tsx", { loader: "tsx" })).code);
   assert.ok((await transformWithEsbuild(details, "OrderDetailsPage.tsx", { loader: "tsx" })).code);
@@ -104,16 +105,18 @@ test("endereço reaparece nas OS normais e retorno continua com motivo informado
   assert.match(details, /!isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\)/);
   assert.match(gate, /Motivo do retorno: <span/);
   assert.doesNotMatch(summary, /Descrição do problema/);
-  assert.match(details, /<Section title="Local do atendimento">/);
+  assert.match(details, /<Section title=\{detail\.order_intake_mode \? "Posse do equipamento" : "Local do atendimento"\}>/);
+  const location = read("src/features/orders/presentation/OrderServiceLocationSection.tsx");
+  assert.match(location, /<Section title=\{<span[^>]*>Posse do equipamento<CrmHelp label="Posse do equipamento">/);
+  assert.match(details, /detail\.order_type === "external" && detail\.order_intake_mode !== "dropoff" && <InfoRow label="CEP"/);
 });
 
 test("solucionar OS não duplica os títulos dos campos de diagnóstico e solução", async () => {
   const resolution = read("src/features/orders/presentation/OrderResolutionPage.tsx");
   assert.ok((await transformWithEsbuild(resolution, "OrderResolutionPage.tsx", { loader: "tsx" })).code);
-  assert.match(resolution, /<Section title="Diagnóstico">/);
-  assert.match(resolution, /<Section title="Solução">/);
-  assert.match(resolution, /<FTextarea aria-label="Diagnóstico" required=\{diagnosisRequired\}/);
-  assert.match(resolution, /<FTextarea aria-label="Solução" required=\{solutionRequired\}/);
+  assert.match(resolution, /<Section title="Diagnóstico e solução">/);
+  assert.match(resolution, /<OrderTechnicalPairEditor order=\{detail\} diagnosis=\{diagnosis\} solution=\{solution\}/);
+  assert.match(resolution, /solutionLabel="Solução executada"/);
   assert.doesNotMatch(resolution, /<FTextarea label="Diagnóstico"/);
   assert.doesNotMatch(resolution, /<FTextarea label="Solução"/);
 });
@@ -238,4 +241,143 @@ test("Detalhes da OS distribui ações principais em duas colunas no mobile", as
     assert.ok(toolbar.includes(token), "Ação ou estilo ausente: " + token);
   }
   assert.ok(!toolbar.includes("flex-nowrap"));
+});
+
+test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da OS",async()=>{
+ const css=read("src/styles/index.css");
+ const contact=read("src/features/orders/presentation/OrderDetailsContent.tsx");
+ const order=read("src/features/orders/presentation/OrderDetailsPage.tsx");
+ const fiscal=read("src/features/fiscal/presentation/OrderFiscalPreviewButton.tsx");
+ const checklist=read("src/features/checklists/presentation/OrderChecklistToolbarButton.tsx");
+ const logistics=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
+ assert.match(css,/--admin-button-border: rgba\(13, 27, 46, 0\.10\)/);
+ assert.match(css,/--admin-button-border: #3d495c/);
+ assert.match(css,/--admin-button-blue-border: #52659c/);
+ assert.match(css,/--admin-button-green-border: #3c7865/);
+ assert.match(css,/border-color: var\(--admin-button-border\) !important/);
+ const actionExclusions = [...css.matchAll(/:not\(([^()]*\[data-admin-button-variant\][^()]*)\)/g)]
+   .map(match => match[1].split(",").map(selector => selector.trim()))
+   .filter(selectors => selectors.includes('[role="combobox"]'));
+ assert.ok(actionExclusions.length > 0);
+ for (const selectors of actionExclusions) {
+  for (const selector of ['[data-slot="select-trigger"]', '.admin-input', '[aria-haspopup="listbox"]', '[role="tab"]', '[role="switch"]', '[aria-pressed]']) {
+   assert.ok(selectors.includes(selector), `ação legada deve excluir ${selector}`);
+  }
+ }
+ assert.match(css,/html\[data-admin-theme="dark"\] \.admin-crm/);
+ assert.equal((contact.match(/\$\{contactActionClass\} admin-action-blue-outline/g)||[]).length,4);
+ assert.equal((contact.match(/\$\{contactActionClass\} admin-action-success/g)||[]).length,2);
+ for(const source of [order,fiscal,checklist,logistics])assert.match(source,/admin-action-neutral-outline[^"]*min-h-10/);
+ for(const [name,source] of Object.entries({contact,order,fiscal,checklist,logistics}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});
+
+
+test("neutral gear and legacy outlined buttons use the same soft palette including dialog portals",()=>{
+ const css=read("src/styles/index.css");
+ const header=read("src/features/orders/presentation/OrdersHeader.tsx");
+ assert.match(header,/rounded-lg border admin-action-neutral-outline/);
+ const legacy=css.slice(css.indexOf("/* Legacy action compatibility"),css.indexOf("/* Explicit actions win"));
+ for(const token of ["border","blue-border","green-border","red-border","warning-border"]){
+  assert.ok(legacy.includes("var(--admin-button-"+token+") !important"));
+  assert.ok(legacy.includes("var(--admin-button-"+token+"-hover) !important"));
+ }
+ for(const token of ['[data-admin-dialog-content="true"]','[class~="flex"]','[class~="admin-primary-gradient"]','[class~="border-transparent"]','[aria-pressed]','[role="combobox"]'])assert.ok(legacy.includes(token));
+});
+
+
+test("recebimento pendente usa a captura temporária e o catálogo compartilhado",async()=>{
+  const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
+  const equipment=read("src/features/orders/presentation/OrderEquipmentSection.tsx");
+  const modals=read("src/features/orders/presentation/OrderWorkflowModals.tsx");
+  const edge=read("supabase/functions/device-capture/index.ts");
+  assert.match(editor,/<OrderEquipmentSection inlineReceipt=\{inlineReceipt\}/);
+  assert.match(equipment,/actions=\{\(!editingOS \|\| receiving\) && showImages && canAddImages/);
+  assert.match(equipment,/standalonePhotos=\{receiving\}/);
+  assert.match(equipment,/showSerial && \(!editingOS \|\| canFillSerial\)/);
+  assert.match(equipment,/\(!editingOS \|\| receiving\) && hasPermission\("equipment.create"\)/);
+  assert.equal((equipment.match(/<CatalogCombobox/g)||[]).length,3);
+  assert.match(modals,/\{quickEquipment && <QuickEquipmentModal/);
+  assert.match(edge,/memberHasPermission\(admin, organizationId, userId, "orders.edit"\)/);
+  assert.ok((await transformWithEsbuild(equipment,"OrderEquipmentSection.tsx",{loader:"tsx"})).code.length>0);
+});
+
+test("WhatsApp distingue fotos do equipamento, etiqueta e solução pelo vínculo original",async()=>{
+  const source=read("src/features/orders/domain/order-image.ts");
+  const code=(await transformWithEsbuild(source,"order-image.ts",{loader:"ts"})).code;
+  const {orderImageKindFromSortOrder}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+  assert.equal(orderImageKindFromSortOrder(0),"equipment");
+  assert.equal(orderImageKindFromSortOrder(500),"label");
+  assert.equal(orderImageKindFromSortOrder(1000),"solution");
+  const gallery=read("src/features/whatsapp-channels/presentation/WhatsAppOrderImages.tsx");
+  assert.match(gallery,/orderImageKindFromSortOrder\(row.sort_order\)/);
+  assert.match(gallery,/label:"Foto da etiqueta"/);
+  assert.match(gallery,/equipment:"Registros do sintoma"/);
+  assert.doesNotMatch(gallery,/Equipamento \/ solução/);
+  assert.ok((await transformWithEsbuild(gallery,"WhatsAppOrderImages.tsx",{loader:"tsx"})).code.length>0);
+});
+
+
+test("gestor pode corrigir a série na edição de OS aberta; recebimento continua permitido",()=>{
+ const equipment=read("src/features/orders/presentation/OrderEquipmentSection.tsx");
+ const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
+ const workflow=read("src/features/orders/application/useOrderEditorWorkflow.ts");
+ const form=read("src/features/orders/application/order-form.ts");
+ assert.ok(equipment.includes("const canFillSerial = canCorrectSerial || (receiving && !form.serial_number_original)"));
+ for(const source of [editor,workflow]) assert.ok(source.includes('hasPermission("orders.edit") && hasPermission("settings.update")'));
+ assert.ok(workflow.includes("Informe o número de série corrigido."));
+ assert.ok(form.includes("canCorrectSerial = false"));
+ assert.ok(form.includes('canCorrectSerial && String(form.serial_number || "").trim() !== String(editingOrder.serial_number || "").trim()'));
+});
+
+
+test("inativar e pausar em amarelo, ativar em verde e excluir em vermelho nos dois temas",()=>{
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const css=read("src/styles/index.css");
+ assert.match(layout,/const effectiveVariant = activeStateAction === "deactivate" \? "warning" : activeStateAction === "activate" \? "success"/);
+ assert.match(layout,/data-admin-state-action=\{activeStateAction \?\? pauseAction \?\? undefined\}/);
+ assert.match(layout,/<Pause size=\{15\}/);
+ assert.match(layout,/<Play size=\{15\}/);
+ assert.match(css,/--admin-deactivate-text: #fcd34d/);
+ assert.match(css,/--admin-activate-text: #6ee7b7/);
+ assert.match(css,/--admin-deactivate-text: #92400e/);
+ assert.match(layout,/danger: "admin-semantic-error border/);
+ assert.match(layout,/const effectiveVariant = pauseOrDeactivate \? "warning" : variant/);
+ assert.match(layout,/data-admin-state-action=\{pauseOrDeactivate \?\? undefined\}/);
+ assert.match(css,/button\[data-admin-state-action="pause"\]/);
+ assert.match(css,/--admin-deactivate-hover: #3c3019/);
+ assert.match(css,/button\[data-admin-state-action="deactivate"\] \{[^}]*color: var\(--admin-deactivate-text\) !important;[^}]*border-color: var\(--admin-deactivate-border\)/);
+ assert.match(css,/button\[data-admin-state-action="activate"\] \{[^}]*color: var\(--admin-activate-text\) !important;[^}]*border-color: var\(--admin-activate-border\)/);
+});
+
+
+test("série obrigatória segue o vínculo do equipamento e valida o valor canônico na criação e edição", async () => {
+ const {build}=await import("esbuild");
+ const {outputFiles}=await build({entryPoints:["src/features/orders/application/order-form.ts"],bundle:true,write:false,platform:"node",format:"esm"});
+ const {prepareOrderForm}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].text).toString("base64"));
+ const equipment=read("src/features/orders/presentation/OrderEquipmentSection.tsx");
+ assert.match(equipment,/required=\{serialRequired\}/);
+ assert.match(equipment,/Boolean\(serialRelation\?\.required\)/);
+ const relation={technical_field_id:"serial",required:true,technical_field:{field_key:"numero_serie",label:"NÚMERO DE SÉRIE",is_active:true}};
+ const args={form:{customer_id:"customer",service_type_id:"service",situation_id:"situation",order_type:"internal",serial_number:"SERIAL-123"},editingOrder:null,userId:"user",serviceUseCustomerAddress:false,serviceCustomerAddressOverride:false,selectedServiceAddress:null,needsScheduling:false,equipmentBrands:[],equipmentModels:[],technicalFields:[relation],technicalValues:{}};
+ assert.ok(prepareOrderForm(args).prepared);
+ assert.ok(prepareOrderForm({...args,editingOrder:{id:"os"}}).prepared);
+ assert.match(prepareOrderForm({...args,form:{...args.form,serial_number:""},technicalValues:{serial:"OLD"}}).error,/NÚMERO DE SÉRIE/);
+ assert.ok(prepareOrderForm({...args,form:{...args.form,serial_number:"",equipment_provisional_fields:["receipt","serial_number"]}}).prepared);
+ assert.ok(prepareOrderForm({...args,form:{...args.form,serial_number:""},technicalFields:[{...relation,required:false}]}).prepared);
+ const extra={technical_field_id:"extra",required:true,technical_field:{field_key:"potencia",label:"Potência",is_active:true}};
+ assert.match(prepareOrderForm({...args,technicalFields:[extra]}).error,/Potência/);
+ assert.ok(prepareOrderForm({...args,technicalFields:[extra],technicalValues:{extra:"100 W"}}).prepared);
+ const admin=read("src/features/equipment/presentation/EquipmentAdminPanel.tsx");
+ const migration=read("supabase/migrations-archive/20261217181100_equipment_field_required_default.sql");
+ assert.match(admin,/label="Obrigatório" description="Novos vínculos/);
+ assert.match(admin,/required: Boolean\(technicalFields.find\(field => field.id === fieldId\)\?\.default_required\)/);
+ assert.match(migration,/default_required boolean not null default false/);
+ assert.match(migration,/v_field,\(select f.default_required/);
+ assert.match(migration,/v_serial,\(select f.default_required/);
+});
+
+test("Editar OS usa ação contornada com contraste e rótulo acessível",()=>{
+ const s=readFileSync("src/features/orders/presentation/OrderDetailsActions.tsx","utf8");
+ assert.match(s,/<AdminButton variant="tertiary" onClick=\{onEdit\} aria-label="Editar OS" title="Editar OS"/);
+ assert.match(s,/<Pencil[^>]*\/><span className="sr-only md:not-sr-only">Editar OS<\/span>/);
 });

@@ -1,3 +1,4 @@
+import { getPartnerResponsibleName } from "../domain/partner-company-identity";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useState } from "react";
@@ -83,6 +84,7 @@ export function PartnerCompanyDetails({ company, canEdit, onBack, onEdit }: { co
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Tipo</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{settings.person_type === "PF" ? "Pessoa Física" : "Pessoa Jurídica"}</p></div>
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">CPF/CNPJ</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{company.document || "—"}</p></div>
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Status</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{statusLabel(company.status)}</p></div>
+          {settings.person_type === "PF" && <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Responsável</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{getPartnerResponsibleName(company) || "—"}</p></div>}
           {company.legal_name && <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Razão social</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{company.legal_name}</p></div>}
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Telefone</p><p className="mt-1 text-sm text-[#0d1b2e]">{settings.phone || "—"}</p></div>
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">WhatsApp</p><p className="mt-1 text-sm text-[#0d1b2e]">{settings.whatsapp || "—"}</p></div>

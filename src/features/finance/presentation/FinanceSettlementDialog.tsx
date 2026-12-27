@@ -3,9 +3,10 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
-import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
-import { ArrowLeft, CheckCircle2, Pencil, Plus, Trash2 } from "lucide-react";
-import { getOrderReportedReceipts, getInstallmentPaymentPreference } from "../domain/finance-reported-receipts";
+import { AdminButton, AdminIconButton, Section } from "@/shared/ui/admin/AdminLayout";
+import { ArrowLeft, CircleHelp, Pencil, Plus, Trash2 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
+import { getOrderReportedReceipts, getDisplayReportedReceipts, getInstallmentReceiptDisplay, getInstallmentPaymentPreference, getCancelledReceiptInstallments, hasCancelledReceiptDefault } from "../domain/finance-reported-receipts";
 import {
   paymentMethodFee,
   settlementCashAmount,
@@ -41,7 +42,7 @@ export function FinanceSettlementDialog({
   forecastPending = false,
   canAdjustInstallment = false,
   onAdjustInstallment,
-  onClose,
+  onBusyChange,
   onSave,
 }: {
   open: boolean;
@@ -52,7 +53,7 @@ export function FinanceSettlementDialog({
   forecastPending?: boolean;
   canAdjustInstallment?: boolean;
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
-  onClose: () => void;
+  onBusyChange: (busy: boolean) => void;
   onSave: (draft: FinancialSettlementDraft) => Promise<void>;
 }) {
   const openInstallments = useMemo(
@@ -61,11 +62,14 @@ export function FinanceSettlementDialog({
   );
   const activeMethods = paymentMethods.filter(item => item.is_active);
   const activeAccounts = accounts.filter(item => item.is_active);
+  const isWarranty = detail.entry_type === "receivable" && detail.source_details?.billing_model === "partner_warranty";
+  const warrantyAccountId = isWarranty && detail.counterpart_entity_id
+    ? activeAccounts.find(item => item.warranty_partner_id === detail.counterpart_entity_id)?.id || "" : "";
   const reportedReceipts = useMemo(() => getOrderReportedReceipts(detail.source_details), [detail.source_details]);
   const [installmentId, setInstallmentId] = useState("");
   const [parts, setParts] = useState<Array<{key:string; installment_id:string; principal:string; methodId:string; accountId:string; occurredAt:string}>>([]);
   const submitGate = useRef(false);
-  const [settlementScope, setSettlementScope] = useState<"installment" | "all">("installment");
+  const [settlementScope, setSettlementScope] = useState<"installment" | "all">(detail.entry_type === "receivable" ? "all" : "installment");
   const allRemaining = openInstallments.reduce((sum, item) => sum + Number(item.original_amount) - Number(item.settled_amount), 0);
   const [principal, setPrincipal] = useState("");
   const [interest, setInterest] = useState("0");
@@ -81,8 +85,18 @@ export function FinanceSettlementDialog({
   const [forecastSaving, setForecastSaving] = useState(false);
   const forecastSavingRef = useRef(false);
   const forecastBusy = forecastSaving || forecastPending;
+  useEffect(()=>{onBusyChange(saving || forecastBusy || Boolean(forecastEdit));return ()=>onBusyChange(false);},[saving,forecastBusy,forecastEdit,onBusyChange]);
   const selectedInstallment = openInstallments.find(item => item.id === installmentId) || null;
-  const selectedReportedReceipt = reportedReceipts.find(item => item.installment_number === selectedInstallment?.installment_number) || null;
+  const displayReportedReceipts = getDisplayReportedReceipts(detail);
+  const receiptBadge = (item: typeof openInstallments[number]) => {
+    const receipt = getInstallmentReceiptDisplay(item, displayReportedReceipts);
+    if (receipt.awaiting <= 0) return undefined;
+    const remainingCents = Math.round((Number(item.original_amount) - Number(item.settled_amount)) * 100);
+    return {
+      text: Math.round(receipt.awaiting * 100) >= remainingCents ? "Recebida na OS" : "Recebimento parcial na OS",
+      description: "Recebimento informado na OS, pendente de confirmação financeira. Confira antes de confirmar a baixa.",
+    };
+  };
   const selectedMethod = activeMethods.find(item => item.id === methodId) || null;
   const remaining = settlementScope === "all"
     ? allRemaining
@@ -90,12 +104,14 @@ export function FinanceSettlementDialog({
   const principalValue = Number(principal || 0);
   const moneyCents = (value: unknown) => Math.round(Number(value || 0) * 100);
   const defaultsFor = (item: typeof openInstallments[number]) => {
+    if (hasCancelledReceiptDefault(detail.source_details, item.installment_number)) return { methodId: "", accountId: "", occurredAt: localDateTimeInput() };
     const preference = getInstallmentPaymentPreference(detail.source_details, item.installment_number);
     const planned = Array.isArray(detail.source_details?.payment_plan) ? detail.source_details.payment_plan as Array<{payment_method_id:string;amount:number}> : [];
-    const plannedMethod = planned.length === 1 ? planned[0].payment_method_id : "";
+    const plannedMethod = planned.length === 1 && getCancelledReceiptInstallments(detail.source_details).size === 0 ? planned[0].payment_method_id : "";
     const method = activeMethods.find(m => m.id === (preference.payment_method_id || plannedMethod));
     // Never carry the previous installment's method/account into an unrelated one.
     const account = activeAccounts.find(a => a.id === preference.financial_account_id)
+      || activeAccounts.find(a => a.id === warrantyAccountId)
       || activeAccounts.find(a => a.id === method?.default_financial_account_id);
     return { methodId: method?.id || "", accountId: account?.id || "", occurredAt: localDateTimeFromIso(preference.occurred_at) || localDateTimeInput() };
   };
@@ -127,7 +143,10 @@ export function FinanceSettlementDialog({
   const gross = settlementScope === "all" ? settlementParts.reduce((sum,part)=>sum+moneyCents(part.gross),0)/100 : settlementCashAmount({
     principal: principalValue, interest: Number(interest || 0), penalty: Number(penalty || 0), additions: Number(additions || 0), discount: Number(discount || 0),
   });
-  const fee = settlementScope === "all" ? settlementParts.reduce((sum,part)=>sum+moneyCents(part.fee),0)/100 : detail.entry_type === "receivable" && selectedMethod
+  const firstPart = settlementParts[0];
+  const unifiedPayment = settlementParts.length > 1 && settlementParts.every(part=>part.payment_method_id===firstPart.payment_method_id&&part.financial_account_id===firstPart.financial_account_id&&part.occurred_at===firstPart.occurred_at);
+  const unifiedMethod = unifiedPayment ? activeMethods.find(method=>method.id===firstPart.payment_method_id) : undefined;
+  const fee = settlementScope === "all" ? unifiedMethod ? paymentMethodFee(gross,unifiedMethod.percentage_fee,unifiedMethod.fixed_fee) : settlementParts.reduce((sum,part)=>sum+moneyCents(part.fee),0)/100 : detail.entry_type === "receivable" && selectedMethod
     ? paymentMethodFee(gross, selectedMethod.percentage_fee, selectedMethod.fixed_fee) : 0;
   const net = settlementNetAmount(gross, fee);
   const selectInstallment = (id: string) => {
@@ -138,20 +157,28 @@ export function FinanceSettlementDialog({
     if (!installment) { setPrincipal(""); setMethodId(""); setAccountId(""); return; }
     const report = reportedReceipts.find(item => item.installment_number === installment.installment_number);
     const remaining = (moneyCents(installment.original_amount)-moneyCents(installment.settled_amount))/100;
-    setPrincipal(String(report ? Math.min(remaining, report.principal_amount) : remaining));
+    setPrincipal(hasCancelledReceiptDefault(detail.source_details, installment.installment_number) ? "" : String(report ? Math.min(remaining, report.principal_amount) : remaining));
     const pref = defaultsFor(installment);
     setMethodId(pref.methodId); setAccountId(pref.accountId); setOccurredAt(pref.occurredAt);
   };
   useEffect(() => {
     if (!open) return;
     const first = openInstallments.find(item => reportedReceipts.some(receipt => receipt.installment_number === item.installment_number)) || openInstallments[0];
-    setSettlementScope("installment"); setParts([]); selectInstallment(first?.id || "");
-  }, [open]);
+    selectInstallment(first?.id || "");
+    const scope = detail.entry_type === "receivable" ? "all" : "installment";
+    setSettlementScope(scope);
+    setParts(scope === "all" ? makeParts() : []);
+    if (scope === "all") setPrincipal(String(Math.round(allRemaining * 100) / 100));
+  }, [open, detail.installments.map(item=>item.id).join(",")]);
 
   const changeMethod = (id:string) => {
     setMethodId(id);
     const method = activeMethods.find(item => item.id === id);
     const pref = selectedInstallment ? getInstallmentPaymentPreference(detail.source_details, selectedInstallment.installment_number) : null;
+    if (isWarranty) {
+      setAccountId(current => activeAccounts.some(a => a.id === current) ? current : warrantyAccountId || activeAccounts.find(a => a.id === method?.default_financial_account_id)?.id || "");
+      return;
+    }
     setAccountId(activeAccounts.find(a => a.id === (pref?.payment_method_id === id ? pref?.financial_account_id : ""))?.id
       || activeAccounts.find(a => a.id === method?.default_financial_account_id)?.id || "");
   };
@@ -198,7 +225,7 @@ export function FinanceSettlementDialog({
     else if (fee > gross) nextErrors.principal = "A taxa financeira não pode superar o valor da baixa.";
     if (settlementScope === "all") {
       if (!parts.length || parts.length > 200 || openInstallments.some(item => parts.filter(p=>p.installment_id===item.id).reduce((sum,p)=>sum+moneyCents(p.principal),0)!==moneyCents(item.original_amount)-moneyCents(item.settled_amount))) nextErrors.principal = "Distribua exatamente o saldo de cada parcela entre as formas de pagamento.";
-      else if (settlementParts.some(part => part.principal_amount <= 0 || part.gross <= 0 || part.fee > part.gross || !part.occurred_at)) nextErrors.principal = "Confira os valores, taxas e datas de cada pagamento.";
+      else if (settlementParts.some(part => part.principal_amount <= 0 || part.gross <= 0 || (!unifiedPayment && part.fee > part.gross) || !part.occurred_at)) nextErrors.principal = "Confira os valores, taxas e datas de cada pagamento.";
       if (settlementParts.some(part=>!activeMethods.some(m=>m.id===part.payment_method_id))) nextErrors.method = "Selecione a forma de pagamento de todas as parcelas.";
       if (settlementParts.some(part=>!activeAccounts.some(a=>a.id===part.financial_account_id))) nextErrors.account = "Selecione a conta financeira de todos os pagamentos.";
     } else {
@@ -225,7 +252,7 @@ export function FinanceSettlementDialog({
     submitGate.current = true;
     try {
       await onSave(draft);
-      onClose();
+      // O modal pai decide se fecha a rota ou retorna ao extrato após a baixa.
     } catch (error) {
       notifyAdmin(systemErrorMessage(error, "Não foi possível registrar a baixa."), "error");
     } finally { submitGate.current = false; }
@@ -233,15 +260,12 @@ export function FinanceSettlementDialog({
 
   if (!open) return null;
   // Fluxo embutido no Extrato: o título já está no cabeçalho do modal principal.
-  return <section aria-label="Baixa financeira" className="min-w-0 space-y-5">
+  return <form id="finance-settlement-form" aria-label="Baixa financeira" noValidate onSubmit={event=>{event.preventDefault();void save();}} className="min-w-0 space-y-5">
     <div className="space-y-5">
-      {selectedReportedReceipt && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300">
-        A parcela {selectedInstallment?.installment_number} foi marcada como recebida na OS{selectedReportedReceipt.occurred_at ? ` em ${new Date(selectedReportedReceipt.occurred_at).toLocaleDateString("pt-BR")}` : ""}. Ainda não houve baixa financeira. Confira os dados e confirme somente após verificar o recebimento.
-      </p>}
       <div className="grid gap-4 sm:grid-cols-2">
       {detail.entry_type === "receivable" && <FSelect
         label="Modo de recebimento" value={settlementScope}
-        options={[{ value: "installment", label: "Receber uma parcela" }, { value: "all", label: "Quitar todo o saldo em aberto" }]}
+        options={[{ value: "all", label: "Quitar todo o saldo em aberto" }, { value: "installment", label: "Receber uma parcela" }]}
         onChange={(event: any) => {
           const scope = event.target.value === "all" ? "all" : "installment";
           setSettlementScope(scope); setForecastEdit(null); setForecastError(""); setFieldErrors({});
@@ -257,7 +281,7 @@ export function FinanceSettlementDialog({
           <div className="min-w-0 flex-1">
             <FSelect label="Parcela" required error={fieldErrors.installment} disabled={forecastBusy} value={installmentId}
               onChange={(event: any) => selectInstallment(event.target.value)}
-              options={openInstallments.map(item => ({ value: item.id, label: `${item.installment_number}/${item.total_installments} · ${paymentMethods.find(m=>m.id===getInstallmentPaymentPreference(detail.source_details,item.installment_number).payment_method_id)?.name || "A definir"} · saldo ${formatCurrency(Number(item.original_amount) - Number(item.settled_amount))}` }))} />
+              options={openInstallments.map(item => ({ value: item.id, badge: receiptBadge(item), label: `${item.installment_number}/${item.total_installments} · ${paymentMethods.find(m=>m.id===getInstallmentPaymentPreference(detail.source_details,item.installment_number).payment_method_id)?.name || "A definir"} · saldo ${formatCurrency(Number(item.original_amount) - Number(item.settled_amount))}` }))} />
           </div>
           {canAdjustSelected && !forecastEdit && <AdminIconButton
             ariaLabel="Editar valor da parcela" title="Editar valor da parcela"
@@ -291,25 +315,23 @@ export function FinanceSettlementDialog({
         <FSelect label="Forma de pagamento" required error={fieldErrors.method} value={methodId} onChange={(event: any) => changeMethod(event.target.value)} options={[{value:"",label:"Selecionar..."},...activeMethods.map(item => ({ value: item.id, label: item.name }))]} />
         <FSelect label="Conta financeira" required error={fieldErrors.account} value={accountId} onChange={(event: any) => setAccountId(event.target.value)} options={[{value:"",label:"Selecionar..."},...activeAccounts.map(item => ({ value: item.id, label: item.name }))]} />
         <FInput label="Data e hora" required type="datetime-local" value={occurredAt} onChange={(event: any) => setOccurredAt(event.target.value)} />
-      </div> : <section className="space-y-3 rounded-xl border border-border p-3">
-        <p className="text-sm font-bold">Parcelas e formas de pagamento</p>
-        <p className="text-xs text-muted-foreground">Cada parcela mantém sua forma prevista. Divida um pagamento se necessário; juros e descontos são rateados proporcionalmente. Cada parte tem sua própria taxa.</p>
-        {openInstallments.map(item=><div key={item.id} className="space-y-2 border-t border-border pt-3">
-          <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold">Parcela {item.installment_number}/{item.total_installments} · {formatCurrency(Number(item.original_amount)-Number(item.settled_amount))}</span>
+      </div> : <Section title={<span className="flex items-center gap-2">Parcelas e formas <Popover><PopoverTrigger asChild><button type="button" aria-label="Ajuda sobre parcelas e formas" className="inline-flex size-5 items-center justify-center text-muted-foreground"><CircleHelp size={15}/></button></PopoverTrigger><PopoverContent className="z-[350] w-72 max-w-[85vw] text-xs leading-relaxed">Cada parcela mantém sua forma prevista. Juros e descontos são rateados proporcionalmente. Pagamentos com a mesma forma, conta e data/hora serão consolidados em uma única baixa.</PopoverContent></Popover></span>} contentClassName="divide-y divide-border">
+        {openInstallments.map(item=><div key={item.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
+          <div className="flex items-center justify-between gap-2"><span className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold"><span>Parcela {item.installment_number}/{item.total_installments} · {formatCurrency(Number(item.original_amount)-Number(item.settled_amount))}</span>{receiptBadge(item) && <span title={receiptBadge(item)?.description} className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-500/30 dark:text-blue-300">{receiptBadge(item)?.text}</span>}</span>
             <AdminButton variant="tertiary" size="sm" disabled={saving || parts.length>=200} onClick={()=>setParts(current=>[...current,{key:crypto.randomUUID(),installment_id:item.id,principal:"0",...defaultsFor(item)}])}><Plus size={14}/> Dividir</AdminButton></div>
-          {parts.map((part,index)=>part.installment_id===item.id && <div key={part.key} className="space-y-2 rounded-lg border border-border p-2">
+          {parts.map((part,index)=>part.installment_id===item.id && <div key={part.key} className="space-y-2">
             <div className="grid gap-2 sm:grid-cols-2">
               <FCurrencyInput label="Valor" value={part.principal} onChange={(event:any)=>patchPart(part.key,{principal:event.target.value})}/>
-              <FSelect label="Forma de pagamento" value={part.methodId} required options={[{value:"",label:"Selecionar..."},...activeMethods.map(m=>({value:m.id,label:m.name}))]} onChange={(event:any)=>{const id=event.target.value;patchPart(part.key,{methodId:id,accountId:activeAccounts.find(a=>a.id===activeMethods.find(m=>m.id===id)?.default_financial_account_id)?.id||""});}}/>
+              <FSelect label="Forma de pagamento" value={part.methodId} required options={[{value:"",label:"Selecionar..."},...activeMethods.map(m=>({value:m.id,label:m.name}))]} onChange={(event:any)=>{const id=event.target.value;patchPart(part.key,{methodId:id,accountId:(isWarranty && (part.accountId || warrantyAccountId)) || activeAccounts.find(a=>a.id===activeMethods.find(m=>m.id===id)?.default_financial_account_id)?.id||""});}}/>
               <FSelect label="Conta financeira" value={part.accountId} required options={[{value:"",label:"Selecionar..."},...activeAccounts.map(a=>({value:a.id,label:a.name}))]} onChange={(event:any)=>patchPart(part.key,{accountId:event.target.value})}/>
               <FInput label="Data e hora" type="datetime-local" value={part.occurredAt} onChange={(event:any)=>patchPart(part.key,{occurredAt:event.target.value})}/>
             </div>
-            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>Taxa: {formatCurrency(settlementParts[index].fee)} · Líquido: {formatCurrency(settlementNetAmount(settlementParts[index].gross,settlementParts[index].fee))}</span>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{!unifiedPayment && parts.length>1 && settlementParts[index].fee>0 ? <>Taxa: {formatCurrency(settlementParts[index].fee)} · Líquido: {formatCurrency(settlementNetAmount(settlementParts[index].gross,settlementParts[index].fee))}</> : null}</span>
               {parts.filter(p=>p.installment_id===item.id).length>1 && <AdminIconButton ariaLabel="Remover divisão" onClick={()=>setParts(current=>current.filter(p=>p.key!==part.key))}><Trash2 size={14}/></AdminIconButton>}</div>
           </div>)}
         </div>)}
         {(fieldErrors.method || fieldErrors.account) && <p role="alert" className="text-xs text-destructive">{fieldErrors.method || fieldErrors.account}</p>}
-      </section>}
+      </Section>}
       <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-3">
         
         <div><p className="text-[10px] font-bold uppercase text-[#5a6a82]">Valor da baixa</p><p className="mt-1 text-sm font-black text-[#0057e7]">{formatCurrency(gross)}</p></div>
@@ -317,10 +339,6 @@ export function FinanceSettlementDialog({
         <div><p className="text-[10px] font-bold uppercase text-[#5a6a82]">Líquido</p><p className="mt-1 text-sm font-black text-emerald-700">{formatCurrency(net)}</p></div>
       </div>
     </div>
-      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-        <AdminButton variant="secondary" disabled={saving || forecastBusy} onClick={onClose}><ArrowLeft size={16} /> Voltar</AdminButton>
-        <AdminButton loading={saving} loadingText="Registrando..." disabled={saving || forecastBusy || Boolean(forecastEdit)} onClick={() => void save()}><CheckCircle2 size={16} /> Confirmar baixa</AdminButton>
-      </div>
-  </section>;
+  </form>;
 
 }

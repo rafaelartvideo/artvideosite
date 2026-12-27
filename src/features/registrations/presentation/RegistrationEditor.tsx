@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router";
-import { Building2, Handshake, Users, UserRound } from "lucide-react";
+import { Building2, CircleHelp, Handshake, Plus, Users, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { resolveAdminRoute } from "@/features/admin-shell/admin-routes";
 import { AdminButton, AdminDialog, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
@@ -14,8 +14,10 @@ import {
   FInput,
   FPhoneInput,
   FGenderRadio,
+  FToggle,
 } from "@/shared/ui/admin/AdminFormControls";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import {
   UserAccessSection,
   type EmployeeAccessFormState,
@@ -23,6 +25,7 @@ import {
 import { useRegistrationLookups } from "../application/useRegistrationLookups";
 import {
   registrationDisplayName,
+  PARTNER_MODALITIES,
   type RegistrationAddressForm,
   type RegistrationFieldErrors,
   type RegistrationFormState,
@@ -74,7 +77,9 @@ export function RegistrationEditor({
   onToggleRole,
   employeeOnly = false,
   supplierQuickCreate = false,
+  quickCreateRole = "supplier",
   driverQuickCreate = false,
+  driverRoleError,driverRoleLoading,onRetryDriverRole,
   photoFile = null,
   photoEntityId = null,
   onPhotoChange,
@@ -107,7 +112,11 @@ export function RegistrationEditor({
   onToggleRole: (role: RegistrationRole) => void;
   employeeOnly?: boolean;
   supplierQuickCreate?: boolean;
+  quickCreateRole?: "supplier" | "partner";
   driverQuickCreate?: boolean;
+  driverRoleError?: string;
+  driverRoleLoading?: boolean;
+  onRetryDriverRole?: ()=>void;
   photoFile?: File | null;
   photoEntityId?: string | null;
   onPhotoChange?: (file: File | null) => void;
@@ -147,18 +156,50 @@ export function RegistrationEditor({
         </Section>
       )}
 
+      {form.roles.includes("partner") && <Section title="Modalidades de parceria">
+        <div className="grid items-start gap-3 sm:grid-cols-2">
+          {[PARTNER_MODALITIES.filter((_, index) => index % 2 === 0), PARTNER_MODALITIES.filter((_, index) => index % 2 === 1)].map((column, columnIndex) => (
+            <div key={columnIndex} className="min-w-0 space-y-3">
+              {column.map(item => <div key={item.value} className="min-w-0 space-y-3">
+                <FToggle label={item.label} disabled={!canModify} checked={(form.partner_modalities || []).includes(item.value)}
+                  onChange={checked => setForm(current => ({ ...current, partner_modalities: checked
+                    ? [...new Set([...(current.partner_modalities || []), item.value])]
+                    : (current.partner_modalities || []).filter(value => value !== item.value) }))}/>
+                {item.value === "warranty" && (form.partner_modalities || []).includes("warranty") && <div className="ml-[56px] min-w-0 border-l border-border pl-3">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <FToggle label="Criar conta financeira" disabled={!canModify} checked={form.warranty_auto_account !== false}
+                      onChange={checked => setForm(current => ({ ...current, warranty_auto_account: checked }))}/>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <button type="button" aria-label="Ajuda sobre criar conta financeira"
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                          <CircleHelp size={15} aria-hidden="true"/>
+                        </button>
+                      </PopoverTrigger>
+                      <PopoverContent align="start" side="bottom" className="z-[310] w-72 max-w-[85vw] text-xs leading-relaxed">
+                        Conta: {registrationDisplayName(form) || "Nome do parceiro"} · Garantia. Saldo inicial de R$ 0,00; o saldo só muda com movimentações financeiras.
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                </div>}
+              </div>)}
+            </div>
+          ))}
+        </div>
+      </Section>}
+
       <Section title="Dados Pessoais">
         {form.person_type === "PF" ? <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">CPF<span className="text-red-600 dark:text-red-400">*</span></label>
             <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1"><FCpfInput required error={lookups.cpfError || fieldErrors.document} value={form.document} onChange={(event: any) => { onClearFieldError("document"); setForm(current => ({ ...current, document: event.target.value })); lookups.setCpfError(""); }} /></div>
+              <div className="min-w-0 flex-1"><FCpfInput required loading={lookups.cpfLoading} error={lookups.cpfError || fieldErrors.document} value={form.document} onChange={(event: any) => { onClearFieldError("document"); setForm(current => ({ ...current, document: event.target.value })); lookups.setCpfError(""); }} /></div>
               <BtnSecondary className="h-[42px] shrink-0 px-4" onClick={() => void lookups.lookupCpfName()} disabled={lookups.cpfLoading}>Consultar</BtnSecondary>
             </div>
           </div>
           <FInput label="Nome completo" required error={fieldErrors.name} value={form.name} onChange={(event: any) => { onClearFieldError("name"); setForm(current => ({ ...current, name: event.target.value })); }} />
           <FPhoneInput label="Telefone" required={creating && form.roles.includes("customer")} copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => { onClearFieldError("phone"); setForm(current => ({ ...current, phone })); }} error={fieldErrors.phone} value={form.phone} onChange={(event: any) => { onClearFieldError("phone"); onClearFieldError("whatsapp"); setForm(current => ({ ...current, phone: event.target.value })); }} />
-            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile copyFromPhone={form.phone} onCopyPhone={phone => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(event: any) => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: event.target.value })); }} />
+            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile customerValidation={form.roles.includes("customer") ? { customerRef: photoEntityId } : undefined} copyFromPhone={form.phone} onCopyPhone={phone => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(event: any) => { onClearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: event.target.value })); }} />
           <FBrazilianDateInput label="Data de nascimento" required error={fieldErrors.birth_date} value={form.birth_date} onChange={(event: any) => { onClearFieldError("birth_date"); setForm(current => ({ ...current, birth_date: event.target.value })); }} />
           {!creating && <FGenderRadio inline value={form.gender} onChange={gender => setForm(current => ({ ...current, gender }))} disabled={!canModify}/>}
           <FEmailInput label="E-mail de contato" error={fieldErrors.email} value={form.email} onChange={(event: any) => { onClearFieldError("email"); setForm(current => ({ ...current, email: event.target.value })); }} />
@@ -166,7 +207,7 @@ export function RegistrationEditor({
           <div>
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">CNPJ<span className="text-red-600 dark:text-red-400">*</span></label>
             <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1"><FCnpjInput required error={lookups.cnpjError || fieldErrors.document} value={form.document} onChange={(event: any) => { onClearFieldError("document"); setForm(current => ({ ...current, document: event.target.value })); lookups.setCnpjError(""); }} /></div>
+              <div className="min-w-0 flex-1"><FCnpjInput required loading={lookups.cnpjLoading} error={lookups.cnpjError || fieldErrors.document} value={form.document} onChange={(event: any) => { onClearFieldError("document"); setForm(current => ({ ...current, document: event.target.value })); lookups.setCnpjError(""); }} /></div>
               <BtnSecondary className="h-[42px] shrink-0 px-4" onClick={() => void lookups.lookupCnpj()} disabled={lookups.cnpjLoading}>Consultar</BtnSecondary>
             </div>
           </div>
@@ -176,13 +217,12 @@ export function RegistrationEditor({
           <FInput label="Inscrição estadual" value={form.state_registration} onChange={(event: any) => setForm(current => ({ ...current, state_registration: event.target.value }))} />
           <FInput label="Inscrição municipal" value={form.municipal_registration} onChange={(event: any) => setForm(current => ({ ...current, municipal_registration: event.target.value }))} />
           <FPhoneInput label="Telefone" required={creating && form.roles.includes("customer")} copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => setForm(current => ({ ...current, phone }))} value={form.phone} onChange={(event: any) => setForm(current => ({ ...current, phone: event.target.value }))} />
-            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile copyFromPhone={form.phone} onCopyPhone={phone => setForm(current => ({ ...current, whatsapp: phone }))} value={form.whatsapp} onChange={(event: any) => setForm(current => ({ ...current, whatsapp: event.target.value }))} />
+            <VerifiedWhatsAppPhoneInput verificationMode={creating ? "create" : "edit"} label="WhatsApp" mobile customerValidation={form.roles.includes("customer") ? { customerRef: photoEntityId } : undefined} copyFromPhone={form.phone} onCopyPhone={phone => setForm(current => ({ ...current, whatsapp: phone }))} value={form.whatsapp} onChange={(event: any) => setForm(current => ({ ...current, whatsapp: event.target.value }))} />
           <div className="sm:col-span-2"><FEmailInput label="E-mail de contato" error={fieldErrors.email} value={form.email} onChange={(event: any) => { onClearFieldError("email"); setForm(current => ({ ...current, email: event.target.value })); }} /></div>
         </div>}
-        <label className="mt-4 flex items-center gap-2 text-sm font-bold text-foreground"><Checkbox checked={form.is_active} onCheckedChange={checked => setForm(current => ({ ...current, is_active: checked === true }))} /> Cadastro ativo</label>
       </Section>
 
-      {onPhotoChange && <RegistrationPhotoField org={organizationId} entityId={photoEntityId || registrationId} file={photoFile} onChange={onPhotoChange} disabled={!canModify || saving}/>}
+      {form.roles.includes("employee") && onPhotoChange && <RegistrationPhotoField org={organizationId} entityId={photoEntityId || registrationId} file={photoFile} onChange={onPhotoChange} disabled={!canModify || saving}/>}
       <RegistrationAddressesEditor value={addresses} onChange={setAddresses} disabled={!canModify} required={creating && form.roles.includes("customer")} errorsVisible={addressValidationAttempted && creating} />
 
       {form.roles.includes("employee") && <Section title="Geral">
@@ -223,6 +263,7 @@ export function RegistrationEditor({
 
         {canShowAccess && <div className="mt-5 border-t border-[#0d1b2e]/8 pt-5">
           <div className="mb-4 text-sm font-black text-foreground">Acesso ao sistema</div>
+          {driverQuickCreate&&driverRoleError&&<div role="alert" className="mb-3 text-sm text-destructive">{driverRoleError} <button type="button" className="underline" onClick={onRetryDriverRole}>Tentar novamente</button></div>}
           <UserAccessSection
             embedded
             organizationId={organizationId}
@@ -231,7 +272,8 @@ export function RegistrationEditor({
             existingAccess={accessExisting}
             registrationEmail={form.email}
             disabled={!canModifyAccess}
-            loading={accessLoading}
+            loading={accessLoading||driverRoleLoading}
+            fixedRoleLabel={driverQuickCreate?"Motorista":undefined}
           />
         </div>}
       </Section>}
@@ -243,15 +285,17 @@ export function RegistrationEditor({
   </>;
 
   const editorActions = <>
-    {supplierQuickCreate
+    {supplierQuickCreate && quickCreateRole === "partner"
+      ? <AdminButton variant="secondary" onClick={onClose} disabled={saving}>Fechar</AdminButton>
+      : supplierQuickCreate
       ? <AdminButton variant={inlineSupplier ? "secondary" : "quaternary"} onClick={onClose} disabled={saving}>
           {inlineSupplier ? "Voltar" : "Cancelar"}
         </AdminButton>
       : <BtnSecondary onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>}
-    <BtnPrimary disabled={!canModify} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? "Criar" : "Salvar alterações"}</BtnPrimary>
+    <BtnPrimary disabled={!canModify||Boolean(driverQuickCreate&&(driverRoleLoading||driverRoleError||!accessForm.role_id))} onClick={onSave} loading={saving} loadingText="Salvando...">{creating ? <>{quickCreateRole === "partner" && supplierQuickCreate && <Plus size={16}/>} Criar</> : "Salvar alterações"}</BtnPrimary>
   </>;
 
-  if (supplierQuickCreate && inlineSupplier) return <div className="space-y-1" aria-label="Cadastro de fornecedor no modal atual">
+  if (supplierQuickCreate && inlineSupplier) return <div className="space-y-1" aria-label={quickCreateRole === "partner" ? "Cadastro de parceiro no modal atual" : "Cadastro de fornecedor no modal atual"}>
     {editorBody}
     {inlineFooterTarget && createPortal(<div className="flex w-full justify-end gap-2">{editorActions}</div>, inlineFooterTarget)}
   </div>;
@@ -265,7 +309,7 @@ export function RegistrationEditor({
   if (supplierQuickCreate) return <AdminDialog
     open
     onClose={onClose}
-    title="Novo fornecedor"
+    title={quickCreateRole === "partner" ? "Novo parceiro" : "Novo fornecedor"}
     description="Preencha CPF ou CNPJ, consulte os dados e conclua o cadastro."
     className="w-[min(96vw,960px)] !max-w-[960px]"
     bodyClassName="min-h-0 overflow-y-auto"

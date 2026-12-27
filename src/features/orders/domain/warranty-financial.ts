@@ -2,6 +2,7 @@
 export type WarrantyFinancial = {
   service_price: number | string | null;
   parts_total: number | string | null;
+  warranty_amount?: number | string | null;
   subtotal: number | string | null;
   discount_amount: number | string | null;
   final_total: number | string | null;
@@ -19,6 +20,7 @@ export function warrantyFinancialRows(values: WarrantyFinancial) {
   return [
     {label:"Total de serviços",value:warrantyMoney(values.service_price),kind:"normal"},
     {label:"Total de produtos",value:warrantyMoney(values.parts_total),kind:"normal"},
+    ...(Number(values.warranty_amount||0)>0?[{label:"Garantia adicional",value:warrantyMoney(values.warranty_amount),kind:"normal"}]:[]),
     {label:"Subtotal",value:warrantyMoney(values.subtotal),kind:"normal"},
     {label:"Desconto",value:warrantyMoney(values.discount_amount),kind:"discount"},
     {label:"Valor final",value:warrantyMoney(values.final_total),kind:"total"},

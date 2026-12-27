@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { applyPendingWhatsAppValidation } from "@/features/customers/infrastructure/customer-whatsapp-validation.repository";
 
 function org(id: string) {
   if (!id) throw new Error("Selecione uma empresa.");
@@ -171,7 +172,7 @@ export type QuickSalesCustomerInput = {
   type:"PF"|"PJ";name:string;document:string;whatsapp:string;email?:string;
   address:{
     zip_code:string;street:string;number:string;neighborhood:string;
-    city:string;state:string;complement?:string;reference?:string;
+    city:string;state:string;complement?:string;reference?:string;shared_map_url?:string;
   };
 };
 export async function createSalesQuickCustomer(organizationId:string,input:QuickSalesCustomerInput):Promise<QuickSalesCustomer> {
@@ -183,7 +184,9 @@ export async function createSalesQuickCustomer(organizationId:string,input:Quick
     },
   });
   if(error)throw error;
-  return data as QuickSalesCustomer;
+  const customer=data as QuickSalesCustomer;
+  await applyPendingWhatsAppValidation(organizationId,customer.id,input.whatsapp);
+  return customer;
 }
 
 export type SalesPaymentPreset = {

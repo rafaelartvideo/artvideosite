@@ -51,7 +51,7 @@ test("detalhes do estoque, da Vitrine e do PDV exibem a lista reutilizável", as
 });
 
 test("banco isola modelos por empresa e permite busca por modelo no PDV e em Vendas", () => {
-  const sql = read("supabase/migrations/20261108111500_product_device_compatible_models.sql");
+  const sql = read("supabase/migrations-archive/20261108111500_product_device_compatible_models.sql");
   for (const token of [
     "public.product_device_compatible_models",
     "public.product_device_compatible_settings",
@@ -76,7 +76,7 @@ test("banco isola modelos por empresa e permite busca por modelo no PDV e em Ven
 });
 
 test("Vitrine consulta detalhes comerciais sem expor custos", () => {
-  const sql=read("supabase/migrations/20261108113000_sales_product_details_v1.sql");
+  const sql=read("supabase/migrations-archive/20261108113000_sales_product_details_v1.sql");
   assert.match(sql,/get_sales_product_details_v1/);
   assert.match(sql,/private\.has_tenant_module_permission\(p_organization_id,'sales','sales\.view'\)/);
   assert.match(sql,/variant_attributes/);
@@ -85,7 +85,7 @@ test("Vitrine consulta detalhes comerciais sem expor custos", () => {
 });
 
 test("configurações do estoque são persistidas por empresa e alimentam os seletores do cadastro", async () => {
-  const sql = read("supabase/migrations/20261110190000_inventory_catalog_taxonomy.sql");
+  const sql = read("supabase/migrations-archive/20261110190000_inventory_catalog_taxonomy.sql");
   const repo = read("src/features/products/infrastructure/inventory-catalog-settings.repository.ts");
   const dialog = read("src/features/products/presentation/InventoryCatalogSettingsDialog.tsx");
   const page = read("src/features/products/presentation/TabProducts.tsx");
@@ -185,7 +185,7 @@ test("configuração de estoque oferece ações de classificação com exclusão
   const ui=read("src/features/products/presentation/InventoryCatalogSettingsDialog.tsx");
   const repo=read("src/features/products/infrastructure/inventory-catalog-settings.repository.ts");
   const page=read("src/features/products/presentation/TabProducts.tsx");
-  const sql=read("supabase/migrations/20261126113300_inventory_catalog_classification_safe_delete.sql");
+  const sql=read("supabase/migrations-archive/20261126113300_inventory_catalog_classification_safe_delete.sql");
   assert.ok((await transformWithEsbuild(ui,"InventoryCatalogSettingsDialog.tsx",{loader:"tsx"})).code);
   assert.ok((await transformWithEsbuild(repo,"inventory-catalog-settings.repository.ts",{loader:"ts"})).code);
   for (const token of ["<AdminActiveStateButton", "<Trash2", "<ConfirmDialog", 'canDeleteClassifications &&', 'deleteInventoryCatalogClassification(organizationId, target.kind, target.id)', '(Inativa)']) assert.ok(ui.includes(token),token);

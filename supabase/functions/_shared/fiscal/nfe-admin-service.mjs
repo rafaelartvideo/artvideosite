@@ -1,10 +1,11 @@
+import {consolidateNfseItems} from "./nfse-consolidation.mjs";
 import {unsentRetryEvidence} from "./safe-unsent-retry.mjs";
 import {canReconcileAracaju} from "./nfse-reconciliation.mjs";
 import {withAdditionalInformation} from "./additional-information.mjs";
 import {buildHomologationNfe,buildProductionNfe,createNfeHomologationService,assertProviderDraft,classifyValidation,describeValidationResponse} from "./nfe-homologation.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {handleNfeEvent} from "./nfe-events.mjs";
-import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage,productionRecoveryCandidates,matchProductionRecovery,canProcessQueuedNote,reviseProductionDraft,checkProductionDraftSave,inspectEditableDraft} from "./fiscal-api-contract.mjs";
+import {readStoredEmission,verifiedFiscalFile,projectCatalogTaxData,catalogCoverage,productionRecoveryCandidates,matchProductionRecovery,canProcessQueuedNote,reviseProductionDraft,checkProductionDraftSave,inspectEditableDraft,buildNfseDescriptionRepair} from "./fiscal-api-contract.mjs";
 const uuid=/^[0-9a-f-]{36}$/i;
 const select="id,binding_id,organization_id,account_id,cnpj,external_company_id,session_revision,state,remote_id,remote_revision,protocol,error_code,created_at,updated_at,order_draft_id";
 const reject=code=>{throw new Error(code)};
@@ -314,12 +315,71 @@ export function inspectNfseValidation(raw,previous,company){
  const retryAllowed=identity&&remoteState==="draft"&&Number.isSafeInteger(doc.revision)&&doc.revision>=previous.remote_revision&&["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(doc,k)&&unassigned(doc[k]));
  return {patch:{state,error_code:state==="validation_unknown"?"VALIDATION_RESPONSE_UNRECOGNIZED":state==="validation_rejected"?"FISCAL_PROVIDER_VALIDATION_REJECTED":null,...(identity&&Number.isSafeInteger(doc.revision)?{remote_revision:doc.revision}:{})},diagnostic:{identityMatched:identity,remoteState,retryAllowed,response:describeValidationResponse(raw)}};
 }
-async function consultNfseValidation(provider,previous,company){
+// issue_key is allocated at draft creation; issue_requested_at records transmission intent.
+export function canRetryRejectedNfse(raw,previous,company){
+ if(previous?.state!=="validation_rejected"||previous.issue_requested_at||previous.official_number||previous.access_key||previous.protocol||previous.rps_number||previous.cancel_state||previous.pending_save_payload)return false;
+ const draft=inspectEditableDraft(raw,previous,company);
+ return !!draft&&draft.revision===previous.remote_revision;
+}
+// Reconcile only the same, unnumbered standalone document. Accept remote text
+// edits only if the complete non-text commercial snapshot remains identical.
+export function reconcileStandaloneNfseTexts(raw,row,company){
+ if(!row?.standalone_id||!["draft","validation_rejected","validation_unknown","validated"].includes(row.state)||row.issue_requested_at||row.official_number||row.access_key||row.protocol||row.rps_number||row.cancel_state||row.pending_save_payload)return null;
+ const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ if(!d||!["draft","validated"].includes(d.state)||!Number.isSafeInteger(d.revision)||d.revision<row.remote_revision||d.commercial?.items?.length!==1)return null;
+ let payload=row.payload;
+ try{
+   if(d.revision>row.remote_revision)payload=buildNfseDescriptionRepair({...row,state:"draft"},{description:d.commercial.items[0].description,additional_information:d.commercial.additional_information??""});
+ }catch{return null;}
+ // The standalone operator may have corrected the address in the portal.
+ // Accept only street/complement/city edits on a newer revision, never a
+ // different tax ID, municipality, postal code, number, district or tax data.
+ // The confirmed remote address is presented in the CRM review before issue.
+ if(d.revision>row.remote_revision){
+   const before=payload.commercial.customer?.address,after=d.commercial.customer?.address;
+   if(before&&after&&typeof after==="object"&&!Array.isArray(after)){
+     const textOk=(v,max)=>typeof v==="string"&&v.length<=max&&!/[<>]|[\p{Cc}\p{Cf}]/u.test(v);
+     if(!textOk(after.street,120)||!after.street.trim())return null;
+     for(const key of ["complement","city"])if(Object.hasOwn(after,key)&&!textOk(after[key],120))return null;
+     const address={...before};
+     for(const key of ["street","complement","city"]){if(Object.hasOwn(after,key))address[key]=after[key];else delete address[key];}
+     payload={...payload,commercial:{...payload.commercial,customer:{...payload.commercial.customer,address}}};
+   }
+ }
+ const proof=inspectEditableDraft({...d,state:"draft"},row,company,payload);
+ if(!proof||proof.revision!==d.revision)return null;
+ if(d.state==="validated"&&!projectNfseIssueDetail(raw,{...row,payload},company)?.canIssue)return null;
+ return {state:d.state,remote_revision:d.revision,payload,error_code:null};
+}
+async function consultNfseValidation(provider,previous,company,{reconcile=false}={}){
  try{
    const raw=await provider.emission({operation:"detail",company,environment:1,payload:{id:previous.remote_id}});
-   return inspectNfseValidation(raw,previous,company);
+   const inspected=inspectNfseValidation(raw,previous,company);
+   if(previous.state==="validation_rejected")inspected.diagnostic.retryAllowed=canRetryRejectedNfse(raw,previous,company);
+   if(reconcile&&previous.standalone_id){
+     const patch=reconcileStandaloneNfseTexts(raw,previous,company);
+     const details=describeNfseIssueDetail(raw,previous,company);
+     const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+     const expected=previous.payload?.commercial;
+     const actual=d?.commercial;
+     const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+     const eq=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+     // Log field names and comparison flags only, never commercial values or PII.
+     const keys=["customer","competence","service_location","service_selection","payment","payments","item_profiles"];
+     const itemFields=["quantity","unit_price","discount","catalog_code"];
+     let textsValid=false;
+     try{buildNfseDescriptionRepair({...previous,state:"draft"},{description:actual?.items?.[0]?.description,additional_information:actual?.additional_information??""});textsValid=true;}catch{}
+     const comparison={localItemCount:expected?.items?.length??null,remoteItemCount:actual?.items?.length??null,remoteEventCount:Array.isArray(d?.events)?d.events.length:null,unnumberedFieldsPresent:["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(d??{},k)),textsValid,fieldMatches:Object.fromEntries(keys.map(k=>[k,eq(expected?.[k],actual?.[k])])),itemMatches:Object.fromEntries(itemFields.map(k=>[k,eq(expected?.items?.[0]?.[k],actual?.items?.[0]?.[k])])),extraCommercialFields:Object.keys(actual??{}).filter(k=>!Object.hasOwn(expected??{},k)&&k!=="additional_information").filter(k=>/^[a-z_]{1,40}$/.test(k)),missingCommercialFields:Object.keys(expected??{}).filter(k=>!Object.hasOwn(actual??{},k)&&k!=="additional_information").filter(k=>/^[a-z_]{1,40}$/.test(k)),customerMatches:Object.fromEntries(["name","tax_id","address"].map(k=>[k,eq(expected?.customer?.[k],actual?.customer?.[k])])),addressMatches:Object.fromEntries(["street","number","district","municipality","uf","postal_code","complement","city"].map(k=>[k,eq(expected?.customer?.address?.[k],actual?.customer?.address?.[k])]))};
+     console.info(JSON.stringify({event:"nfse_standalone_validation_check",operationId:previous.id,...details,reconciled:!!patch,comparison}));
+     if(patch)return {patch,diagnostic:{...inspected.diagnostic,retryAllowed:patch.state==="draft",reconciled:true}};
+     // A mismatched validated snapshot must not become issuable locally.
+     if(inspected.patch.state==="validated")return {...inspected,patch:{state:"validation_unknown",error_code:"FISCAL_DRAFT_EDIT_CONFLICT"},diagnostic:{...inspected.diagnostic,retryAllowed:false}};
+   }
+   return inspected;
  }catch(e){
-   return {patch:{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"},diagnostic:{providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null}};
+   const diagnostic={providerStatus:e?.name==="FiscalProviderError"?e.status??0:0,providerCode:e?.name==="FiscalProviderError"?e.providerCode??null:null};
+   if(reconcile)console.info(JSON.stringify({event:"nfse_standalone_validation_check",operationId:previous.id,...diagnostic}));
+   return {patch:{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"},diagnostic};
  }
 }
 // Production NFS-e: never infer municipal authorization from HTTP success.
@@ -370,13 +430,42 @@ export function matchedNfseCancellationSequence(events,row){
 export function nfseCancelOptions(raw){
  const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
  const entries=Array.isArray(d?.available_events)?d.available_events:[];
- const available=entries.find(e=>e&&typeof e==="object"&&e.kind==="cancel"&&[e.available,e.allowed,e.enabled].includes(true)&&![e.available,e.allowed,e.enabled].includes(false));
- const codes=Array.isArray(available?.reason_codes)?available.reason_codes:[];
- return codes.flatMap(x=>{
-  if(!x||typeof x!=="object"||!["string","number"].includes(typeof x.code)||!/^\d{1,8}$/.test(String(x.code))||typeof x.label!=="string"||!x.label.trim()||x.label.length>150)return [];
-  return [{code:String(x.code),value:x.code,label:x.label}];
+ const allowed=e=>e==="cancel"||e&&typeof e==="object"&&e.kind==="cancel"&&[e.available,e.allowed,e.enabled].includes(true)&&![e.available,e.allowed,e.enabled].includes(false);
+ if(!entries.some(allowed)||entries.some(e=>e&&typeof e==="object"&&e.kind==="cancel"&&[e.available,e.allowed,e.enabled].includes(false)))return [];
+ // New provider contract: per-note, per-environment options carry the exact
+ // municipal codes. Never reuse codes across municipalities or force a blocked event.
+ const options=d?.event_options,cancel=options?.cancel;
+ let codes;
+ if(options!=null){
+  if(String(options.model).toUpperCase()!=="NFSE"||Number(options.environment)!==Number(d.environment)||typeof options.provider!=="string"||options.provider!==d.provider||cancel?.supported!==true||cancel?.available!==true||!Array.isArray(cancel.blocking_reasons)||cancel.blocking_reasons.length||!Array.isArray(cancel.reason_codes))return [];
+  if(cancel.reason_codes_status==="reference_only_not_enabled")return [];
+  codes=cancel.reason_codes.filter(x=>x?.status!=="reference_only_not_enabled"&&x?.reason_codes_status!=="reference_only_not_enabled");
+ }else{
+  const available=entries.find(e=>typeof e==="object"&&allowed(e));
+  codes=Array.isArray(available?.reason_codes)?available.reason_codes:[];
+ }
+ if(codes.length>100)return [];
+ const projected=codes.flatMap(x=>{
+  const label=x?.name??x?.label;
+  if(!x||typeof x!=="object"||!["string","number"].includes(typeof x.code)||!/^\d{1,8}$/.test(String(x.code))||typeof label!=="string"||!label.trim()||label.length>150||/[\p{Cc}\p{Cf}]/u.test(label))return [];
+  const restriction=typeof x.municipal_restriction==="string"&&x.municipal_restriction.length<=500&&!/[\p{Cc}\p{Cf}]/u.test(x.municipal_restriction)?x.municipal_restriction.trim():null;
+  return [{code:String(x.code),value:x.code,label:label.trim(),...(restriction?{restriction}:{})}];
  });
+ return new Set(projected.map(x=>x.code)).size===projected.length?projected:[];
 }
+
+export function nfseCancellationReasons(raw,location){
+ const doc=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
+ const municipal=String(location??"")==="2800308"&&/webiss/i.test(String(doc?.provider??""));
+ return nfseCancelOptions(raw).filter(r=>!municipal||["1","2","4"].includes(r.code)).map(r=>({...r,municipal,requiresOperationNotCompleted:!municipal||r.code==="2"}));
+}
+export function buildNfseCancelEvent(reason,body){
+ const text=typeof body.eventText==="string"?body.eventText.trim():"";
+ const bytes=new TextEncoder().encode(text).length;
+ if(!reason||body.attest!==true||reason.municipal&&body.municipalRequirementsConfirmed!==true||reason.requiresOperationNotCompleted&&body.operationNotCompleted!==true||bytes<15||bytes>255||/[\p{Cc}\p{Cf}]/u.test(text))reject("FISCAL_EVENT_NOT_AVAILABLE");
+ return {text,reason_code:reason.municipal?Number(reason.code):reason.value,...(reason.municipal?{municipal_requirements_confirmed:true}:{}),...(reason.requiresOperationNotCompleted?{operation_not_completed:true}:{})};
+}
+
 const goodsFields="id,order_draft_id,state,remote_id,remote_revision,official_number,access_key,protocol,error_code,created_at,updated_at";
 export function projectGoodsProductionDetail(raw,row,company){
  const d=raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
@@ -563,7 +652,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
           return {...row,cancelOptions:[]};
         }
         if(previous.state!=="authorized"||d.number!==previous.official_number||d.accessKey!==previous.access_key||d.protocol!==previous.protocol)reject("FISCAL_EVENT_CONTEXT_UNVERIFIED");
-        const reasons=nfseCancelOptions(raw);
+        const reasons=nfseCancellationReasons(raw,previous.payload?.commercial?.service_location);
         const events=Array.isArray(doc.events)?doc.events:null;
         const event=events?.find(x=>x?.kind==="cancel"&&(previous.cancel_sequence?Number(x.sequence)===previous.cancel_sequence:x.idempotency_key===previous.cancel_key));
         const sequence=Number(event?.sequence);
@@ -574,15 +663,16 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
             return {...await transition(previous,{cancel_state:state,cancel_sequence:sequence}),cancelOptions:[]};
           }
           if(previous.cancel_state&&event?.state==="rejected"&&previous.cancel_state!=="authorized"&&previous.cancel_state!=="rejected")return {...await transition(previous,{cancel_state:"rejected"}),cancelOptions:[]};
-          return {...await current(),cancelOptions:previous.cancel_state?[]:reasons.map(({code,label})=>({code,label}))};
+          return {...await current(),cancelOptions:previous.cancel_state?[]:reasons.map(({code,label,restriction,municipal,requiresOperationNotCompleted})=>({code,label,municipal,requiresOperationNotCompleted,...(restriction?{restriction}:{})}))};
         }
         if(body.confirm!==true||!fullUuid.test(previous.cancel_key||"")||!events)reject("CONFIRMATION_REQUIRED");
         if(body.action==="nfse_cancel_send"){
           const reason=reasons.find(x=>x.code===String(body.reasonCode));
-          const text=typeof body.eventText==="string"?body.eventText.trim():"";
-          if(previous.cancel_state||!reason||body.attest!==true||text.length<15||text.length>255||/[\p{Cc}\p{Cf}]/u.test(text)||events.some(x=>!["authorized","rejected"].includes(x?.state)))reject("FISCAL_EVENT_NOT_AVAILABLE");
+          if(previous.cancel_state||events.some(x=>!["authorized","rejected"].includes(x?.state)))reject("FISCAL_EVENT_NOT_AVAILABLE");
+          const payload=buildNfseCancelEvent(reason,body);
+          const text=payload.text;
           const claim=await transition(previous,{cancel_state:"sending",cancel_requested_at:new Date().toISOString(),cancel_requested_by:actorId,cancel_reason:text,cancel_reason_code:reason.code});
-          let response;try{response=await provider.emission({operation:"event",company:id,environment:1,payload:{id:previous.remote_id,kind:"cancel",event:{text,operation_not_completed:true,reason_code:reason.value}},confirm:true,key:previous.cancel_key});}
+          let response;try{response=await provider.emission({operation:"event",company:id,environment:1,payload:{id:previous.remote_id,kind:"cancel",event:payload},confirm:true,key:previous.cancel_key});}
           catch{return transition(claim,{cancel_state:"uncertain"})}
           const resultEvent=response?.event??response;
           const seq=Number(resultEvent?.sequence);
@@ -654,28 +744,44 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     }
     if(body.action==="nfse_draft_check"){
       if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||!fullUuid.test(previous.remote_id||"")||!["validation_unknown","validation_rejected","validated","draft"].includes(previous.state))reject("OPERATION_CONFLICT");
-      const checked=await consultNfseValidation(provider,previous,id);
+      const checked=await consultNfseValidation(provider,previous,id,{reconcile:true});
       // A read-only query can confirm a validated or rejected result. A
       // stale/nonrecognized response never downgrades a proven state.
       const patch=checked.patch.state==="validation_unknown"?{}:checked.patch;
       if(Object.keys(patch).length){
         const done=result(await scoped(table().update({...patch,updated_at:new Date().toISOString(),updated_by:actorId})).eq("id",previous.id).eq("state",previous.state).eq("remote_id",previous.remote_id).eq("updated_at",previous.updated_at).select(fields).maybeSingle());
         if(!done)reject("OPERATION_CONFLICT");
-        return {...done,diagnostic:checked.diagnostic};
+        return {...done,diagnostic:checked.diagnostic,...(checked.patch.payload?{fiscalDescription:checked.patch.payload.commercial.items[0].description,fiscalAdditionalInformation:checked.patch.payload.commercial.additional_information??""}:{})};
       }
       const current=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());
       if(!current)reject("OPERATION_NOT_AVAILABLE");
       return {...current,diagnostic:checked.diagnostic};
+    }
+    if(body.repairDescription===true&&["nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)){
+      if(!standalone||body.consolidateServices===true||!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt)reject("OPERATION_CONFLICT");
+      const payload=buildNfseDescriptionRepair(previous,body.commercial);
+      const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,previous.id,previous.remote_revision,previous.source_updated_at,"description_repair"]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+      return reviseProductionDraft({provider,company:id,row:previous,payload,profileId:previous.profile_id,profileVersion:previous.profile_version,body,fingerprint,transition:editTransition,current:editCurrent});
+    }
+    if(body.consolidateServices===true&&["nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)){
+      if(!previous||previous.order_draft_id!==linkedDraftId||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt||previous.payload?.model!=="NFSE"||previous.payload.commercial.items?.length<2)reject("OPERATION_CONFLICT");
+      // Repair the exact persisted snapshot: never recalculate competence,
+      // municipality, profile, series, or recipient from today's defaults.
+      const old=previous.payload.commercial,items=consolidateNfseItems(old.items);
+      const commercial=withAdditionalInformation({...old,items},old.additional_information,"NFSE",{aracaju:old.service_location==="2800308",items});
+      const payload={...previous.payload,commercial};
+      const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,previous.id,previous.remote_revision,previous.source_updated_at]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
+      return reviseProductionDraft({provider,company:id,row:previous,payload,profileId:previous.profile_id,profileVersion:previous.profile_version,body,fingerprint,transition:editTransition,current:editCurrent});
     }
     const data=await bootstrap(id,issuer.identity_source,true,1);
     const opts=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
     if(opts?.environment!==1||norm(opts?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
     if(data.serviceDiagnosis?.available!==true||data.serviceDiagnosis?.status!=="ready"||opts.state!=="validated"||!Array.isArray(opts.issues)||opts.issues.length)reject("MODEL_NOT_READY");
     if(body.action==="nfse_draft_validate"){
-      if(body.confirm!==true||!previous||previous.order_draft_id!==linkedDraftId||!["draft","validation_unknown"].includes(previous.state)||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt)reject("OPERATION_CONFLICT");
+      if(body.confirm!==true||!previous||previous.order_draft_id!==linkedDraftId||!["draft","validation_unknown","validation_rejected"].includes(previous.state)||previous.session_revision!==a.session_revision||previous.source_updated_at!==sourceUpdatedAt)reject("OPERATION_CONFLICT");
       const p=data.serviceProfiles.find(p=>String(p.id)===previous.profile_id&&String(p.version)===previous.profile_version);
       if(!p||!data.serviceDiagnosis.series?.some(s=>String(s.series)===previous.payload.series)||!fullUuid.test(previous.remote_id||""))reject("PROFILE_OR_SERIES_UNVERIFIED");
-      if(previous.state==="validation_unknown"){
+      if(["validation_unknown","validation_rejected"].includes(previous.state)){
         const checked=await consultNfseValidation(provider,previous,id);
         if(!checked.diagnostic.retryAllowed){const current=result(await scoped(table().select(fields)).eq("id",previous.id).maybeSingle());if(!current)reject("OPERATION_NOT_AVAILABLE");return {...current,diagnostic:checked.diagnostic};}
       }
@@ -714,7 +820,8 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     if(ref.status!=="reference_found"||ref.formats?.serviceLocation!=="ibge"||ref.formats?.customerMunicipality!=="ibge"||!["date","month"].includes(ref.formats?.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
     const loc=String(opts.company?.municipality??"");
     if(!/^\d{7}$/.test(loc)||!/^\d{4}-\d{2}-\d{2}$/.test(input.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
-    const commercial=withAdditionalInformation({...input,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}},input.additional_information,"NFSE",{aracaju:loc==="2800308",items:input.items});
+    const items=editing&&!body.consolidateServices?previous.payload.commercial.items:consolidateNfseItems(input.items);
+    const commercial=withAdditionalInformation({...input,items,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}},input.additional_information,"NFSE",{aracaju:loc==="2800308",items});
     const payload={model:"NFSE",series:series[0],commercial};
     const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,p.id,p.version,sourceUpdatedAt]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
     if(editing){const revisionFingerprint=await editFingerprint(fingerprint,previous);return reviseProductionDraft({provider,company:id,row:previous,payload,profileId:p.id,profileVersion:p.version,body,fingerprint:revisionFingerprint,transition:editTransition,current:editCurrent})}
@@ -828,6 +935,15 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const done=result(await scoped(ledger().update({state:confirmed?"deleted":"delete_uncertain",error_code:confirmed?null:"FISCAL_DELETE_UNCERTAIN",updated_by:actorId,updated_at:new Date().toISOString()})).eq("id",row.id).eq("state","deleting").eq("updated_at",claim.updated_at).select(fields).maybeSingle());
     if(!done)reject("OPERATION_CONFLICT");
     return done;
+  }
+  if(body.action==="emission_preference_options"){
+    const environment=body.environment,model=body.fiscalModel;
+    if(![1,2].includes(environment)||!["55","65","NFSE"].includes(model))reject("INVALID_FIELD");
+    const data=await bootstrap(id,issuer.identity_source,true,environment);
+    const diagnosis=model==="55"?data.goodsDiagnosis:model==="65"?data.consumerDiagnosis:data.serviceDiagnosis;
+    const profiles=model==="55"?data.profiles:model==="65"?data.consumerProfiles:data.serviceProfiles.filter(p=>fullUuid.test(p.id||"")&&validIdentifier(p.version)&&p.serviceCodes?.nbs&&p.serviceCodes?.nationalCode).map(p=>({id:p.id,version:p.version,model:"NFSE",catalogCode:null,label:p.label}));
+    const series=[...new Set((Array.isArray(diagnosis?.series)?diagnosis.series:[]).map(x=>String(x?.series??"")).filter(x=>/^\d{1,3}$/.test(x)))];
+    return {profiles,series,ready:diagnosis?.available===true&&diagnosis?.status==="ready"};
   }
   if(body.action==="avulsa_options"){
     const data=await bootstrap(id,issuer.identity_source,true,1);

@@ -4,6 +4,8 @@ import { createMediaRecord } from "@/shared/infrastructure/media.repository";
 import { extensionForUploadFile, prepareFileForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type OrderQuoteItem = {
+  /** Identidade comercial estável; não é o id do item de execução técnica. */
+  quote_item_id?: string;
   item_type: "product" | "service" | "custom_service";
   inventory_item_id: string | null;
   general_service_id: string | null;
@@ -88,6 +90,7 @@ export async function reopenApprovedOrderQuote(organizationId: string, serviceOr
 
 export type OrderQuoteCommentAttachment = {
   id: string;
+  mediaId?: string;
   fileName: string;
   mimeType: string;
   storagePath: string;
@@ -133,7 +136,7 @@ export async function listOrderQuoteComments(
       .select("comment_id,user_id").eq("organization_id", organizationId)
       .eq("service_order_id", orderId).in("comment_id", ids),
     (supabase as any).from("service_order_quote_comment_attachments")
-      .select("id,comment_id,media:media(file_name,mime_type,bucket_id,storage_path)")
+      .select("id,comment_id,media:media(id,file_name,mime_type,bucket_id,storage_path)")
       .eq("organization_id", organizationId).eq("service_order_id", orderId)
       .in("comment_id", ids),
     avatarIds.length
@@ -148,7 +151,7 @@ export async function listOrderQuoteComments(
   const attachments = ((filesResult.data || []) as any[]).flatMap(item => {
     const media = Array.isArray(item.media) ? item.media[0] : item.media;
     return media?.bucket_id === "service-images" && media.storage_path
-      ? [{ id: item.id as string, commentId: item.comment_id as string,
+      ? [{ id: item.id as string, mediaId: String(media.id||""), commentId: item.comment_id as string,
         fileName: String(media.file_name || "Anexo"), mimeType: String(media.mime_type || ""),
         bucket: "service-images", path: String(media.storage_path) }] : [];
   });
@@ -183,7 +186,7 @@ export async function listOrderQuoteComments(
       likedByMe: rowLikes.some(like => like.user_id === currentUserId),
       attachments: attachments.filter(item => item.commentId === row.id)
         .map(item => ({
-          id: item.id, fileName: item.fileName, mimeType: item.mimeType,
+          id: item.id, mediaId:item.mediaId, fileName: item.fileName, mimeType: item.mimeType,
           storagePath: item.path, url: urls.get("service-images/" + item.path) || null,
         })),
     };
@@ -278,4 +281,13 @@ export async function readOrderPricingAfterApproval(organizationId: string, orde
     .eq("organization_id",organizationId).eq("id",orderId).single();
   if(error) throw error;
   return data;
+}
+
+export async function rejectQuoteAndStartDisposal(organizationId:string,serviceOrderId:string,version:number,reason:string):Promise<{quote:OrderQuoteProposal;attempt:UnrepairedReturnAttempt}> {
+  const {data,error}=await (supabase as any).rpc("reject_quote_and_start_disposal_v1",{
+    p_organization_id:organizationId,p_order_id:serviceOrderId,p_version:version,p_reason:reason.trim(),
+  });
+  if(error)throw error;
+  if(!data?.quote?.id||!data?.attempt?.id)throw new Error("Reprovação e início do descarte não confirmados.");
+  return {quote:data.quote,attempt:{...data.attempt,reason_category:"Descarte",observations:data.attempt.reason}};
 }

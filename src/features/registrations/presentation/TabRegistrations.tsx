@@ -1,9 +1,11 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { registrationPageHasGlobalTotal } from "../domain/registration-page-total.mjs";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Edit2,
   Eraser,
@@ -12,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
 import { hasCustomerAddressData, normalizeSharedMapUrl, validateCustomerAddress } from "@/lib/address";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
@@ -19,8 +22,7 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSea
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { AdminButton, AdminCard, AdminIconButton, AdminPage, BtnPrimary, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
-import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
+import { StableQuerySubtitle, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { cn, formatCnpj, formatCpf, formatPhone, isValidEmail } from "@/shared/domain/formatters";
 import {
@@ -61,8 +63,15 @@ import {
 } from "../infrastructure/registrations.repository";
 import { RegistrationContactsPage } from "./RegistrationContactsPage";
 import { RegistrationDetails } from "./RegistrationDetails";
+import { CustomerRegistrationAvatar, CustomerRegistrationActions } from "@/features/customers/presentation/CustomerRegistrationCard";
+import { CrmLeadsWorkspace } from "@/features/customers/presentation/CrmLeadsWorkspace";
+import { CrmSegmentsWorkspace } from "@/features/customers/presentation/CrmSegmentsWorkspace";
+import { CrmPortfolioWorkspace } from "@/features/customers/presentation/CrmPortfolioWorkspace";
+import { CrmDealsWorkspace } from "@/features/customers/presentation/CrmDealsWorkspace";
 import { RegistrationEditor } from "./RegistrationEditor";
-import { saveRegistrationPhoto } from "../infrastructure/registration-photo.repository";
+import { useUnvalidatedWhatsAppGate } from "@/features/customers/application/useUnvalidatedWhatsAppGate";
+import { CUSTOMER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "@/features/customers/presentation/UnvalidatedWhatsAppPrompt";
+import { saveRegistrationPhoto, listCustomerPhotoUrls } from "../infrastructure/registration-photo.repository";
 import { EmployeeAccessHoursDialog } from "./EmployeeAccessHoursDialog";
 import { saveEmployeeAccessHours } from "../infrastructure/employee-access-hours.repository";
 import type { EmployeeAccessHours } from "../domain/employee-access-hours";
@@ -70,6 +79,8 @@ import { RegistrationRecordsPage } from "./RegistrationRecordsPage";
 import { TestEmployeeDialog } from "./TestEmployeeDialog";
 
 type Props = {
+  crmSection?: "leads"|"portfolio"|"deals"|"segments";
+  onCloseCrm?:()=>void;
   routeResourceId?: string | null;
   routeSubpage?: string | null;
   onRouteChange?: (resourceId?: string | null, subpage?: string | null) => void;
@@ -131,8 +142,8 @@ function useDebouncedValue<T>(value: T, delay = 350) {
   return debounced;
 }
 
-export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange, onOpenOrder, driverQuickCreate = false, onDriverCreated }: Props) {
-  const { activeOrganizationId, activeOrganization, hasPermission, hasModule } = useAuth();
+export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange, onOpenOrder, driverQuickCreate = false, onDriverCreated, crmSection, onCloseCrm }: Props) {
+  const { activeOrganizationId, activeOrganization, hasPermission, hasModule, user } = useAuth();
   const platformUsersOnly = activeOrganization?.is_platform_operator === true;
   const canView = platformUsersOnly
     ? hasPermission("customers.view") && hasPermission("employees.view")
@@ -155,6 +166,11 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const queryClient = useQueryClient();
   const organizationKey = activeOrganizationId || "";
   const [testDialogOpen,setTestDialogOpen]=useState(false);
+  const leadsOpen=crmSection==="leads";
+  const segmentsOpen=crmSection==="segments";
+  const commercialView=crmSection==="portfolio"||crmSection==="deals"?crmSection:null;
+  const leadConversionRef=useRef<{id:string;name:string;phone:string;org:string;uid:string}|null>(null);
+  useEffect(()=>{leadConversionRef.current=null;},[activeOrganizationId,user?.id]);
   const testOptions=useQuery({queryKey:["test-employee-options",organizationKey],queryFn:()=>getTestEmployeeOptions(organizationKey),enabled:Boolean(activeOrganizationId&&!platformUsersOnly&&!driverQuickCreate&&!routeResourceId&&canList&&canCreateAccess&&canEditAccess&&canToggleAccess&&hasPermission("roles.edit")),staleTime:0,retry:false});
   const canCreateTest=testOptions.data?.allowed===true&&testOptions.data.roles.length>0;
   useEffect(()=>{setTestDialogOpen(false);},[activeOrganizationId]);
@@ -168,7 +184,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const [createdDate, setCreatedDate] = useState("");
   const [sortOrder, setSortOrder] = useState<RegistrationSort>("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10)));
   const debouncedNameSearch = useDebouncedValue(nameSearch);
   const debouncedDocumentSearch = useDebouncedValue(documentSearch);
 
@@ -200,9 +216,10 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     },
   ] as const;
 
-  const registrationsQuery = useQuery({
+  const registrationsQuery = useProgressiveItemsQuery({
     queryKey: listKey,
-    queryFn: () => listRegistrationsPage({
+    pageSize,
+    queryFn: (page) => listRegistrationsPage({
       organizationId: activeOrganizationId!,
       page,
       pageSize,
@@ -306,6 +323,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const [addresses, setAddresses] = useState<RegistrationAddressForm[]>([emptyRegistrationAddress(true)]);
   const [supplierItems, setSupplierItems] = useState<SupplierInventoryItem[]>([]);
   const [accessForm, setAccessForm] = useState<EmployeeAccessFormState>(()=>({...emptyEmployeeAccessForm(),enabled:driverQuickCreate}));
+  const motoristaRole=useQuery({queryKey:["motorista-role",organizationKey,user?.id],enabled:driverQuickCreate&&Boolean(activeOrganizationId)&&canCreateAccess,queryFn:async()=>{const {data,error}=await supabase.rpc("ensure_motorista_role",{p_org:organizationKey});if(error)throw error;if(!data)throw Error("Função Motorista indisponível.");return String(data);},staleTime:0,retry:false,refetchOnWindowFocus:false});
+  useEffect(()=>{if(driverQuickCreate&&motoristaRole.data)setAccessForm(current=>current.role_id===motoristaRole.data?current:{...current,enabled:true,role_id:motoristaRole.data});},[driverQuickCreate,motoristaRole.data]);
   const [accessExisting, setAccessExisting] = useState(false);
   const [accessDirty, setAccessDirty] = useState(driverQuickCreate);
   const [hoursOpen, setHoursOpen] = useState(false);
@@ -316,6 +335,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const editorSupplierHydratedRef = useRef<string | null>(null);
   const editorAccessHydratedRef = useRef<string | null>(null);
   const editorOriginRef = useRef<RegistrationEditorOrigin | null>(null);
+  const whatsAppGate = useUnvalidatedWhatsAppGate({ organizationId: activeOrganizationId, customerRef: null, phone: form.whatsapp });
 
   const lookups = useRegistrationLookups({
     organizationId: activeOrganizationId,
@@ -354,6 +374,8 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
 
   useEffect(() => {
     if (!editorOpen) {
+      whatsAppGate.dismiss();
+      leadConversionRef.current=null;
       editorBaseHydratedRef.current = null;
       editorSupplierHydratedRef.current = null;
       editorAccessHydratedRef.current = null;
@@ -366,13 +388,16 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       setSelected(null);
       setPhotoFile(null);
       savedRegistrationId.current=null;
+      const lead=leadConversionRef.current;
       setForm(driverQuickCreate ? {...emptyRegistrationForm(), person_type: "PF", roles: ["employee"], job_title:"Motorista"} : platformUsersOnly
         ? { ...emptyRegistrationForm(), person_type: "PF", roles: ["employee"] }
-        : emptyRegistrationForm());
+        : lead&&lead.org===activeOrganizationId&&lead.uid===user?.id
+          ? {...emptyRegistrationForm(),name:lead.name,phone:formatPhone(lead.phone)}
+          : emptyRegistrationForm());
       setAddresses([emptyRegistrationAddress(true)]);
       setAddressValidationAttempted(false);
       setSupplierItems([]);
-      setAccessForm({...emptyEmployeeAccessForm(),enabled:driverQuickCreate});
+      setAccessForm({...emptyEmployeeAccessForm(),enabled:driverQuickCreate,role_id:driverQuickCreate?motoristaRole.data||"":""});
       setAccessExisting(false);
       setAccessDirty(driverQuickCreate);
       setHoursOpen(false);
@@ -431,6 +456,21 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(page, totalPages);
   const paged = items;
+  const customerTable = !platformUsersOnly && roleFilter === "customer";
+  const photoIds = !routeResourceId && canList && user?.id && activeOrganizationId
+    ? paged.filter(item => item.organization_id === activeOrganizationId && activeRegistrationRoles(item).includes("customer")).map(item => item.id)
+    : [];
+  const photoBatches: string[][] = [];
+  for (let index = 0; index < photoIds.length; index += 50) photoBatches.push(photoIds.slice(index,index+50));
+  const photoQueries = useQueries({queries: photoBatches.map(ids => ({
+    queryKey: ["registration-photo-list", activeOrganizationId, user?.id, ids],
+    queryFn: () => listCustomerPhotoUrls(activeOrganizationId!, ids),
+    staleTime: 15 * 60 * 1000,
+    gcTime: 20 * 60 * 1000,
+    refetchInterval: 30 * 60 * 1000,
+    retry: false,
+  }))});
+  const customerPhotoUrls: Record<string,string> = Object.assign({}, ...photoQueries.map(query => query.data || {}));
   const hasActiveFilters = Boolean(
     nameSearch
     || documentSearch
@@ -485,6 +525,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   };
 
   const validateAccess = () => {
+    if (driverQuickCreate && (!motoristaRole.data || accessForm.role_id!==motoristaRole.data)) return "Não foi possível preparar a função Motorista. Confira as permissões e tente novamente.";
     if (driverQuickCreate && (!form.is_active || !accessForm.enabled)) return "O motorista deve estar ativo e possuir acesso ao sistema.";
     if (!form.roles.includes("employee") || !accessDirty) return null;
     if (accessExisting && !canEditAccess) return "Você não possui permissão para editar o acesso deste funcionário.";
@@ -527,6 +568,11 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
       setToast({ msg: "Desative o acesso ao sistema antes de remover o vínculo Funcionário.", type: "error" });
       return;
     }
+
+    // Só ao criar o cliente (cadastro novo ou vínculo Cliente adicionado agora); edições não perguntam.
+    const creatingCustomer = !savedRegistrationId.current && form.roles.includes("customer")
+      && !(selected && activeRegistrationRoles(selected).includes("customer"));
+    if (creatingCustomer && (await whatsAppGate.confirm()) === "cancel") return;
 
     setSaving(true);
     try {
@@ -647,16 +693,31 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         if (!refreshedAgain.error && refreshedAgain.data) refreshed = refreshedAgain.data as unknown as Registration;
       }
 
-      if(photoFile){
+      if(photoFile&&form.roles.includes("employee")){
         await saveRegistrationPhoto(activeOrganizationId,savedId,photoFile);
         setPhotoFile(null);
         void queryClient.invalidateQueries({queryKey:["registration-photo",activeOrganizationId,savedId]});
+        void queryClient.invalidateQueries({queryKey:["registration-photo-list",activeOrganizationId]});
         void queryClient.invalidateQueries({queryKey:["fleet-driver-avatars",activeOrganizationId]});
       }
       queryClient.setQueryData(queryKeys.registrations.detail(activeOrganizationId, savedId), refreshed);
       void queryClient.invalidateQueries({ queryKey: queryKeys.registrations.list(activeOrganizationId), refetchType: "none" });
       setSelected(refreshed);
       setToast({ msg: selected ? "Cadastro atualizado." : "Cadastro criado.", type: "success" });
+      const conversion=leadConversionRef.current;
+      if(creating&&conversion&&conversion.org===activeOrganizationId&&conversion.uid===user?.id){
+        leadConversionRef.current=null;
+        try {
+          if(!refreshed.legacy_customer_id||!activeRegistrationRoles(refreshed).includes("customer")) throw Error("O cadastro não possui vínculo de cliente.");
+          const result=await supabase.from("crm_manual_leads").update({customer_entity_id:savedId}).eq("organization_id",conversion.org).eq("id",conversion.id).is("customer_entity_id",null).select("id").single();
+          if(result.error)throw result.error;
+          void queryClient.invalidateQueries({queryKey:["crm-manual-leads",conversion.org]});
+          void queryClient.invalidateQueries({queryKey:["crm-journey",conversion.org,savedId]});
+          setToast({msg:"Cliente cadastrado e lead vinculado.",type:"success"});
+        }catch(error){
+          setToast({msg:"Cadastro salvo, mas o lead não foi vinculado. Retorne ao lead e selecione este cliente. "+systemErrorMessage(error),type:"error"});
+        }
+      }
       editorOriginRef.current = null;
       if(driverQuickCreate) {
         if(!refreshed.legacy_employee_id) throw new Error("Funcionário salvo, mas o vínculo operacional ainda não foi encontrado.");
@@ -731,6 +792,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     onRouteChange?.(item.id, "edit");
   };
   const closeEditor = () => {
+    leadConversionRef.current=null;
     setHoursOpen(false);
     setStagedAccessHours(null);
     if (driverQuickCreate || creating || editorOriginRef.current === "list") {
@@ -756,26 +818,26 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
           if (supplierItemsQuery.isError) void supplierItemsQuery.refetch();
           if (employeeAccessQuery.isError) void employeeAccessQuery.refetch();
         }}>Tentar novamente</BtnPrimary>
-      </> : <LoadingState text="Preparando cadastro..." />}
+      </> : <LoadingState text="Preparando cadastro..." delayMs={0} />}
     </div>
   </AdminPage>;
 
   if (!canView || (!routeResourceId && !canList) || (creating && !canCreate)) return null;
 
   if (contactsOpen) {
-    if (recordLoading || !routeRegistration) return <AdminPage open onClose={() => onRouteChange?.(routeResourceId, null)} breadcrumb="Cadastros" title="Carregando contatos"><LoadingState /></AdminPage>;
+    if (recordLoading || !routeRegistration) return <AdminPage open onClose={() => onRouteChange?.(routeResourceId, null)} breadcrumb="Cadastros" title="Carregando contatos"><LoadingState delayMs={0} /></AdminPage>;
     if (!activeOrganizationId || !canViewContacts) return <AdminPage open onClose={() => onRouteChange?.(routeRegistration.id, null)} breadcrumb={`Cadastros > ${routeRegistration.name}`} title="Contatos" subtitle="Você não possui permissão para visualizar os contatos deste cadastro." />;
     return <RegistrationContactsPage registration={routeRegistration} organizationId={activeOrganizationId} canManage={canManageContacts} onClose={() => onRouteChange?.(routeRegistration.id, null)} />;
   }
 
   if (recordsOpen) {
-    if (recordLoading || !routeRegistration) return <AdminPage open onClose={() => onRouteChange?.(routeResourceId, null)} breadcrumb="Cadastros" title="Carregando registros"><LoadingState /></AdminPage>;
+    if (recordLoading || !routeRegistration) return <AdminPage open onClose={() => onRouteChange?.(routeResourceId, null)} breadcrumb="Cadastros" title="Carregando registros"><LoadingState delayMs={0} /></AdminPage>;
     if (!activeOrganizationId || !canViewRecords) return <AdminPage open onClose={() => onRouteChange?.(routeRegistration.id, null)} breadcrumb={`Cadastros > ${routeRegistration.name}`} title="Registros" subtitle="Você não possui permissão para visualizar os registros deste cadastro." />;
     return <RegistrationRecordsPage registration={routeRegistration} organizationId={activeOrganizationId} canCreate={canCreateRecords} onClose={() => onRouteChange?.(routeRegistration.id, null)} />;
   }
 
   if (permissionsOpen) {
-    if (recordLoading || !routeRegistration) return <AdminPage open onClose={() => onRouteChange?.(routeResourceId, null)} breadcrumb="Cadastros" title="Carregando acessos"><LoadingState /></AdminPage>;
+    if (recordLoading || !routeRegistration) return <AdminPage open onClose={() => onRouteChange?.(routeResourceId, null)} breadcrumb="Cadastros" title="Carregando acessos"><LoadingState delayMs={0} /></AdminPage>;
     const userId = routeRegistration.employee_details?.[0]?.profile_id || routeRegistration.legacy_employee?.profile_id || null;
     if (!userId || !activeOrganizationId || !canViewPermissionOverrides) {
       return <AdminPage open onClose={() => onRouteChange?.(routeRegistration.id, null)} breadcrumb={`Cadastros > ${routeRegistration.name} > Acessos e Permissões`} title="Acessos e Permissões" subtitle="Este funcionário ainda não possui um acesso ao sistema vinculado." />;
@@ -787,6 +849,7 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
     if (!creating && (registrationPreparing || registrationPreparationError || !routeRegistration || editorHydrating)) return registrationPreparationPage(closeEditor);
     return <>
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+      <div ref={whatsAppGate.scopeRef} className="contents">
       <RegistrationEditor
         creating={creating}
         form={form}
@@ -818,10 +881,15 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         onToggleRole={toggleRole}
         employeeOnly={platformUsersOnly || driverQuickCreate}
         driverQuickCreate={driverQuickCreate}
+        driverRoleError={driverQuickCreate&&motoristaRole.isError?systemErrorMessage(motoristaRole.error):undefined}
+        driverRoleLoading={driverQuickCreate&&motoristaRole.isPending}
+        onRetryDriverRole={()=>void motoristaRole.refetch()}
         photoFile={photoFile}
         photoEntityId={selected?.id || savedRegistrationId.current}
         onPhotoChange={setPhotoFile}
       />
+      </div>
+      <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...CUSTOMER_CREATION_PROMPT} />
     </>;
   }
 
@@ -875,15 +943,21 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
   }
 
   if (routeResourceId && !routeRegistration) return registrationPreparationPage(closeDetail);
+  if(commercialView&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate){
+    const props={organizationId:activeOrganizationId,onClose:()=>onCloseCrm?.(),onOpenCustomer:(id:string)=>onRouteChange?.(id,null)};
+    return commercialView==="portfolio"?<CrmPortfolioWorkspace key={activeOrganizationId+":"+user?.id} {...props}/>:<CrmDealsWorkspace key={activeOrganizationId+":"+user?.id} {...props}/>;
+  }
+  if(segmentsOpen&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate)return <CrmSegmentsWorkspace key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId} onClose={()=>onCloseCrm?.()} onOpenCustomer={id=>onRouteChange?.(id,null)}/>;
+  if(leadsOpen&&!routeResourceId&&!platformUsersOnly&&activeOrganizationId&&canList&&!driverQuickCreate)return <CrmLeadsWorkspace key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId} onClose={()=>onCloseCrm?.()} onOpenCustomer={id=>onRouteChange?.(id,null)} onCreateCustomer={canCreate&&onRouteChange?lead=>{leadConversionRef.current={...lead,org:activeOrganizationId,uid:user?.id||""};openNew();}:undefined}/>;
 
   return <div className="space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     {testDialogOpen&&canCreateTest&&activeOrganizationId&&<TestEmployeeDialog key={activeOrganizationId} organizationId={activeOrganizationId} roles={testOptions.data!.roles} onClose={()=>setTestDialogOpen(false)} onCreated={()=>{setTestDialogOpen(false);setRoleFilter("employee");setStatusFilter("all");setNameSearch("");setDocumentSearch("");setPage(1);void queryClient.invalidateQueries({queryKey:listBaseKey});setToast({msg:"Funcionário de teste criado com sucesso.",type:"success"});}}/>}
-    {loading ? <AdminWorkspaceSkeleton pageHeader searchFields={6} columns={8} rows={pageSize} /> : <>
+
     <PageHeader
-      title={platformUsersOnly ? "Usuários" : "Cadastros"}
-      subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : `${String(registrationsTotal)} cadastros realizados`}
-      actions={<div className="flex flex-wrap items-center gap-2">{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : "Novo cadastro"}</BtnPrimary>}</div>}
+      title={platformUsersOnly ? "Usuários" : "Cadastro"}
+      subtitle={platformUsersOnly ? "Gerencie funcionários e acessos da Union World." : <StableQuerySubtitle loading={pageHasGlobalTotal ? loading : registrationsCountQuery.isPending && !registrationsCountQuery.data} text="Consultando quantidade de cadastros...">{`${String(registrationsTotal)} cadastros realizados`}</StableQuerySubtitle>}
+      actions={<div className="flex flex-wrap items-center gap-2">{canCreateTest&&<AdminButton variant="secondary" onClick={()=>setTestDialogOpen(true)}><Plus size={16}/> Funcionário de teste</AdminButton>}{canCreate&&<BtnPrimary onClick={openNew}><Plus size={16} /> {platformUsersOnly ? "Novo usuário" : "Novo"}</BtnPrimary>}</div>}
     />
 <AdminSearchPanel title={platformUsersOnly ? "Buscar usuário" : "Buscar cadastro"} headerActions={<>
       {hasActiveFilters && <AdminSearchClearButton onClick={clearFilters} />}
@@ -956,14 +1030,14 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
         </div>
     </AdminSearchPanel>
 
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">{items.length === 0 ? <EmptyState
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...registrationsQuery.progressive} countLabel={!platformUsersOnly&&roleFilter==="customer"?"clientes":"cadastros"} hasActiveFilters={hasActiveFilters}>{loading ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : items.length === 0 ? <EmptyState
       icon={Users}
       title={platformUsersOnly ? "Nenhum usuário encontrado" : "Nenhum cadastro encontrado"}
       message={platformUsersOnly ? "Crie um usuário para dar acesso à Union World." : "Crie um cadastro ou ajuste os filtros."}
       onAdd={canCreate ? openNew : undefined}
-      addLabel={platformUsersOnly ? "Novo usuário" : "Novo cadastro"}
+      addLabel={platformUsersOnly ? "Novo usuário" : "Novo"}
     /> : <>
-      <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{paged.map(item => {
+      {!customerTable && <div className="divide-y divide-[#0d1b2e]/8 md:hidden">{paged.map(item => {
         const employeeAccessProfileId = item.legacy_employee?.profile_id || item.employee_details?.[0]?.profile_id || null;
         const employeeUserActive = item.legacy_employee?.is_active !== false;
         const canToggleEmployee = canToggleAccess && activeRegistrationRoles(item).includes("employee") && Boolean(item.legacy_employee_id && employeeAccessProfileId);
@@ -985,15 +1059,15 @@ export function TabRegistrations({ routeResourceId, routeSubpage, onRouteChange,
             <div className="flex items-center gap-1">{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div>
           </div>
         </article>;
-      })}</div>
+      })}</div>}
 
-      <div className="hidden overflow-x-auto md:block"><TopTableScrollbar /><table className="min-w-[820px]"><thead><tr><th className="text-left">Nome / Razão social</th><th className="text-left">Tipo</th><th className="text-left">Vínculos</th><th className="text-left">CPF/CNPJ</th><th className="text-left">Telefone</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead><tbody>{paged.map(item => {
+      <div className={customerTable?"overflow-x-auto":"hidden overflow-x-auto md:block"}><TopTableScrollbar /><table className={customerTable?"min-w-[1020px]":"min-w-[820px]"}><thead><tr><th className="text-left">Nome / Razão social</th><th className="text-left">Tipo</th><th className="text-left">Vínculos</th><th className="text-left">CPF/CNPJ</th><th className="text-left">Telefone</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead><tbody>{paged.map(item => {
         const employeeAccessProfileId = item.legacy_employee?.profile_id || item.employee_details?.[0]?.profile_id || null;
         const employeeUserActive = item.legacy_employee?.is_active !== false;
         const canToggleEmployee = canToggleAccess && activeRegistrationRoles(item).includes("employee") && Boolean(item.legacy_employee_id && employeeAccessProfileId);
-        return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>{canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
+        const isCustomer = !platformUsersOnly && activeRegistrationRoles(item).includes("customer");
+        return <tr key={item.id} className="cursor-default" onClick={() => openItem(item)}><td className="font-bold text-foreground"><div className="flex items-center gap-2">{isCustomer && <CustomerRegistrationAvatar name={item.name} photoUrl={customerPhotoUrls[item.id]}/>}<div className="flex flex-wrap items-center gap-2">{item.name}{item.registration_source === "test" && <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-300">Teste</span>}{item.registration_source === "site" && <span className="rounded-full bg-[#eaf2ff] px-2 py-0.5 text-[10px] font-black text-[#0057e7]">Site</span>}</div></div></td><td className="text-xs text-muted-foreground">{item.person_type === "PJ" ? "Pessoa Jurídica" : "Pessoa Física"}</td><td><div className="flex flex-wrap gap-1">{activeRegistrationRoles(item).map(role => <span key={role} className="rounded-full bg-[#eaf2ff] px-2 py-1 text-[10px] font-black text-[#0057e7]">{roleLabels[role]}</span>)}</div></td><td className="font-mono text-xs text-muted-foreground">{item.document ? item.person_type === "PJ" ? formatCnpj(item.document) : formatCpf(item.document) : "—"}</td><td className="text-xs text-muted-foreground">{formatPhone(item.phone || item.whatsapp) || "—"}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end items-center gap-1" onClick={event => event.stopPropagation()}>{isCustomer && <CustomerRegistrationActions item={item}/>} {canEdit && item.registration_source !== "test" && <AdminIconButton ariaLabel="Editar cadastro" title="Editar cadastro" onClick={() => openEditItem(item)}><Edit2 size={15} /></AdminIconButton>}{canToggleEmployee && <AdminActiveStateButton active={employeeUserActive} entityLabel="usuário" disabled={togglingEmployeeId === item.legacy_employee_id} onClick={() => void toggleEmployeeUser(item)} />}</div></td></tr>;
       })}</tbody></table></div>
-      <PaginationBar page={safePage} pageSize={pageSize} totalItems={totalItems} onPageChange={setPage} onPageSizeChange={setPageSize} />
-    </>}</AdminCard></>}
+    </>}</AdminProgressiveTable>
   </div>;
 }

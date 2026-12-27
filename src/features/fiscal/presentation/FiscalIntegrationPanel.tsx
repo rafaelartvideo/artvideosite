@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NfeHomologationPanel } from "./NfeHomologationPanel";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminSegmentedControl, Section } from "@/shared/ui/admin/AdminLayout";
 import { supabase } from "@/lib/supabase";
 type Account={id:string;provider:string;label:string;cnpj_limit:number;is_active:boolean;inventory_verified_at:string|null;used:number};
 type Company={name:string;cnpj:string};
@@ -121,9 +121,8 @@ export function FiscalPreparationTabs({accountId,organizationId,tenant=false}:{a
   const [model,setModel]=useState<PreparationModel>("55");
   return <section className="space-y-3 rounded-lg border border-border p-3">
     <div><h4 className="text-sm font-semibold">Configurações fiscais</h4><p className="text-xs text-muted-foreground">Empresa vinculada · Consulte a preparação por modelo e ambiente para verificar a disponibilidade.</p></div>
-    <div role="tablist" aria-label="Modelos fiscais" className="grid grid-cols-3 gap-1 rounded-lg bg-muted/40 p-1">
-      {([["55","Nota de produto"],["NFSE","Nota de serviço"],["65","Nota de consumidor"]] as const).map(([value,label])=><button key={value} type="button" role="tab" aria-selected={model===value} onClick={()=>setModel(value)} className={`rounded-md px-3 py-2 text-sm font-medium ${model===value?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground"}`}>{label}</button>)}
-    </div>
+    <AdminSegmentedControl tabs ariaLabel="Modelos fiscais" value={model} onChange={setModel} className="grid-cols-3"
+      options={[{value:"55",label:"Nota de produto"},{value:"NFSE",label:"Nota de serviço"},{value:"65",label:"Nota de consumidor"}]}/>
     <div role="tabpanel" aria-label={model==="55"?"Nota de produto":model==="65"?"Nota de consumidor":"Nota de serviço"}><FiscalPreparationPanel key={model} accountId={accountId} organizationId={organizationId} fiscalModel={model} tenant={tenant}/></div>
   </section>;
 }

@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { FPhoneInput } from "@/shared/ui/admin/AdminFormControls";
+import { cn } from "@/shared/domain/formatters";
 import { useAuth } from "@/lib/auth";
 import { operateUnionWhatsAppInbox } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
+import { useCustomerWhatsAppValidation } from "@/features/customers/application/useCustomerWhatsAppValidation";
+import { rememberUnregisteredWhatsApp } from "@/features/customers/domain/whatsapp-validation.mjs";
+import {
+  WhatsAppCodeInput, WhatsAppSendCodeButton, WhatsAppValidatedTag, WhatsAppValidationMessage,
+} from "@/features/customers/presentation/CustomerWhatsAppValidationControls";
 
 type VerifiedNumber = {
   kind: "registered";
@@ -41,9 +48,13 @@ function labelForName(source: string | null | undefined, verifiedName: boolean):
  * or after an explicit click while editing. Previously verified numbers are
  * read from the tenant-scoped server confirmation: opening an existing record
  * never calls WuzAPI. The status is not proof of number ownership.
+ *
+ * `customerValidation` (only on customer records) adds the optional security
+ * code step: "Verificado" = the number has WhatsApp; "Validado" = the customer
+ * confirmed the code. The actions live inside this same field.
  */
 export function VerifiedWhatsAppPhoneInput({
-  value, verificationMode = "create", verificationEnabled = true, onVerifiedName, ...inputProps
+  value, verificationMode = "create", verificationEnabled = true, onVerifiedName, customerValidation, ...inputProps
 }: {
   value: unknown;
   onChange: (event: { target: { value: string } }) => void;
@@ -51,6 +62,8 @@ export function VerifiedWhatsAppPhoneInput({
   verificationEnabled?: boolean;
   /** Optional suggestion for new contact forms; uses the existing verification result, including cache hits. */
   onVerifiedName?: (name: string) => void;
+  /** Customer records only. `customerRef` is the customer (or registration) id once it exists. */
+  customerValidation?: { customerRef?: string | null };
   [key: string]: any;
 }) {
   const phone = String(value ?? "");
@@ -62,6 +75,13 @@ export function VerifiedWhatsAppPhoneInput({
   const requestVersion = useRef(0);
   const currentKey = useRef(key);
   currentKey.current = key;
+  const validation = useCustomerWhatsAppValidation({
+    organizationId: activeOrganizationId,
+    // Independe de `verificationEnabled`: um número vindo de conversa dispensa a consulta, não a validação.
+    active: Boolean(customerValidation),
+    customerRef: customerValidation?.customerRef || null,
+    phone: normalized,
+  });
 
   const checkAtProvider = useCallback(async (organizationId: string, number: string, requestKey: string, version: number) => {
     let next: LookupResult;
@@ -91,6 +111,7 @@ export function VerifiedWhatsAppPhoneInput({
     if (requestVersion.current !== version || currentKey.current !== requestKey) return;
     setState({ key: requestKey, result: next });
     if (next.kind === "registered" || next.kind === "unregistered") {
+      rememberUnregisteredWhatsApp(organizationId, number, next.kind === "unregistered");
       if (recentChecks.size >= 100) recentChecks.delete(recentChecks.keys().next().value || "");
       recentChecks.set(requestKey, {
         result: next,
@@ -157,19 +178,28 @@ export function VerifiedWhatsAppPhoneInput({
   const verifiedTitle = result?.kind === "registered" && result.savedVerification && result.verifiedAt
     ? "Confirmado no WhatsApp em " + new Date(result.verifiedAt).toLocaleString("pt-BR") + ". A situação pode mudar com o tempo."
     : "Número confirmado no WhatsApp";
-  const inlineStatus = result ? (
+  const verifiedLabel = validation.available ? "Verificado" : "";
+  // Na edição e na leitura o envio não espera o "Verificar": o backend confere o WhatsApp antes de enviar.
+  // No cadastro novo, a consulta automática precisa terminar primeiro.
+  const offerCode = validation.available && !validation.validated && Boolean(normalized)
+    && result?.kind !== "unregistered"
+    && (verificationMode === "edit" || !canVerify || (result?.kind !== "checking"
+      && (!validation.connected || result?.kind === "registered" || result?.kind === "unavailable")));
+  const inlineStatus = validation.validated ? <WhatsAppValidatedTag compact validatedAt={validation.status?.validated_at} /> : result ? (
     result.kind === "checking" ? (
       <span role="status" aria-label={verificationMode === "edit" ? "Consultando confirmação salva" : "Verificando WhatsApp"}
         className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-semibold text-muted-foreground">
         <Loader2 size={13} className="animate-spin" />
-        <span className="hidden min-[431px]:inline">{verificationMode === "edit" ? "Consultando..." : "Verificando..."}</span>
+        {!offerCode && <span className="hidden min-[431px]:inline">{verificationMode === "edit" ? "Consultando..." : "Verificando..."}</span>}
       </span>
     ) : result.kind === "registered" ? (
       <span role="status" aria-label="WhatsApp confirmado" title={verifiedTitle}
-        className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+        className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300", offerCode && "mr-1.5")}>
         <CheckCircle2 size={13} className="shrink-0" />
-        <span className="hidden min-[431px]:inline">WhatsApp confirmado</span>
-        <span className="min-[431px]:hidden">Confirmado</span>
+        {offerCode ? <span className="hidden @[25rem]:inline">{verifiedLabel}</span> : <>
+          <span className="hidden min-[431px]:inline">{verifiedLabel || "WhatsApp confirmado"}</span>
+          <span className="min-[431px]:hidden">{verifiedLabel || "Confirmado"}</span>
+        </>}
       </span>
     ) : result.kind === "unregistered" ? (
       <span role="status" aria-label="WhatsApp não encontrado"
@@ -183,9 +213,9 @@ export function VerifiedWhatsAppPhoneInput({
       <button type="button" disabled={inputProps.disabled}
         aria-label="Verificar número no WhatsApp" title="Ainda não verificado. Clique para consultar o WhatsApp."
         onClick={verifyManually}
-        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-1 text-[10px] font-semibold text-primary hover:bg-primary/15 disabled:opacity-50">
+        className={cn("shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-1.5 py-1 text-[10px] font-semibold text-primary hover:bg-primary/15 disabled:opacity-50", offerCode ? "mr-1.5 hidden @[17rem]:inline-flex" : "inline-flex")}>
         <ShieldCheck size={13} className="shrink-0" />
-        <span>Verificar</span>
+        <span className={offerCode ? "hidden @[25rem]:inline" : undefined}>Verificar</span>
       </button>
     ) : (
       <span className="inline-flex shrink-0 items-center gap-0.5">
@@ -204,16 +234,42 @@ export function VerifiedWhatsAppPhoneInput({
     )
   ) : null;
 
+  const disconnected = offerCode && !validation.connected;
+  // Com o botão acoplado, o número precisa continuar legível: sai o atalho de cópia e a reserva
+  // lateral passa a ser a da situação exibida (só o ícone em colunas estreitas).
+  const statusPadding = result?.kind === "registered" ? "!pr-11 @[25rem]:!pr-[104px]"
+    : result?.kind === "unverified" ? "!pr-3 @[17rem]:!pr-11 @[25rem]:!pr-[104px]"
+    : result?.kind === "unavailable" ? "!pr-[128px]" : result?.kind === "checking" ? "!pr-11" : "!pr-3";
+  const attachedProps = offerCode ? {
+    className: cn("rounded-r-none border-r-0", inputProps.className, statusPadding, inputProps.error && "border-red-500"),
+    error: undefined,
+    onCopyPhone: undefined,
+  } : validation.validated ? {
+    className: cn(inputProps.className, "!pr-[76px] @[19rem]:!pr-[136px]"),
+  } : {};
+
+  if (validation.awaitingCode) {
+    return <WhatsAppCodeInput flow={validation} label={inputProps.label} id={inputProps.id} disabled={inputProps.disabled} />;
+  }
+
   return (
-    <div className="min-w-0">
-      <FPhoneInput {...inputProps} value={value} statusAccessory={inlineStatus} />
+    <div className={cn("min-w-0", customerValidation && "@container")} data-customer-whatsapp-field={customerValidation ? "number" : undefined}>
+      <div className="flex min-w-0 items-end">
+        <div className="min-w-0 flex-1">
+          <FPhoneInput {...inputProps} value={value} statusAccessory={inlineStatus} {...attachedProps} />
+        </div>
+        {offerCode && <WhatsAppSendCodeButton flow={validation} disabled={inputProps.disabled} />}
+      </div>
+      {(offerCode || validation.error) && <WhatsAppValidationMessage
+        error={offerCode ? inputProps.error || validation.error : validation.error}
+        notice={disconnected ? "WhatsApp da empresa desconectado: envio do código indisponível." : ""}
+      />}
       {verificationMode === "create" && onVerifiedName && result?.kind === "registered" && !result.name && <p role="status" className="mt-1 text-[11px] text-muted-foreground">Número confirmado. O nome não foi disponibilizado pelo WhatsApp; informe-o manualmente.</p>}
       {showProfile && result?.kind === "registered" && (
         <div className="mt-2 flex min-w-0 items-center gap-2.5 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs"
           aria-label="Informações disponíveis do contato WhatsApp">
           {result.avatar && (
-            <img src={result.avatar} alt="" loading="lazy" referrerPolicy="no-referrer"
-              className="h-9 w-9 shrink-0 rounded-full border border-border object-cover" />
+            <ContactPhotoPreview url={result.avatar} name={result.name || "Contato WhatsApp"} className="block size-9 shrink-0 rounded-full"><img src={result.avatar} alt="" loading="lazy" referrerPolicy="no-referrer" className="size-9 rounded-full object-cover" /></ContactPhotoPreview>
           )}
           <div className="min-w-0 flex-1">
             {result.name && (

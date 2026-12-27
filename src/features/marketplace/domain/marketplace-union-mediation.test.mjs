@@ -6,7 +6,7 @@ const repository = readFileSync(new URL("../infrastructure/marketplace-requests.
 const buyer = readFileSync(new URL("../presentation/MarketplaceBuyerPage.tsx", import.meta.url), "utf8");
 const panel = readFileSync(new URL("../presentation/MarketplaceRequestsPanel.tsx", import.meta.url), "utf8");
 const admin = readFileSync(new URL("../presentation/MarketplaceToolPage.tsx", import.meta.url), "utf8");
-const schema = readFileSync(new URL("../../../../supabase/migrations/20261014234000_marketplace_union_mediated_requests_and_proposals.sql", import.meta.url), "utf8");
+const schema = readFileSync(new URL("../../../../supabase/migrations-archive/20261014234000_marketplace_union_mediated_requests_and_proposals.sql", import.meta.url), "utf8");
 
 test("Solicitacoes novas precisam de liberacao da Union para serem visiveis", () => {
   assert.match(schema, /alter column status set default 'pending_union'/);

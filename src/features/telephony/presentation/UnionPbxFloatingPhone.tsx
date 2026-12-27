@@ -246,7 +246,7 @@ export function UnionPbxFloatingPhone({
         onClick={reset} className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
         <CornerDownRight size={17}/>
       </button>}
-      <button type="button" title={missed.count===undefined?"Chamadas não atendidas":missed.count+" números com chamadas não atendidas nos últimos 30 dias"} aria-label="Chamadas não atendidas" aria-expanded={expanded&&missedOpen} disabled={callState!=="idle"}
+      <button type="button" title={missed.count===undefined?"Chamadas não atendidas":missed.count+" números com chamadas não atendidas nos últimos 30 dias"} aria-label="Chamadas não atendidas" aria-expanded={expanded&&missedOpen} disabled={callState!=="idle"&&!queueDeferred}
         onClick={()=>{if(expanded&&missedOpen)setMissedOpen(false);else{setMissedOpen(true);setExpanded(true);}}}
         className={`relative flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg disabled:opacity-40 ${expanded&&missedOpen?"bg-red-500/10 text-red-600 dark:text-red-400":"text-muted-foreground hover:bg-muted hover:text-primary"}`}>
         <PhoneMissed size={17}/>{missed.count!==undefined&&missed.count>0&&<span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[9px] font-bold leading-none text-white ring-2 ring-card">{missed.count>99?"99+":missed.count}</span>}
@@ -266,7 +266,7 @@ export function UnionPbxFloatingPhone({
       </button>
     </div>
     <div ref={contentRef} data-pbx-floating-content style={expanded&&missedOpen?{height:missedHeight}:undefined} className={expanded ? missedOpen?"min-h-0 overflow-hidden px-3 pb-3 pt-3":"min-h-0 overflow-y-auto overscroll-contain px-3 pb-3 pt-3" : "hidden"}>
-      {expanded && (missedOpen ? <PbxMiniMissedCalls history={missed} canReturn={canReturnMissed&&callState==="idle"&&registration==="registered"} onReturn={number=>{setMissedOpen(false);onReturnMissed(number);}} ownLineNumbers={ownLineNumbers}/> : children)}
+      {expanded && (missedOpen ? <PbxMiniMissedCalls history={missed} canReturn={canReturnMissed&&(callState==="idle"||queueDeferred)&&registration==="registered"} onReturn={number=>{setMissedOpen(false);onReturnMissed(number);}} ownLineNumbers={ownLineNumbers}/> : children)}
     </div>
     {!expanded&&callState==="incoming"&&!queueDeferred&&<p className="flex shrink-0 items-center gap-2.5 px-3 py-2.5 text-sm font-semibold leading-5 text-amber-700 dark:text-amber-300">
       <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center" aria-hidden="true"><PhoneIncoming size={17} className="pbx-incoming-ring-icon"/></span> Nova chamada

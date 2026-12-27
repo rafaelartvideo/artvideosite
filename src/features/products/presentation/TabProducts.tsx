@@ -1,9 +1,10 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { FiscalClassificationField } from "@/features/fiscal/presentation/FiscalClassificationField";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeftRight,
@@ -14,6 +15,7 @@ import {
   LoaderCircle,
   List,
   Package,
+  Printer,
   Plus,
   ShoppingBag,
   Search,
@@ -52,7 +54,7 @@ import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { cn, formatCurrency, formatNumber } from "@/shared/domain/formatters";
-import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import {
   AdminSelect,
   FCurrencyInput,
@@ -68,7 +70,6 @@ import { generateUniqueSlug } from "@/shared/infrastructure/unique-slug.reposito
 import { ProductAdminThumb } from "@/shared/ui/admin/AdminMedia";
 import { uploadMediaFile } from "@/shared/infrastructure/media.repository";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/primitives/tabs";
 import { Popover, PopoverTrigger, PopoverContent } from "@/shared/ui/primitives/popover";
 import {
@@ -357,6 +358,8 @@ function InventorySearchSelect({onChange,...props}: Omit<Parameters<typeof Catal
   return <CatalogSearchSelect {...props} onValueChange={value=>onChange({target:{value}})}/>;
 }
 
+const InventoryLabelDialog=lazy(()=>import("@/features/print-center/presentation/InventoryLabelDialog").then(m=>({default:m.InventoryLabelDialog})));
+
 export function TabProducts({
   routeResourceId,
   routeSubpage,
@@ -366,7 +369,7 @@ export function TabProducts({
   routeSubpage?: string | null;
   onRouteChange?: (resourceId: string | null, subpage?: string | null) => void;
 }) {
-  const { user, activeOrganization, activeOrganizationId, hasPermission } = useAuth();
+  const { user, activeOrganization, activeOrganizationId, hasPermission, hasModule } = useAuth();
   const isArtvideoTenant = activeOrganization?.is_artvideo_tenant === true;
 
   const canViewTable = hasPermission("products.table.view") || hasPermission("inventory.table.view");
@@ -391,6 +394,7 @@ export function TabProducts({
   const showFeatured = isArtvideoTenant && hasPermission("products.table.featured");
   const showStatus = hasPermission("products.table.status") || hasPermission("inventory.table.status");
   const showActions = hasPermission("products.table.actions") || hasPermission("inventory.table.actions");
+  const canPrintLabel=Boolean(activeOrganizationId&&hasModule("documents")&&hasPermission("documents.print"));
 
   const canLoadCategories = canViewCategories;
   const canLoadBrands = canViewBrands;
@@ -427,6 +431,7 @@ export function TabProducts({
   const loading = catalogQuery.isPending;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [labelProduct,setLabelProduct]=useState<{organizationId:string;product:any}|null>(null);
   const [detailsProductId, setDetailsProductId] = useState<string | null>(null);
   const [detailsView, setDetailsView] = useState<InventoryDetailsView>("details");
   const [detailsBackAvailable, setDetailsBackAvailable] = useState(false);
@@ -463,7 +468,7 @@ export function TabProducts({
   const [inventorySort, setInventorySort] = useState<"name_asc" | "name_desc" | "newest">("name_asc");
   const [mobileSearchField, setMobileSearchField] = useState<"name" | "gtin" | "category" | "location">("name");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5)));
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const [form, setForm] = useState<ProductForm>(() => emptyForm());
   const [fieldErrors, setFieldErrors] = useState<ProductFieldErrors>({});
@@ -479,6 +484,7 @@ export function TabProducts({
   const [saving, setSaving] = useState(false);
   const [linkedSuppliers, setLinkedSuppliers] = useState<InventorySupplier[]>([]);
   const [galleryMedia, setGalleryMedia] = useState<ImportedProductImage[]>([]);
+  const capturedProductMedia=useRef(new WeakMap<File,string>());
   const [galleryUploading, setGalleryUploading] = useState(false);
   const [galleryLoadState, setGalleryLoadState] = useState<"ready" | "loading" | "error">("ready");
   const galleryRequestRef = useRef(0);
@@ -532,6 +538,7 @@ export function TabProducts({
     try {
       const mediaId = await uploadMediaFile("product-images", file, activeOrganizationId);
       const image = await resolveProductMediaImage(activeOrganizationId, mediaId);
+      capturedProductMedia.current.set(file,mediaId);
       setGalleryMedia(current => {
         const next = kind === "label"
           ? current.filter(entry => entry.media_id !== form.cover_media_id)
@@ -1376,7 +1383,7 @@ export function TabProducts({
   const hasInventoryFilters = Boolean(nameSearch.trim() || gtinSearch.trim() || categoryFilter || locationSearch.trim());
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedProducts = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pagedProducts = filtered.slice(0, safePage * pageSize);
 
   useEffect(() => { setPage(1); }, [nameSearch, gtinSearch, categoryFilter, locationSearch, inventorySort, activeOrganizationId]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
@@ -1397,10 +1404,10 @@ export function TabProducts({
   return <div className="space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-    {!routeResourceId && (loading && canViewTable ? <AdminWorkspaceSkeleton pageHeader searchFields={4} columns={10} rows={pageSize} /> : <>
+    {!routeResourceId && <>
       <PageHeader
         title="Estoque"
-        subtitle={`${products.length} item${products.length !== 1 ? "s" : ""} cadastrado${products.length !== 1 ? "s" : ""}`}
+        subtitle={<StableQuerySubtitle loading={loading} text="Consultando quantidade de produtos...">{`${products.length} item${products.length !== 1 ? "s" : ""} cadastrado${products.length !== 1 ? "s" : ""}`}</StableQuerySubtitle>}
         actions={<div className="flex flex-wrap items-center gap-2">
           {(canManageCategories || canManageBrands || canEdit) && <AdminButton variant="secondary"
             onClick={() => setInventoryCatalogSettingsOpen(true)} className="text-xs">
@@ -1486,8 +1493,8 @@ export function TabProducts({
         </div>
       </AdminSearchPanel>
 
-      <AdminCard>
-        {filtered.length === 0 ? (
+      <AdminProgressiveTable loadedCount={pagedProducts.length} totalCount={filtered.length} countLabel="produtos" hasActiveFilters={hasInventoryFilters} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
+        {loading ? <AdminWorkspaceSkeleton columns={10} rows={pageSize} /> : filtered.length === 0 ? (
           <EmptyState
             icon={Package}
             title={hasInventoryFilters ? "Nenhum resultado" : "Nenhum item cadastrado"}
@@ -1591,6 +1598,7 @@ export function TabProducts({
                     {showStatus && <td><StatusBadge status={product.is_active ? "Ativo" : "Inativo"} /></td>}
                     {showActions && <td>
                       <div className="flex items-center justify-end gap-1">
+                        {canPrintLabel && <AdminIconButton ariaLabel="Imprimir etiqueta" title="Imprimir etiqueta" onClick={()=>setLabelProduct({organizationId:activeOrganizationId!,product})}><Printer size={15}/></AdminIconButton>}
                         {canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar item" title="Editar cadastro" onClick={() => openEditPage(product)}><Edit2 size={15} /></AdminIconButton>}
                         {canViewMovements && item?.inventory_item_id && <AdminIconButton ariaLabel="Histórico do estoque" title="Histórico" onClick={() => historyFromDetails(product)}><List size={15} /></AdminIconButton>}
                         {canCreateMovements && item?.inventory_item_id && <AdminIconButton ariaLabel="Movimentar estoque" title="Movimentar" onClick={() => moveFromDetails(product)}><ArrowLeftRight size={15} /></AdminIconButton>}
@@ -1604,15 +1612,8 @@ export function TabProducts({
           </div>
         )}
 
-        <PaginationBar
-          page={safePage}
-          pageSize={pageSize}
-          totalItems={filtered.length}
-          onPageChange={nextPage => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
-          onPageSizeChange={nextPageSize => { setPageSize(nextPageSize); setPage(1); }}
-        />
-      </AdminCard></>}
-    </>)}
+        </AdminProgressiveTable></>}
+    </>}
 
     {routeResourceId && routeSubpage !== "move" && routeSubpage !== "history" && !drawerOpen && !closingEditorRouteRef.current && (
       catalogQuery.isError || (routeResourceId !== "new" && !catalogQuery.isPending && !products.some((item: any) => item.id === routeResourceId))
@@ -2515,6 +2516,14 @@ export function TabProducts({
             disabled={saving || galleryUploading}
             onSerial={handleProductMobileCode}
             onPhoto={(file, kind) => handleProductMobilePhoto(file, kind)}
+            onRemoveCapturedPhoto={file=>{
+              if(!canEditGallery)throw Error("O produto está ocupado ou não permite remover fotos.");
+              const id=capturedProductMedia.current.get(file);
+              if(!id)throw Error("Foto não vinculada a esta captura.");
+              setGalleryMedia(current=>current.filter(entry=>entry.media_id!==id));
+              if(form.cover_media_id===id){const next=storePhotos.find(entry=>entry.media_id!==id);setForm(current=>({...current,cover_media_id:next?.media_id||""}));}
+            }}
+            isCapturedPhotoPresent={file=>storePhotos.some(entry=>entry.media_id===capturedProductMedia.current.get(file))}
           />
         </div>}
       </AdminStickyToolbar>
@@ -2529,6 +2538,8 @@ export function TabProducts({
       onChanged={() => { void refresh(); }}
       onClose={() => setInventoryCatalogSettingsOpen(false)}
     />}
+
+    {labelProduct&&canPrintLabel&&labelProduct.organizationId===activeOrganizationId&&<Suspense fallback={<AdminDialog open title="Imprimir etiqueta" onClose={()=>setLabelProduct(null)}><LoadingState text="Preparando impressão..."/></AdminDialog>}><InventoryLabelDialog key={labelProduct.organizationId+":"+labelProduct.product.id} organizationId={labelProduct.organizationId} product={labelProduct.product} products={products} onClose={()=>setLabelProduct(null)}/></Suspense>}
 
     {activeDetailsProduct && activeOrganizationId && <InventoryProductDetailsDialog
       product={activeDetailsProduct}

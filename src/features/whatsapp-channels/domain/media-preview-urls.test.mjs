@@ -33,7 +33,7 @@ test("Atendimentos distingue figurinhas, autoria interna e coleção privada por
   const picker=read("src/features/whatsapp-channels/presentation/UnionWhatsAppStickerPicker.tsx");
   const edge=read("supabase/functions/union-whatsapp-inbox/index.ts");
   const bridge=read("services/union-wuzapi-bridge/server.mjs");
-  const schema=read("supabase/migrations/20261111175500_union_whatsapp_sticker_library.sql");
+  const schema=read("supabase/migrations-archive/20261111175500_union_whatsapp_sticker_library.sql");
 
   assert.match(page,/message\.message_type==="sticker"/);
   assert.match(page,/max-h-\[min\(44dvh,320px\)\]/);
@@ -195,8 +195,10 @@ test("visualizador do WhatsApp gira imagens nos dois sentidos, sem alterar mídi
   assert.match(viewer,/rotateImage\(-90\)/);
   assert.match(viewer,/rotateImage\(90\)/);
   assert.match(viewer,/rotate\("\+rotation\+"deg\)/);
-  assert.match(viewer,/rotationRef\.current=0;/);
-  assert.match(viewer,/setRotation\(0\);/);
+  assert.match(viewer,/rotationRef\.current=normalizeMediaRotation\(initialRotation\);/);
+  assert.match(viewer,/setRotation\(rotationRef\.current\);/);
+  assert.match(viewer,/initialRotation=0,onSaveRotation/);
+  assert.match(viewer,/isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation/);
   assert.match(viewer,/useLayoutEffect/);
   assert.match(viewer,/ResizeObserver\(syncDimensions\)/);
   assert.match(viewer,/aria-label="Restaurar zoom"/);
@@ -226,7 +228,9 @@ test("visualizador destaca fotos e baixa WebP sem consultar mídia novamente qua
   const {readFileSync}=await import("node:fs");
   const {transformWithEsbuild}=await import("vite");
   const viewer=readFileSync(new URL("../presentation/UnionWhatsAppMediaViewer.tsx",import.meta.url),"utf8");
-  const popup=readFileSync(new URL("../presentation/useDetachedMediaWindow.ts",import.meta.url),"utf8");
+  const popupAlias=readFileSync(new URL("../presentation/useDetachedMediaWindow.ts",import.meta.url),"utf8");
+  assert.match(popupAlias,/useDetachedAdminWindow as useDetachedMediaWindow/);
+  const popup=readFileSync(new URL("../../../shared/ui/admin/useDetachedAdminWindow.ts",import.meta.url),"utf8");
   const download=readFileSync(new URL("../application/download-media-webp.ts",import.meta.url),"utf8");
   assert.match(viewer,/onClick=\{detached\?reintegrate:detach\}/);
   assert.match(viewer,/Destacar janela/);
@@ -244,7 +248,7 @@ test("visualizador destaca fotos e baixa WebP sem consultar mídia novamente qua
   assert.match(download,/if\(!blob\)\{/);
   assert.match(download,/anchor.download=base\+"\.webp"/);
   assert.match(download,/URL.revokeObjectURL/);
-  for(const [name,code] of [["UnionWhatsAppMediaViewer.tsx",viewer],["useDetachedMediaWindow.ts",popup],["download-media-webp.ts",download]]){
+  for(const [name,code] of [["UnionWhatsAppMediaViewer.tsx",viewer],["useDetachedMediaWindow.ts",popupAlias],["useDetachedAdminWindow.ts",popup],["download-media-webp.ts",download]]){
     assert.ok((await transformWithEsbuild(code,name,{loader:name.endsWith(".tsx")?"tsx":"ts"})).code);
   }
 });
@@ -318,4 +322,20 @@ test("anexo de documento mantém nome e ações compactos dentro da conversa",as
   assert.ok(file.includes('actOnDocument("download"'));
   assert.ok(file.includes('message.media_name'));
   assert.ok((await transformWithEsbuild(source,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
+});
+
+test("reabrir foto reaproveita a miniatura e recupera link expirado sem ícone quebrado",async()=>{
+ const {readFileSync}=await import("node:fs");
+ const {transformWithEsbuild}=await import("vite");
+ const viewer=readFileSync(new URL("../presentation/UnionWhatsAppMediaViewer.tsx",import.meta.url),"utf8");
+ const inbox=readFileSync(new URL("../presentation/UnionWhatsAppInboxPage.tsx",import.meta.url),"utf8");
+ assert.match(inbox,/reuseImageCache onRefreshImage=\{\(\)=>loadMedia\(true\)\}/);
+ assert.match(viewer,/isPhoto&&!reuseImageCache&&corsFailedUrl!==url/);
+ assert.match(viewer,/<img key=\{imageAttemptKey\}/);
+ assert.match(viewer,/if\(onRefreshImage&&!autoRefreshUsed.current\)/);
+ assert.match(viewer,/await onRefreshImage\?\.\(\)/);
+ assert.match(viewer,/imageStatus==="loaded"\?"":"invisible"/);
+ assert.match(viewer,/Tentar novamente/);
+ assert.match(viewer,/imageStatus==="loading"/);
+ assert.ok((await transformWithEsbuild(viewer,"UnionWhatsAppMediaViewer.tsx",{loader:"tsx"})).code);
 });

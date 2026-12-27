@@ -22,28 +22,31 @@ import {
   type SupplierInventoryItem,
 } from "../infrastructure/registrations.repository";
 import { RegistrationEditor } from "./RegistrationEditor";
-import { saveRegistrationPhoto } from "../infrastructure/registration-photo.repository";
 
 /** Cadastro rápido, com o MESMO formulário e consultas do módulo Cadastros.
- * O vínculo Fornecedor é implícito; nenhum outro tipo de cadastro é selecionado. */
+ * O vínculo Fornecedor ou Parceiro é fixo; nenhum outro tipo de cadastro é selecionado. */
 export function SupplierQuickCreateDialog({
-  organizationId, onClose, onCreated, inline = false, footerTarget = null,
+  organizationId, onClose, onCreated, inline = false, footerTarget = null, role = "supplier", defaultWarranty = true,
 }: {
   organizationId: string;
+  role?: "supplier" | "partner";
+  defaultWarranty?: boolean;
   onClose: () => void;
   onCreated: (supplier: InventorySupplier) => void;
   inline?: boolean;
   footerTarget?: HTMLElement | null;
 }) {
+  const fixedRole: Pick<RegistrationFormState, "roles"> = role === "partner" ? { roles: ["partner"] } : { roles: ["supplier"] };
+  const roleLabel = role === "partner" ? "parceiro" : "fornecedor";
   const [form, setForm] = useState<RegistrationFormState>(() => ({
-    ...emptyRegistrationForm(), roles: ["supplier"], person_type: "PJ",
+    ...emptyRegistrationForm(), ...fixedRole, person_type: "PJ",
+    partner_modalities: role === "partner" && defaultWarranty ? ["warranty"] : [],
   }));
   const [addresses, setAddresses] = useState<RegistrationAddressForm[]>([emptyRegistrationAddress(true)]);
   const [supplierItems, setSupplierItems] = useState<SupplierInventoryItem[]>([]);
   const [fieldErrors, setFieldErrors] = useState<RegistrationFieldErrors>({});
   const [addressValidationAttempted, setAddressValidationAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [photoFile,setPhotoFile]=useState<File|null>(null);
   const [error, setError] = useState("");
   const createdIdRef = useRef<string | null>(null);
 
@@ -58,14 +61,14 @@ export function SupplierQuickCreateDialog({
 
   const save = async () => {
     if (!organizationId || saving) return;
-    const normalizedForm: RegistrationFormState = { ...form, roles: ["supplier"] };
+    const normalizedForm: RegistrationFormState = { ...form, ...fixedRole };
     const errors = validateRegistrationFormFields(normalizedForm);
     const includedAddresses = addresses.filter(hasCustomerAddressData);
     const invalidAddress = includedAddresses.some(address => Object.keys(validateCustomerAddress(address)).length > 0);
     setFieldErrors(errors);
     setAddressValidationAttempted(true);
     if (Object.keys(errors).length) {
-      setError("Revise os campos indicados antes de cadastrar o fornecedor.");
+      setError(`Revise os campos indicados antes de cadastrar o ${roleLabel}.`);
       return;
     }
     if (invalidAddress) {
@@ -79,7 +82,7 @@ export function SupplierQuickCreateDialog({
         id: createdIdRef.current,
         organizationId,
         entity: registrationEntityPayload(normalizedForm),
-        roles: ["supplier"],
+        roles: fixedRole.roles,
       });
       if (saved.error || !saved.data) throw saved.error || new Error("Não foi possível salvar o cadastro.");
       const id = String(saved.data);
@@ -93,22 +96,21 @@ export function SupplierQuickCreateDialog({
       const syncedAddresses = await syncRegistrationAddresses(organizationId, id, addressPayloads);
       if (syncedAddresses.error) throw syncedAddresses.error;
 
-      if (supplierItems.length) {
+      if (role === "supplier" && supplierItems.length) {
         const linkedItems = await syncRegistrationSupplierItems(
           organizationId, id, supplierItems.map(item => item.id),
         );
         if (linkedItems.error) throw linkedItems.error;
       }
 
-      if(photoFile){await saveRegistrationPhoto(organizationId,id,photoFile);setPhotoFile(null);}
       const refreshed = await getRegistration(organizationId, id);
       if (refreshed.error || !refreshed.data) {
-        throw refreshed.error || new Error("O fornecedor foi salvo, mas não foi possível consultar seus dados.");
+        throw refreshed.error || new Error(`O ${roleLabel} foi salvo, mas não foi possível consultar seus dados.`);
       }
       const supplier = refreshed.data;
       onCreated({
         id,
-        name: String(supplier.name || supplier.trade_name || supplier.legal_name || "Fornecedor"),
+        name: String(supplier.name || supplier.trade_name || supplier.legal_name || (role === "partner" ? "Parceiro" : "Fornecedor")),
         legal_name: supplier.legal_name || null,
         trade_name: supplier.trade_name || null,
         document: supplier.document || null,
@@ -118,7 +120,7 @@ export function SupplierQuickCreateDialog({
       });
       onClose();
     } catch (cause) {
-      setError(systemErrorMessage(cause, "Não foi possível cadastrar o fornecedor."));
+      setError(systemErrorMessage(cause, `Não foi possível cadastrar o ${roleLabel}.`));
     } finally {
       setSaving(false);
     }
@@ -128,9 +130,7 @@ export function SupplierQuickCreateDialog({
     <RegistrationEditor
       creating
       supplierQuickCreate
-      photoFile={photoFile}
-      photoEntityId={createdIdRef.current}
-      onPhotoChange={setPhotoFile}
+      quickCreateRole={role}
       inlineSupplier={inline}
       inlineFooterTarget={footerTarget}
       form={form}

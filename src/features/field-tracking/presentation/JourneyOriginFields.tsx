@@ -1,9 +1,14 @@
-import {useEffect,useRef,useState,type ReactNode} from "react";
-import {MapPin,LoaderCircle,X,Maximize2} from "lucide-react";
-import {FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
+import {googleMapsUrl,parseGoogleMapsPoint} from "../../../../supabase/functions/_shared/google-maps-point.mjs";
+import {supabase} from "@/lib/supabase";
+import {JourneyRouteLines} from "./JourneyRouteLines";
+import type {HeiGITRoute} from "./useHeiGITRouting";
+import {LogisticsTileLayer} from "./LogisticsTileLayer";
+import {useEffect,useId,useRef,useState,type ReactNode} from "react";
+import {MapPin,LoaderCircle,X,Maximize2,LocateFixed,Search} from "lucide-react";
+import {AdminFieldLabel,FInput,FToggle} from "@/shared/ui/admin/AdminFormControls";
 import {AdminButton,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {fetchAddressByZipCode,formatZipCode} from "@/lib/address";
-import {MapContainer,TileLayer,CircleMarker,Polyline,Tooltip,useMap,useMapEvents} from "react-leaflet";
+import {MapContainer,CircleMarker,Tooltip,useMap,useMapEvents} from "react-leaflet";
 import type {RoutePoint} from "../infrastructure/logistics-routes.repository";
 const cepCache=new Map<string,{point:RoutePoint;expires:number}>();
 const cepInFlight=new Map<string,Promise<RoutePoint|null>>();
@@ -60,7 +65,7 @@ function savedDraft(value:string):JourneyAddressDraft|null{
  const fields={street,number,neighborhood,city,state:state.toUpperCase()};
  return {zip,fields,missing:journeyAddressKeys.filter(k=>!fields[k])};
 }
-export function JourneyOriginFields({value,onChange,onMark,point,notice,requireCep=true}:{value:string;onChange:(v:string)=>void;onMark:()=>void;point?:RoutePoint|null;notice?:ReactNode;requireCep?:boolean}){
+export function JourneyOriginFields({value,onChange,onMark,point,notice,onUseTracker,requireCep=true}:{value:string;onChange:(v:string)=>void;onMark:()=>void;point?:RoutePoint|null;notice?:ReactNode;onUseTracker?:()=>void;requireCep?:boolean}){
  const addressCep=formatZipCode(value.match(/\b\d{5}-?\d{3}\b/g)?.at(-1)??"");
  const [zip,setZip]=useState(addressCep),[loading,setLoading]=useState(false),[error,setError]=useState(""),[draft,setDraft]=useState<JourneyAddressDraft|null>(()=>savedDraft(value));
  const generation=useRef(0),lastEmitted=useRef(value);
@@ -101,11 +106,11 @@ export function JourneyOriginFields({value,onChange,onMark,point,notice,requireC
  const incomplete=Boolean(draft&&(!draft.fields.street.trim()||!draft.fields.city.trim()||!draft.fields.state.trim()));
  return <div className="space-y-3">
  <div className="relative min-w-0">
- <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_86px_42px] items-end gap-2 sm:grid-cols-[105px_minmax(0,1fr)_80px_42px]">
+ <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_76px_auto] items-end gap-2 sm:grid-cols-[105px_minmax(0,1fr)_76px_auto]">
  <div className="col-span-3 sm:col-span-1"><FInput label="CEP" required={requireCep} value={zip} onChange={(e:any)=>void lookup(e.target.value)} inputMode="numeric" maxLength={9} placeholder="00000-000" rightAction={loading?<LoaderCircle size={16} className="mr-2 animate-spin text-primary" role="status" aria-label="Consultando CEP"/>:undefined}/></div>
  <FInput label="Endereço de saída" required value={draft?draft.fields.street:value} maxLength={250} onChange={(e:any)=>draft?updateField("street",e.target.value):editAddress(e.target.value)} placeholder="Rua / logradouro"/>
  <FInput label="Número" value={draft?.fields.number??""} maxLength={12} placeholder="S/N" disabled={!draft} onChange={(e:any)=>updateField("number",e.target.value)}/>
- <AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading||(requireCep&&zip.replace(/\D/g,"").length!==8)} onClick={onMark}><MapPin size={18}/></AdminIconButton>
+ <div className="flex items-center gap-2"><AdminIconButton ariaLabel="Localizar endereço no mapa" title={point?"Ajustar ponto de origem":"Localizar endereço no mapa"} className="!h-[42px] !w-[42px]" disabled={loading||(requireCep&&zip.replace(/\D/g,"").length!==8)} onClick={onMark}><MapPin size={18}/></AdminIconButton>{onUseTracker&&<AdminIconButton ariaLabel="Usar posição do rastreador" title="Usar posição do rastreador" className="!h-[42px] !w-[42px]" onClick={onUseTracker}><LocateFixed size={18}/></AdminIconButton>}</div>
  </div>
  {notice&&<div className="absolute right-0 top-full z-30 mt-2 w-[min(100%,380px)] rounded-lg border border-amber-500/40 bg-card p-3 text-xs shadow-xl before:absolute before:-top-1.5 before:right-4 before:size-3 before:rotate-45 before:border-l before:border-t before:border-amber-500/40 before:bg-card" role="status">{notice}</div>}
  </div>
@@ -116,20 +121,44 @@ export function JourneyOriginFields({value,onChange,onMark,point,notice,requireC
 
  </div>;
 }
-export const routePointFromAddress=(address:string):RoutePoint|null=>{let raw=address.trim();try{const u=new URL(raw);if(!["www.google.com","google.com","maps.google.com","www.google.com.br","maps.google.com.br"].includes(u.hostname))return null;const pin=u.href.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);raw=pin?pin[1]+","+pin[2]:u.searchParams.get("query")??u.searchParams.get("q")??"";}catch{}const pair=raw.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);if(!pair)return null;const latitude=Number(pair[1]),longitude=Number(pair[2]);return Math.abs(latitude)<=90&&Math.abs(longitude)<=180?{latitude,longitude}:null;};
-/** Explicitly supplied map coordinates are kept separate from address suggestions. */
-export function JourneyPointInput({onPick}:{onPick:(p:RoutePoint)=>void}){
- const [raw,setRaw]=useState("");
- const point=routePointFromAddress(raw);
- return <div className="space-y-2 rounded-lg border border-border p-3">
- <p className="text-xs text-muted-foreground">Clique no ponto correto no mapa ou copie as coordenadas do Google Maps (clique com o botão direito no local e copie a latitude e longitude).</p>
- <div className="flex min-w-0 items-end gap-2"><div className="min-w-0 flex-1"><FInput label="Coordenadas" value={raw} onChange={(e:any)=>setRaw(e.target.value)} placeholder="Latitude, longitude" maxLength={500}/></div><AdminButton type="button" variant="secondary" disabled={!point} onClick={()=>{if(point)onPick(point);}}>Usar ponto</AdminButton></div>
+export const routePointFromAddress=(address:string):RoutePoint|null=>{const p=parseGoogleMapsPoint(address);return p?{latitude:p.latitude,longitude:p.longitude}:null;};
+/** A shared Maps link is an explicitly selected point, never automatic address geocoding. */
+export function JourneyPointInput({org,onPick,onPreview}:{org:string;onPick:(p:RoutePoint)=>void;onPreview?:(p:RoutePoint|null)=>void}){
+ const coordinatesId=useId();
+ const [raw,setRaw]=useState(""),[candidate,setCandidate]=useState<(RoutePoint&{kind:string})|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const generation=useRef(0);
+ useEffect(()=>()=>{generation.current++;},[]);
+ const change=(value:string)=>{generation.current++;setRaw(value);setCandidate(null);setBusy(false);setError("");onPreview?.(null);};
+ const locate=async()=>{
+  const id=++generation.current;setError("");setCandidate(null);onPreview?.(null);
+  let p=parseGoogleMapsPoint(raw,{allowViewport:true});
+  if(!p){
+   const url=googleMapsUrl(raw);
+   if(!url){setError("Informe coordenadas válidas ou um link do Google Maps.");return;}
+   if(!url.short){setError("O link não informa um ponto. No Google Maps, selecione o local exato e compartilhe novamente.");return;}
+   setBusy(true);
+   try{
+    const {data,error}=await supabase.functions.invoke("logistics-heigit",{body:{organization_id:org,action:"resolve_maps_link",link:url.url.href}});
+    if(id!==generation.current)return;
+    if(error||!data?.success||!data.point)throw Error("Não foi possível localizar o ponto pelo link. Abra-o no Google Maps e copie as coordenadas do local.");
+    p=data.point;
+   }catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"Não foi possível consultar o link.");return;}
+   finally{if(id===generation.current)setBusy(false);}
+  }
+  if(id!==generation.current||!p)return;
+  setCandidate(p);onPreview?.({latitude:p.latitude,longitude:p.longitude});
+ };
+ return <div className="space-y-3 rounded-lg border border-border p-3">
+ <p className="text-xs text-muted-foreground">Cole o link compartilhado do Google Maps ou as coordenadas. Confira o ponto no mapa antes de confirmar.</p>
+ <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-2"><div className="min-w-0"><FInput label="Link do Google Maps ou coordenadas" value={raw} onChange={(e:any)=>change(e.target.value)} onKeyDown={(e:{key:string;preventDefault:()=>void})=>{if(e.key==="Enter"){e.preventDefault();if(raw.trim()&&!busy)void locate();}}} placeholder="https://maps.app.goo.gl/... ou latitude, longitude" maxLength={8192} className="h-[42px]"/></div><AdminButton type="button" className="!h-[42px] shrink-0 px-2 sm:px-4" disabled={!candidate||busy} onClick={()=>{if(candidate)onPick({latitude:candidate.latitude,longitude:candidate.longitude});}}>Usar ponto</AdminButton><AdminIconButton type="button" ariaLabel="Localizar ponto" title="Localizar ponto" className="!h-[42px] !w-[42px] shrink-0" loading={busy} disabled={!raw.trim()||busy} onClick={()=>void locate()}><Search size={18}/></AdminIconButton></div>
+ {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
+ {candidate&&<div className="space-y-1"><div><AdminFieldLabel label="Coordenadas" htmlFor={coordinatesId}/><output id={coordinatesId} className="block break-words text-xs font-semibold text-foreground tabular-nums">{candidate.latitude.toFixed(6)}, {candidate.longitude.toFixed(6)}</output></div>{candidate.kind==="viewport"&&<p className="text-xs text-amber-700 dark:text-amber-300">O link contém apenas o centro do mapa. Confirme visualmente ou selecione o local correto no mapa.</p>}</div>}
  </div>;
 }
 function FitInitial({points,focus,fitVersion}:{points:[number,number][];focus?:[number,number];fitVersion:number}){
  const map=useMap();const pointKey=JSON.stringify(points),focusKey=JSON.stringify(focus??null);
  const lastFocus=useRef(""),lastFit=useRef(-1),fitted=useRef(false);
- useEffect(()=>{map.invalidateSize({pan:false});},[map]);
+ useEffect(()=>{map.invalidateSize({pan:false});if(typeof ResizeObserver==="undefined")return;const observer=new ResizeObserver(()=>map.invalidateSize({pan:false}));observer.observe(map.getContainer());return()=>observer.disconnect();},[map]);
  useEffect(()=>{
   const p=JSON.parse(pointKey) as [number,number][],f=JSON.parse(focusKey) as [number,number]|null;
   const fit=()=>{if(p.length===1)map.setView(p[0],16);else if(p.length>1)map.fitBounds(p,{padding:[24,24],maxZoom:16});};
@@ -140,8 +169,8 @@ function FitInitial({points,focus,fitVersion}:{points:[number,number][];focus?:[
  },[map,pointKey,focusKey,fitVersion]);return null;
 }
 function Pick({target,onPick}:{target:string|null;onPick:(p:RoutePoint)=>void}){useMapEvents({click:e=>{if(target)onPick({latitude:Number(e.latlng.lat.toFixed(6)),longitude:Number(e.latlng.lng.toFixed(6))});}});return null;}
-export function InitialJourneyMap({origin,points,center,target,onPick,preview,searching,approximateOrigin,approximatePoints,roadLine,onCancelPick}:{origin:RoutePoint|null;points:{id:string;point:RoutePoint;label:string}[];center:[number,number];target:string|null;onPick:(p:RoutePoint)=>void;preview?:RoutePoint|null;searching?:boolean;approximateOrigin?:RoutePoint|null;approximatePoints?:{id:string;point:RoutePoint;label:string}[];roadLine?:[number,number][];onCancelPick?:()=>void}){
+export function InitialJourneyMap({org,origin,points,center,target,onPick,preview,searching,approximateOrigin,approximatePoints,road,hasReturn=false,onCancelPick,focusPoint,heightClassName="h-[280px]"}:{org:string;origin:RoutePoint|null;points:{id:string;point:RoutePoint;label:string}[];center:[number,number];target:string|null;onPick:(p:RoutePoint)=>void;preview?:RoutePoint|null;searching?:boolean;approximateOrigin?:RoutePoint|null;approximatePoints?:{id:string;point:RoutePoint;label:string}[];road?:HeiGITRoute;hasReturn?:boolean;onCancelPick?:()=>void;focusPoint?:RoutePoint|null;heightClassName?:string}){
  const [fitVersion,setFitVersion]=useState(0);
  const displayOrigin=origin??approximateOrigin;const displayPoints=[...points,...(approximatePoints??[]).filter(s=>!points.some(p=>p.id===s.id))];
- return <div className="space-y-2"><div data-wheel-zoom className="relative isolate overflow-hidden rounded-lg border border-border"><MapContainer center={displayOrigin?[displayOrigin.latitude,displayOrigin.longitude]:center} zoom={origin||points.length||center[0]!==-14.235?13:4} scrollWheelZoom className="h-[280px] w-full"><TileLayer attribution={'&copy; OpenStreetMap contributors | <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a>'} url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/><Pick target={target} onPick={onPick}/><FitInitial fitVersion={fitVersion} focus={preview?[preview.latitude,preview.longitude]:target&&target!=="origin"?undefined:displayOrigin?[displayOrigin.latitude,displayOrigin.longitude]:undefined} points={[...(displayOrigin?[[displayOrigin.latitude,displayOrigin.longitude] as [number,number]]:[]),...displayPoints.map(s=>[s.point.latitude,s.point.longitude] as [number,number])]}/>{preview&&<CircleMarker center={[preview.latitude,preview.longitude]} radius={9} pathOptions={{color:"#d97706",fillOpacity:.5,dashArray:"4 4"}}><Tooltip permanent>Ponto em ajuste</Tooltip></CircleMarker>}{displayOrigin&&<CircleMarker center={[displayOrigin.latitude,displayOrigin.longitude]} radius={8} pathOptions={{color:"#475569",fillOpacity:1,dashArray:origin?undefined:"3 3"}}><Tooltip permanent direction="left" offset={[-6,0]}>Origem{origin?"":" · aprox."}</Tooltip></CircleMarker>}{displayPoints.map(s=><CircleMarker key={s.id} center={[s.point.latitude,s.point.longitude]} radius={8} pathOptions={{color:s.id==="destination"?"#16a34a":"#2563eb",fillOpacity:.9,dashArray:points.some(p=>p.id===s.id)?undefined:"3 3"}}><Tooltip permanent direction="right" offset={[6,0]}>{s.label}{points.some(p=>p.id===s.id)?"":" · aprox."}</Tooltip></CircleMarker>)}{roadLine&&roadLine.length>1&&<Polyline positions={roadLine} pathOptions={{color:"#2563eb",weight:5,opacity:.85}}/>}</MapContainer><div className="absolute right-2 top-2 z-[450] flex items-center gap-1">{displayPoints.length>0&&<button type="button" title="Enquadrar rota" aria-label="Enquadrar rota" className="grid size-8 place-items-center rounded-md border border-border bg-card text-foreground shadow-sm hover:bg-muted" onClick={()=>setFitVersion(n=>n+1)}><Maximize2 size={16}/></button>}{target&&onCancelPick&&<button type="button" title="Cancelar ajuste" aria-label="Cancelar ajuste" className="grid size-8 place-items-center rounded-md border border-border bg-card text-foreground shadow-sm hover:bg-muted" onClick={onCancelPick}><X size={16}/></button>}</div>{searching&&<span role="status" className="absolute bottom-6 left-2 z-[450] flex items-center gap-1 rounded-md bg-card px-2 py-1 text-xs text-muted-foreground shadow"><LoaderCircle size={14} className="animate-spin"/> Localizando</span>}{target&&<div className="pointer-events-none absolute bottom-6 right-2 z-[450] rounded-md bg-card px-2 py-1 text-xs font-medium text-primary shadow">Ajustar ponto</div>}</div></div>;
+ return <div className="space-y-2"><div data-wheel-zoom className="relative isolate overflow-hidden rounded-lg border border-border"><MapContainer center={displayOrigin?[displayOrigin.latitude,displayOrigin.longitude]:center} zoom={origin||points.length||center[0]!==-14.235?13:4} scrollWheelZoom className={heightClassName+" w-full"}><LogisticsTileLayer org={org}/><Pick target={target} onPick={onPick}/><FitInitial fitVersion={fitVersion} focus={preview?[preview.latitude,preview.longitude]:focusPoint?[focusPoint.latitude,focusPoint.longitude]:target&&target!=="origin"?undefined:displayOrigin?[displayOrigin.latitude,displayOrigin.longitude]:undefined} points={[...(displayOrigin?[[displayOrigin.latitude,displayOrigin.longitude] as [number,number]]:[]),...displayPoints.map(s=>[s.point.latitude,s.point.longitude] as [number,number])]}/>{preview&&<CircleMarker center={[preview.latitude,preview.longitude]} radius={9} pathOptions={{color:"#d97706",fillOpacity:.5,dashArray:"4 4"}}><Tooltip permanent>Ponto em ajuste</Tooltip></CircleMarker>}{displayOrigin&&<CircleMarker center={[displayOrigin.latitude,displayOrigin.longitude]} radius={8} pathOptions={{color:"#475569",fillOpacity:1,dashArray:origin?undefined:"3 3"}}><Tooltip permanent direction="left" offset={[-6,0]}>Origem{origin?"":" · aprox."}</Tooltip></CircleMarker>}{displayPoints.map(s=><CircleMarker key={s.id} center={[s.point.latitude,s.point.longitude]} radius={8} pathOptions={{color:s.id==="destination"?"#9333ea":"#2563eb",fillOpacity:.9,dashArray:points.some(p=>p.id===s.id)?undefined:"3 3"}}><Tooltip permanent direction="right" offset={[6,0]}>{s.label}{points.some(p=>p.id===s.id)?"":" · aprox."}</Tooltip></CircleMarker>)}<JourneyRouteLines road={road} hasReturn={hasReturn} trace={[]}/></MapContainer><div className="absolute right-2 top-2 z-[450] flex items-center gap-1">{displayPoints.length>0&&<button type="button" title="Enquadrar rota" aria-label="Enquadrar rota" className="grid size-8 place-items-center rounded-md border border-border bg-card text-foreground shadow-sm hover:bg-muted" onClick={()=>setFitVersion(n=>n+1)}><Maximize2 size={16}/></button>}{target&&onCancelPick&&<button type="button" title="Cancelar ajuste" aria-label="Cancelar ajuste" className="grid size-8 place-items-center rounded-md border border-border bg-card text-foreground shadow-sm hover:bg-muted" onClick={onCancelPick}><X size={16}/></button>}</div>{searching&&<span role="status" className="absolute bottom-6 left-2 z-[450] flex items-center gap-1 rounded-md bg-card px-2 py-1 text-xs text-muted-foreground shadow"><LoaderCircle size={14} className="animate-spin"/> Localizando</span>}{target&&<div className="pointer-events-none absolute bottom-6 right-2 z-[450] rounded-md bg-card px-2 py-1 text-xs font-medium text-primary shadow">Ajustar ponto</div>}</div></div>;
 }

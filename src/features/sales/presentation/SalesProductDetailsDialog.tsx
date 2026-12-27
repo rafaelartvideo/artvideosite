@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MapPin, Minus, Package, Plus, Trash2 } from "lucide-react";
+import { OrderImageLightbox } from "@/features/orders/presentation/OrderImages";
+import { useCrmMediaRotation,rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { formatCurrency, formatNumber } from "@/shared/domain/formatters";
 import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
@@ -17,10 +19,11 @@ function ImagePreview({ mediaId, name, illustrationUrl, className = "" }: {
   mediaId: string | null; name: string; illustrationUrl?:string|null; className?:string;
 }) {
   const { url } = useMediaUrl(mediaId);
-  return <div className={"flex h-full w-full items-center justify-center overflow-hidden bg-muted/20 " + className}>
+  const rotation=useCrmMediaRotation(mediaId);
+  return <div style={{containerType:"size"}} className={"relative flex h-full w-full items-center justify-center overflow-hidden bg-muted/20 " + className}>
     {url || illustrationUrl
       ? <img src={url || illustrationUrl || ""} alt={name} loading="eager"
-        className="h-full max-h-full w-full object-contain p-2"/>
+        style={rotatedThumbnailStyle(rotation.degrees)} className="object-contain p-2"/>
       : <Package size={29} className="text-muted-foreground/50" aria-label="Sem foto do produto" />}
   </div>;
 }
@@ -57,6 +60,7 @@ export function SalesProductDetailsDialog({
   onSetCartQuantity:(productId:string,quantity:number)=>void;
   preparing?:boolean;
 }) {
+  const [viewing,setViewing]=useState(false);
   const [activeMediaId,setActiveMediaId]=useState<string|null>(product.cover_media_id);
   const details=useQuery({
     queryKey:["sales","product-details",organizationId,product.product_id],
@@ -116,9 +120,9 @@ export function SalesProductDetailsDialog({
       :<div className="min-w-0 space-y-6">
       <section className="grid min-w-0 gap-4 sm:grid-cols-[minmax(0,250px)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-2">
-          <div className="aspect-[4/3] overflow-hidden rounded-xl border border-border">
+          <button type="button" disabled={!visibleMediaId} aria-label="Ampliar foto do produto" onClick={()=>setViewing(true)} className="block aspect-[4/3] w-full overflow-hidden rounded-xl border border-border disabled:cursor-default">
             <ImagePreview mediaId={visibleMediaId} name={product.name} illustrationUrl={illustrationUrl}/>
-          </div>
+          </button>
           {gallery.length>1&&<div className="flex gap-2 overflow-x-auto pb-1">
             {gallery.map((id,index)=><button key={id} type="button"
               onClick={()=>setActiveMediaId(id)} aria-label={"Visualizar foto "+(index+1)}
@@ -218,5 +222,6 @@ export function SalesProductDetailsDialog({
             }}/>}
       </section>}
     </div>}
+    {viewing&&visibleMediaId&&<OrderImageLightbox image={{key:visibleMediaId,mediaId:visibleMediaId,name:product.name}} description="Imagem do produto" onClose={()=>setViewing(false)}/>}
   </AdminDialog>;
 }

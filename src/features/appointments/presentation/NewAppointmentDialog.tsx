@@ -1,3 +1,4 @@
+import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { Check } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { TechnicianAvailabilityCalendar } from "./TechnicianAvailabilityCalendar";
@@ -77,6 +78,7 @@ export function NewAppointmentDialog({ controller, allowedTechnicianId }: Props)
       {appointmentCustomer && !changingAppointmentCustomer ? (
         <div className="rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-start gap-3">
+            <CustomerSavedAvatar organizationId={activeOrganizationId} customerId={appointmentCustomer.id} name={appointmentCustomer.trade_name||appointmentCustomer.full_name||""}/>
             <div className="min-w-[200px] flex-1 space-y-1">
               <p className="break-words font-bold text-foreground">
                 {appointmentCustomer.customer_type === "PJ"

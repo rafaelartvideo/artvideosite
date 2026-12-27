@@ -2,7 +2,7 @@ import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
-import { ArrowLeft, FolderTree, Pencil, Plus } from "lucide-react";
+import { FolderTree, Pencil, Plus } from "lucide-react";
 import { FInput, FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
@@ -120,11 +120,11 @@ export function FinanceCategoriesSection({ createSignal = 0, modalOpen = false, 
       </div>
     </details>
   </div>;
-  const editorFooter = <div className="flex flex-wrap items-center justify-between gap-2">
-    <AdminButton variant="secondary" onClick={close} disabled={finance.saveCategory.isPending}><ArrowLeft size={16} /> Voltar</AdminButton>
+  const editorFooter = <div className="flex flex-wrap items-center justify-end gap-2">
+    <AdminButton variant="secondary" onClick={close} disabled={finance.saveCategory.isPending}>{modalOpen ? "Voltar" : "Fechar"}</AdminButton>
     <AdminButton onClick={() => void save()} loading={finance.saveCategory.isPending} loadingText="Salvando...">Salvar categoria</AdminButton>
   </div>;
-  const listingFooter = <div className="flex flex-wrap items-center justify-between gap-2">
+  const listingFooter = <div className="flex flex-wrap items-center justify-end gap-2">
     <AdminButton variant="secondary" onClick={closeModal}>Fechar</AdminButton>
     <AdminButton onClick={openNew}><Plus size={16} /> Novo</AdminButton>
   </div>;
@@ -134,8 +134,8 @@ export function FinanceCategoriesSection({ createSignal = 0, modalOpen = false, 
     onClose={closeModal}
     title={open ? form.id ? "Editar categoria" : "Nova categoria" : "Categorias"}
     className={open
-      ? "h-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-2xl transition-[max-width,height] duration-300 ease-out"
-      : "h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-5xl transition-[max-width,height] duration-300 ease-out"}
+      ? "h-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-2xl"
+      : "h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-5xl"}
     bodyClassName={open ? "flex-none overscroll-contain" : "overscroll-contain"}
     footer={open ? editorFooter : listingFooter}
   >{open ? editor : listing}</AdminDialog>;

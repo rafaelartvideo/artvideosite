@@ -159,3 +159,59 @@ test('URA stages linked edits, keeps original numbers and separates activation f
  assert.match(source,/syncSteps.map/);
  assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
 });
+
+test('URA uses the shared foreground scheduler for both recurring reads', () => {
+ const source = readFileSync('src/features/telephony/presentation/UnionPbxFlowsPage.tsx', 'utf8');
+ assert.match(source, /hasPendingFlows[\s\S]*?startForegroundPolling\(5000,/);
+ assert.match(source, /startForegroundPolling\(10000,/);
+ assert.doesNotMatch(source, /setInterval\(/);
+});
+
+test('shared polling skips hidden ticks, coalesces requests and cancels on teardown', async () => {
+ const { startForegroundPolling } = await import(await moduleUrl('src/infrastructure/query/foreground-polling.ts'));
+ let tick, request, visibilityListener;
+ let calls = 0;
+ let blocked = false;
+ const doc = {
+  visibilityState: 'hidden',
+  addEventListener(event, listener) { assert.equal(event, 'visibilitychange'); visibilityListener = listener; },
+  removeEventListener(event, listener) { assert.equal(event, 'visibilitychange'); assert.equal(listener, visibilityListener); visibilityListener = undefined; },
+ };
+ const stop = startForegroundPolling(5000, signal => {
+  calls++;
+  return new Promise(resolve => { request = { signal, resolve }; });
+ }, {
+  canRun: () => !blocked,
+  document: doc,
+  setInterval(callback, delay) { assert.equal(delay, 5000); tick = callback; return 1; },
+  clearInterval(id) { assert.equal(id, 1); tick = undefined; },
+ });
+ assert.equal(tick, undefined, 'a hidden document should not have an active timer');
+ assert.equal(calls, 0);
+ doc.visibilityState = 'visible';
+ visibilityListener();
+ tick();
+ assert.equal(calls, 1);
+ request.resolve();
+ await new Promise(setImmediate);
+ doc.visibilityState = 'hidden';
+ visibilityListener();
+ assert.equal(tick, undefined);
+ doc.visibilityState = 'visible';
+ visibilityListener();
+ assert.equal(calls, 2);
+ request.resolve();
+ await new Promise(setImmediate);
+ blocked = true;
+ tick();
+ assert.equal(calls, 2);
+ blocked = false;
+ tick();
+ assert.equal(calls, 3);
+ stop();
+ assert.equal(request.signal.aborted, true);
+ request.resolve();
+ await new Promise(setImmediate);
+ assert.equal(tick, undefined);
+ assert.equal(visibilityListener, undefined);
+});

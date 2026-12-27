@@ -127,6 +127,16 @@ export function FinanceOverviewFoundation({ onSelectEntry, onSelectSection, onIn
   const [metricKind, setMetricKind] = useState<FinanceMetricKind | null>(null);
   const filters = useMemo<FinancialReportFilters>(() => ({ ...period }), [period]);
   const reports = useFinanceReports(filters, { dre: false });
+  const canViewWarrantySales=Boolean(activeOrganizationId&&hasPermission("finance.dashboard.view")&&hasPermission("finance.receivables.view")&&hasPermission("orders.view_all"));
+  const warrantySales=useQuery({
+    queryKey:["finance",activeOrganizationId,"paid-warranty-sales",period.from,period.to],
+    enabled:canViewWarrantySales&&Boolean(period.from&&period.to&&period.from<=period.to),staleTime:60_000,retry:false,
+    queryFn:async()=>{
+      const {data,error}=await supabase.rpc("paid_warranty_sales_summary_v1",{p_organization_id:activeOrganizationId,p_from:period.from,p_to:period.to});
+      if(error)throw error;
+      return data as {count:number;amount:number};
+    },
+  });
   const dashboard = reports.dashboardQuery.data;
   const visible = dashboard?.visibility;
   const flowTotals = reports.cashFlowQuery.data?.totals;
@@ -168,6 +178,12 @@ export function FinanceOverviewFoundation({ onSelectEntry, onSelectSection, onIn
         {visible?.payables && <MetricCard title="A pagar" value={dashboard.payable_open} detail="Valores que ainda devem sair" icon={TrendingDown} onClick={() => setMetricKind("payables")} />}
         {visible?.result && <MetricCard title="Resultado do período" value={dashboard.period_result} detail="Receitas menos despesas" icon={WalletCards} onClick={() => setMetricKind("result")} />}
       </div>
+      {canViewWarrantySales&&<AdminCard className="p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="text-sm font-semibold text-foreground">Garantias adicionais vendidas</p><p className="mt-1 text-xs text-muted-foreground">{warrantySales.isError?"Consulta indisponível":warrantySales.isFetching?"Consultando...":warrantySales.data?String(warrantySales.data.count)+" contratadas no período":"Selecione um período válido"} · Valores contratados, não baixas</p></div>
+          {warrantySales.data&&<strong className="text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-300">{formatCurrency(Number(warrantySales.data.amount))}</strong>}
+        </div>
+      </AdminCard>}
       {(visible?.receivables || visible?.payables) && <>
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex items-center gap-2"><CalendarClock size={18} className="text-primary" /><h3 className="text-base font-bold text-foreground">Agenda financeira de hoje</h3></div>

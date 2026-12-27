@@ -169,6 +169,6 @@ def compile_trunks(organization_id, rows, extensions, transports):
                     ' same => n,GotoIf($['+lease+' <= ${EPOCH}]?denied)\n'+
                     ' same => n,GotoIf($[${REGEX("^'+NUMBER_PATTERN+'$" ${EXTEN})} = 0]?denied)\n'+
                     ' same => n,GotoIf($['+allowed+']?allowed:denied)\n'+
-                    ' same => n(allowed),Dial(PJSIP/${EXTEN}@'+names['endpoint']+',30)\n'+
+                    ' same => n(allowed),Dial(PJSIP/${EXTEN}@'+names['endpoint']+')\n'+
                     ' same => n,Hangup()\n same => n(denied),Hangup(21)\n')
     return CompiledTrunks('\n'.join(sip).encode(), '\n'.join(dial).encode())

@@ -7,6 +7,7 @@ export function RegistrationDetailsToolbar({
   canViewRecords,
   canViewPermissions,
   agendaAction,
+  notesAction,
   onOpenContacts,
   onOpenRecords,
   onOpenPermissions,
@@ -15,11 +16,12 @@ export function RegistrationDetailsToolbar({
   canViewRecords: boolean;
   canViewPermissions: boolean;
   agendaAction?: ReactNode;
+  notesAction?: ReactNode;
   onOpenContacts: () => void;
   onOpenRecords: () => void;
   onOpenPermissions: () => void;
 }) {
-  if (!canViewContacts && !canViewRecords && !canViewPermissions && !agendaAction) return null;
+  if (!canViewContacts && !canViewRecords && !canViewPermissions && !agendaAction && !notesAction) return null;
 
   return <div className="flex min-w-0 flex-wrap items-center justify-center gap-2">
     {canViewContacts && <AdminButton
@@ -45,6 +47,7 @@ export function RegistrationDetailsToolbar({
       <span className="hidden sm:inline">Registros</span>
     </AdminButton>}
     {agendaAction}
+    {notesAction}
     {canViewPermissions && <AdminButton
       variant="secondary"
       size="sm"

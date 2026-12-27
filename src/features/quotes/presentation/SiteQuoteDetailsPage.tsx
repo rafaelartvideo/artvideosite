@@ -223,7 +223,7 @@ export function SiteQuoteDetailsPage({quoteId,onBack}:{quoteId:string;onBack:()=
         ?"Será criada uma OS de orçamento vinculada a esta solicitação, com o mesmo cliente, relato, modalidade e equipamento. O orçamento seguirá o fluxo padrão da OS."
         :"A solicitação será cancelada e o histórico será preservado. Essa ação não cria uma OS."}
       footer={<div className="flex w-full justify-end gap-2">
-        <AdminButton variant="secondary" disabled={busy} onClick={()=>setDialog(null)}>Voltar</AdminButton>
+        <AdminButton variant="secondary" disabled={busy} onClick={()=>setDialog(null)}>Fechar</AdminButton>
         <AdminButton loading={busy} variant={dialog==="cancel"?"danger":"primary"} onClick={()=>void confirm()}>
           {dialog==="convert"?"Converter em OS":"Confirmar cancelamento"}
         </AdminButton>

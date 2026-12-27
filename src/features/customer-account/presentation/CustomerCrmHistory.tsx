@@ -1,10 +1,12 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useState } from "react";
 import { ClipboardList } from "lucide-react";
 import type { CustomerPortal, CustomerServiceOrder } from "../infrastructure/customer-account.repository";
 import { CustomerOrderDetailsModal } from "./CustomerOrderDetailsModal";
 
-const date=(value?:string|null)=>value?new Date(value).toLocaleDateString("pt-BR"):"—";
+const date=(value?:string|null)=>formatDateTime(value);
 
 /** O status de conclusão/cancelamento define somente a faixa lateral, não a situação mostrada. */
 export function customerOrderStatusTone(item:CustomerServiceOrder){
@@ -88,7 +90,7 @@ export function CustomerCrmHistory({portal}:{portal:CustomerPortal}) {
                   <span className="block truncate font-medium text-[#263f5c]">{customerOrderEquipment(item)}</span>
                 </td>
                 <td className="px-4 py-3"><SituationBadge item={item}/></td>
-                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]">{date(item.created_at)}</td>
+                <td className="whitespace-nowrap px-4 py-3 text-[#657b95]"><TableDateTime value={date(item.created_at)} /></td>
               </tr>;
             })}
           </tbody>

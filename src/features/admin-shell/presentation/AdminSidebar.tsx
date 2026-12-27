@@ -1,9 +1,12 @@
-import { ArrowLeft, Building2, Globe, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, Wrench } from "lucide-react";
+import { useEffect,useState } from "react";
+import { crmGroups } from "@/features/customers/presentation/CrmNavigation";
+import { ArrowLeft, Building2, Globe, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, Wrench, ChevronDown, Users, UserRoundPlus, BriefcaseBusiness, Filter, ChartNoAxesCombined, ListTodo, Target, Megaphone } from "lucide-react";
 import type { AdminTab } from "../domain/admin.types";
 import { cn } from "@/shared/domain/formatters";
 import { isAdminModuleEnabled, mainItems, operationItems, permissionForTab, siteItems, utilityItems } from "../navigation-config";
 import { parentAdminTab } from "../admin-routes";
 import { SidebarItem } from "./AdminNavigation";
+import { SlidingIndicator, useSlidingIndicator } from "@/shared/ui/motion/sliding-indicator";
 import { useAdminSidebarLayout } from "./AdminLayout";
 import type { OrganizationAccess } from "@/lib/organization.types";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
@@ -12,6 +15,8 @@ import { useCompanySettingsQuery } from "@/features/settings/presentation/useCom
 
 type AdminSidebarProps = {
   activeTab: AdminTab;
+  crmSection?:string;
+  onNavigateCrm?:(section:string)=>void;
   organizations: OrganizationAccess[];
   activeOrganizationId: string | null;
   hasPermission: (permission: string) => boolean;
@@ -22,6 +27,7 @@ type AdminSidebarProps = {
 
 export function AdminSidebar({
   activeTab,
+  crmSection,onNavigateCrm,
   organizations,
   activeOrganizationId,
   hasPermission,
@@ -44,7 +50,7 @@ export function AdminSidebar({
     if (tab === "agenda") return hasPermission("agenda.view") && hasPermission("agenda.menu.view")
       && isAdminModuleEnabled(tab, hasModule);
     if ((tab === "siteDelivery" || tab === "siteStoreOrders") && !isArtVideoOrganization) return false;
-    if (tab === "crm") return isPlatformOperatorOrganization;
+    if (tab === "crm") return isPlatformOperatorOrganization || (hasModule("customers") && hasPermission("customers.view") && hasPermission("customers.menu.view"));
     if (tab === "integrations") return isPlatformOperatorOrganization && (hasPermission("organizations.view") || hasPermission("organizations.modules.manage"));
     if (tab === "siteRequests") return isArtVideoOrganization && hasPermission("site.view") && (
       (hasPermission("quotes.view") && isAdminModuleEnabled("quotes", hasModule)) ||
@@ -73,16 +79,22 @@ export function AdminSidebar({
   const selectedTab = isPlatformOperatorOrganization && (activeTab === "settings" || activeTab === "integrations")
     ? activeTab
     : activeTab === "fieldTracking" ? "tools" : (parentAdminTab(activeTab) || activeTab);
+  const [crmExpanded,setCrmExpanded]=useState(selectedTab==="crm");
+  const navIndicator = useSlidingIndicator<HTMLElement>(`${selectedTab}:${collapsed}`);
+  useEffect(()=>{setCrmExpanded(selectedTab==="crm");},[selectedTab]);
+  const crmIcons={overview:ChartNoAxesCombined,portfolio:Users,leads:BriefcaseBusiness,activities:ListTodo,campaigns:Megaphone};
   const canAccessSite = siteItems.some(item => canAccessTab(item.id as AdminTab));
   const canAccessOperation = !isPlatformOperatorOrganization && hasPermission("operation.view") && operationItems.some(item =>
     hasPermission(item.permissionKey) && isAdminModuleEnabled(item.id as AdminTab, hasModule),
   );
   const canAccessTools = (
-    hasPermission("tools.view")
+    canAccessTab("printCenter")
+    || hasPermission("tools.view")
     || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
     || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
   ) && (
-      (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
+      canAccessTab("printCenter")
+      || (hasPermission("tools.view") && hasPermission("tools.anatel.view"))
       ||       (isPlatformOperatorOrganization && hasPermission("platform.catalog.view"))
       || canAccessTab("fieldTracking")
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
@@ -124,17 +136,21 @@ export function AdminSidebar({
   );
   const principalSectionItems = sortUnionSection([
     ...dashboardItems,
-    ...(isPlatformOperatorOrganization ? [{ id: "crm", label: "CRM", icon: LayoutGrid }] : []),
+    ...(canAccessTab("crm") ? [{ id: "crm", label: "CRM", icon: LayoutGrid }] : []),
   ]);
   const administrationSectionItems = sortUnionSection([
     ...administrationItems,
+    ...visibleMainItems.filter(item => item.id === "applications"),
     ...(canAccessTab("integrations") ? [{ id: "integrations", label: "Integrações", icon: Plug }] : []),
     ...(canAccessOperation ? [{ id: "operation", label: "Operação", icon: Settings }] : []),
     ...(canAccessSite ? [{ id: "site", label: "Site", icon: Globe }] : []),
     ...(canAccessTools ? [{ id: "tools", label: "Ferramentas", icon: Wrench }] : []),
   ]);
 
-  const renderMainItem = (item: (typeof mainItems)[number]) => (
+  const renderMainItem = (item: (typeof mainItems)[number]) => item.id==="crm"&&!isPlatformOperatorOrganization ? (
+    <div key="crm"><button type="button" title="CRM" data-indicator-active={selectedTab==="crm"?"true":undefined} aria-expanded={!collapsed&&crmExpanded} onClick={()=>{if(selectedTab==="crm"&&!collapsed)setCrmExpanded(v=>!v);else{setCrmExpanded(true);onNavigateCrm?.("overview");}}} className={cn("relative z-[1] flex w-full items-center border-l-[4px] border-transparent py-2 text-[13px] font-semibold motion-interactive",collapsed?"justify-center":"gap-2 px-6 text-left",selectedTab==="crm"?"text-white":"text-white/70 hover:bg-white/8 hover:text-white")}><LayoutGrid size={collapsed?18:16}/>{!collapsed&&<><span className="flex-1">CRM</span><ChevronDown size={13} className={cn("motion-rotate",crmExpanded?"":"-rotate-90")}/></>}</button>
+    {crmExpanded&&!collapsed&&<div className="space-y-0.5 py-1">{crmGroups.map(s=>{const Icon=crmIcons[s.id];const selected=selectedTab==="crm"&&(s.sections as readonly string[]).includes(crmSection||"overview");return <button type="button" key={s.id} aria-current={selected?"page":undefined} onClick={()=>onNavigateCrm?.(s.id)} className={cn("flex w-full items-center gap-2 py-2 pl-10 pr-3 text-left text-xs motion-interactive",selected?"bg-white/10 font-semibold text-white":"text-white/70 hover:bg-white/8 hover:text-white")}><Icon size={14}/><span className="truncate">{s.label}</span></button>;})}</div>}</div>
+  ) : (
     <SidebarItem
       key={item.id}
       item={isPlatformOperatorOrganization && item.id === "customers"
@@ -203,8 +219,14 @@ export function AdminSidebar({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <nav className="py-3">
-          {(dashboardItems.length > 0 || isPlatformOperatorOrganization) && (
+        <nav ref={navIndicator.containerRef} aria-label="Menu principal" className="relative py-3">
+          <SlidingIndicator
+            rect={navIndicator.rect}
+            ready={navIndicator.ready}
+            axis="y"
+            className="border-l-[4px] border-[var(--admin-menu-active-marker)] bg-[#1c3153] dark:bg-[#223553]"
+          />
+          {(principalSectionItems.length > 0) && (
             <div className="space-y-1.5">
               {!collapsed && (
                 <div className="px-6 pb-1 pt-1 text-[10px] font-bold uppercase tracking-[0.12em] text-white/55">

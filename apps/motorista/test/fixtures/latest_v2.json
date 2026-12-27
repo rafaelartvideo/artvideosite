@@ -1,0 +1,51 @@
+{
+  "schema": 2,
+  "package": "br.com.unionworld.motorista_union",
+  "version": "1.2.0",
+  "build": 9,
+  "url": "https://github.com/rafaelartvideo/artvideosite/releases/download/union-motorista-app/UnionMotorista.apk",
+  "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "notes": "O aplicativo agora se chama Union World e tem a marca oficial no ícone, na abertura e no login.; Abertura animada com o símbolo do Union World.; O logo de cada empresa aparece na escolha de empresa e na área interna, depois do login.; Atualização dentro do aplicativo: baixa, confere a integridade e abre o instalador do Android.; Nova tela Configurações › Sobre o aplicativo, com versão, histórico e verificação de atualização.; Base modular para os próximos módulos; hoje só o Motorista está disponível.",
+  "size": 52428800,
+  "published_at": "2026-12-22T12:00:00Z",
+  "changes": [
+    "O aplicativo agora se chama Union World e tem a marca oficial no ícone, na abertura e no login.",
+    "Abertura animada com o símbolo do Union World.",
+    "O logo de cada empresa aparece na escolha de empresa e na área interna, depois do login.",
+    "Atualização dentro do aplicativo: baixa, confere a integridade e abre o instalador do Android.",
+    "Nova tela Configurações › Sobre o aplicativo, com versão, histórico e verificação de atualização.",
+    "Base modular para os próximos módulos; hoje só o Motorista está disponível."
+  ],
+  "mandatory": false,
+  "min_supported_build": 0,
+  "reason": "",
+  "history": [
+    {
+      "version": "1.2.0",
+      "build": 9,
+      "url": "https://github.com/rafaelartvideo/artvideosite/releases/download/union-motorista-app/UnionMotorista-1.2.0-b9.apk",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 52428800,
+      "published_at": "2026-12-22T12:00:00Z",
+      "changes": [
+        "O aplicativo agora se chama Union World e tem a marca oficial no ícone, na abertura e no login.",
+        "Abertura animada com o símbolo do Union World.",
+        "O logo de cada empresa aparece na escolha de empresa e na área interna, depois do login.",
+        "Atualização dentro do aplicativo: baixa, confere a integridade e abre o instalador do Android.",
+        "Nova tela Configurações › Sobre o aplicativo, com versão, histórico e verificação de atualização.",
+        "Base modular para os próximos módulos; hoje só o Motorista está disponível."
+      ]
+    },
+    {
+      "version": "1.1.0",
+      "build": 8,
+      "url": "https://github.com/rafaelartvideo/artvideosite/releases/download/union-motorista-app/UnionMotorista-1.1.0-b8.apk",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": null,
+      "published_at": null,
+      "changes": [
+        "Versão 1.1.0 (build 8)"
+      ]
+    }
+  ]
+}

@@ -9,6 +9,19 @@ export async function listFieldTrackingUnits(organizationId: string): Promise<Fi
   return (data || []) as FieldTrackingUnit[];
 }
 
+export async function isMyLogisticsDriver(organizationId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc("is_my_logistics_driver_v1", { p_organization_id: organizationId });
+  if (error) throw error;
+  return data === true;
+}
+
+export async function deleteFieldTrackingUnit(organizationId: string, unitId: string): Promise<void> {
+  const { error } = await supabase.rpc("archive_field_tracking_unit_v1", {
+    p_organization_id: organizationId, p_unit_id: unitId,
+  });
+  if (error) throw error;
+}
+
 export const TRACCAR_INGEST_URL = `${supabaseUrl}/functions/v1/field-tracking-traccar`;
 
 export type TraccarDeviceSetup = {

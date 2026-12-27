@@ -56,7 +56,7 @@ export async function sendOrderSignatureViaUnionWhatsApp(input: {
         organizationId, crypto.randomUUID(), "start", {
           phone: recipient.phone, contact_name: signerName || recipient.name,
           first_message: message.trim(), client_message_id: clientMessageId,
-          linked_conversation_id: joined.conversation_id,
+          linked_conversation_id: joined.conversation_id,shortcut_token:joined.shortcut_token,
         },
       );
       if (!restarted.first_message_sent || restarted.conversation_id !== joined.conversation_id)
@@ -80,7 +80,7 @@ export async function sendOrderSignatureViaUnionWhatsApp(input: {
     throw new Error("O atendimento não permite enviar para este contato. Consulte a conversa no módulo Atendimentos.");
   }
   await startUnionWhatsAppWithFirstMessage(
-    organizationId, recipient.phone, signerName || recipient.name, message, clientMessageId,
+    organizationId, recipient.phone, signerName || recipient.name, message, clientMessageId,undefined,undefined,joined.shortcut_token,
   );
 }
 

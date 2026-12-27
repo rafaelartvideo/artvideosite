@@ -1,7 +1,9 @@
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { useAuth } from "@/lib/auth";
-import type { FinancialApprovalAction, FinancialEntryDraft, FinancialEntryType, FinancialSettlementDraft } from "../domain/finance.types";
+import { supabase } from "@/lib/supabase";
+import type { FinancialApprovalAction, FinancialEntryDraft, FinancialEntryType, FinancialSettlementDraft, FinancialPaymentCorrectionDraft } from "../domain/finance.types";
 import {
   decideFinancialEntry,
   getFinancialEntryDetail,
@@ -49,7 +51,8 @@ export function useFinanceEntries(
   const organizationId = activeOrganizationId || "";
   const organizationKey = activeOrganizationId || "none";
 
-  const entriesQuery = useQuery({
+  const entriesQuery = useProgressiveItemsQuery({
+    pageSize: filters.pageSize,
     queryKey: [
       ...queryKeys.finance.entries(organizationKey, entryType),
       {
@@ -69,10 +72,10 @@ export function useFinanceEntries(
     ] as const,
     // Keep the paginated table mounted behind the receivable details modal.
     enabled: Boolean(activeOrganizationId),
-    queryFn: () => listFinancialEntriesPage({
+    queryFn: (page) => listFinancialEntriesPage({
       organizationId,
       entryType,
-      page: filters.page,
+      page,
       pageSize: filters.pageSize,
       search: filters.search,
       approvalStatus: filters.approvalStatus,
@@ -117,45 +120,66 @@ export function useFinanceEntries(
   const invalidateEntry = (entryId: string) => {
     // A mutação já foi confirmada: não manter isPending durante reconsultas.
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.entries(organizationKey, entryType) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.finance.entry(organizationKey, entryId) });
+    const detailRefresh = queryClient.invalidateQueries({ queryKey: queryKeys.finance.entry(organizationKey, entryId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.settlements(organizationKey, entryId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.approvals(organizationKey, entryId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.pendingApprovals(organizationKey) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.balances(organizationKey) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.finance.movements(organizationKey) });
+    return detailRefresh;
   };
 
   const saveMutation = useMutation({
     mutationFn: (draft: FinancialEntryDraft) => saveFinancialEntry(organizationId, draft),
-    onSuccess: id => invalidateEntry(id),
+    onSuccess: id => { void invalidateEntry(id); },
   });
 
   const decisionMutation = useMutation({
     mutationFn: ({ id, action, note }: { id: string; action: FinancialApprovalAction; note?: string | null }) =>
       decideFinancialEntry(organizationId, id, action, note),
-    onSuccess: (_result, variables) => invalidateEntry(variables.id),
+    onSuccess: (_result, variables) => { void invalidateEntry(variables.id); },
   });
 
   const settlementMutation = useMutation({
     mutationFn: (draft: FinancialSettlementDraft) => registerFinancialSettlement(organizationId, draft),
-    onSuccess: (_result, draft) => invalidateEntry(draft.entry_id),
+    onSuccess: async (_result, draft) => {
+      // Só liberar a transição para o resumo depois de obter o estado atualizado da baixa.
+      await invalidateEntry(draft.entry_id);
+    },
   });
 
   const adjustInstallmentMutation = useMutation({
     mutationFn: ({ entryId: _entryId, installmentId, newAmount, reason }: {
       entryId: string; installmentId: string; newAmount: number; reason: string;
     }) => adjustFinancialInstallmentForecast(organizationId, installmentId, newAmount, reason),
-    onSuccess: (_result, variables) => invalidateEntry(variables.entryId),
+    onSuccess: (_result, variables) => { void invalidateEntry(variables.entryId); },
   });
 
+  const correctPaymentPlanMutation = useMutation({
+    mutationFn: async (draft: FinancialPaymentCorrectionDraft) => {
+      const {data,error}=await (supabase as any).rpc("correct_financial_payment_plan_v1",{
+        p_organization_id:organizationId,p_entry_id:draft.entryId,p_expected_updated_at:draft.expectedUpdatedAt,
+        p_locked_count:draft.lockedCount,p_rows:draft.rows,p_reason:draft.reason,
+      });
+      if(error)throw error;
+      if(!data?.success)throw new Error("Não foi possível corrigir o pagamento.");
+      return data;
+    },
+    onSuccess:async(_result,draft)=>{await invalidateEntry(draft.entryId);},
+  });
   const reverseSettlementMutation = useMutation({
-    mutationFn: ({ settlementId, reason }: { settlementId: string; reason: string }) => reverseFinancialSettlement(organizationId, settlementId, reason),
-    onSuccess: () => {
-      if (selectedEntryId) invalidateEntry(selectedEntryId);
+    gcTime: 0,
+    mutationFn: ({ settlementId, reason, password }: { settlementId: string; reason: string; password: string }) => reverseFinancialSettlement(organizationId, settlementId, reason, password),
+    onSuccess: async () => {
+      void queryClient.invalidateQueries({queryKey:["finance","cancelled-settlements",organizationKey]});
+      if (selectedEntryId) await invalidateEntry(selectedEntryId);
+      void queryClient.invalidateQueries({queryKey:["sales",organizationKey]});
     },
   });
 
+  const cancelReportedMutation=useMutation({gcTime:0,mutationFn:async({entryId,reason,password,unpaid=false}:{entryId:string;reason:string;password:string;unpaid?:boolean})=>{const {data,error}=await (supabase as any).rpc(unpaid?"cancel_unpaid_financial_entry_v1":"cancel_financial_reported_receipts_v1",{p_organization_id:organizationId,p_entry_id:entryId,p_reason:reason,p_password:password});if(error)throw error;if(!data?.success)throw new Error(data?.error||"Não foi possível cancelar o lançamento.");return data;},onSuccess:async(_result,variables)=>{void queryClient.invalidateQueries({queryKey:["finance","cancelled-settlements",organizationKey]});await invalidateEntry(variables.entryId);}});
   return {
+    cancelReportedMutation,
     organizationId,
     entriesQuery,
     counterpartiesQuery,
@@ -164,6 +188,7 @@ export function useFinanceEntries(
     decisionMutation,
     settlementMutation,
     adjustInstallmentMutation,
+    correctPaymentPlanMutation,
     reverseSettlementMutation,
   };
 }
@@ -172,13 +197,14 @@ export function useFinancePendingApprovals(page = 1, pageSize = 10) {
   const { activeOrganizationId } = useAuth();
   const organizationId = activeOrganizationId || "";
   const organizationKey = activeOrganizationId || "none";
-  return useQuery({
+  return useProgressiveItemsQuery({
+    pageSize,
     queryKey: [
       ...queryKeys.finance.pendingApprovals(organizationKey),
       { page, pageSize },
     ] as const,
     enabled: Boolean(activeOrganizationId),
-    queryFn: () => listPendingFinancialApprovalsPage(organizationId, page, pageSize),
+    queryFn: (page) => listPendingFinancialApprovalsPage(organizationId, page, pageSize),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === organizationKey ? previous : undefined,
   });
 }

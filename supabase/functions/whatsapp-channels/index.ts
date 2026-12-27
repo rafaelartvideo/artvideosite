@@ -68,6 +68,12 @@ async function signedBridge(action: string, channel: ChannelRow) {
     });
     const result = await response.json().catch(() => ({})) as Record<string, unknown>;
     if (!response.ok || result.ok !== true) {
+      // Only accept stable error codes from the signed bridge response.
+      // A QR pending/expired is not a transport outage.
+      if ((action === "qr" || action === "connect" || action === "status") &&
+          ["qr_unavailable", "session_not_ready", "session_missing", "session_mismatch", "provider_error", "provider_unavailable"].includes(String(result.code))) {
+        throw new Error("bridge_pairing_" + String(result.code));
+      }
       if (action === "delete") {
         // Only surface stable, non-sensitive codes returned by our signed bridge.
         // Never expose raw provider responses, connection tokens or URLs.
@@ -255,6 +261,20 @@ Deno.serve(async request => {
         }).eq("id",id).eq("organization_id",org).eq("state","connecting");
       }
       const reason=String((err as Error)?.message||"");
+      const pairingErrors: Record<string, { status: number; message: string }> = {
+        bridge_pairing_qr_unavailable: { status: 409, message: "O WuzAPI ainda não disponibilizou o QR Code." },
+        bridge_pairing_session_not_ready: { status: 409, message: "A sessão do WhatsApp ainda não está pronta." },
+        bridge_pairing_session_missing: { status: 409, message: "A sessão salva não foi localizada na VPS. Solicite a verificação do administrador; não exclua a conexão." },
+        bridge_pairing_session_mismatch: { status: 409, message: "A sessão da VPS não corresponde a esta empresa. Solicite a verificação do administrador." },
+        bridge_pairing_provider_error: { status: 502, message: "O WuzAPI recusou a operação de conexão ou QR Code." },
+        bridge_pairing_provider_unavailable: { status: 503, message: "O WuzAPI está indisponível na VPS." },
+      };
+      const pairingError = pairingErrors[reason];
+      if (pairingError) {
+        // No payload, phone, URLs or credentials in the log.
+        console.warn("whatsapp-channels: pairing", action, reason);
+        return json({ success: false, code: reason, error: pairingError.message }, pairingError.status);
+      }
       return json({success:false,code:"bridge_unavailable",
         error:reason.includes("ainda não foi configurada.")?reason:
           "A comunicação segura com a VPS está indisponível."},503);

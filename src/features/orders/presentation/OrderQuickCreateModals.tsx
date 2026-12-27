@@ -134,6 +134,7 @@ export function QuickEquipmentModal({
   initialTypeId,
   initialBrandId,
   initialBrandName,
+  initialModelId,
   initialModelName,
 }: {
   onClose: () => void;
@@ -146,19 +147,21 @@ export function QuickEquipmentModal({
   initialTypeId?: string;
   initialBrandId?: string;
   initialBrandName?: string;
+  initialModelId?: string;
   initialModelName?: string;
 }) {
   const { hasPermission } = useAuth();
   const initialType = equipmentTypes.find(item => item.id === initialTypeId) || null;
-  const initialBrand = equipmentBrands.find(item => item.id === initialBrandId && (!initialTypeId || item.equipment_type_id === initialTypeId)) || null;
+  const initialBrand = equipmentBrands.find(item => item.equipment_type_id === initialTypeId && (item.id === initialBrandId || (!initialBrandId && initialBrandName && normalizeCatalogValue(item.name)===normalizeCatalogValue(initialBrandName)))) || null;
+  const initialModel = equipmentModels.find(item=>item.equipment_brand_id===initialBrand?.id && (item.id===initialModelId || (!initialModelId && initialModelName && normalizeCatalogValue(item.name)===normalizeCatalogValue(initialModelName)))) || null;
   const defaultMode: QuickEquipmentMode = initialBrand ? "model" : "full";
   const [mode, setMode] = useState<QuickEquipmentMode>(defaultMode);
   const [selectedTypeId, setSelectedTypeId] = useState(initialType?.id || "");
   const [selectedBrandId, setSelectedBrandId] = useState(initialBrand?.id || "");
-  const [selectedModelId, setSelectedModelId] = useState("");
+  const [selectedModelId, setSelectedModelId] = useState(initialModel?.id || "");
   const [typeName, setTypeName] = useState(initialType?.name || "");
   const [brandName, setBrandName] = useState(initialBrand?.name || initialBrandName || "");
-  const [modelName, setModelName] = useState(initialModelName || "");
+  const [modelName, setModelName] = useState(initialModel?.name || initialModelName || "");
   const [selectedFieldIds, setSelectedFieldIds] = useState<string[]>([]);
 
   const initialHasSerial = Boolean(initialTypeId && technicalFieldLinks.some((link) =>

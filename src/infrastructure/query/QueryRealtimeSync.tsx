@@ -153,6 +153,7 @@ const organizationScopedRealtimeTables = new Set([
   "financial_cost_centers",
   "financial_entries",
   "financial_installments",
+  "financial_losses",
   "financial_movements",
   "financial_payment_methods",
   "financial_recurring_rules",
@@ -191,6 +192,7 @@ const organizationScopedRealtimeTables = new Set([
   "service_order_part_requests",
   "service_order_items",
   "service_order_status_history",
+  "service_order_terminal_closures",
   "service_order_used_items",
   "service_orders",
   "service_type_monitoring",
@@ -211,6 +213,7 @@ const realtimePublishedTables = new Set([
   "financial_cash_sessions",
   "financial_entries",
   "financial_installments",
+  "financial_losses",
   "financial_movements",
   "financial_recurring_rules",
   "financial_settlements",
@@ -231,6 +234,7 @@ const realtimePublishedTables = new Set([
   "service_order_part_requests",
   "service_order_items",
   "service_order_status_history",
+  "service_order_terminal_closures",
   "service_order_used_items",
   "service_orders",
 
@@ -337,6 +341,8 @@ const tableQueryKeys: TableQueryConfig[] = [
   { table: "financial_approvals", keys: [queryKeys.finance.all] },
   { table: "financial_movements", keys: [queryKeys.finance.all] },
   { table: "financial_settlements", keys: [queryKeys.finance.all] },
+  { table: "financial_losses", keys: [["finance", "losses"]] },
+  { table: "service_order_terminal_closures", keys: [["finance", "losses"]] },
   { table: "financial_transfers", keys: [queryKeys.finance.all] },
   { table: "financial_cash_sessions", keys: [queryKeys.finance.all, queryKeys.pdv.all] },
   { table: "financial_recurring_rules", keys: [queryKeys.finance.all] },
@@ -435,6 +441,7 @@ export function QueryRealtimeSync() {
     if (subscribedConfigs.length === 0) return;
 
     const pending = new Map<string, QueryKey>();
+    let disposed = false;
     let flushTimer: ReturnType<typeof window.setTimeout> | undefined;
     let channel = supabase.channel(
       `query-cache-sync:${activeOrganizationId}:${isPlatformOperator ? "platform" : "tenant"}:${scope.replace(/[^a-z0-9/-]/gi, "-")}`,
@@ -450,7 +457,7 @@ export function QueryRealtimeSync() {
         const keys = [...pending.values()];
         pending.clear();
         void invalidateRealtimeBatch(queryClient, keys,
-          key => isForegroundQuery(key, pathnameRef.current));
+          key => !disposed && isForegroundQuery(key, pathnameRef.current));
       }, 900);
     };
 
@@ -490,6 +497,7 @@ export function QueryRealtimeSync() {
     channel.subscribe();
 
     return () => {
+      disposed = true;
       if (flushTimer !== undefined) window.clearTimeout(flushTimer);
       pending.clear();
       void supabase.removeChannel(channel);

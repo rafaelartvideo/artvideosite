@@ -228,7 +228,7 @@ export function PublicDocumentSignaturePage() {
             <div className="mt-5"><span className="mb-2 block text-xs font-bold uppercase tracking-wide text-[#475569]">Sua assinatura</span><SignaturePad ref={padRef} disabled={busy} onInkChange={setHasInk} /></div>
             {error && <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</p>}
             <button type="button" onClick={() => void complete()} disabled={busy || !consentAccepted || !hasInk} className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0057e7] px-5 text-sm font-black text-white hover:bg-[#0048c7] disabled:cursor-not-allowed disabled:opacity-50"><FileCheck2 size={17} />{busy ? "Aplicando assinatura ao PDF..." : "Confirmar assinatura"}</button>
-            <p className="mt-4 text-center text-[11px] leading-5 text-[#64748b]">Validação por CPF/CNPJ · {signatureDocument.signer_document_masked}</p>
+            <p className="mt-4 text-center text-[11px] leading-5 text-[#64748b]">Validação por CPF/CNPJ{signatureDocument.signer_document_masked ? ` · ${signatureDocument.signer_document_masked}` : ""}</p>
           </div>
         </div>}
 

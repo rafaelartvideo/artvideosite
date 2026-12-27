@@ -1,19 +1,27 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, Play, Video, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Download, ExternalLink, FileText, LoaderCircle, PanelTop, Play, Video, Save, RotateCcw, RotateCw, Scan, X, ZoomIn, ZoomOut } from "lucide-react";
 import { createPortal } from "react-dom";
 import { PdfInlineViewer } from "@/shared/ui/admin/PdfInlineViewer";
 import { useDetachedMediaWindow } from "./useDetachedMediaWindow";
+import { rotatePhotoFile } from "@/shared/application/upload-file-optimizer";
 import { downloadMediaWebp } from "../application/download-media-webp";
 import { mediaViewerFitScale, mediaViewerPanBounds, normalizeMediaRotation } from "../domain/media-viewer-rotation";
 
 type WhatsAppMediaViewerProps = {
   url:string;
-  pdfSource?:Blob;
+  pdfSource?:Blob|string;
   downloadUrl?:string|null;
   type:string;
   name:string;
   onClose:()=>void;
   placement?:"drawer"|"viewport";
+  initialRotation?: number;
+  onSaveRotation?: (degrees:number)=>Promise<void>;
+  navigation?: ReactNode;
+  imageDownloads?: ReactNode;
+  /** Match the already-loaded thumbnail request; conversion can fetch on demand. */
+  reuseImageCache?: boolean;
+  onRefreshImage?: () => Promise<unknown>;
   onDocumentAction?:(action:"open"|"download",owner:Window)=>Promise<void>;
 };
 
@@ -43,24 +51,47 @@ const clampZoom=(value:number)=>Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,value));
 // A mesma visualização para imagens da conversa e arquivos do perfil do contato.
 // Tocar na imagem nunca abre outra guia: zoom, movimento e abertura do arquivo são ações separadas.
 export function UnionWhatsAppMediaViewer({
-  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,
+  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,initialRotation=0,onSaveRotation,navigation,imageDownloads,reuseImageCache=false,onRefreshImage,
 }:WhatsAppMediaViewerProps){
   const isImage=type==="image"||type==="sticker";
   const isPhoto=type==="image";
   const isVideo=type==="video";
+  // Todo PDF abre no leitor integrado (PdfInlineViewer), igual às imagens: nunca em outra guia.
+  const effectivePdfSource=pdfSource??(type==="file"&&/\.pdf(?:[?#]|$)/i.test(name)?url:undefined);
   const [videoError,setVideoError]=useState(false);
   const videoRef=useRef<HTMLVideoElement|null>(null);
   const {detached,detach,reintegrate,error:windowError}=useDetachedMediaWindow(name);
   const [downloadBusy,setDownloadBusy]=useState(false);
   const [downloadError,setDownloadError]=useState("");
   const [corsFailedUrl,setCorsFailedUrl]=useState<string|null>(null);
+  const [imageAttempt,setImageAttempt]=useState(0);
+  const [imageResult,setImageResult]=useState<{key:string;status:"loaded"|"failed"}|null>(null);
+  const imageRefreshGate=useRef(false);
+  const autoRefreshUsed=useRef(false);
+  const useImageCors=isPhoto&&!reuseImageCache&&corsFailedUrl!==url;
+  const imageAttemptKey=JSON.stringify([url,useImageCors,imageAttempt]);
+  const imageStatus=imageResult?.key===imageAttemptKey?imageResult.status:"loading";
+  const retryImage=async()=>{
+    if(imageRefreshGate.current)return;
+    imageRefreshGate.current=true;
+    setImageResult(null);
+    try{await onRefreshImage?.();}catch{/* show retry state if the refreshed image still fails */}
+    finally{imageRefreshGate.current=false;setImageAttempt(value=>value+1);}
+  };
+  const handleImageError=()=>{
+    if(useImageCors){setCorsFailedUrl(url);return;}
+    if(onRefreshImage&&!autoRefreshUsed.current){autoRefreshUsed.current=true;void retryImage();return;}
+    setImageResult({key:imageAttemptKey,status:"failed"});
+  };
   const downloadGate=useRef(false);
   const [zoom,setZoom]=useState(1);
-  const [rotation,setRotation]=useState(0);
+  const [rotation,setRotation]=useState(normalizeMediaRotation(initialRotation));
+  const [savingRotation,setSavingRotation]=useState(false);
+  const saveGate=useRef(false);
   const [fitScale,setFitScale]=useState(1);
   const [pan,setPan]=useState<Point>({x:0,y:0});
   const zoomRef=useRef(1);
-  const rotationRef=useRef(0);
+  const rotationRef=useRef(normalizeMediaRotation(initialRotation));
   const fitScaleRef=useRef(1);
   const viewportRef=useRef<HTMLDivElement|null>(null);
   const imageRef=useRef<HTMLImageElement|null>(null);
@@ -94,6 +125,7 @@ export function UnionWhatsAppMediaViewer({
     pinchRef.current=null;
   };
   const rotateImage=(delta:-90|90)=>{
+    if(saveGate.current)return;
     const next=normalizeMediaRotation(rotationRef.current+delta);
     rotationRef.current=next;
     setRotation(next);
@@ -110,24 +142,24 @@ export function UnionWhatsAppMediaViewer({
 
   useEffect(()=>{
     const onEscape=(event:KeyboardEvent)=>{
-      if(event.key==="Escape"){event.stopPropagation();onClose();}
+      if(event.key==="Escape"){event.preventDefault();event.stopPropagation();onClose();}
     };
-    const ownerDocument=detached?.host.ownerDocument||document;
+    const ownerDocument=detached?.host.ownerDocument||viewportRef.current?.ownerDocument||document;
     ownerDocument.addEventListener("keydown",onEscape,true);
     return()=>ownerDocument.removeEventListener("keydown",onEscape,true);
   },[onClose,detached]);
   useEffect(()=>{
     zoomRef.current=1;
     setZoom(1);
-    rotationRef.current=0;
-    setRotation(0);
+    rotationRef.current=normalizeMediaRotation(initialRotation);
+    setRotation(rotationRef.current);
     fitScaleRef.current=1;
     setFitScale(1);
     setPan({x:0,y:0});
     pointersRef.current.clear();
     dragRef.current=null;
     pinchRef.current=null;
-  },[url,type]);
+  },[url,type,initialRotation]);
   useEffect(()=>{
     if(!isVideo)return;
     setVideoError(false);
@@ -171,7 +203,7 @@ export function UnionWhatsAppMediaViewer({
       observer?.disconnect();
       ownerWindow.removeEventListener("resize",syncDimensions);
     };
-  },[isImage,url,rotation,detached]);
+  },[isImage,url,rotation,detached,imageAttemptKey]);
   useEffect(()=>{
     if(!isImage)return;
     const viewport=viewportRef.current;
@@ -225,18 +257,26 @@ export function UnionWhatsAppMediaViewer({
     pointersRef.current.delete(event.pointerId);
     if(dragRef.current?.pointerId===event.pointerId)dragRef.current=null;
     if(pointersRef.current.size<2)pinchRef.current=null;
-    if(event.currentTarget.hasPointerCapture(event.pointerId)){
+    if(event.type!=="lostpointercapture"&&event.currentTarget.hasPointerCapture(event.pointerId)){
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
   };
 
   const downloadPhoto=async()=>{
-    if(downloadGate.current)return;
+    if(downloadGate.current||imageStatus!=="loaded")return;
     downloadGate.current=true;
     setDownloadBusy(true);
     setDownloadError("");
     try{
-      await downloadMediaWebp(imageRef.current,url,name,detached?.host.ownerDocument||document);
+      const doc=detached?.host.ownerDocument||viewportRef.current?.ownerDocument||document;
+      if(initialRotation){
+        const response=await fetch(url,{credentials:"omit"});
+        if(!response.ok)throw Error("Imagem indisponível.");
+        const blob=await response.blob();
+        const corrected=await rotatePhotoFile(new File([blob],name,{type:blob.type}),initialRotation);
+        const correctedUrl=URL.createObjectURL(corrected);
+        try{await downloadMediaWebp(null,correctedUrl,name,doc);}finally{URL.revokeObjectURL(correctedUrl);}
+      }else await downloadMediaWebp(imageRef.current,url,name,doc);
     }catch{
       setDownloadError("Não foi possível baixar a imagem em WebP. Reabra a foto e tente novamente.");
     }finally{
@@ -250,26 +290,41 @@ export function UnionWhatsAppMediaViewer({
     try{await onDocumentAction(action,owner);}catch(error){setDownloadError(error instanceof Error?error.message:"Arquivo indisponível.");}
     finally{downloadGate.current=false;setDownloadBusy(false);}
   };
-  const viewer=<div role="dialog" aria-modal={!detached} aria-label="Visualizar arquivo"
-    onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}
-    className={`${detached?"relative h-dvh w-full bg-background":placement==="drawer"?"pointer-events-auto absolute inset-0 z-50 bg-black/55":"fixed inset-0 z-[200] bg-black/55"} flex flex-col items-center gap-3 p-4`}>
+  const saveRotation=async()=>{
+    if(!onSaveRotation||saveGate.current||rotation===normalizeMediaRotation(initialRotation))return;
+    saveGate.current=true;setSavingRotation(true);setDownloadError("");
+    try{await onSaveRotation(rotation);}
+    catch{setDownloadError("Não foi possível salvar a rotação. Tente novamente.");}
+    finally{saveGate.current=false;setSavingRotation(false);}
+  };
+  const canSaveRotation=Boolean(isPhoto&&onSaveRotation);
+  const rotationDirty=isPhoto&&onSaveRotation&&rotation!==normalizeMediaRotation(initialRotation);
+  const viewer=<div data-crm-media-overlay="true" data-crm-media-placement={detached?"detached":placement} role="dialog" aria-modal={!detached} aria-label="Visualizar arquivo"
+    onClick={event=>{event.stopPropagation();if(!detached&&event.target===event.currentTarget)onClose();}}
+    className={`${detached?"relative h-dvh w-full bg-background":placement==="drawer"?"pointer-events-auto absolute inset-0 z-50 bg-black/55":"fixed inset-0 z-[200] bg-black/55"} pointer-events-auto flex flex-col items-center gap-3 p-4`}>
+
     <button type="button" onClick={onClose} aria-label="Fechar visualização"
-      className="absolute right-4 top-4 z-10 rounded-full border border-white/30 bg-black/65 p-2 text-white hover:bg-black/80">
+      className="absolute right-4 top-4 z-10 rounded-full bg-black/65 p-2 text-white hover:bg-black/80">
       <X size={23}/>
     </button>
     <div ref={viewportRef} data-wheel-zoom={isImage ? true : undefined} className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden"
       onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}
       aria-label={isImage?"Visualização da imagem — use a roda do mouse, dois dedos ou os botões para ampliar":undefined}>
       {isImage
-        ?<img ref={imageRef} crossOrigin={isPhoto&&corsFailedUrl!==url?"anonymous":undefined} src={url} alt={name} draggable={false}
-          onError={()=>{if(isPhoto&&corsFailedUrl!==url)setCorsFailedUrl(url);}}
+        ?<div className="relative flex h-full min-h-0 w-full items-center justify-center" onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}>
+          <img key={imageAttemptKey} ref={imageRef} crossOrigin={useImageCors?"anonymous":undefined} src={url} alt={name} draggable={false}
+          onLoad={()=>setImageResult({key:imageAttemptKey,status:"loaded"})}
+          onError={handleImageError}
           onDragStart={event=>event.preventDefault()}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-          onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}
+          onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onLostPointerCapture={onPointerEnd}
           onDoubleClick={()=>zoom>1?resetZoom():changeZoom(2)}
           style={{transform:"translate3d("+pan.x+"px,"+pan.y+"px,0) rotate("+rotation+"deg) scale("+(zoom*fitScale)+")",
             touchAction:"none",cursor:zoom>1?"grab":"zoom-in"}}
-          className="max-h-full max-w-full select-none rounded-lg object-contain shadow-xl"/>
+          className={`max-h-full max-w-full select-none object-contain ${imageStatus==="loaded"?"":"invisible"}`}/>
+          {imageStatus==="loading"&&<div role="status" aria-label="Carregando imagem" className="pointer-events-none absolute inset-0 flex items-center justify-center"><LoaderCircle size={28} className="animate-spin text-white"/></div>}
+          {imageStatus==="failed"&&<div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-center text-sm text-white"><span>Não foi possível carregar a imagem.</span><button type="button" onClick={()=>void retryImage()} className="rounded-md bg-card px-3 py-2 font-semibold text-card-foreground">Tentar novamente</button></div>}
+          </div>
         :type==="video"
           ?<div className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3"
             onClick={event=>{if(!detached&&event.target===event.currentTarget)onClose();}}>
@@ -283,12 +338,15 @@ export function UnionWhatsAppMediaViewer({
           </div>
           :type==="audio"
             ?<audio controls src={url} className="w-full max-w-sm"/>
-            :pdfSource
-              ?<div className="h-full min-h-0 w-full max-w-[1000px] overflow-hidden rounded-lg bg-card shadow-xl"><PdfInlineViewer source={pdfSource} title={name} className="h-full"/></div>
+            :effectivePdfSource
+              ?<div className="h-full min-h-0 w-full max-w-[1000px] overflow-hidden rounded-lg bg-card shadow-xl"><PdfInlineViewer source={effectivePdfSource} title={name} className="h-full"/></div>
               :<FileText size={54} className="text-white"/>}
     </div>
-    {isImage&&<div role="group" aria-label="Controles da imagem"
-      className="flex shrink-0 items-center gap-1 rounded-lg border border-white/20 bg-black/65 p-1 text-white">
+    {isImage&&<div className="@container w-full shrink-0">
+      {/* Reserva o espaço do botão mesmo quando oculto. O centro da barra não depende da rotação. */}
+      <div className={canSaveRotation?"grid w-full grid-cols-[auto_auto] items-center justify-center gap-2 @min-[520px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]":"flex justify-center"}>
+      <div role="group" aria-label="Controles da imagem"
+        className={`flex shrink-0 items-center gap-1 rounded-lg bg-black/65 p-1 text-white ${canSaveRotation?"@min-[520px]:col-start-2":""}`}>
       <button type="button" onClick={()=>changeZoom(zoomRef.current/1.25)} disabled={zoom<=MIN_ZOOM}
         aria-label="Reduzir zoom" title="Reduzir zoom"
         className="rounded-md p-2 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-35">
@@ -315,21 +373,31 @@ export function UnionWhatsAppMediaViewer({
         className="rounded-md p-2 hover:bg-white/15">
         <RotateCw size={17}/>
       </button>
+      </div>
+      {canSaveRotation&&<div data-media-rotation-save-slot="true" className="flex shrink-0 justify-start @min-[520px]:col-start-3">
+        <button type="button" disabled={!rotationDirty||savingRotation} onClick={()=>void saveRotation()} aria-label="Salvar rotação" title="Salvar rotação"
+          className={`inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-md bg-primary text-xs font-semibold text-primary-foreground shadow-sm disabled:opacity-60 @min-[400px]:w-[120px] ${rotationDirty||savingRotation?"":"invisible"}`}>
+          {savingRotation?<LoaderCircle size={15} className="animate-spin"/>:<Save size={15}/>}
+          <span className="hidden @min-[400px]:inline">{savingRotation?"Salvando...":"Salvar rotação"}</span>
+        </button>
+      </div>}
+      </div>
     </div>}
     <div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-3 rounded-lg bg-black/65 px-3 py-2">
       <span className="min-w-0 max-w-[60vw] truncate text-sm font-semibold text-white">{name}</span>
       {isPhoto ? <>
+        {navigation}
         <button type="button" onClick={detached?reintegrate:detach} title={detached?"Reintegrar ao CRM":"Abrir arquivo em janela destacada"}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
+          className={`${detached?"inline-flex":"hidden md:inline-flex"} shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground`}>
           {detached?<PanelTop size={14}/>:<ExternalLink size={14}/>}
           {detached?"Reintegrar ao CRM":"Destacar janela"}
         </button>
-        <button type="button" onClick={()=>void downloadPhoto()} disabled={downloadBusy}
+        {imageDownloads||<button type="button" onClick={()=>void downloadPhoto()} disabled={downloadBusy||imageStatus!=="loaded"}
           aria-label="Baixar imagem em WebP" title="Baixar imagem em WebP"
           className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:opacity-50">
           {downloadBusy?<LoaderCircle size={14} className="animate-spin"/>:<Download size={14}/>}
           {downloadBusy?"Baixando...":"Baixar"}
-        </button>
+        </button>}
       </> : isVideo ? null : onDocumentAction&&type==="file"?<button type="button" disabled={downloadBusy} onClick={event=>void documentAction("open",event.currentTarget.ownerDocument.defaultView||window)} className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground">Abrir arquivo</button> : <a href={url} target="_blank" rel="noopener noreferrer"
         className="shrink-0 rounded-md border border-border bg-card px-3 py-2 text-xs font-bold text-card-foreground shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground">
         Abrir arquivo

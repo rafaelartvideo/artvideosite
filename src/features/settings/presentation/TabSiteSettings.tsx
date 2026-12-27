@@ -1,4 +1,5 @@
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { Switch } from "@/shared/ui/primitives/switch";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getArtVideoOrganizationId } from "@/lib/organization-identity";
@@ -163,8 +164,8 @@ function BannerSettingsEditor({ banners, services, disabled, onChange }: {
               <AdminButton size="sm" variant="secondary" onClick={() => setExpandedBannerId(expanded ? null : banner.id)}
                 aria-expanded={expanded}><Pencil size={14}/>{expanded ? "Fechar edição" : "Editar"}</AdminButton>
               <label className="inline-flex items-center gap-2 text-xs font-semibold">
-                <input type="checkbox" role="switch" aria-label={`Ativar banner ${index + 1}`} checked={banner.active} disabled={disabled}
-                  onChange={event => edit(index, { active: event.target.checked })} className="h-4 w-4 accent-primary"/>
+                <Switch aria-label={`Ativar banner ${index + 1}`} checked={banner.active} disabled={disabled}
+                  onCheckedChange={checked => edit(index, { active: checked })}/>
                 Ativo
               </label>
               <button type="button" onClick={() => move(index, -1)} disabled={disabled || index === 0} title="Subir banner" aria-label="Subir banner"

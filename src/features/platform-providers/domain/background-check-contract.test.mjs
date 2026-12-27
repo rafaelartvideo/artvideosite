@@ -18,7 +18,7 @@ test("novo prestador reaproveita CPF, CNPJ e CEP e usa seções do CRM",()=>{
   const editor=read("src/features/platform-providers/presentation/PlatformProviderEditor.tsx");
   const lookup=read("supabase/functions/lookup-cpf/index.ts");
   const repository=read("src/features/platform-providers/infrastructure/platform-providers.repository.ts");
-  const migration=read("supabase/migrations/20261103155402_union_provider_crm_form_fields.sql");
+  const migration=read("supabase/migrations-archive/20261103155402_union_provider_crm_form_fields.sql");
   for(const label of ["Dados Pessoais","Endereço","Serviços Prestados","Anexos","Observações"]){
     assert.ok(editor.includes(label),label);
   }
@@ -33,7 +33,7 @@ test("novo prestador reaproveita CPF, CNPJ e CEP e usa seções do CRM",()=>{
   assert.match(editor,/validateCustomerAddress/);
   assert.match(repository,/list_platform_service_providers_v6/);
   assert.match(repository,/p_equipment_names: filters.equipmentNames/);
-  const equipmentFilterSql=read("supabase/migrations/20261103214943_union_provider_equipment_multiselect_filter_v5.sql");
+  const equipmentFilterSql=read("supabase/migrations-archive/20261103214943_union_provider_equipment_multiselect_filter_v5.sql");
   // v5 is a historical migration; v6 is defined by a later migration.
   assert.match(equipmentFilterSql,/list_platform_service_providers_v5/);
   assert.match(equipmentFilterSql,/security invoker/);
@@ -41,7 +41,7 @@ test("novo prestador reaproveita CPF, CNPJ e CEP e usa seções do CRM",()=>{
   assert.match(migration,/complement/);
   assert.match(migration,/birth_date/);
   assert.match(migration,/security invoker/);
-  const instagramSql=read("supabase/migrations/20261103162346_union_provider_instagram_profile.sql");
+  const instagramSql=read("supabase/migrations-archive/20261103162346_union_provider_instagram_profile.sql");
   assert.match(instagramSql,/add column if not exists instagram/);
   assert.match(instagramSql,/p_payload->>'instagram'/);
   assert.match(instagramSql,/list_platform_service_providers_v3/);

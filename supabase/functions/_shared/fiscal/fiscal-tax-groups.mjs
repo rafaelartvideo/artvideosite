@@ -2,7 +2,7 @@
 const fail=code=>{throw Error(code)};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const result=r=>{if(r.error)fail(r.error.code==="23505"?"FISCAL_GROUP_CONFLICT":"FISCAL_WORKSPACE_PERSISTENCE_FAILED");return r.data};
-export const groupActions=["tax_group_list","tax_group_save","tax_group_archive","tax_group_preview","tax_group_apply"];
+export const groupActions=["tax_group_list","tax_group_save","tax_group_archive","tax_group_members","tax_group_preview","tax_group_apply"];
 export function matchingGroupProfiles(group,profiles){
  if(!Array.isArray(profiles))fail("PROFILE_OR_SERIES_UNVERIFIED");
  return profiles.filter(p=>p.model===group.model&&p.id===group.profile_id&&p.version===group.profile_version);
@@ -43,6 +43,15 @@ export async function handleTaxGroups({admin,binding:b,account,body,actorId,getP
   const row=result(await scope(table().update({...patch,revision:previous.revision+1})).eq("id",previous.id).eq("revision",previous.revision).eq("archived",false).select(fields).maybeSingle());
   if(!row)fail("FISCAL_GROUP_CONFLICT");return row;
  }
+ if(action==="tax_group_members"){
+  if(!previous||previous.archived)fail("FISCAL_GROUP_CONFLICT");
+  const page=body.page??1,limit=body.limit??25;
+  if(!Number.isSafeInteger(page)||page<1||page>4000||!Number.isSafeInteger(limit)||limit<1||limit>50)fail("INVALID_FIELD");
+  const response=await admin.from("fiscal_catalog_links").select("target_id,profile_id,profile_version,catalog_code,session_revision",{count:"exact"}).eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("environment",env).eq("model",model).eq("tax_group_id",previous.id).order("target_id").range((page-1)*limit,page*limit-1);
+  const rows=result(response),ids=rows.map(r=>r.target_id);
+  const targets=ids.length?result(await admin.from(model==="NFSE"?"general_services":"inventory_items").select("id,name,is_active").eq("organization_id",b.organization_id).in("id",ids)):[];
+  return {total:response.count??0,rows:rows.map(r=>{const t=targets.find(x=>x.id===r.target_id);return {id:r.target_id,name:t?.name??"Cadastro indisponível",active:t?.is_active===true,catalogCode:r.catalog_code,reviewRequired:r.session_revision!==account.session_revision||previous.session_revision!==account.session_revision||r.profile_id!==previous.profile_id||r.profile_version!==previous.profile_version};})};
+ }
  if(!previous||previous.archived||previous.revision!==body.expectedVersion)fail("FISCAL_GROUP_CONFLICT");
  if(action==="tax_group_archive"){
   if(body.confirm!==true)fail("CONFIRMATION_REQUIRED");
@@ -56,13 +65,13 @@ export async function handleTaxGroups({admin,binding:b,account,body,actorId,getP
  const targets=result(await admin.from(model==="NFSE"?"general_services":"inventory_items").select("id,is_active").eq("organization_id",b.organization_id).in("id",ids));
  const rows=planGroupMappings(previous,await getProfiles(env),body.mappings,targets);
  const linkScope=q=>q.eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("environment",env).eq("model",model);
- const existing=result(await linkScope(admin.from("fiscal_catalog_links").select("target_id,profile_id,profile_version,catalog_code,session_revision,updated_at")).in("target_id",ids));
+ const existing=result(await linkScope(admin.from("fiscal_catalog_links").select("target_id,profile_id,profile_version,catalog_code,session_revision,updated_at,tax_group_id")).in("target_id",ids));
  const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([previous.id,previous.revision,rows,existing.sort((a,b)=>a.target_id.localeCompare(b.target_id))]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
  if(action==="tax_group_preview")return {group:previous,mappings:rows,existing,fingerprint};
  if(body.confirm!==true||body.requestKey!==fingerprint)fail("CONFIRMATION_REQUIRED");
  // The selected catalog code belongs to each individual item. Never copy
  // a single product code across a group implicitly.
- const saved=result(await admin.from("fiscal_catalog_links").upsert(rows.map(r=>({...r,organization_id:b.organization_id,binding_id:b.id,environment:env,model,session_revision:account.session_revision,updated_by:actorId,updated_at:new Date().toISOString()})),{onConflict:"binding_id,environment,model,target_id"}).select("id,target_id,profile_id,profile_version,catalog_code"));
+ const saved=result(await admin.from("fiscal_catalog_links").upsert(rows.map(r=>({...r,tax_group_id:previous.id,organization_id:b.organization_id,binding_id:b.id,environment:env,model,session_revision:account.session_revision,updated_by:actorId,updated_at:new Date().toISOString()})),{onConflict:"binding_id,environment,model,target_id"}).select("id,target_id,profile_id,profile_version,catalog_code"));
  if(saved.length!==rows.length)fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");
  return {saved:saved.length,links:saved};
 }

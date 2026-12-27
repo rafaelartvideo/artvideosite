@@ -30,11 +30,11 @@ try {
  label text,public_key text unique,enabled boolean default true,last_seen_at timestamptz,created_at timestamptz default now(),capability_seen_at timestamptz,profile_id uuid,profile_context text);
  create unique index one_enabled on public.pbx_agents(organization_id) where enabled;
  grant usage on schema public,private to authenticated;`);
- const platform=read('../migrations/20260928123000_separate_unionworld_and_artvideo_permission_scopes.sql');
- const admission=read('../migrations/20261110140045_pbx_tenant_runtime_admission.sql');
+ const platform=read('../migrations-archive/20260928123000_separate_unionworld_and_artvideo_permission_scopes.sql');
+ const admission=read('../migrations-archive/20261110140045_pbx_tenant_runtime_admission.sql');
  await db.exec(definition(platform,'private.is_platform_organization'));
  for(const name of ['pbx_org_enabled','pbx_has_permission'])await db.exec(definition(admission,'private.'+name));
- const migration=read('../migrations/20261125123903_platform_pbx_agent_administration.sql');
+ const migration=read('../migrations-archive/20261125123903_platform_pbx_agent_administration.sql');
  await db.exec(migration.slice(migration.indexOf('-- Administrative authority')));
  for(const name of ['pbx_register_agent','pbx_list_agents','pbx_disable_agent']) {
   await db.exec(definition(admission,'public.'+name));

@@ -43,7 +43,7 @@ test("trocar tipo, adicionar ou remover código não sobrescreve identificaçõe
 });
 
 test("banco armazena código de barras interno sem máscara e pesquisa em estoque, PDV e OS", () => {
-  const migration = read("supabase/migrations/20261107163000_product_identifiers_free_input.sql");
+  const migration = read("supabase/migrations-archive/20261107163000_product_identifiers_free_input.sql");
   const details = read("src/features/products/presentation/InventoryProductDetailsDialog.tsx");
   assert.ok(migration.includes("add column if not exists internal_barcode text"));
   for (const functionName of [

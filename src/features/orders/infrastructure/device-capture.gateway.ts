@@ -1,8 +1,11 @@
 import { supabase } from "@/lib/supabase";
 import { getNewOrderEntryChecklistDraft } from "@/features/checklists/application/new-order-entry-checklist";
 import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { isOrderVideoFile, MAX_ORDER_VIDEO_BYTES } from "@/features/orders/domain/order-image";
 
 export type DeviceCapturePhotoKind = "label" | "equipment";
+export type QuoteCaptureTarget = {id:string;label:string};
+export type QuoteCapturePhoto = {id:number;quote_item_id:string;url:string;file_name:string;state:"pending"|"received"|"removing";remove_error?:string;mime_type?:string};
 
 export type DeviceCaptureSession = {
   id: string;
@@ -53,7 +56,7 @@ export type DeviceEntryChecklist = {
 
 export type DeviceCaptureEvent =
   | { id: number; type: "serial"; value: string; createdAt?: string }
-  | { id: number; type: "photo"; kind: DeviceCapturePhotoKind; signedUrl: string; fileName: string; mimeType: string; createdAt?: string };
+  | { id: number; type: "photo"; kind: DeviceCapturePhotoKind; quoteItemId?:string; captureEventId?:number; signedUrl: string; fileName: string; mimeType: string; createdAt?: string };
 
 export type DeviceChecklistEvent =
   | { id: number; type: "checklist"; itemKey: string; payload: DeviceChecklistPayload; createdAt?: string }
@@ -84,9 +87,11 @@ export async function bindDeviceCaptureChecklist(sessionId: string, equipmentTyp
 export async function createDeviceCaptureSession(
   organizationId: string,
   equipmentTypeId?: string | null,
-  context: "order" | "product" | "registration" = "order",
+  context: "order" | "product" | "registration" | "quote" | "invoice" = "order",
+  quoteTargets:QuoteCaptureTarget[] = [],
+  quoteOrderId?:string,
 ): Promise<DeviceCaptureSession> {
-  const data = await invoke({ action: "create", organization_id: organizationId, context });
+  const data = await invoke({ action: "create", organization_id: organizationId, context, ...(context==="quote"?{quote_targets:quoteTargets,quote_order_id:quoteOrderId}:{}) });
   const session = {
     id: String(data.session.id),
     token: String(data.session.token),
@@ -121,6 +126,8 @@ export async function pollDeviceCaptureSession(sessionId: string, lastEventId: n
         id: Number(event.id),
         type: "photo" as const,
         kind: event.kind === "label" ? "label" as const : "equipment" as const,
+        captureEventId:Number(event.id),
+        quoteItemId:typeof event.quote_item_id==="string"?event.quote_item_id:undefined,
         signedUrl: String(event.signed_url || ""),
         fileName: String(event.file_name || "foto.jpg"),
         mimeType: String(event.mime_type || "image/jpeg"),
@@ -131,6 +138,8 @@ export async function pollDeviceCaptureSession(sessionId: string, lastEventId: n
     status: String(data.status || "active") as "active" | "closed" | "expired",
     expiresAt: String(data.expires_at || ""),
     events,
+    captureRemovals:(data.capture_removals||[]) as number[],
+    quoteRemovals:(data.quote_removals||[]) as Array<{event_id:number;photo_id:string;quote_item_id:string}>,
   };
 }
 
@@ -151,6 +160,19 @@ export async function syncProductCapturePhotos(sessionId: string, photoCount: nu
   });
 }
 
+export async function acknowledgeCapturePhoto(sessionId:string,eventId:number){
+  return invoke({action:"ack_capture_photo",session_id:sessionId,event_id:eventId});
+}
+export async function finishCapturePhotoRemoval(sessionId:string,eventId:number,error?:string){
+  return invoke({action:"finish_capture_photo_removal",session_id:sessionId,event_id:eventId,error});
+}
+export async function requestQuoteCapturePhotoRemoval(sessionId:string,token:string,eventId:number){
+  return invoke({action:"request_quote_photo_removal",session_id:sessionId,token,event_id:eventId});
+}
+export async function finishQuoteCapturePhotoRemoval(sessionId:string,eventId:number,error:string){
+  return invoke({action:"finish_quote_photo_removal",session_id:sessionId,event_id:eventId,error});
+}
+
 export async function connectDeviceCaptureSession(sessionId: string, token: string) {
   return invoke({ action: "status", session_id: sessionId, token });
 }
@@ -164,18 +186,25 @@ export async function uploadDeviceCapturePhoto(
   token: string,
   kind: DeviceCapturePhotoKind,
   file: File,
+  quoteItemId?:string,
+  uploadId?:string,
 ) {
-  const preparedFile = await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
+  const isVideo = isOrderVideoFile(file);
+  if (isVideo && file.size > MAX_ORDER_VIDEO_BYTES) throw new Error("O vídeo deve ter no máximo 50 MB.");
+  // Vídeos seguem direto para o servidor, sem recompressão; fotos continuam otimizadas.
+  const preparedFile = isVideo ? file : await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
   body.append("action", "upload_photo");
   body.append("session_id", sessionId);
   body.append("token", token);
   body.append("kind", kind);
+  if(quoteItemId)body.append("quote_item_id",quoteItemId);
+  if(uploadId)body.append("upload_id",uploadId);
   body.append("file", preparedFile, preparedFile.name);
   const { data, error } = await supabase.functions.invoke("device-capture", { body });
-  if (error) throw new Error("Não foi possível enviar a foto.");
-  if (!data?.success) throw new Error(data?.error || "Não foi possível enviar a foto.");
-  return { photoCount: Number(data.photo_count || 0), hasCover: Boolean(data.has_cover) };
+  if (error) throw new Error(isVideo ? "Não foi possível enviar o vídeo." : "Não foi possível enviar a foto.");
+  if (!data?.success) throw new Error(data?.error || (isVideo ? "Não foi possível enviar o vídeo." : "Não foi possível enviar a foto."));
+  return { photoCount: Number(data.photo_count || 0), hasCover: Boolean(data.has_cover), isVideo: Boolean(data.is_video), videoCount: Number(data.video_count || 0) };
 }
 
 export async function getDeviceEntryChecklist(sessionId: string, token: string): Promise<DeviceEntryChecklist | null> {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const sql=readFileSync('supabase/migrations/20261121182420_whatsapp_read_scope_sets.sql','utf8');
+const sql=readFileSync('supabase/migrations-archive/20261121182420_whatsapp_read_scope_sets.sql','utf8');
 
 test('WhatsApp read scopes use fresh canonical authorization in private functions',()=>{
   assert.equal((sql.match(/language sql stable security definer/g)||[]).length,2);

@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { useEffect, useMemo, useState } from "react";
@@ -13,7 +15,6 @@ import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminFieldLabel, AdminSelect } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { listSalesProposals, type SalesProposalDetail, type ProposalStatus } from "../infrastructure/sales-proposals.repository";
 import { SalesProposalDetailDialog } from "./SalesProposalDetailDialog";
 import { SalesProposalEditorDialog } from "./SalesProposalEditorDialog";
@@ -43,7 +44,7 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
   const [status,setStatus]=useState("all");
   const [page,setPage]=useState(1);
   const [sort,setSort]=useState<"newest"|"oldest"|"highest"|"lowest">("newest");
-  const [pageSize,setPageSize]=useState(() => initialPageSize([10,15,25,50], "union-sales-proposals-page-size", 15));
+  const [pageSize,setPageSize]=useState(() => Math.max(30, initialPageSize([10,15,25,50], "union-sales-proposals-page-size", 15)));
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [editing,setEditing]=useState<SalesProposalDetail|null>(null);
   const [creating,setCreating]=useState(false);
@@ -56,9 +57,9 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
     return ()=>window.clearTimeout(id);
   },[search]);
 
-  const proposalsQuery=useQuery({
+  const proposalsQuery = useProgressiveItemsQuery({pageSize,pageIndex:5,
     queryKey:["sales",org,"proposals",searchDebounced,status,page,pageSize],
-    queryFn:()=>listSalesProposals(org,{search:searchDebounced,status,page,pageSize}),
+    queryFn:(page)=>listSalesProposals(org,{search:searchDebounced,status,page,pageSize}),
     enabled:Boolean(org&&canView),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === org ? previous : undefined,
     staleTime:15_000,refetchOnWindowFocus:true,
@@ -115,7 +116,7 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
         </AdminButton>}
       </div>
     </div>
-    {canView && proposalsQuery.isPending ? <AdminWorkspaceSkeleton searchFields={2} columns={6} rows={pageSize} /> : <>
+    
 <AdminSearchPanel title="Buscar propostas" fields={[
         { value: "query", label: "Número, cliente, produto ou SKU", content: <AdminSearchTextField label="Número, cliente, produto ou SKU"
           value={search} onChange={value=>{setSearch(value);setPage(1);}}
@@ -139,14 +140,14 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
     {!canView?
       <EmptyState icon={ClipboardList} title="Acesso indisponível" message="Solicite permissão para consultar Vendas."/>
       
-      :proposalsQuery.isError?<div className="space-y-2 rounded-lg border border-destructive/25 p-4">
+      : proposalsQuery.isPending ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} /> : proposalsQuery.isError?<div className="space-y-2 rounded-lg border border-destructive/25 p-4">
         <p className="text-sm text-destructive">{systemErrorMessage(proposalsQuery.error,"Não foi possível carregar as propostas.")}</p>
         <AdminButton size="sm" variant="secondary" onClick={()=>void proposalsQuery.refetch()}>Tentar novamente</AdminButton>
       </div>
       :!proposalsQuery.data?.items.length?
       <EmptyState icon={ClipboardList} title="Nenhuma proposta encontrada"
         message="Crie um orçamento a partir da Vitrine ou ajuste os filtros."/>
-      :<AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      :<AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...proposalsQuery.progressive} countLabel="propostas" hasActiveFilters={Boolean(search || status!=="all" || sort!=="newest")}>
         <div className="divide-y divide-border md:hidden">
           {proposals.map(proposal=><button type="button" key={proposal.id}
             onClick={()=>setSelectedId(proposal.id)}
@@ -229,13 +230,8 @@ export function SalesProposalsPage({ onInitialReady }: { onInitialReady?: (secti
             </tbody>
           </table>
         </div>
-        <PaginationBar page={page} pageSize={pageSize}
-          totalItems={proposalsQuery.data.total} onPageChange={setPage}
-          onPageSizeChange={size=>{setPageSize(size);setPage(1);}}
-          pageSizeOptions={[10,15,25,50]} defaultPageSize={15}
-          storageKey="union-sales-proposals-page-size" showFilteredTotal/>
-      </AdminCard>}
-    </>}
+        
+      </AdminProgressiveTable>}
 
     {selectedId&&<SalesProposalDetailDialog organizationId={org} id={selectedId}
       onClose={()=>setSelectedId(null)}

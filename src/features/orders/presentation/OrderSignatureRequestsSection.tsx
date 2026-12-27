@@ -54,6 +54,7 @@ type Props = {
   hasPermission: PermissionCheck;
   sendRequestNonce?: number;
   onSendRequestHandled?: () => void;
+  onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
 };
 
 const statusClasses: Record<string, string> = {
@@ -99,6 +100,7 @@ export function OrderSignatureRequestsSection({
   hasPermission,
   sendRequestNonce = 0,
   onSendRequestHandled,
+  onSignatureDraft,
 }: Props) {
   const [requests, setRequests] = useState<DocumentSignatureRequestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -345,6 +347,7 @@ export function OrderSignatureRequestsSection({
     <SignatureQrDialog link={createdQrLink} onClose={() => setCreatedQrLink(null)} />
     {createOpen && <OrderSignatureRequestDialog
       open={createOpen}
+      prepareWhatsAppDraft
       order={order}
       templates={onlineTemplates}
       usedItems={usedItems}
@@ -357,7 +360,8 @@ export function OrderSignatureRequestsSection({
       onRefreshRequests={() => void load()}
       onClose={() => setCreateOpen(false)}
       onCreated={result => {
-        if (result.link) setCreatedQrLink(result.link);
+        if(result.link&&result.whatsapp_draft&&onSignatureDraft){onSignatureDraft(result.whatsapp_draft,result.link);}
+        else if (result.link) setCreatedQrLink(result.link);
         const feedback = signatureRequestCreationFeedback(result);
         setMessage({ text: feedback.message, type: feedback.type });
         void load();

@@ -142,6 +142,12 @@ class UploadTests(unittest.TestCase):
                 writer = csv.writer(stream)
                 for unique, sequence, channel in [('same', 2, 'owned'), ('same', 9, 'foreign'), ('same-extra', 99, 'owned'), ('same', 3, 'owned')]:
                     writer.writerow([unique, sequence, unique, '1700000000', '1700000001', '1700000005', '100', '200', 'PJSIP/' + channel + '-00000001', '', 'ANSWERED', '5', '4'])
+            with path.open('a', newline='') as stream:
+                writer = csv.writer(stream)
+                writer.writerow(['same', 10, 'same', '1700000000', '1700000001', '1700000005', '100', '200', 'PJSIP/owned-00000001', '', 'NO ANSWER', '5', '4'])
+                writer.writerow(['same', 11, 'same', '1700000000', '0', '1700000005', '100', '200', 'PJSIP/owned-00000001', '', 'ANSWERED', '5', '0'])
+                writer.writerow(['never-answered', 1, 'never-answered', '1700000000', '0', '1700000005', '100', '200', 'PJSIP/owned-00000001', '', 'NO ANSWER', '5', '0'])
+            self.assertIsNone(upload.exact_event('never-answered', {'owned'}, path))
             self.assertEqual(upload.exact_event('same', {'owned'}, path)['event_id'], 'same:3')
             self.assertIsNone(upload.exact_event('unknown', {'owned'}, path))
 

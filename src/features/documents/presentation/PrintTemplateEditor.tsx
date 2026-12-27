@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Eye, FileSignature } from "lucide-react";
 import { PRINT_FIELD_REGISTRY, normalizePrintSelectedFields } from "../domain/print-field-registry";
 import { cn } from "@/shared/domain/formatters";
 import { AdminSelect, FDecimalInput, FIntegerInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { AdminCard, AdminCardContent, AdminCardHeader, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminCard, AdminCardContent, AdminCardHeader, OperationActionFooter, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { PrintTemplatePreview } from "./PrintTemplatePreview";
 import type { EmployeeSignatureSource, PrintTemplateEditorValue } from "../domain/print-template";
@@ -110,6 +110,13 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
 
             <div className="mt-4 grid gap-1 sm:grid-cols-2">{([['show_logo', 'Exibir logo'], ['show_company_info', 'Dados da empresa'], ['show_page_number', 'Número da página'], ['show_printed_at', 'Data da impressão'], ['is_active', 'Modelo ativo']] as const).map(([key, label]) => <CheckOption key={key} checked={value[key]} label={label} onChange={() => setValue(v => ({ ...v, [key]: !v[key] }))} />)}</div>
 
+            <div className="mt-4 border-t border-border pt-3">
+              <h4 className="text-sm font-semibold">CPF nas assinaturas</h4>
+              <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                <CheckOption checked={value.layout.show_customer_signature_cpf !== false} label="Exibir CPF do cliente na assinatura" onChange={() => setValue(v => ({ ...v, layout: { ...v.layout, show_customer_signature_cpf: v.layout.show_customer_signature_cpf === false } }))} />
+                <CheckOption checked={value.layout.show_employee_signature_cpf === true} label="Exibir CPF do funcionário na assinatura" onChange={() => setValue(v => ({ ...v, layout: { ...v.layout, show_employee_signature_cpf: v.layout.show_employee_signature_cpf !== true } }))} />
+              </div>
+            </div>
             <div className="mt-4 grid gap-4 md:grid-cols-2"><Field label="Texto do cabeçalho"><input className={INPUT} value={value.header_text} onChange={e => setValue(v => ({ ...v, header_text: e.target.value }))} /></Field><Field label="Texto do rodapé"><input className={INPUT} value={value.footer_text} onChange={e => setValue(v => ({ ...v, footer_text: e.target.value }))} /></Field></div>
           </AdminCardContent>
         </AdminCard>
@@ -204,10 +211,10 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
 
         <AdminCard>
           <AdminCardHeader>
-            <div><h3 className="font-black text-[#0d1b2e]">Campos</h3><p className="mt-1 text-xs text-[#5a6a82]">Selecione os campos em ordem alfabética. Equipamento reúne automaticamente os dados e campos extras do tipo; as assinaturas mostram somente CPF quando disponível.</p></div>
+            <div><h3 className="font-black text-[#0d1b2e]">Campos</h3><p className="mt-1 text-xs text-[#5a6a82]">Selecione os campos em ordem alfabética. Equipamento reúne automaticamente os dados e campos extras do tipo; a exibição do CPF nas assinaturas é definida na configuração do modelo.</p></div>
             <span className="rounded-full bg-[#edf3ff] px-2.5 py-1 text-xs font-bold text-[#0057e7]">{selectedCount} selecionados</span>
           </AdminCardHeader>
-          <div className="divide-y divide-[#0d1b2e]/7">{alphabeticalSections.map(section => {
+          <div className="divide-y divide-[#0d1b2e]/7">{alphabeticalSections.filter(section=>section.key!=="quote_service_photos"||value.document_type==="ORCAMENTO").map(section => {
             const open = expanded.has(section.key);
             const count = section.fields.filter(field => value.selectedFields.has(field.key)).length;
             const allSelected = count === section.fields.length;
@@ -223,7 +230,7 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
                   <span className="min-w-0"><span className="font-bold text-[#0d1b2e]">{section.label}</span><span className="ml-2 text-xs text-[#7a889c]">{count}/{section.fields.length}</span></span>
                   {open ? <ChevronDown size={16} className="shrink-0 text-[#5a6a82]" /> : <ChevronRight size={16} className="shrink-0 text-[#5a6a82]" />}
                 </button>
-                {!["quote_items","signatures","used_parts","checklists"].includes(section.key) && <div className="w-[108px] shrink-0">
+                {!["quote_items","quote_service_photos","signatures","used_parts","checklists"].includes(section.key) && <div className="w-[108px] shrink-0">
                   <AdminSelect
                     ariaLabel={`Colunas em ${section.label}`}
                     value={String(value.layout.section_columns?.[section.key] ?? Math.max(2,section.defaultColumns))}
@@ -264,10 +271,10 @@ export function PrintTemplateEditor({ initialValue, onCancel, onSave, saving }: 
       </aside>
     </div>
 
-    <AdminStickyToolbar className="w-full flex-col-reverse gap-2 !rounded-none !border-x-0 border-t sm:mx-auto sm:w-1/2 sm:flex-row sm:justify-end sm:px-5">
+    <OperationActionFooter className="w-full flex-col-reverse gap-2 !rounded-none !border-x-0 border-t sm:mx-auto sm:w-1/2 sm:flex-row sm:justify-end sm:px-5">
       <BtnSecondary className="w-full sm:w-auto" onClick={onCancel} disabled={saving}>Cancelar</BtnSecondary>
       <BtnPrimary className="w-full sm:w-auto" onClick={() => { void save(); }} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>
-    </AdminStickyToolbar>
+    </OperationActionFooter>
   </div>;
 }
 

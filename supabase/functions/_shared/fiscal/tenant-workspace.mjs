@@ -1,3 +1,4 @@
+import {partitionNfseBatch} from "./nfse-batch.mjs";
 import {remoteDraftActions,handleRemoteDraft} from "./remote-draft-actions.mjs";
 import {syncPendingStatus} from "./pending-status-sync.mjs";
 import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
@@ -8,8 +9,10 @@ import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {resolvePortalIssuer,portalDetail,portalMatchesStored,portalStoredFile} from "./portal-issued-documents.mjs";
 import {downloadFiscalBatch} from "./fiscal-batch-download.mjs";
 import {groupActions,handleTaxGroups} from "./fiscal-tax-groups.mjs";
+import {verifiedPreference,validatePreference} from "./fiscal-emission-preferences.mjs";
+import {projectCatalogReadiness,taxGroupLinkCurrent} from "./fiscal-catalog-readiness.mjs";
 import {handleNfeAdmin} from "./nfe-admin-service.mjs";
-import {planOrderDocuments,planPdvDocuments} from "./source-fiscal-plan.mjs";
+import {planOrderDocuments,planPdvDocuments,assessOrderFiscalOperation} from "./source-fiscal-plan.mjs";
 import {manifestationActions,handleManifestation} from "./recipient-manifestation.mjs";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=code=>{throw Error(code)};
@@ -21,12 +24,12 @@ export function fiscalAddressDefaults(customer){
  const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
  return {city:address?.city??null,uf:address?.state??null};
 }
-const configuration=["additional_info_default_save",...partnerActions,...groupActions,"fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
+const configuration=["emission_preferences_get","emission_preferences_save","additional_info_default_save",...partnerActions,...groupActions,"catalog_readiness","fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
 const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_reconcile","nfse_draft_retry_unsent"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
 const goodsDraftActions=["goods_draft_defaults","goods_draft_status","goods_draft_preview","goods_draft_create","goods_draft_edit_preview","goods_draft_save","goods_draft_validate","goods_draft_issue","goods_draft_process","goods_draft_check","goods_draft_download","goods_recovery_list","goods_recovery_link"];
-const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download","avulsa_edit_preview","avulsa_edit_save","avulsa_delete","avulsa_reconcile","avulsa_local_edit","avulsa_local_discard","avulsa_retry_unsent"];
+const standaloneActions=["avulsa_options","avulsa_list","avulsa_create","avulsa_batch_create","avulsa_get","avulsa_preview","avulsa_prepare","avulsa_validate","avulsa_issue","avulsa_check","avulsa_process","avulsa_download","avulsa_recovery_list","avulsa_recovery_link","avulsa_event_status","avulsa_event_prepare","avulsa_event_send","avulsa_event_process","avulsa_event_check","avulsa_event_discard","avulsa_event_download","avulsa_cancel_status","avulsa_cancel_send","avulsa_cancel_process","avulsa_cancel_download","avulsa_edit_preview","avulsa_edit_save","avulsa_delete","avulsa_reconcile","avulsa_local_edit","avulsa_local_discard","avulsa_retry_unsent"];
 const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issue","nfe_process","nfe_detail","nfe_download","nfe_recovery_list","nfe_recovery_link","nfe_recovery_retry"];
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
@@ -68,7 +71,8 @@ const cents=v=>{
  return Number.isSafeInteger(n)?n:null;
 };
 export function orderDraftSummary(order,model){
- if(!models.includes(model)||!order?.completed_at||order.return_root_id||order.service_type?.charge_customer!==true||order.service_type?.is_disposal===true||["returned_unrepaired","rejected_quote_return"].includes(order.closure_outcome))fail("FISCAL_ORDER_REVIEW_REQUIRED");
+ const operation=assessOrderFiscalOperation(order);
+ if(!models.includes(model)||!operation.eligible&&!["commercial_values","no_charge"].includes(operation.code))fail("FISCAL_ORDER_REVIEW_REQUIRED");
  const service=cents(order.service_price),products=cents(order.parts_total),subtotal=cents(order.subtotal),discount=cents(order.discount_amount),final=cents(order.final_total);
  if([service,products,subtotal,discount,final].some(v=>v===null)||service+products!==subtotal||subtotal-discount!==final||final<=0||(model==="55"?products:service)<=0)fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
  return {service,products,subtotal,discount,final,modelSubtotal:model==="55"?products:service,mixed:service>0&&products>0,discountReview:service>0&&products>0&&discount>0};
@@ -85,6 +89,25 @@ export function selectServiceLink(items,links){
  const first=matched[0];
  if(matched.some(l=>l.profile_id!==first.profile_id||l.profile_version!==first.profile_version))fail("FISCAL_GOODS_PROFILE_CONFLICT");
  return {id:first.profile_id,version:first.profile_version};
+}
+// Plan the service portion of an OS using its already allocated cent-level
+// discounts. A plan is read-only until multi-document source identity exists.
+export function planLinkedNfseGroups(serviceItems,commercialItems,links){
+ if(!Array.isArray(serviceItems)||!Array.isArray(commercialItems)||!Array.isArray(links)||serviceItems.length!==commercialItems.length||!serviceItems.length)fail("FISCAL_NFSE_SERVICE_TOTALS");
+ const groups=new Map();
+ for(let index=0;index<serviceItems.length;index++){
+   const source=serviceItems[index],item=commercialItems[index];
+   const profile=selectServiceLink([source],links);
+   const key=JSON.stringify([String(profile.id),String(profile.version)]);
+   const unit=cents(item.unit_price),discount=cents(item.discount),quantity=Number(item.quantity);
+   if(unit===null||discount===null||!Number.isSafeInteger(quantity)||quantity<1||!Number.isSafeInteger(unit*quantity)||unit*quantity<=discount)fail("FISCAL_NFSE_SERVICE_TOTALS");
+   const group=groups.get(key)??{profile,gross:0,discount:0,net:0,items:[]};
+   group.gross+=unit*quantity;group.discount+=discount;group.net+=unit*quantity-discount;
+   group.items.push({id:source.id,description:item.description,gross:unit*quantity,discount,net:unit*quantity-discount});
+   if(![group.gross,group.discount,group.net].every(Number.isSafeInteger))fail("FISCAL_NFSE_SERVICE_TOTALS");
+   groups.set(key,group);
+ }
+ return [...groups.values()];
 }
 export function splitMixedOrderItems(order,items,model){
  const plan=planOrderDocuments(order);
@@ -229,7 +252,18 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
  if(![undefined,"os","sale"].includes(body.sourceType)||!tenantPermission(action,permitted,body.sourceType)||body.organizationId!==org)fail("FISCAL_ACCESS_DENIED");
  const scope=q=>q.eq("organization_id",org).eq("binding_id",b.id);
  const draftFields="id,service_order_id,os_number,model,state,summary,source_updated_at,created_at,updated_at";
- const linkFields="id,model,target_id,profile_id,profile_version,catalog_code,profile_label,session_revision,updated_at";
+ const linkFields="id,model,target_id,profile_id,profile_version,catalog_code,profile_label,session_revision,updated_at,tax_group_id";
+ // Query once per batch and only when a group is present.
+ const loadLinkGroups=async(links,model,environment)=>{
+   const ids=[...new Set(links.map(l=>l.tax_group_id).filter(Boolean))];
+   return ids.length?result(await scope(admin.from("fiscal_tax_groups").select("id,model,profile_id,profile_version,session_revision,archived")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("model",model).eq("environment",environment).in("id",ids)):[];
+ };
+ const checkedGroupLinks=async(links,model,environment,{preview=false}={})=>{
+   const groups=await loadLinkGroups(links,model,environment);
+   const valid=links.filter(l=>taxGroupLinkCurrent(l,groups,account.session_revision));
+   if(!preview&&valid.length!==links.length)fail("FISCAL_PROFILE_LINK_REQUIRED");
+   return valid;
+ };
  const now=()=>new Date().toISOString();
  const targetTable=model=>model==="NFSE"?"general_services":"inventory_items";
  const catalogEnvironment=body.environment===1?1:2;
@@ -243,6 +277,22 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!Array.isArray(inventory.empresas))fail("FISCAL_PROVIDER_INVENTORY_UNAVAILABLE");
    const companies=inventory.empresas.map(c=>({cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
    return handleNfeAdmin({admin,provider,account,companies,body:{...extra,action:command,organizationId:org},actorId,linkedDraftId,nfseContext,eventPermitted:kind=>{const key=fiscalEventPermission(kind);return !!key&&permitted(key);}});
+ }
+ const preferenceTable=()=>admin.from("fiscal_emission_preferences");
+ const preferenceScope=(q,model,environment)=>scope(q).eq("account_id",b.account_id).eq("cnpj",b.cnpj).eq("model",model).eq("environment",environment);
+ const readPreference=async(model,environment)=>result(await preferenceScope(preferenceTable().select("profile_id,profile_version,series,session_revision"),model,environment).maybeSingle());
+ // A failed optional preference read must not prevent normal manual issuance.
+ const suggestedPreference=async(model,options)=>{try{return verifiedPreference(await readPreference(model,1),options,model,account.session_revision);}catch{return {profile:null,series:null,reviewRequired:true};}};
+ if(["emission_preferences_get","emission_preferences_save"].includes(action)){
+   validateCatalogModel();
+   if(![1,2].includes(body.environment))fail("INVALID_FIELD");
+   const options=await providerCall("emission_preference_options",{environment:body.environment,fiscalModel:body.model});
+   if(action==="emission_preferences_save"){
+     const patch=validatePreference(body,options);
+     result(await preferenceTable().upsert({...patch,binding_id:b.id,organization_id:org,account_id:b.account_id,cnpj:b.cnpj,model:body.model,environment:body.environment,session_revision:account.session_revision,updated_by:actorId,updated_at:now()},{onConflict:"binding_id,environment,model"}));
+   }
+   const stored=await readPreference(body.model,body.environment);
+   return {...options,stored,preference:verifiedPreference(stored,options,body.model,account.session_revision)};
  }
  if(action==="portal_issued_download"){
    if(!uuid.test(body.portalId||"")||!["authorized","pdf"].includes(body.kind)||!Object.keys(body).every(k=>["organizationId","action","portalId","kind"].includes(k)))fail("FISCAL_ACCESS_DENIED");
@@ -355,7 +405,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(action==="document_event_context")return project(row,nfse);
    if(nfse!==action.startsWith("document_cancel_"))fail("INVALID_OPERATION");
    const command=action.replace(/^document_/,nfse?"nfse_":"goods_");
-   return providerCall(command,{confirm:body.confirm,kind:body.kind,eventId:body.eventId,eventText:body.eventText,attest:body.attest,reasonCode:body.reasonCode},false,sourceType==="os"?row.order_draft_id:null,{sourceType,orderId,sourceUpdatedAt:row.source_updated_at});
+   return providerCall(command,{confirm:body.confirm,kind:body.kind,eventId:body.eventId,eventText:body.eventText,attest:body.attest,municipalRequirementsConfirmed:body.municipalRequirementsConfirmed,operationNotCompleted:body.operationNotCompleted,reasonCode:body.reasonCode},false,sourceType==="os"?row.order_draft_id:null,{sourceType,orderId,sourceUpdatedAt:row.source_updated_at});
  }
  if(standaloneActions.includes(action)){
    const table=()=>admin.from("fiscal_standalone_drafts");
@@ -369,10 +419,19 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      // The original source is immutable for audit. Present the confirmed
      // remote commercial snapshot, not an unconfirmed pending_save_payload.
      const address=payload?.commercial?.customer?.address;
-     const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:{...row.commercial.customer.address,...address}}:row.commercial.customer;
+     const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:row.model==="NFSE"&&address?{...address,city:address.city??row.commercial.customer.address.city,complement:address.complement??""}:{...row.commercial.customer.address,...address}}:row.commercial.customer;
+     if(op&&row.model==="NFSE"){
+       operation.canConsolidateServices=["draft","validation_rejected"].includes(op.state)&&payload?.commercial?.items?.length>1;
+       operation.fiscalDescription=payload?.commercial?.items?.length===1?payload.commercial.items[0].description:null;
+       operation.fiscalAdditionalInformation=payload?.commercial?.additional_information??"";
+     }
      return {id:row.id,model:row.model,commercial:withAdditionalInformation({...row.commercial,customer},payload?.commercial?payload.commercial.additional_information:row.commercial.additional_information,row.model),profileId:row.profile_id,profileVersion:row.profile_version,series:row.series,total:Number(row.total_cents),createdAt:row.created_at,localRevision:row.local_revision,discardedAt:row.discarded_at,operation:op?operation:null};
    };
-   if(action==="avulsa_options")return providerCall("avulsa_options");
+   if(action==="avulsa_options"){
+     const options=await providerCall("avulsa_options");
+     const preferences=Object.fromEntries(await Promise.all(["55","NFSE"].map(async model=>[model,await suggestedPreference(model,{...options.models[model],profiles:options.profiles})])));
+     return {...options,preferences};
+   }
    if(action==="avulsa_list"){
      const rows=result(await scoped(table().select(fields)).order("created_at",{ascending:false}).limit(100));
      const ids=rows.map(r=>r.id);
@@ -380,7 +439,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const [g,n]=await Promise.all([scoped(ledger("55").select(opFields)).in("standalone_id",ids),scoped(ledger("NFSE").select(opFields+",issue_enabled")).in("standalone_id",ids)]);
      const ops=[...result(g),...result(n)];return rows.map(row=>present(row,ops.find(o=>o.standalone_id===row.id)??null));
    }
-   if(["avulsa_create","avulsa_local_edit"].includes(action)){
+   if(["avulsa_create","avulsa_local_edit","avulsa_batch_create"].includes(action)){
      if(body.confirm!==true||!uuid.test(body.draftId||"")||!models.includes(body.model)||typeof body.series!=="string"||!/^\d{1,3}$/.test(body.series))fail("INVALID_FIELD");
      const ident=x=>typeof x==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(x)||Number.isSafeInteger(x)&&x>0;
      if(!ident(body.profileId)||!ident(body.profileVersion))fail("INVALID_PROFILE");
@@ -416,6 +475,27 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        commercial={...commercial,competence:date};
      }
      const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+     if(action==="avulsa_batch_create"){
+       if(body.model!=="NFSE"||!permitted("fiscal.drafts.create")||!permitted("fiscal.issue.service"))fail("FISCAL_ACCESS_DENIED");
+       const groups=partitionNfseBatch(commercial,body.groups);
+       if(groups.reduce((sum,g)=>sum+g.total,0)!==total)fail("FISCAL_NFSE_BATCH_INVALID");
+       const ids=groups.map(g=>g.id);
+       if(ids[0]!==body.draftId)fail("FISCAL_NFSE_BATCH_INVALID");
+       const same=(r,g)=>!r.discarded_at&&r.session_revision===account.session_revision&&r.model==="NFSE"&&r.series===body.series&&String(r.profile_id)===String(g.profileId)&&String(r.profile_version)===String(g.profileVersion)&&Number(r.total_cents)===g.total&&JSON.stringify(canonical(r.commercial))===JSON.stringify(canonical(g.commercial));
+       const load=async()=>result(await scoped(table().select(fields)).in("id",ids));
+       const presentBatch=async rows=>{
+         if(rows.length!==groups.length||groups.some(g=>!rows.some(r=>r.id===g.id&&same(r,g))))fail("OPERATION_CONFLICT");
+         return Promise.all(groups.map(async g=>{const r=rows.find(x=>x.id===g.id);return present(r,await operation(r));}));
+       };
+       const existingRows=await load();
+       if(existingRows.length)return presentBatch(existingRows);
+       const opts=await providerCall("avulsa_options");
+       if(!opts.models?.NFSE?.ready||!opts.models.NFSE.series.includes(body.series)||groups.some(g=>!opts.profiles.some(p=>p.model==="NFSE"&&String(p.id)===String(g.profileId)&&String(p.version)===String(g.profileVersion))))fail("PROFILE_OR_SERIES_UNVERIFIED");
+       // Single INSERT: all local drafts or none. No provider write occurs.
+       const inserted=await table().insert(groups.map(g=>({id:g.id,organization_id:org,binding_id:b.id,account_id:b.account_id,cnpj:b.cnpj,model:"NFSE",commercial:g.commercial,profile_id:g.profileId,profile_version:g.profileVersion,series:body.series,total_cents:g.total,session_revision:account.session_revision,created_by:actorId}))).select(fields);
+       if(inserted.error?.code==="23505")return presentBatch(await load());
+       return presentBatch(result(inserted));
+     }
      const existing=result(await scoped(table().select(fields)).eq("id",body.draftId).maybeSingle());
      if(action==="avulsa_local_edit"){
        if(!existing||existing.discarded_at||existing.session_revision!==account.session_revision||!Number.isSafeInteger(body.expectedVersion)||existing.local_revision!==body.expectedVersion||await operation(existing))fail("OPERATION_CONFLICT");
@@ -442,7 +522,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const {city:customerCity,...serviceAddress}=row.commercial.customer.address;
    const providerCommercial=nfse?{...row.commercial,customer:{...row.commercial.customer,address:{...serviceAddress,complement:""}}}:row.commercial;
    const ctx={sourceType:"standalone",model:row.model,orderId:row.id,sourceUpdatedAt:row.local_updated_at,commercial:providerCommercial,issuePermitted:permitted("fiscal.homologation.issue"),selectedServiceProfile:{id:row.profile_id,version:row.profile_version}};
-   const extra={series:row.series,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,catalogCode:row.commercial.items[0].catalog_code,confirm:body.confirm,requestKey:body.requestKey,kind:body.kind,remoteId:body.remoteId,eventId:body.eventId,eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest};
+   const extra={series:row.series,commercial:row.commercial,profileId:row.profile_id,profileVersion:row.profile_version,catalogCode:row.commercial.items[0].catalog_code,confirm:body.confirm,requestKey:body.requestKey,kind:body.kind,remoteId:body.remoteId,eventId:body.eventId,eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest,municipalRequirementsConfirmed:body.municipalRequirementsConfirmed,operationNotCompleted:body.operationNotCompleted};
    const prefix=nfse?"nfse":"goods";
    if(["deleting","delete_uncertain","deleted"].includes(op?.state))fail("FISCAL_DELETE_UNCERTAIN");
    if(action==="avulsa_delete"){
@@ -450,6 +530,17 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return providerCall("avulsa_delete",{confirm:true,expectedVersion:body.expectedVersion},false,null,ctx);
    }
    if(["avulsa_edit_preview","avulsa_edit_save"].includes(action)){
+     if(body.repairDescription===true){
+       if(!nfse||body.consolidateServices===true||!["draft","validation_rejected"].includes(op?.state)||!permitted("fiscal.drafts.edit")||op?.payload?.commercial?.items?.length!==1)fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+       const command=action==="avulsa_edit_preview"?"nfse_draft_edit_preview":"nfse_draft_save";
+       return providerCall(command,{...extra,repairDescription:true,commercial:{description:body.commercial?.description,additional_information:body.commercial?.additional_information},expectedVersion:body.expectedVersion},false,null,{...ctx,commercial:op.payload.commercial});
+     }
+     if(body.consolidateServices===true){
+       if(!nfse||!["draft","validation_rejected"].includes(op?.state)||!permitted("fiscal.drafts.edit")||!(op?.payload?.commercial?.items?.length>1))fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
+       // Use the persisted rejected payload, not editable browser fields.
+       const command=action==="avulsa_edit_preview"?"nfse_draft_edit_preview":"nfse_draft_save";
+       return providerCall(command,{...extra,consolidateServices:true,expectedVersion:body.expectedVersion},false,null,{...ctx,commercial:op.payload.commercial});
+     }
      if(!op||op.state!=="draft")fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
      const input=body.commercial?.customer,address=input?.address;
      const txt=(v,max)=>{if(typeof v!=="string"||!v.trim()||v.trim().length>max)fail("INVALID_FIELD");return v.trim();};
@@ -625,7 +716,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return {rows,page,hasMore:start+sales.length<(fetched.count??0),candidates:fetched.count??0};
    }
    let query=acting.from("service_orders")
-    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,customer:customers(full_name,legal_name),service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
+    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,customer:customers(full_name,legal_name),service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
     .eq("organization_id",org).not("completed_at","is",null).is("cancelled_at",null).is("return_root_id",null).gt("final_total",0)
     .eq("service_type.charge_customer",true).eq("service_type.is_disposal",false)
     .or("closure_outcome.is.null,closure_outcome.not.in.(returned_unrepaired,rejected_quote_return)");
@@ -687,9 +778,9 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!uuid.test(body.draftId||""))fail("FISCAL_DRAFT_NOT_FOUND");
    const draft=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("id",body.draftId).eq("model","NFSE").eq("state","review").maybeSingle());
    if(!draft)fail("FISCAL_DRAFT_NOT_FOUND");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,addresses:customer_addresses(street,number,complement,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,addresses:customer_addresses(street,number,complement,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
-   if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(action))return providerCall(action,{eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
+   if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(action))return providerCall(action,{eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest,municipalRequirementsConfirmed:body.municipalRequirementsConfirmed,operationNotCompleted:body.operationNotCompleted,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    if(["nfse_recovery_list","nfse_recovery_link"].includes(action))return providerCall(action,{remoteId:body.remoteId,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    if(["nfse_draft_check","nfse_draft_download","nfse_draft_reconcile"].includes(action))return providerCall(action,{kind:body.kind,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    const totals=orderDraftSummary(order,"NFSE");
@@ -702,28 +793,41 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    // preparations require explicit selection; do not make a user reclassify
    // a document that already has a persisted fiscal identity.
    if(["nfse_draft_issue","nfse_draft_process","nfse_draft_validate","nfse_draft_retry_unsent"].includes(action))return providerCall(action,{confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
+   if(body.consolidateServices===true&&["nfse_draft_edit_preview","nfse_draft_save"].includes(action)){
+     if(!permitted("fiscal.drafts.edit"))fail("FISCAL_ACCESS_DENIED");
+     return providerCall(action,{consolidateServices:true,confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
+   }
    const commercialItems=buildNfseServiceItems(serviceItems,split?{...totals,products:0,discount:split.discount}:totals);
    const provenShape=commercialItems.length===1&&commercialItems[0].quantity==="1";
    const serviceIssuePermission=permitted("fiscal.homologation.issue");
    const catalogItems=serviceItems.filter(i=>i.item_type==="service");
    if(serviceItems.some(i=>!["service","custom_service"].includes(i.item_type)))fail("FISCAL_PROFILE_LINK_REQUIRED");
-   let linkedProfile=null;
+   let linkedProfile=null,serviceGroups=[];
    if(catalogItems.length){
      if(catalogItems.some(i=>!uuid.test(i.general_service_id||"")))fail("FISCAL_PROFILE_LINK_REQUIRED");
-     const links=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","NFSE").eq("environment",1).eq("session_revision",account.session_revision).in("target_id",[...new Set(catalogItems.map(i=>i.general_service_id))]));
+     const allLinks=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","NFSE").eq("environment",1).in("target_id",[...new Set(catalogItems.map(i=>i.general_service_id))]));
+     const links=(await checkedGroupLinks(allLinks,"NFSE",1)).filter(l=>l.session_revision===account.session_revision);
      // Preserve the existing mixed/multi-item link requirement. A single
      // service without a link can be classified explicitly for this note.
-     if(links.length||!provenShape||totals.mixed)linkedProfile=selectServiceLink(catalogItems,links);
+     if(links.length||!provenShape||totals.mixed){
+       if(catalogItems.length===serviceItems.length){
+         serviceGroups=planLinkedNfseGroups(serviceItems,commercialItems,links);
+         if(serviceGroups.length===1)linkedProfile=serviceGroups[0].profile;
+         else if(action!=="nfse_draft_defaults")fail("FISCAL_NFSE_LINKED_SPLIT_REQUIRED");
+       }else linkedProfile=selectServiceLink(catalogItems,links);
+     }
    }
    if(action==="nfse_draft_defaults"){
-     const availableProfiles=(await providerCall("fiscal_profile_catalog",{environment:1})).profiles.filter(p=>p.model==="NFSE"&&(!linkedProfile||String(p.id)===String(linkedProfile.id)&&String(p.version)===String(linkedProfile.version)));
+     const catalog=(await providerCall("fiscal_profile_catalog",{environment:1})).profiles.filter(p=>p.model==="NFSE");
+     const availableProfiles=catalog.filter(p=>!linkedProfile||String(p.id)===String(linkedProfile.id)&&String(p.version)===String(linkedProfile.version));
+     const servicePlan=serviceGroups.map(g=>{const match=catalog.find(p=>String(p.id)===String(g.profile.id)&&String(p.version)===String(g.profile.version));return {...g,label:match?.label??"Perfil fiscal não disponível",available:!!match};});
      const addresses=Array.isArray(order.customer?.addresses)?order.customer.addresses:[];
      const defaults=addresses.filter(a=>a.is_default===true);
      const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
      const date=new Date(order.completed_at);
      const parts=Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-CA",{timeZone:"America/Maceio",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date):[];
      const part=k=>parts.find(p=>p.type===k)?.value;
-     return {city:address?.city??null,uf:address?.state??null,competence:parts.length?[part("year"),part("month"),part("day")].join("-"):null,requiresExplicitProfile:true,linkedProfile,availableProfiles};
+     return {city:address?.city??null,uf:address?.state??null,competence:parts.length?[part("year"),part("month"),part("day")].join("-"):null,requiresExplicitProfile:true,linkedProfile,servicePlan,requiresSplit:servicePlan.length>1,availableProfiles,preferredProfile:linkedProfile||servicePlan.length>1?null:(await suggestedPreference("NFSE",{profiles:availableProfiles})).profile};
    }
    if(!uuid.test(body.serviceProfileId||"")||typeof body.serviceProfileVersion!=="string"||!/^\d+$/.test(body.serviceProfileVersion))fail("FISCAL_PROFILE_LINK_REQUIRED");
    if(linkedProfile&&(String(linkedProfile.id)!==body.serviceProfileId||String(linkedProfile.version)!==body.serviceProfileVersion))fail("FISCAL_GOODS_PROFILE_CONFLICT");
@@ -747,7 +851,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(action==="goods_draft_defaults")return fiscalAddressDefaults(sale.customer);
    if(goodsEventActions.includes(action))return providerCall(action,{eventId:body.eventId,kind:body.kind,eventText:body.eventText,attest:body.attest,confirm:body.confirm},false,null,context);
    if(["goods_recovery_list","goods_recovery_link"].includes(action))return providerCall(action,{remoteId:body.remoteId,confirm:body.confirm},false,null,context);
-   if(["goods_draft_status","goods_draft_check","goods_draft_download"].includes(action))return providerCall(action,{kind:body.kind},false,null,context);
+   if(["goods_draft_status","goods_draft_check","goods_draft_download"].includes(action)){const data=await providerCall(action,{kind:body.kind},false,null,context);return action==="goods_draft_status"?{...data,preferredSeries:(await suggestedPreference("55",data)).series}:data;}
    const [items,returns,entry,method,installments,settlements]=await Promise.all([
      acting.from("sales_order_items").select("id,inventory_item_id,product_name_snapshot,quantity,base_quantity,conversion_factor_snapshot,unit_price,line_total").eq("organization_id",org).eq("order_id",sale.id).order("id").limit(101),
      admin.from("sales_order_returns").select("id").eq("organization_id",org).eq("order_id",sale.id).limit(1),
@@ -762,7 +866,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return providerCall(action,{confirm:body.confirm},false,null,context);
    }
    if(!Array.isArray(list)||!list.length||list.length>100||list.some(i=>!uuid.test(i.inventory_item_id||"")))fail("FISCAL_ORDER_OUTSIDE_PILOT");
-   const links=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",1).in("target_id",[...new Set(list.map(i=>i.inventory_item_id))]).eq("session_revision",account.session_revision));
+   const links=(await checkedGroupLinks(result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",1).in("target_id",[...new Set(list.map(i=>i.inventory_item_id))])),"55",1)).filter(l=>l.session_revision===account.session_revision);
    const paid=result(settlements);if(!Array.isArray(paid)||!paid.length||paid.length>100||paid.some(p=>!uuid.test(p.payment_method_id||"")))fail("FISCAL_PAYMENT_REVIEW_REQUIRED");
    const paymentMethods=result(await admin.from("financial_payment_methods").select("id,method_type").eq("organization_id",org).in("id",[...new Set(paid.map(p=>p.payment_method_id))]));
    const input=buildSaleNfe({sale,items:list,entry:result(entry),method:result(method),methods:paymentMethods,settlements:paid,installments:result(installments),returns:ret,links,series:body.series,municipality:body.municipality});
@@ -774,14 +878,14 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!uuid.test(body.draftId||"")||!production&&body.confirm!==true)fail("CONFIRMATION_REQUIRED");
    const draft=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("id",body.draftId).eq("model","55").eq("state","review").maybeSingle());
    if(!draft)fail("FISCAL_DRAFT_NOT_FOUND");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    if(production){
      const context={orderId:order.id,sourceUpdatedAt:draft.source_updated_at};
      if(action==="goods_draft_defaults"){if(order.updated_at!==draft.source_updated_at)fail("FISCAL_DRAFT_SOURCE_CHANGED");return fiscalAddressDefaults(order.customer);}
      if(goodsEventActions.includes(action))return providerCall(action,{eventId:body.eventId,kind:body.kind,eventText:body.eventText,attest:body.attest,confirm:body.confirm},false,draft.id,context);
      if(["goods_recovery_list","goods_recovery_link"].includes(action))return providerCall(action,{remoteId:body.remoteId,confirm:body.confirm},false,draft.id,context);
-     if(["goods_draft_status","goods_draft_check","goods_draft_download"].includes(action))return providerCall(action,{kind:body.kind},false,draft.id,context);
+     if(["goods_draft_status","goods_draft_check","goods_draft_download"].includes(action)){const data=await providerCall(action,{kind:body.kind},false,draft.id,context);return action==="goods_draft_status"?{...data,preferredSeries:(await suggestedPreference("55",data)).series}:data;}
      if(order.updated_at!==draft.source_updated_at)fail("FISCAL_DRAFT_SOURCE_CHANGED");
      if(["goods_draft_validate","goods_draft_issue","goods_draft_process"].includes(action))return providerCall(action,{confirm:body.confirm},false,draft.id,context);
    }
@@ -801,17 +905,18 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const productItems=production?items.filter(i=>i.item_type==="product"):items;
    if(!uuid.test(methodId||"")||!productItems.length||productItems.some(i=>!uuid.test(i.inventory_item_id||"")))fail("FISCAL_PAYMENT_OUTSIDE_PILOT");
    const [linkResult,methodResult,installmentsResult]=await Promise.all([
-     scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",production?1:2).in("target_id",[...new Set(productItems.map(i=>i.inventory_item_id))]).eq("session_revision",account.session_revision),
+     scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","55").eq("environment",production?1:2).in("target_id",[...new Set(productItems.map(i=>i.inventory_item_id))]),
      admin.from("financial_payment_methods").select("id,method_type").eq("organization_id",org).in("id",methodIds),
      admin.from("financial_installments").select("total_installments,original_amount,due_date").eq("organization_id",org).eq("financial_entry_id",entry.id).limit(production?101:2)
    ]);
-   const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,usedItems,entry,installments:result(installmentsResult),method:result(methodResult).find(m=>m.id===methodId),methods:result(methodResult),...(production?{links:result(linkResult)}:{link:result(linkResult)?.[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
+   const links=(await checkedGroupLinks(result(linkResult),"55",production?1:2)).filter(l=>l.session_revision===account.session_revision);
+   const input=buildLinkedOrderNfe({order,items,usedCount:usedResult.count,usedItems,entry,installments:result(installmentsResult),method:result(methodResult).find(m=>m.id===methodId),methods:result(methodResult),...(production?{links}:{link:links[0]??null}),draft,series:body.series,municipality:body.municipality,confirm:production?true:body.confirm});
    if(production)return providerCall(action,{...input,commercial:withAdditionalInformation(input.commercial,body.additionalInformation,"55"),confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    return providerCall("nfe_prepare",input,false,draft.id);
  }
  if(action==="fiscal_order_plan"){
    if(!uuid.test(body.orderId||""))fail("INVALID_ORDER_ID");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    const plan=planOrderDocuments(order);
    const [goods,services]=await Promise.all([
@@ -832,14 +937,14 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const items=result(a),payments=result(p);
    if(!Array.isArray(items)||!items.length||items.length>100||items.some(i=>!uuid.test(i.inventory_item_id||"")))fail("FISCAL_ORDER_TOTALS_UNVERIFIED");
    const links=result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","65").eq("environment",1).eq("session_revision",account.session_revision).in("target_id",[...new Set(items.map(i=>i.inventory_item_id))]));
-   const plan=planPdvDocuments(sale,items,payments,links);
+   const plan=planPdvDocuments(sale,items,payments,await checkedGroupLinks(links,"65",1,{preview:true}));
    const availability=await providerCall("fiscal_api_status",{environment:1});
    return {...plan,sourceId:sale.id,availability:availability.models?.find(m=>m.model==="65")??null};
  }
  if(action==="draft_save"){
    validateModel();
    if(!uuid.test(body.orderId||""))fail("INVALID_ORDER_ID");
-   const order=result(await acting.from("service_orders").select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal)").eq("organization_id",org).eq("id",body.orderId).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    const summary=orderDraftSummary(order,body.model);
    const existing=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("service_order_id",order.id).eq("model",body.model).eq("state","review").maybeSingle());
@@ -875,6 +980,23 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    return row;
  }
  if(groupActions.includes(action))return handleTaxGroups({admin,binding:b,account,body,actorId,getProfiles:async environment=>(await providerCall("fiscal_profile_catalog",{environment})).profiles});
+ if(action==="catalog_readiness"){
+   validateCatalogModel();
+   if(![1,2].includes(body.environment))fail("INVALID_ENVIRONMENT");
+   const page=body.page??1,limit=body.limit??25;
+   if(!Number.isSafeInteger(page)||page<1||page>4000||!Number.isSafeInteger(limit)||limit<1||limit>50)fail("INVALID_FIELD");
+   const search=typeof body.search==="string"?body.search.trim().replace(/[%_\\]/g,"").slice(0,80):"";
+   let q=admin.from(targetTable(body.model)).select("id,name",{count:"exact"}).eq("organization_id",org).eq("is_active",true);
+   if(search.length>=2)q=q.ilike("name","%"+search+"%");
+   const response=await q.order("name").order("id").range((page-1)*limit,page*limit-1);
+   const targets=result(response);
+   const ids=targets.map(t=>t.id);
+   const links=ids.length?result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("environment",catalogEnvironment).eq("model",body.model).in("target_id",ids)):[];
+   let profiles=null;
+   if(ids.length)try{const data=await providerCall("fiscal_profile_catalog",{environment:catalogEnvironment});if(Array.isArray(data?.profiles))profiles=data.profiles;}catch{/* Never mark a link valid without a confirmed provider catalogue. */}
+   const groups=await loadLinkGroups(links,body.model,catalogEnvironment);
+   return {rows:projectCatalogReadiness(targets,links,profiles,body.model,account.session_revision,groups),total:response.count??0,providerVerified:profiles!==null,page,limit};
+ }
  if(action==="catalog_search"){
    validateCatalogModel();
    const s=typeof body.search==="string"?body.search.trim().replace(/[%_\\]/g,"").slice(0,80):"";
@@ -897,7 +1019,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!target.is_active||!link)return {target,model:body.model,environment:catalogEnvironment,link,status:target.is_active?"missing":"inactive"};
    const {profiles}=await providerCall("fiscal_profile_catalog",{environment:catalogEnvironment});
    const profile=profiles.find(p=>p.model===body.model&&p.id===link.profile_id&&p.version===link.profile_version&&p.catalogCode===link.catalog_code)??null;
-   return {target,model:body.model,environment:catalogEnvironment,link,profile,status:profile&&link.session_revision===account.session_revision?"linked":"review_required"};
+   const groups=await loadLinkGroups([link],body.model,catalogEnvironment);
+   return {target,model:body.model,environment:catalogEnvironment,link,profile,status:profile&&link.session_revision===account.session_revision&&taxGroupLinkCurrent(link,groups,account.session_revision)?"linked":"review_required"};
  }
  if(action==="catalog_link_save"||action==="catalog_link_bulk_save"){
    validateCatalogModel();
@@ -910,7 +1033,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const matches=profiles.filter(p=>p.model===body.model&&p.id===body.profileId&&p.version===body.profileVersion&&(body.model==="NFSE"||p.catalogCode===body.catalogCode));
    if(matches.length!==1)fail("PROFILE_OR_SERIES_UNVERIFIED");
    const p=matches[0];
-   const rows=ids.map(id=>({organization_id:org,binding_id:b.id,environment:catalogEnvironment,model:body.model,target_id:id,profile_id:p.id,profile_version:p.version,catalog_code:p.catalogCode,profile_label:p.label||"",session_revision:account.session_revision,updated_by:actorId,updated_at:now()}));
+   const rows=ids.map(id=>({tax_group_id:null,organization_id:org,binding_id:b.id,environment:catalogEnvironment,model:body.model,target_id:id,profile_id:p.id,profile_version:p.version,catalog_code:p.catalogCode,profile_label:p.label||"",session_revision:account.session_revision,updated_by:actorId,updated_at:now()}));
    const saved=result(await admin.from("fiscal_catalog_links").upsert(rows,{onConflict:"binding_id,environment,model,target_id"}).select(linkFields));
    if(!Array.isArray(saved)||saved.length!==ids.length)fail("FISCAL_WORKSPACE_PERSISTENCE_FAILED");
    return bulk?{saved:saved.length,links:saved}:saved[0];

@@ -1,10 +1,10 @@
 # CRM 360 e agentes — implementação incremental
 
-## Estado desta entrega
-- A ficha de entities recebe jornada de leitura, somente na organização ativa e para função cliente.
-- Dados de OS, orçamentos, vendas, solicitações, fiscal, financeiro e vínculos WhatsApp são consultados nas tabelas existentes, com RLS e limite por fonte. Não se trata ainda de histórico completo: não há paginação server-side ou vínculos de chamadas.
-- Módulos internos de agentes definem allowlist de ações, segregação por empresa, rascunhos sujeitos a revisão, chave de deduplicação e adaptador Claude Messages API. Ainda não estão ligados a uma Edge Function ou a canais reais.
-- Não houve alteração na produção nem migração de banco.
+## Estado desta entrega (revisado em 27/12/2026)
+- A Jornada do Cliente já está publicada na `main` e evoluiu além da versão inicial (agenda, equipamentos, leads e negócios). Esta entrega não a altera.
+- Entra somente a fundação de agentes em `supabase/functions/_shared/crm-agents/`: allowlist de ações por papel, separação por empresa, rascunho sujeito a revisão, chave de deduplicação e adaptador da Messages API.
+- Nada está ligado a uma Edge Function, a canais reais ou a um segredo: não há consumo de IA nem automação em execução. Ligar exige autorização (custo).
+- A arquitetura do Uni (PR #293) é outra frente e não foi alterada. Antes de ligar os agentes, decidir qual catálogo e qual política valem, para não manter duas.
 
 ## Modelo de domínio a implementar
 - Usar entities como identidade de cliente existente e legacy_customer_id para referências operacionais. Contatos e endereços permanecem nas estruturas atuais.

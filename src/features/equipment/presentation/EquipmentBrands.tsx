@@ -1,3 +1,4 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useState } from "react";
@@ -7,7 +8,6 @@ import type { EquipmentBrandDirectoryEntry } from "../infrastructure/equipment.r
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { AdminSectionEmpty, AdminButton, AdminCard, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { FInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { matchesAdminSearch } from "@/shared/ui/admin/AdminInlineSearch";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { StatusBadge } from "@/shared/ui/admin/AdminFeedback";
@@ -177,9 +177,9 @@ export function EquipmentBrandsDirectory({ choices, brands, types, search = "", 
     equipmentNames(choice.name).some(name => matchesAdminSearch(name, search))
   ).sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
   const safePage = Math.min(page,Math.max(1,Math.ceil(filtered.length/pageSize)));
-  const visible = filtered.slice((safePage-1)*pageSize,safePage*pageSize);
+  const visible = filtered.slice(0,safePage*pageSize);
   return <div className="min-w-0 space-y-4">
-    <AdminCard>
+    <AdminProgressiveTable loadedCount={visible.length} totalCount={filtered.length} countLabel="marcas" hasActiveFilters={Boolean(search.trim())} hasMore={visible.length < filtered.length} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, Math.max(1, Math.ceil(filtered.length / pageSize))))} onRetry={() => undefined}>
       {visible.length ? <div className="overflow-x-auto"><TopTableScrollbar />
         <table className="min-w-[780px]">
           <thead><tr>
@@ -215,8 +215,7 @@ export function EquipmentBrandsDirectory({ choices, brands, types, search = "", 
           })}</tbody>
         </table>
       </div> : <AdminSectionEmpty>Nenhuma marca encontrada.</AdminSectionEmpty>}
-      <PaginationBar page={safePage} pageSize={pageSize} totalItems={filtered.length}
-        onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
-    </AdminCard>
+      
+    </AdminProgressiveTable>
   </div>;
 }

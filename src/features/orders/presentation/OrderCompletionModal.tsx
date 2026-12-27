@@ -1,7 +1,7 @@
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useEffect, useMemo, useState } from "react";
-import { Check, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
+import { CircleHelp, Check, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import {
   AdminButton,
@@ -11,13 +11,16 @@ import {
   BtnSecondary,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { FCurrencyInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { formatCnpj, formatCpf, formatNumber, formatPhone } from "@/shared/domain/formatters";
 import { phoneContactLinks } from "../domain/order-contact-actions";
 import { OrderCallAction } from "./OrderCallAction";
 import type { useOrderCompletion } from "../application/useOrderCompletion";
 import type { OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
-import { OrderCompletionPaymentSection, OrderCompletionEvidenceSection } from "./OrderCompletionPaymentSection";
+import { OrderCompletionPaymentActions, OrderCompletionPaymentSection, OrderCompletionEvidenceSection } from "./OrderCompletionPaymentSection";
+import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
+import { closeMobileOrderChecklistSession, type MobileOrderChecklistSession } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/OrderChecklistMobileBridge";
 import { OrderConclusionButton } from "./OrderConclusionButton";
 import { useAuth } from "@/lib/auth";
@@ -197,6 +200,7 @@ export function OrderCompletionModal({
   onCancelPreparing?: () => void;
   formatCurrency: (value: number) => string;
 }) {
+  const mobileSessionOwner=useScopedMobileSessionOwner<MobileOrderChecklistSession>(`${completion.open}:${detail?.organization_id||""}:${detail?.id||completion.paymentProofOrderId||""}:payment-proof`,closeMobileOrderChecklistSession);
   const [addressExpanded, setAddressExpanded] = useState(false);
 
   useEffect(() => {
@@ -236,7 +240,6 @@ export function OrderCompletionModal({
     completion.open && !completion.completedSuccessfully && (
       completion.commercialItemsLoading
       || completion.financeOptionsLoading
-      || completion.warrantyLoading
       || completion.paymentProofRequirementLoading
     )
   );
@@ -265,7 +268,7 @@ export function OrderCompletionModal({
       title="Conclusão da OS"
       minimizable={false}
       className="max-w-lg"
-      footer={<div className="flex w-full min-w-0 flex-wrap justify-center gap-3">
+      footer={<div className="flex w-full min-w-0 flex-wrap justify-end gap-2">
         <BtnSecondary onClick={close} disabled={saving || completion.certificateBusy}>Fechar</BtnSecondary>
         {completion.generatesWarranty && (completion.issuedCertificate ? <BtnPrimary onClick={() => void completion.printCertificate()}
           disabled={completion.certificateBusy} loading={completion.certificateBusy} loadingText="Preparando...">
@@ -315,11 +318,12 @@ export function OrderCompletionModal({
     || completion.financeOptionsLoading
     || completion.commercialItemsLoading
     || (completion.generatesWarranty && completion.warrantyLoading)
-    || (completion.generatesWarranty && Boolean(completion.warrantyError))
+    || (completion.generatesWarranty && Boolean(completion.warrantyError || completion.warrantyPriceError))
     || (completion.commercialPricing && Boolean(completion.commercialItemsError))
     || completion.paymentProofRequirementLoading
+    || Boolean(completion.removingEvidenceId)
     || Boolean(completion.paymentProofRequirementError)
-    || (Boolean(completion.deliveryEvidenceFile) && !completion.paymentProofRequirementLoading && !completion.deliveryEvidenceAlreadyOnOrder
+    || (completion.deliveryEvidenceFiles.length > 0 && !completion.paymentProofRequirementLoading && !completion.deliveryEvidenceAlreadyOnOrder
       && Boolean(completion.paymentProofRequirementError))
     || (Boolean(completion.paymentProofFile) && (completion.paymentProofTypeLoading || Boolean(completion.paymentProofTypeError)));
 
@@ -390,6 +394,10 @@ export function OrderCompletionModal({
               <span className="text-muted-foreground">Produtos</span>
               <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.partsTotal)}</strong>
             </div>}
+            {completion.warrantyAmount>0 && <div className="flex items-center justify-between gap-4 text-sm">
+              <span className="text-muted-foreground">Garantia adicional</span>
+              <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.warrantyAmount)}</strong>
+            </div>}
             <div className="flex items-center justify-between gap-4 border-t border-border pt-3 text-sm">
               <span className="font-bold text-foreground">Subtotal</span>
               <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(completion.subtotal)}</strong>
@@ -413,8 +421,8 @@ export function OrderCompletionModal({
       {completion.returnAwaitingClassification && <p role="alert" className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-sm font-semibold text-orange-800">
         Classifique a garantia do retorno antes de concluir.
       </p>}
-      <div className={completion.generatesWarranty ? "grid min-w-0 items-start gap-4 lg:grid-cols-2" : "grid min-w-0 items-start gap-4"}>
-        <Section title="Produtos e serviços" className="self-start">
+      <Section title="Produtos e serviços">
+        <div className={completion.generatesWarranty ? "grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.8fr)]" : "grid min-w-0 gap-5"}>
           <div className="min-w-0">
             {completion.commercialItemsError && <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="min-w-0 text-sm font-semibold text-red-700">
@@ -459,34 +467,40 @@ export function OrderCompletionModal({
               </div>}
             </>}
           </div>
-        </Section>
-
-        {completion.generatesWarranty && <Section title="Certificado de garantia" className="self-start">
+          {completion.generatesWarranty && <div className="min-w-0 border-t border-border pt-4 xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0">
+            <p className="mb-3 text-xs font-black uppercase tracking-[0.1em] text-foreground">Certificado de garantia</p>
           <div className="space-y-3">
             <p className="text-sm leading-relaxed text-muted-foreground">
               Escolha a garantia que será aplicada nesta OS. O certificado ficará disponível para imprimir novamente após a conclusão.
             </p>
             <FSelect label="Prazo da garantia" value={completion.warrantyOptionId}
-              disabled={saving || completion.warrantyLoading}
+              disabled={saving} loading={completion.warrantyLoading}
               options={completion.warrantyOptions.length ? completion.warrantyOptions.map(option => ({
-                value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.is_default ? " (padrão)" : ""),
-              })) : [{ value: "", label: completion.warrantyLoading ? "Carregando..." : "Garantia padrão · 90 dias" }]}
+                value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.price == null ? " · Sem preço" : " · " + formatCurrency(Number(option.price))) + (option.is_default ? " (padrão)" : ""),
+              })) : [{ value: "", label: completion.warrantyLoading ? "Selecionar garantia..." : "Garantia padrão · 90 dias" }]}
               onChange={(event: any) => completion.setWarrantyOptionId(event.target.value)} />
+            {completion.selectedPaidWarranty && <FCurrencyInput label="Valor da garantia" value={completion.warrantyPriceInput} onChange={event=>completion.setWarrantyPriceInput(event.target.value)} disabled={saving || !completion.canEditWarrantyPrice} error={completion.warrantyPriceError || undefined} required/>}
+            {completion.selectedPaidWarranty && !completion.canEditWarrantyPrice && <p className="text-xs text-muted-foreground">Valor definido no equipamento. Seu perfil não permite alterá-lo.</p>}
             {completion.warrantyError && <p role="alert" className="text-sm font-semibold text-red-600">{completion.warrantyError}</p>}
           </div>
-        </Section>}
-      </div>
-      {completion.noCustomerCharge ? null : completion.coverageFree ? (
-        <p className="rounded-lg border border-border bg-muted/30 p-3 text-sm font-semibold text-muted-foreground">
-          Atendimento coberto: valor a pagar R$ 0,00. Não serão gerados recebimentos nem exigido comprovante de pagamento.
-        </p>
-      ) : <Section title="Pagamento">
+          </div>}
+        </div>
+      </Section>
+      {(completion.noCustomerCharge || completion.coverageFree) ? null : <Section title={<span className="inline-flex items-center gap-2">Parcelas e formas
+        <Popover>
+          <PopoverTrigger asChild><button type="button" aria-label="Ajuda sobre parcelas e formas" className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={16}/></button></PopoverTrigger>
+          <PopoverContent align="start" sideOffset={8} className="z-[350] w-72 max-w-[85vw] text-sm font-normal normal-case tracking-normal leading-relaxed">
+            Informe as parcelas, formas de pagamento e os valores já pagos pelo cliente.
+          </PopoverContent>
+        </Popover>
+      </span>} actions={<OrderCompletionPaymentActions completion={completion} saving={saving}/>}>
         <OrderCompletionPaymentSection completion={completion} saving={saving} formatCurrency={formatCurrency} />
       </Section>}
       {(completion.paymentProofEnabled || completion.deliveryEvidenceEnabled) && (
         <Section title="Evidências de conclusão" actions={
           completion.canAttachPaymentProof && completion.paymentProofOrderId ? (
             <OrderChecklistMobileBridge
+              sessionOwner={mobileSessionOwner}
               orderId={completion.paymentProofOrderId}
               osNumber={completion.paymentProofOsNumber}
               scope="payment-proof"

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import { WhatsAppContactAvatar, waitingClasses, waitingLabel, waitingMinutes } from "./WhatsAppInboxVisuals";
+import { WhatsAppContactAvatar, WhatsAppFormattedText, waitingClasses, waitingLabel, waitingMinutes } from "./WhatsAppInboxVisuals";
 import { ChevronDown, ChevronUp, CornerDownRight, ExternalLink, GripHorizontal, X } from "lucide-react";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useFloatingToolbarClearance } from "@/shared/ui/admin/useFloatingToolbarClearance";
@@ -206,7 +206,7 @@ export function UnionWhatsAppFloatingPanel({
       <button type="button" onClick={()=>onSelect(alert.id)}
         className="min-w-0 flex-1 text-left">
         <p className="truncate text-xs font-bold text-primary">{alert.name}</p>
-        <p className="mt-1 line-clamp-2 text-xs text-foreground">{alert.preview}</p>
+        <p className="mt-1 line-clamp-2 text-xs text-foreground"><WhatsAppFormattedText text={alert.preview}/></p>
       </button>
       <button type="button" aria-label="Dispensar aviso de mensagem" onClick={onDismissAlert}
         className="rounded p-1 text-muted-foreground hover:bg-muted"><X size={15}/></button>
@@ -304,8 +304,8 @@ export function UnionWhatsAppFloatingPanel({
                   <span className="shrink-0 text-[10px] text-muted-foreground">{previewDate(item.last_message_at)}</span>
                 </span>
                 <span className="mt-1 flex min-w-0 items-center justify-between gap-2">
-                  <span className={"min-w-0 flex-1 truncate text-[11px] "+(unread?"font-semibold text-foreground":"text-muted-foreground")}>
-                    {item.last_message||"Conversa recebida"}
+                  <span className={"min-w-0 flex-1 truncate text-[11px] [&>span]:!whitespace-nowrap "+(unread?"font-semibold text-foreground":"text-muted-foreground")}>
+                    <WhatsAppFormattedText text={item.last_message||"Conversa recebida"}/>
                   </span>
                   {unread&&<span aria-label={item.unread_count+" mensagens não lidas"}
                     className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">

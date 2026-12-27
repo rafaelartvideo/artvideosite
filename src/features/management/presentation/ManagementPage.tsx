@@ -29,7 +29,8 @@ const TYPES: {value:RecordEditKind;label:string}[] = [
   {value:"website",label:"Site / domínio"}, {value:"campaign",label:"Campanha"}, {value:"link",label:"Link"},
 ];
 function formatDate(value:string) {
-  return new Date(value).toLocaleDateString("pt-BR");
+  // Criação, atualização e versões são eventos reais: dia, mês, ano, hora e minuto.
+  return new Date(value).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
 }
 function formatFileSize(size:number|null) {
   if(size==null) return "";

@@ -24,6 +24,7 @@ class OutboundRouterTests(unittest.TestCase):
         self.assertIn('Hangup(21)',text)
         self.assertLess(text.index('REGEX('),text.index('Dial('))
         self.assertLess(text.index('${CHANNEL(endpoint)}'),text.index('Dial('))
+        self.assertIn('Dial(PJSIP/${EXTEN}@union-fvx-out-test)',text)
         self.assertNotIn('Answer()',text)
         self.assertNotIn('union-entrada',text)
 

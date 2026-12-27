@@ -397,7 +397,7 @@ export function InventoryMovementFinancePage({ itemId, onClose, embedded = false
               <AdminFieldLabel label="Fornecedor" required={financeEnabled} />
               <div className="flex min-w-0 items-stretch gap-2">
                 <div className="min-w-0 flex-1">
-                  <AdminSelect value={form.supplier_entity_id} ariaLabel="Fornecedor"
+                  <AdminSelect value={form.supplier_entity_id} ariaLabel="Fornecedor" loading={dataQuery.isFetching}
                     onValueChange={value => { clearFieldError("supplier_entity_id"); setForm(current => ({ ...current, supplier_entity_id: value })); }}
                     options={[{ value: "", label: "Selecione um fornecedor" }, ...suppliers.map(supplier => ({ value: supplier.id, label: supplier.name }))]} />
                 </div>

@@ -7,7 +7,7 @@ import { AlertTriangle, Banknote, CalendarDays, CheckCircle2, CreditCard, Plus, 
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { formatCurrency, formatDateOnly } from "@/shared/domain/formatters";
+import { formatCurrency, formatDateOnly, formatDateTime } from "@/shared/domain/formatters";
 import {
   AdminButton,
   AdminCard,
@@ -332,7 +332,7 @@ export function UnionPlatformFinance() {
               <td className="text-sm text-muted-foreground">{formatDateOnly(charge.due_date, "—")}</td>
               <td className="font-bold text-foreground">{formatCurrency(charge.amount)}</td>
               <td><StatusBadge status={chargeStatusLabel(charge.status)} /></td>
-              <td className="text-sm text-muted-foreground">{charge.paid_at ? formatDateOnly(charge.paid_at, "—") : "—"}</td>
+              <td className="text-sm text-muted-foreground">{charge.paid_at ? formatDateTime(charge.paid_at) : "—"}</td>
               <td><div className="flex justify-end">
                 {canManage && charge.status !== "paid" && charge.status !== "cancelled" && <AdminButton size="sm" onClick={() => openPayment(charge)}>Registrar pagamento</AdminButton>}
               </div></td>

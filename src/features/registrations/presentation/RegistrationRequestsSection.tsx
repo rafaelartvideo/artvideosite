@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Link2, Package, Pin, ShoppingBag, Wrench } from "lucide-react";
@@ -42,7 +43,7 @@ async function linkedStoreOrders(organizationId:string,entityId:string):Promise<
 }
 
 function readableDate(date:string) {
-  return new Date(date).toLocaleDateString("pt-BR");
+  return formatDateTime(date);
 }
 
 

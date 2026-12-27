@@ -27,7 +27,7 @@ test('discador externo preserva saída Union e exige autorização específica p
   assert.match(admin,/allowExternalCalls=\{isPlatformOperatorOrganization\}/);
   // O acesso ao discador depende de registro, estado ocioso e permissões;
   // não exigir que a lógica fique numa expressão inline específica.
-  assert.match(page,/const registeredAndIdle = registration === "registered" && callState === "idle" && !outputPending/);
+  assert.match(page,/const registeredAndIdle = registration === "registered" && \(callState === "idle" \|\| queueDeferred\) && !outputPending/);
   assert.match(page,/disabled=\{!registeredAndIdle \|\| !canMakeCalls/);
   assert.match(page,/onClick=\{dialMode === "external" && canUseExternal \? callExternal : callInternal\}/);
   assert.match(page,/const destination = normalizeNationalDestination\(externalTarget\)/);
@@ -67,12 +67,12 @@ test('click-to-call da OS e demais links tel usa a sessao SIP da Union, sem cruz
   assert.match(completion,/<OrderCallAction customer=\{customer\} orderId=\{orderId\} organizationId=\{organizationId\}/);
   assert.ok(action.includes('notifyPhoneCallIntegration(phone,orderId,organizationId)'));
   assert.ok(action.includes('ready&&choices.length===1'));
-  assert.ok(monitor.includes('notifyPhoneCallIntegration(phoneContactLinks(contactPhone).phone, detail.id)'));
+  assert.ok(monitor.includes('notifyPhoneCallIntegration(phoneContactLinks(contactPhone).phone)'));
 });
 
 test('ao ligar com ramal desconectado abre modal de conexao no proprio cadastro ou OS', () => {
   const page = readFileSync('src/features/telephony/presentation/UnionPbxToolPage.tsx', 'utf8');
-  assert.ok(page.includes('setPendingDialRequest({ phone: rawPhone })'));
+  assert.ok(page.includes('setPendingDialRequest({ phone: rawPhone, ...(orderId?'));
   assert.ok(page.includes('title="Ligar pelo PABX Union"'));
   assert.ok(page.includes('Conecte seu ramal aqui, sem sair da tela atual'));
   assert.ok(page.includes('onClick={connectForPendingDial}'));

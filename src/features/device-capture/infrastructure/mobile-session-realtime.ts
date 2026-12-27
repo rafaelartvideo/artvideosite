@@ -19,6 +19,7 @@ export function subscribeMobileSessionRealtime({
   onMobilePresenceChange,
   onSessionChange,
   onEventInsert,
+  onPhotoRemovalRequested,
   onReady,
 }: {
   sessionId: string;
@@ -26,6 +27,7 @@ export function subscribeMobileSessionRealtime({
   onMobilePresenceChange?: (connected: boolean) => void;
   onSessionChange?: (row: MobileSessionRealtimeRow) => void;
   onEventInsert?: () => void;
+  onPhotoRemovalRequested?: () => void;
   onReady?: () => void;
 }) {
   // The desktop only observes mobile presence; publishing its own state is unnecessary.
@@ -61,6 +63,15 @@ export function subscribeMobileSessionRealtime({
       },
       () => onEventInsert(),
     );
+  }
+
+  if (onPhotoRemovalRequested) {
+    channel = channel.on("postgres_changes", {
+      event: "UPDATE", schema: "public", table: "device_capture_events",
+      filter: `session_id=eq.${sessionId}`,
+    }, payload => {
+      if (payload.new?.quote_remove_requested === true) onPhotoRemovalRequested();
+    });
   }
 
   if (onMobilePresenceChange) {

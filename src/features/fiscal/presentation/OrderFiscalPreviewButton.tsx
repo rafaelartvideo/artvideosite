@@ -9,11 +9,12 @@ import { PrepareLinkedNfse, PrepareProductionNfe, type Draft } from "./FiscalTen
 import { FiscalEmissionWizard } from "./FiscalEmissionWizard";
 import { buildOrderFiscalPreview } from "../domain/order-fiscal-preview.mjs";
 
+const operationLabels:Record<string,string>={incomplete:"OS em andamento",disposal:"Descarte",unrepaired_return:"Devolução sem reparo",return_or_warranty:"Retorno / garantia",special_billing:"Cobrança especial ou não confirmada",paid_warranty_review:"Garantia adicional · revisar classificação fiscal",commercial_values:"Valores comerciais incompletos",no_charge:"Sem cobrança",mixed_repair:"Serviço e mercadorias",service:"Prestação de serviço",goods:"Venda de mercadorias na OS"};
 const brl=(cents:number|null)=>cents===null?"Não informado":(cents/100).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 async function loadPreview(organizationId:string,orderId:string){
   // Authenticated RLS queries only, scoped to the selected company/order.
   const order=await supabase.from("service_orders")
-    .select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,subtotal,discount_amount,final_total,customer:customers(id,customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(id,zip_code,street,number,complement,neighborhood,city,state,is_default)),service_type:service_types(id,charge_customer,is_disposal)")
+    .select("id,organization_id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,customer:customers(id,customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(id,zip_code,street,number,complement,neighborhood,city,state,is_default)),service_type:service_types(id,charge_customer,is_disposal)")
     .eq("organization_id",organizationId).eq("id",orderId).single();
   if(order.error||!order.data||order.data.organization_id!==organizationId)throw Error("OS indisponível.");
   const [items,used]=await Promise.all([
@@ -41,7 +42,7 @@ export function OrderFiscalPreviewButton({organizationId,orderId,orderNumber}:{o
   if(!allowed)return null;
   const prefetch=()=>{void queryClient.prefetchQuery(previewQuery(organizationId,orderId));};
   return <>
-    <div className="min-w-0 flex-1 md:flex-none"><AdminButton type="button" size="sm" variant="secondary" onPointerEnter={prefetch} onFocus={prefetch} onClick={()=>setOpen(true)}><FileText size={15}/> Fiscal</AdminButton></div>
+    <div className="min-w-0 flex-1 md:flex-none"><AdminButton type="button" size="sm" variant="secondary" className="admin-action-neutral-outline min-h-10 w-full md:w-auto" onPointerEnter={prefetch} onFocus={prefetch} onClick={()=>setOpen(true)}><FileText size={15}/> Fiscal</AdminButton></div>
     {open&&<OrderFiscalPreviewDialog organizationId={organizationId} orderId={orderId} orderNumber={orderNumber} onClose={()=>setOpen(false)}/>}
   </>;
 }
@@ -50,6 +51,7 @@ function PreviewSkeleton(){
   return <div className="space-y-4" role="status" aria-busy="true">
     <span className="sr-only">Consultando os dados da OS</span>
     <div aria-hidden="true" className="space-y-4 motion-safe:animate-pulse">
+      <Section title="Operação fiscal"><p className="font-medium">{operationLabels[p.operation.code]??"Revisar operação"}</p>{!p.operation.eligible?<p role="status" className="mt-1 text-xs text-amber-600 dark:text-amber-400">Esta operação não está liberada para preparação fiscal padrão. Revise a natureza da operação e o tomador.</p>:!p.fiscalPlan?<p role="status" className="mt-1 text-xs text-destructive">Os valores comerciais não permitem preparar os documentos.</p>:<div className="mt-2 space-y-2">{p.fiscalPlan.documents.map((d:{model:string;gross:number;discount:number;net:number})=><div key={d.model} className="flex items-center justify-between gap-3 border-t border-border pt-2"><div><p>{d.model==="NFSE"?"Nota de serviço":"Nota de produto"}</p>{d.discount>0&&<p className="text-xs text-muted-foreground">Bruto {brl(d.gross)} · Desconto {brl(d.discount)}</p>}</div><span className="font-semibold tabular-nums">{brl(d.net)}</span></div>)}<p className="text-xs text-muted-foreground">Planejamento comercial. O perfil e os tributos ainda serão validados antes da emissão.</p></div>}</Section>
       <Section title="Cliente"><div className="grid gap-4 sm:grid-cols-2">{[0,1,2].map(i=><div key={i} className={i===2?"sm:col-span-2":""}><div className="mb-2 h-3 w-24 rounded bg-muted"/><div className="h-4 w-3/4 rounded bg-muted"/></div>)}</div></Section>
       {["Nota de serviço","Nota de produto / Nota de consumidor","Resumo financeiro","Conferência antes da emissão"].map(title=><Section key={title} title={title}><div className="h-4 w-2/3 rounded bg-muted"/></Section>)}
     </div>
@@ -65,7 +67,7 @@ export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onC
   const saveLock=useRef(false);
   const [nfseDraft,setNfseDraft]=useState<Draft|null>(null);
   async function saveDraft(model:"55"|"NFSE"){
-    if(saveLock.current||saving||q.isFetching||q.isError||!hasPermission("fiscal.drafts.manage")||!q.data?.completedAt)return;
+    if(saveLock.current||saving||q.isFetching||q.isError||!hasPermission("fiscal.drafts.manage")||!q.data?.completedAt||!q.data?.fiscalPlan?.documents.some((d:{model:string})=>d.model===model))return;
     saveLock.current=true;setSaving(true);setDraftError("");
     try{const saved=await fiscalWorkspaceCall<Draft>("draft_save",organizationId,{orderId,model});setNfseDraft(saved);void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}
     catch(e){setDraftError(e instanceof Error?e.message:"Não foi possível preparar.");}
@@ -75,8 +77,8 @@ export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onC
   const address=p?.customer.address;
   if(nfseDraft?.model==="55")return <PrepareProductionNfe organizationId={organizationId} draft={nfseDraft} onClose={()=>{void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});onClose();}}/>;
   if(nfseDraft)return <PrepareLinkedNfse organizationId={organizationId} draft={nfseDraft} onClose={()=>{void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});onClose();}}/>;
-  const canPrepare=!!p?.completedAt&&hasPermission("fiscal.drafts.manage");
-  const models:("55"|"NFSE")[]=[...(p&&(p.service??0)>0&&(!preferredModel||preferredModel==="NFSE")?["NFSE" as const]:[]),...(p&&(p.products??0)>0&&(!preferredModel||preferredModel==="55")?["55" as const]:[])];
+  const canPrepare=!!p?.completedAt&&!!p.fiscalPlan&&hasPermission("fiscal.drafts.manage");
+  const models:("55"|"NFSE")[]=(["NFSE","55"] as const).filter(model=>(!preferredModel||preferredModel===model)&&p?.fiscalPlan?.documents.some((d:{model:string})=>d.model===model));
   return <FiscalEmissionWizard step={0} busy={saving} onClose={onClose} title="Emissão fiscal" description={"OS "+orderNumber+" · Documentos fiscais"} footer={<div className="flex w-full flex-wrap items-center justify-end gap-2"><BtnSecondary disabled={saving} onClick={onClose}>Fechar</BtnSecondary>{q.isError&&<AdminButton variant="secondary" disabled={q.isFetching} onClick={()=>void q.refetch()}>Tentar novamente</AdminButton>}{canPrepare&&models.map(model=><AdminButton key={model} disabled={saving||q.isFetching} onClick={()=>void saveDraft(model)}>{saving?"Preparando…":model==="NFSE"?"Preparar / consultar nota de serviço":"Preparar / consultar nota de produto"}</AdminButton>)}</div>}>
     {q.isPending?<PreviewSkeleton/>:q.isError?<div className="space-y-3"><p role="alert" className="text-sm text-destructive">Não foi possível consultar a OS e seus itens. Confira as permissões e tente novamente.</p></div>:p&&<div className="space-y-4 text-sm">
       
@@ -93,7 +95,7 @@ export function OrderFiscalPreviewDialog({organizationId,orderId,orderNumber,onC
         {kind==="product"&&p.consumedCount>0&&<p className="border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-5">{p.consumedCount} registro(s) de peças na resolução. Não somados novamente ao total comercial.</p>}
       </Section>)}
       <Section title="Resumo financeiro">
-        <div className="space-y-2 tabular-nums"><div className="flex justify-between gap-3"><span>Subtotal registrado</span><span>{brl(p.subtotal)}</span></div><div className="flex justify-between gap-3"><span>Desconto registrado</span><span className={(p.discount??0)>0?"text-destructive":""}>{(p.discount??0)>0?"− ":""}{brl(p.discount)}</span></div><div className="flex justify-between gap-3 border-t border-border pt-3 font-semibold"><span>Valor final da OS</span><span className="text-emerald-700 dark:text-emerald-400">{brl(p.final)}</span></div></div>
+        <div className="space-y-2 tabular-nums">{(p.warranty??0)>0&&<div className="flex justify-between gap-3"><span>Garantia adicional</span><span>{brl(p.warranty)}</span></div>}<div className="flex justify-between gap-3"><span>Subtotal registrado</span><span>{brl(p.subtotal)}</span></div><div className="flex justify-between gap-3"><span>Desconto registrado</span><span className={(p.discount??0)>0?"text-destructive":""}>{(p.discount??0)>0?"− ":""}{brl(p.discount)}</span></div><div className="flex justify-between gap-3 border-t border-border pt-3 font-semibold"><span>Valor final da OS</span><span className="text-emerald-700 dark:text-emerald-400">{brl(p.final)}</span></div></div>
       </Section>
       <Section title="Conferência antes da emissão">
         <div className="space-y-2">{p.issues.length?<ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">{p.issues.map((issue:string,index:number)=><li key={index}>{issue}</li>)}</ul>:<p className="text-sm text-muted-foreground">Dados comerciais conferidos. Ainda é necessária a validação dos perfis tributários.</p>}<p className="text-xs text-muted-foreground">A classificação do documento, o rateio de descontos e os tributos deverão ser confirmados na emissão fiscal.</p></div>

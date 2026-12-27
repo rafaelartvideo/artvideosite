@@ -6,7 +6,7 @@ export async function listOrderSituations() {
   const organizationId = await getActiveOrganizationId();
   const { data, error } = await supabase
     .from("os_situations")
-    .select("id,name,slug,color,hours,sort_order,is_active,created_at,updated_at,organization_id")
+    .select("id,name,slug,color,hours,sort_order,is_active,created_at,updated_at,organization_id,automation_key")
     .eq("organization_id", organizationId)
     .order("sort_order");
 

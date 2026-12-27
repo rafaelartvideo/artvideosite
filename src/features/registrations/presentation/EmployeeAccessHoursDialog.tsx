@@ -85,11 +85,11 @@ export function EmployeeAccessHoursDialog({ organizationId, entityId, employeeNa
     className="w-[min(97vw,1160px)] !max-w-[1160px]"
     bodyClassName="space-y-4 !p-3 sm:!p-5"
     footer={<div className="flex justify-end gap-2">
-      <AdminButton variant="secondary" disabled={busy} onClick={onClose}>Voltar</AdminButton>
+      <AdminButton variant="secondary" disabled={busy} onClick={onClose}>Fechar</AdminButton>
       {canEdit && <BtnPrimary loading={busy} loadingText="Salvando..." disabled={copying || Boolean(invalid) || Boolean(entityId && !stagedHours && detail.isPending)}
         onClick={() => void save()}>Salvar horários</BtnPrimary>}
     </div>}>
-    {entityId && !stagedHours && detail.isPending ? <LoadingState text="Preparando agenda..." />
+    {entityId && !stagedHours && detail.isPending ? <LoadingState text="Preparando agenda..." delayMs={0} />
       : entityId && !stagedHours && detail.isError
         ? <p role="alert" className="py-6 text-sm font-semibold text-destructive">{systemErrorMessage(detail.error)}</p>
         : <>
@@ -113,8 +113,8 @@ export function EmployeeAccessHoursDialog({ organizationId, entityId, employeeNa
                 <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Funcionário</p>
                 <AdminSelect ariaLabel="Funcionário para copiar horários"
                   value={sourceId} onValueChange={setSourceId}
-                  disabled={disabled || sources.isPending}
-                  options={[{ value: "", label: sources.isPending ? "Carregando..." : "Selecione um funcionário" },
+                  disabled={disabled} loading={sources.isFetching}
+                  options={[{ value: "", label: "Selecione um funcionário" },
                     ...(sources.data || []).filter(item => item.entity_id !== entityId)
                       .map(item => ({ value: item.entity_id, label: item.full_name + (!item.enabled ? " · sem restrição" : "") }))]}/>
               </div>

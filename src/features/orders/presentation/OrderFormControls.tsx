@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { ChevronDown, LoaderCircle, X } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AdminFilterMultiSelect } from "@/shared/ui/admin/AdminFilterMultiSelect";
@@ -11,7 +11,6 @@ import {
   SelectValue,
 } from "@/shared/ui/primitives/select";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
-import { InlineLoading } from "@/shared/ui/admin/AdminFeedback";
 
 export type EmployeeOption = { id: string; full_name: string };
 export type MultiSelectOption = { value: string; label: string };
@@ -42,8 +41,8 @@ export function EmployeeMultiSelect({ label, employees, selectedIds, onChange, d
   const toggle = (id: string) => onChange(selectedIds.includes(id) ? selectedIds.filter(selectedId => selectedId !== id) : [...selectedIds, id]);
   return <div ref={containerRef} className="relative">
     <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">{label}</label>
-    <button type="button" disabled={disabled || loading} onClick={() => setOpen(value => !value)} className={cn(INPUT, "min-h-[42px] text-left", disabled || loading ? "cursor-not-allowed opacity-70" : "cursor-pointer")} aria-busy={loading}>{loading ? <InlineLoading text="Carregando funcionários..." /> : selectedIds.length ? `${selectedIds.length} selecionado(s)` : placeholder}</button>
-    {!loading && selectedIds.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{selectedIds.map(id => <span key={id} className="inline-flex items-center gap-1 rounded-full bg-[#e8eef8] px-2 py-1 text-[11px] font-bold text-[#0057e7]">{employees.find(employee => employee.id === id)?.full_name || "Funcionário"}<button type="button" disabled={disabled} onClick={() => toggle(id)} aria-label={`Remover ${employees.find(employee => employee.id === id)?.full_name || "funcionário"}`}><X size={12} /></button></span>)}<button type="button" disabled={disabled} onClick={() => onChange([])} className="text-[11px] font-bold text-red-600 hover:text-red-700">{clearLabel}</button></div>}
+    <button type="button" disabled={disabled || loading} onClick={() => setOpen(value => !value)} className={cn(INPUT, "flex min-h-[42px] items-center justify-between gap-2 text-left", disabled || loading ? "cursor-not-allowed opacity-70" : "cursor-pointer")} aria-busy={loading}><span className="min-w-0 truncate">{selectedIds.length ? `${selectedIds.length} selecionado(s)` : placeholder}</span>{loading ? <LoaderCircle size={16} className="shrink-0 animate-spin text-primary" aria-label="Consultando"/> : <ChevronDown size={16} className="shrink-0 text-muted-foreground"/>}</button>
+    {selectedIds.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{selectedIds.map(id => <span key={id} className="inline-flex items-center gap-1 rounded-full bg-[#e8eef8] px-2 py-1 text-[11px] font-bold text-[#0057e7]">{employees.find(employee => employee.id === id)?.full_name || "Funcionário"}<button type="button" disabled={disabled || loading} onClick={() => toggle(id)} aria-label={`Remover ${employees.find(employee => employee.id === id)?.full_name || "funcionário"}`}><X size={12} /></button></span>)}<button type="button" disabled={disabled || loading} onClick={() => onChange([])} className="text-[11px] font-bold text-red-600 hover:text-red-700">{clearLabel}</button></div>}
     {open && !disabled && !loading && <div className={cn(
       "rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-sm",
       inlineDropdown ? "relative mb-3 mt-2 w-full" : "absolute left-0 right-0 top-full z-30 mt-1 shadow-xl",
@@ -82,11 +81,11 @@ export function OrderFilterMultiSelect({ label, options, selectedValues, onSelec
   />;
 }
 
-export function OrderAddressSelect({ label, value, onChange, disabled, placeholder, options }: { label: string; value: string; onChange: (value: string) => void; disabled?: boolean; placeholder: string; options: { value: string; label: string }[] }) {
+export function OrderAddressSelect({ label, value, onChange, disabled, placeholder, options, loading = false }: { label: string; value: string; onChange: (value: string) => void; disabled?: boolean; loading?: boolean; placeholder: string; options: { value: string; label: string }[] }) {
   return <div>
     <label className="block text-[11px] font-bold text-[#5a6a82] uppercase tracking-wider mb-1.5">{label}<span className="text-red-400">*</span></label>
-    <Select value={value} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger className={cn(INPUT, "h-[42px] w-full rounded-lg px-3 py-2.5 text-sm")}><SelectValue placeholder={placeholder} /></SelectTrigger>
+    <Select value={value} onValueChange={onChange} disabled={disabled || loading}>
+      <SelectTrigger loading={loading} aria-label={label} className={cn(INPUT, "h-[42px] w-full rounded-lg px-3 py-2.5 text-sm")}><SelectValue placeholder={placeholder} /></SelectTrigger>
       <SelectContent position="popper" side="bottom" align="start" sideOffset={4} avoidCollisions={false} className="max-h-[min(18rem,var(--radix-select-content-available-height))] w-[var(--radix-select-trigger-width)]">
         {options.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
       </SelectContent>

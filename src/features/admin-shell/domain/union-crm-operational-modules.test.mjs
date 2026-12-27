@@ -106,7 +106,8 @@ test("gerenciador de ramais é isolado da telefonia ativa e protegido por permis
 
 
 test("a ponte assinada do PABX não exige portas públicas, credenciais FVX ou service role no navegador", async () => {
-  const panel=read("src/features/telephony/presentation/UnionPbxAgentPanel.tsx");
+  const panel=read("src/features/telephony/presentation/PbxManualRecoveryPanel.tsx");
+  const statusPanel=read("src/features/telephony/presentation/UnionPbxAgentPanel.tsx");
   const manager=read("src/features/telephony/presentation/UnionPbxExtensionsPage.tsx");
   const edge=read("supabase/functions/union-pbx-agent/index.ts");
   const worker=read("scripts/union-pbx-agent/agent.py");
@@ -123,7 +124,9 @@ test("a ponte assinada do PABX não exige portas públicas, credenciais FVX ou s
   assert.match(worker, /module reload res_pjsip\.so/);
   assert.doesNotMatch(worker, /extensions\.d\/union-fvx\.conf/);
   assert.doesNotMatch(panel, /SUPABASE_SERVICE_ROLE_KEY|password=|private\.pem/);
-  assert.ok((await transformWithEsbuild(panel,"UnionPbxAgentPanel.tsx",{loader:"tsx"})).code.length>200);
+  assert.doesNotMatch(statusPanel, /SUPABASE_SERVICE_ROLE_KEY|password=|private\.pem|pbx_register_agent/);
+  assert.ok((await transformWithEsbuild(panel,"PbxManualRecoveryPanel.tsx",{loader:"tsx"})).code.length>200);
+  assert.ok((await transformWithEsbuild(statusPanel,"UnionPbxAgentPanel.tsx",{loader:"tsx"})).code.length>200);
 });
 
 
@@ -239,15 +242,17 @@ test("entrada FVX: planejar destino sem acionar Asterisk ou publicar troca autom
   const app=read("src/app/Admin.tsx");
   const phone=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
   const page=read("src/features/telephony/presentation/UnionPbxInboundPage.tsx");
-  const sql=read("supabase/migrations/20261104141218_pbx_inbound_route_plan_inert.sql");
+  const sql=read("supabase/migrations-archive/20261104141218_pbx_inbound_route_plan_inert.sql");
   const agent=read("scripts/union-pbx-agent/agent.py");
   const edge=read("supabase/functions/union-pbx-agent/index.ts");
   assert.match(app,/route.subpage === "entrada"/);
   assert.match(app,/canManagePbxTool && isPlatformOperatorOrganization \? <UnionPbxInboundPage/);
   assert.match(app,/onManageInbound=\{canManagePbxTool/);
   const tabs=read("src/features/telephony/presentation/UnionPbxSectionTabs.tsx");
-  assert.match(tabs,/label: "Entrada FVX"/);
-  assert.match(tabs,/canManageInbound \?/);
+  assert.doesNotMatch(tabs,/label: "Entrada FVX"/);
+  const settings=read("src/features/telephony/presentation/UnionPbxSettingsDialog.tsx");
+  assert.match(settings,/onOpenInbound=\{canManageInbound\?/);
+  assert.match(settings,/label:"Entrada FVX"/);
   assert.match(phone,/onManageInbound\?\.\(\)/);
   assert.match(page,/hasPermission\("pbx.manage"\)/);
   assert.match(page,/\.eq\("organization_id",activeOrganizationId\)/);
@@ -263,3 +268,4 @@ test("entrada FVX: planejar destino sem acionar Asterisk ou publicar troca autom
   assert.doesNotMatch(page,/SUPABASE_SERVICE_ROLE_KEY|localStorage|sessionStorage/);
   assert.ok((await transformWithEsbuild(page,"UnionPbxInboundPage.tsx",{loader:"tsx"})).code.length>200);
 });
+

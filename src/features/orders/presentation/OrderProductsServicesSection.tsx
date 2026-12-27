@@ -1,13 +1,13 @@
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { NumberStepper, CatalogResults } from "./OrderCommercialControls";
+import { OrderImageLightbox } from "./OrderImages";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getStoragePreviewUrl } from "@/infrastructure/query/storage-preview-cache";
-import { CalendarDays, Camera, MapPin, Pencil, Pin, Plus, Search, Trash2, Wrench } from "lucide-react";
+import { CalendarDays, Camera, LoaderCircle, MapPin, Pencil, Pin, Plus, Search, Trash2, Wrench } from "lucide-react";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { InlineLoading, LoadingSpinner } from "@/shared/ui/admin/AdminFeedback";
-import { OrderItemsSkeleton } from "./OrdersSkeletons";
 import { supabase } from "@/lib/supabase";
 import { AdminSectionEmpty,
   AdminButton,
@@ -156,6 +156,8 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
   const overviewCallbackRef = useRef(onOverviewChange);
   useEffect(() => { overviewCallbackRef.current = onOverviewChange; }, [onOverviewChange]);
   const [galleryItem, setGalleryItem] = useState<OrderCommercialItem | null>(null);
+  const [viewTaskPhoto,setViewTaskPhoto]=useState<string|null>(null);
+  const selectedTaskPhoto=taskPhotos.find(photo=>photo.id===viewTaskPhoto&&photo.item_id===galleryItem?.id);
   const [savingTaskId, setSavingTaskId] = useState<string | null>(null);
   const [pricing, setPricing] = useState<OrderCommercialPricing>(() => pricingFromOrder(order));
   // Usa o balão global do CRM em vez de reservar espaço fixo no início da seção.
@@ -426,6 +428,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
     photoUrlsRef.current = {};
     photoRetryAfterRef.current = {};
     setGalleryItem(null);
+    setViewTaskPhoto(null);
     setProductSearch("");
     setSelectedProduct(null);
     setServiceSearch("");
@@ -1015,7 +1018,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
             <div className="relative">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
-                value={productSearch}
+                value={productSearch} aria-busy={productSearching || undefined}
                 onFocus={() => { setProductSearchOpen(true); if (!selectedProduct) setProductSearching(true); }}
                 onBlur={() => window.setTimeout(() => { setProductSearchOpen(false); setProductSearching(false); }, 120)}
                 onChange={event => {
@@ -1026,8 +1029,9 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
                   setProductOptions([]);
                 }}
                 placeholder="Busque no estoque por nome ou SKU"
-                className={cn(INPUT, "pl-9")}
+                className={cn(INPUT, "pl-9 pr-10")}
               />
+              {productSearchOpen && !selectedProduct && productSearching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
               <CatalogResults
               open={productSearchOpen && !selectedProduct}
               loading={productSearching}
@@ -1098,7 +1102,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
             <div className="relative">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
-                value={serviceSearch}
+                value={serviceSearch} aria-busy={serviceSearching || undefined}
                 onFocus={() => { setServiceSearchOpen(true); if (!selectedService) setServiceSearching(true); }}
                 onBlur={() => window.setTimeout(() => { setServiceSearchOpen(false); setServiceSearching(false); }, 120)}
                 onChange={event => {
@@ -1109,10 +1113,11 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
                   setServiceOptions([]);
                 }}
                 placeholder={order?.equipment_type_id ? "Buscar serviços deste equipamento" : "Busque no catálogo de serviços"}
-                className={cn(INPUT, "pl-9")}
+                className={cn(INPUT, "pl-9 pr-10")}
                 aria-label="Buscar serviço"
                 aria-expanded={serviceSearchOpen && !selectedService}
               />
+              {serviceSearchOpen && !selectedService && serviceSearching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
               <CatalogResults
               open={serviceSearchOpen && !selectedService}
               fourRows
@@ -1156,12 +1161,11 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
                     (!workflowReady || techniciansLoading) && "cursor-not-allowed opacity-70",
                   )}>
                   <span className="min-w-0 flex-1 truncate">
-                    {techniciansLoading ? <InlineLoading text="Carregando técnicos..." />
-                      : serviceScheduleDraft
+                    {serviceScheduleDraft
                         ? technicians.filter(person => serviceScheduleDraft.technicianIds.includes(person.id)).map(person => person.name).join(", ")
                         : "Selecionar técnicos e horário"}
                   </span>
-                  <CalendarDays size={17} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                  {techniciansLoading ? <LoaderCircle size={16} className="shrink-0 animate-spin text-primary" aria-label="Consultando"/> : <CalendarDays size={17} className="shrink-0 text-muted-foreground" aria-hidden="true" />}
                 </button>
               </> : <TechnicianMultiPicker
                 label="Técnicos responsáveis"
@@ -1229,7 +1233,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
       <span className="inline-flex min-w-6 items-center justify-center rounded-md border border-primary/25 bg-primary/10 px-1.5 py-0.5 text-[11px] font-bold text-primary">{items.length}</span>
     </span>} flush>
       {loadingItems
-        ? <OrderItemsSkeleton />
+        ? <div className="flex min-h-28 items-center justify-center px-4 py-6"><InlineLoading text="Preparando itens..." /></div>
         : items.length === 0
           ? <AdminSectionEmpty>Nenhum produto ou serviço foi adicionado a esta OS.</AdminSectionEmpty>
           : <div className="grid min-w-0 grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-4 xl:grid-cols-2">
@@ -1350,6 +1354,10 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
               <span className="text-muted-foreground">Total serviços</span>
               <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(nonNegativeNumber(pricing.service_price))}</strong>
             </div>
+            {nonNegativeNumber(order?.warranty_amount)>0&&<div className="flex items-center justify-between gap-4 border-b border-border py-2">
+              <span className="text-muted-foreground">Garantia adicional</span>
+              <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(nonNegativeNumber(order.warranty_amount))}</strong>
+            </div>}
             <div className="flex items-center justify-between gap-4 border-b border-border py-2">
               <span className="text-muted-foreground">Subtotal</span>
               <strong className="text-emerald-700 dark:text-emerald-300">{formatCurrency(nonNegativeNumber(pricing.subtotal))}</strong>
@@ -1411,22 +1419,23 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
       </div>
     </Section>
 
-    <AdminDialog open={Boolean(galleryItem)} onClose={() => setGalleryItem(null)}
+    <AdminDialog open={Boolean(galleryItem)} onClose={() => {setViewTaskPhoto(null);setGalleryItem(null);}}
       title={"Fotos do serviço" + (galleryItem ? " — " + galleryItem.title_snapshot : "")}
       description={galleryItem ? taskPhotos.filter(photo => photo.item_id === galleryItem.id).length + " fotos da execução técnica" : ""}
       className="max-w-2xl">
       <div className="grid max-h-[65vh] grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3">
         {galleryItem && taskPhotos.filter(photo => photo.item_id === galleryItem.id).map((photo, index) =>
-          <a key={photo.id} href={photoUrls[photo.path] || "#"} target="_blank" rel="noreferrer"
-            onClick={event => { if (!photoUrls[photo.path]) event.preventDefault(); }}
+          <button key={photo.id} type="button" disabled={!photoUrls[photo.path]}
+            onClick={()=>setViewTaskPhoto(photo.id)}
             className="group overflow-hidden rounded-lg border border-border bg-muted"
             title={"Abrir foto " + (index + 1)}>
             {photoUrls[photo.path] ? <img src={photoUrls[photo.path]} alt={"Foto " + (index + 1) + " da execução"}
               loading="lazy" className="aspect-square w-full object-cover transition-transform group-hover:scale-105" />
               : <div className="flex aspect-square items-center justify-center"><Camera size={24} /></div>}
-          </a>)}
+          </button>)}
       </div>
     </AdminDialog>
+    {selectedTaskPhoto&&photoUrls[selectedTaskPhoto.path]&&<OrderImageLightbox image={{key:selectedTaskPhoto.id,url:photoUrls[selectedTaskPhoto.path],name:"Foto da execução técnica"}} onClose={()=>setViewTaskPhoto(null)}/>}
 
     <OrderServiceScheduleDraftDialog
       open={serviceScheduleOpen && Boolean(selectedService)}

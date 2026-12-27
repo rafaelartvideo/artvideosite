@@ -62,7 +62,7 @@ export function FinanceSettingsSection({ modalOpen = false, onModalClose }: { mo
     title="Configurações financeiras"
     className="h-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-3xl"
     bodyClassName="flex-none overscroll-contain"
-    footer={<div className="flex flex-wrap items-center justify-between gap-2">
+    footer={<div className="flex flex-wrap items-center justify-end gap-2">
       <AdminButton variant="secondary" onClick={() => onModalClose?.()} disabled={finance.saveSettings.isPending}>Fechar</AdminButton>
       <AdminButton onClick={() => void save()} loading={finance.saveSettings.isPending} loadingText="Salvando...">Salvar configurações</AdminButton>
     </div>}

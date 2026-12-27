@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { Camera, CheckCircle2, ClipboardCheck, Plus, Save } from "lucide-react";
 import { InlineLoading, LoadingSpinner } from "@/shared/ui/admin/AdminFeedback";
 import {
@@ -54,12 +56,14 @@ function checklistSignature(checklist: DeviceEntryChecklist | null) {
   return `${checklist.equipmentTypeId}|${checklist.stageCode}|${checklist.items.map(item => item.key).join("|")}`;
 }
 
-export function MobileEntryChecklist({ sessionId, token }: { sessionId: string; token: string }) {
+export function MobileEntryChecklist({ sessionId, token, onUnconfirmedFiles }: { sessionId: string; token: string; onUnconfirmedFiles?: (files:File[])=>void }) {
   const [checklist, setChecklist] = useState<DeviceEntryChecklist | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyItemKey, setBusyItemKey] = useState<string | null>(null);
   const [uploadingItemKey, setUploadingItemKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  const [viewPhoto,setViewPhoto]=useState<{url:string;name:string}|null>(null);
+  useEffect(()=>setViewPhoto(null),[sessionId,token]);
 
   useEffect(() => {
     let cancelled = false;
@@ -131,6 +135,7 @@ export function MobileEntryChecklist({ sessionId, token }: { sessionId: string; 
       const photo = await uploadDeviceChecklistPhoto(sessionId, token, item.key, file);
       updateItem(item.key, { photos: [...item.photos, photo] });
     } catch (error) {
+      onUnconfirmedFiles?.([file]);
       setNotice({ text: error instanceof Error ? error.message : "Não foi possível enviar a foto do checklist.", type: "error" });
     } finally {
       setUploadingItemKey(null);
@@ -188,7 +193,7 @@ export function MobileEntryChecklist({ sessionId, token }: { sessionId: string; 
               </div>}
             </div>
 
-            {item.photos.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{item.photos.map(photo => <a key={photo.id} href={photo.signedUrl} target="_blank" rel="noreferrer" className="h-16 w-16 overflow-hidden rounded-lg border border-[#0d1b2e]/10 bg-[#f5f7fa]"><img src={photo.signedUrl} alt={photo.fileName} className="h-full w-full object-cover" /></a>)}</div>}
+            {item.photos.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{item.photos.map(photo => <button key={photo.id} type="button" disabled={!photo.signedUrl} onClick={()=>setViewPhoto({url:photo.signedUrl,name:photo.fileName})} aria-label={"Visualizar "+photo.fileName} className="h-16 w-16 overflow-hidden rounded-lg border border-[#0d1b2e]/10 bg-[#f5f7fa]"><img src={photo.signedUrl} alt={photo.fileName} className="h-full w-full object-cover" /></button>)}</div>}
 
             {showObservation && <textarea value={item.observation} onChange={event => updateItem(item.key, { observation: event.target.value })} rows={2} placeholder={failure ? "Descreva a não conformidade" : "Observação"} className="mt-3 w-full resize-y rounded-xl border border-[#0d1b2e]/15 bg-white px-3 py-2.5 text-sm text-[#0d1b2e] outline-none focus:border-[#0057e7] focus:ring-2 focus:ring-[#0057e7]/10" />}
 
@@ -200,6 +205,7 @@ export function MobileEntryChecklist({ sessionId, token }: { sessionId: string; 
       <div className="border-t border-[#0d1b2e]/8 bg-[#f8fafc] p-4">
         {progress.total > 0 && progress.valid === progress.total ? <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-black text-emerald-700"><CheckCircle2 size={16} /> Checklist de entrada preenchido. Você já pode finalizar a OS no computador.</div> : <p className="text-xs leading-5 text-[#5a6a82]">Preencha os itens obrigatórios. As respostas e fotos são sincronizadas automaticamente com o computador.</p>}
       </div>
+      {viewPhoto&&createPortal(<UnionWhatsAppMediaViewer url={viewPhoto.url} name={viewPhoto.name} type="image" onClose={()=>setViewPhoto(null)}/>,document.body)}
     </section>
   );
 }

@@ -154,7 +154,9 @@ test("Nova OS pesquisa tipo, marca e modelo no mesmo combobox do cadastro rapido
   assert.match(equipment,/upF\("equipment_type_id", id\);\s*upF\("equipment_brand_id", ""\);\s*upF\("equipment_model_id", ""\);/);
   assert.match(equipment,/upF\("equipment_brand_id", id\);\s*upF\("equipment_model_id", ""\);/);
   assert.match(equipment,/disabled=\{!form.equipment_type_id\}/);
-  assert.match(equipment,/disabled=\{!form.equipment_brand_id\}/);
+  assert.match(equipment,/disabled=\{!form.equipment_brand_id && !form.equipment_brand_search\?\.trim\(\)\}/);
+  assert.match(equipment,/options=\{form.equipment_brand_search\?\.trim\(\) \? \[\] : modelOptions\}/);
+  assert.match(shared,/onSearchTextChange\?\.\(nextValue\)/);
   assert.match(quick,/export \{ CatalogCombobox \} from/);
   assert.match(shared,/export function CatalogCombobox/);
   assert.match(shared,/if \(selectionOnly\) setSearchDraft\(nextValue\)/);
@@ -266,4 +268,70 @@ test("dropdowns administrativos mantêm contraste no tema escuro inclusive em po
   assert.match(rules,/:not\(\[data-variant="destructive"\]\)/);
   assert.match(rules,/\[data-slot="command-item"\]\[data-selected="true"\]/);
   assert.ok((await transformWithEsbuild(multi,"AdminFilterMultiSelect.tsx",{loader:"tsx"})).code);
+});
+
+
+test("dropdowns and multiselects share the neutral input outline instead of legacy action blue",()=>{
+ const css=read("src/styles/index.css");
+ const multi=read("src/shared/ui/admin/AdminFilterMultiSelect.tsx");
+ const form=read("src/shared/ui/admin/AdminFormControls.tsx");
+ const legacy=css.slice(css.indexOf("/* Legacy action compatibility"),css.indexOf("/* Explicit actions win"));
+ assert.equal((legacy.match(/:not\([^\n]*\.admin-input[^\n]*\):is\(/g)||[]).length,10);
+ assert.match(multi,/className=\{cn\(\s*INPUT,/);
+ assert.match(form,/<SelectTrigger className=\{cn\(INPUT,/);
+ const fields=css.slice(css.indexOf("/* Field controls are not outline action buttons"));
+ assert.match(fields,/--admin-field-border: #3d495c/);
+ for(const marker of ["button.admin-input",'button[role="combobox"]','[data-slot="select-trigger"]','button[aria-haspopup="listbox"]','[aria-invalid="true"]'])assert.ok(fields.includes(marker),marker);
+ assert.match(fields,/border-color: var\(--admin-field-border\) !important/);
+ assert.match(fields,/border-color: var\(--admin-field-border-hover\) !important/);
+ assert.doesNotMatch(fields,/--admin-button-blue-border/);
+});
+
+
+test("compact search is horizontal only on desktop and uses neutral field outlines",async()=>{
+ const switcher=read("src/shared/ui/admin/AdminMobileSearchSwitch.tsx");
+ const css=read("src/styles/index.css");
+ const filters=read("src/features/orders/presentation/OrdersFilters.tsx");
+ assert.match(switcher,/admin-input admin-search-mode-trigger/);
+ assert.match(switcher,/shadow-none/);
+ assert.doesNotMatch(switcher,/shadow-sm|hover:border-primary|focus:ring-primary/);
+ assert.match(css,/@media \(min-width: 1024px\) and \(pointer: fine\)/);
+ assert.match(css,/grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
+ assert.match(switcher,/<AdminFieldLabel label="Buscar por" htmlFor=\{triggerId\}/);
+ assert.match(switcher,/id=\{triggerId\}/);
+ assert.doesNotMatch(switcher,/>Buscar por:<\/span>/);
+ assert.match(css,/grid-template-columns: minmax\(0, 1fr\)/);
+ assert.match(css,/input\.admin-input, textarea\.admin-input/);
+ assert.match(filters,/admin-search-composite/);
+ assert.doesNotMatch(filters,/focus-within:border-primary/);
+ assert.ok((await transformWithEsbuild(switcher,"AdminMobileSearchSwitch.tsx",{loader:"tsx"})).code);
+});
+
+test("table legend selection is accessible, remains visible while loading and for empty results, and uses complete filtered data",async()=>{
+ const legend=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+ const table=read("src/features/orders/presentation/OrdersTable.tsx");
+ const workspace=read("src/features/orders/presentation/OrdersListWorkspace.tsx");
+ const monitor=read("src/features/orders/presentation/UnionOrderMonitor.tsx");
+ const repository=read("src/features/orders/infrastructure/union-order-monitor.repository.ts");
+ const fleet=read("src/features/field-tracking/presentation/FleetWorkspace.tsx");
+ const jobs=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
+ const sql=read("supabase/migrations-archive/20261214211000_monitor_multi_status_legend.sql");
+ assert.match(legend,/aria-pressed=\{selected\}/);
+ assert.match(legend,/border-primary bg-primary-soft text-/);
+ assert.match(table,/legend=\{<div/);
+ assert.doesNotMatch(table,/legend=\{!loading/);
+ assert.ok(table.indexOf("legend={<div") < table.indexOf("loading ? null : filtered.length"));
+ assert.match(table,/selectedStatusIds\.includes\(id\)/);
+ assert.match(workspace,/setSelectedStatusIds\(current=>current\.includes\(value\)\?current\.filter/);
+ assert.match(workspace,/selectedStatusIds=\{selectedStatusIds\}/);
+ assert.match(monitor,/statusIds:monitorStatusIds/);
+ assert.match(repository,/p_status_ids: input\.statusIds/);
+ assert.match(sql,/service_order\.status_id = any\(p_status_ids\)/);
+ assert.match(sql,/private\.has_platform_permission\('orders\.monitor\.view'\)/);
+ assert.ok(sql.indexOf("service_order.status_id = any(p_status_ids)")<sql.indexOf("limit v_page_size"));
+ assert.match(fleet,/visibleShifts\.slice\(0,journeyLimit\)/);
+ assert.match(jobs,/legendKinds\.includes\(j\.kind\)/);
+ for(const [name,source] of [["legend",legend],["table",table],["workspace",workspace],["monitor",monitor],["fleet",fleet],["jobs",jobs]]) {
+   assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code,name);
+ }
 });

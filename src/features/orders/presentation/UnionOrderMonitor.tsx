@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -12,7 +13,8 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSea
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { AdminSelect, FSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, LoadingState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
+import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -60,8 +62,10 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
   const [organizationId, setOrganizationId] = useState("");
   const [serviceTypeId, setServiceTypeId] = useState("");
   const [situationId, setSituationId] = useState("");
+  const [legendStatuses,setLegendStatuses]=useState<string[]>([]);
+  const toggleLegendStatus=(value:string)=>{setLegendStatuses(current=>current.includes(value)?current.filter(item=>item!==value):[...current,value]);setPage(1);};
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10)));
   const [mobileFilter, setMobileFilter] = useState<MobileFilterKey>("order");
   const [orderSort, setOrderSort] = useState<OrderSort>("");
 
@@ -103,13 +107,18 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
     [options?.situations, organizationId],
   );
 
-  const listQuery = useQuery({
-    queryKey: ["union-order-monitor", "list", { search, organizationId, serviceTypeId, situationId, page, pageSize }],
-    queryFn: () => listUnionMonitoredOrders({
+  const selectedMonitorStatusIds=(options?.statuses??[]).filter(status=>(!organizationId||status.organization_id===organizationId)&&legendStatuses.includes(status.name.trim().toLocaleLowerCase("pt-BR"))).map(status=>status.id).sort();
+  // A seleção sem correspondência deve retornar zero, nunca liberar todos os registros.
+  const monitorStatusIds=legendStatuses.length?(selectedMonitorStatusIds.length?selectedMonitorStatusIds:["00000000-0000-0000-0000-000000000000"]):[];
+  const listQuery = useProgressiveItemsQuery({
+    pageSize,
+    queryKey: ["union-order-monitor", "list", { search, organizationId, serviceTypeId, situationId, monitorStatusIds, page, pageSize }],
+    queryFn: (page) => listUnionMonitoredOrders({
       search,
       organizationId,
       serviceTypeId,
       situationId,
+      statusIds:monitorStatusIds,
       page,
       pageSize,
     }),
@@ -153,7 +162,7 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
     });
   }, [rows, orderSort]);
   const total = listQuery.data?.total ?? 0;
-  const hasActiveFilters = Boolean(search || organizationId || serviceTypeId || situationId || orderSort);
+  const hasActiveFilters = Boolean(search || organizationId || serviceTypeId || situationId || orderSort || legendStatuses.length);
   const monitoredOrganizationId = contextQuery.data?.order?.organization_id
     || contextQuery.data?.organization?.id
     || null;
@@ -164,6 +173,7 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
     setServiceTypeId("");
     setSituationId("");
     setOrderSort("");
+    setLegendStatuses([]);
     setPage(1);
   };
 
@@ -286,7 +296,7 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
       subtitle="Acompanhamento em tempo real das ordens de serviço vinculadas aos tipos monitorados das empresas parceiras."
     />
 
-    {listQuery.isPending || optionsQuery.isPending ? <AdminWorkspaceSkeleton searchFields={8} columns={8} rows={pageSize} /> : <>
+    
     <AdminSearchPanel title="Buscar OS" headerActions={<>
       {hasActiveFilters && <AdminSearchClearButton onClick={clearFilters} />}
       <AdminSearchSortMenu value={orderSort} onChange={value => { setOrderSort(value); setPage(1); }}
@@ -344,15 +354,17 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
           {systemErrorMessage(optionsQuery.error || listQuery.error, "Não foi possível carregar o monitoramento de OS.")}
         </p>
       </AdminCard>
-    ) : total === 0 ? (
-      <EmptyState
-        icon={Search}
-        title="Nenhuma OS monitorada"
-        message="Não há ordens correspondentes aos tipos de atendimento e filtros selecionados."
-      />
     ) : (
-      <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-        <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
+      <AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...listQuery.progressive} countLabel="OS" hasActiveFilters={hasActiveFilters} legend={
+<div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border px-4 py-3 text-[11px] font-semibold text-muted-foreground md:py-2" aria-label="Legenda dos indicadores da ordem de serviço">
+          <span className="font-bold text-foreground">Legenda:</span>
+          {[{label:"Aberta",key:"aberta",color:"#16a34a"},{label:"Fechada",key:"fechada",color:"#0057e7"},{label:"Cancelada",key:"cancelada",color:"#dc2626"}].map(item=><AdminLegendFilter key={item.key} label={item.label} color={item.color} selected={legendStatuses.includes(item.key)} onToggle={()=>toggleLegendStatus(item.key)}/>)}
+          <span className="inline-flex items-center border-l border-border pl-4 font-normal text-primary">OS Externa: número informado pela empresa parceira.</span>
+        </div>
+      }>
+        {listQuery.isPending && <AdminWorkspaceSkeleton columns={8} rows={pageSize} />}
+        {!listQuery.isPending && total===0&&<EmptyState icon={Search} title="Nenhuma OS monitorada" message="Não há ordens correspondentes aos filtros selecionados."/>}
+        {!listQuery.isPending && total>0&&<><div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
           <table className="min-w-[980px]">
             <thead><tr>
               <th className="text-left">OS</th>
@@ -369,7 +381,7 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
               <td><p className="max-w-[240px] truncate text-sm font-semibold text-foreground">{row.customer_name || "—"}</p></td>
               <td className="text-sm text-muted-foreground">{row.service_type_title}</td>
               <td>{row.situation_name ? <StatusBadge status={row.situation_name} color={row.situation_color} /> : <span className="text-xs text-muted-foreground">—</span>}</td>
-              <td className="whitespace-nowrap text-xs text-muted-foreground">{formatDateTime(row.updated_at)}</td>
+              <td className="whitespace-nowrap text-xs text-muted-foreground"><TableDateTime value={formatDateTime(row.updated_at)} /></td>
               <td onClick={event => event.stopPropagation()}><div className="flex justify-end">{orderActions(row)}</div></td>
             </tr>)}</tbody>
           </table>
@@ -394,23 +406,8 @@ export function UnionOrderMonitor({ initialOrderId, routeSubpage, onOrderRouteCh
           </button>)}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-[11px] font-semibold text-muted-foreground md:py-2" aria-label="Legenda dos indicadores da ordem de serviço">
-          <span className="font-bold text-foreground">Legenda:</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#16a34a]" aria-hidden="true" />Aberta</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#0057e7]" aria-hidden="true" />Fechada</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-[#dc2626]" aria-hidden="true" />Cancelada</span>
-          <span className="inline-flex items-center border-l border-border pl-4 font-normal text-primary">OS Externa: número informado pela empresa parceira.</span>
-        </div>
-
-        <PaginationBar
-          page={page}
-          pageSize={pageSize}
-          totalItems={total}
-          onPageChange={setPage}
-          onPageSizeChange={size => { setPageSize(size); setPage(1); }}
-        />
-      </AdminCard>
+        </>}
+      </AdminProgressiveTable>
     )}
-    </>}
   </div>;
 }

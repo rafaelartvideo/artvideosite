@@ -1,8 +1,6 @@
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
-import { AdminOverviewPageSkeleton } from "@/shared/ui/admin/AdminOverviewPageSkeleton";
-import { useWorkspaceFirstVisit } from "@/shared/ui/admin/useWorkspaceFirstVisit";
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
 import {
@@ -10,6 +8,8 @@ import {
   List, Minus, Package, Plus, ShoppingBag, ShoppingCart, Trash2,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { supabase } from "@/lib/supabase";
+import type { PdvCustomer } from "@/features/pdv/infrastructure/pdv.repository";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { formatCurrency, formatNumber } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -87,19 +87,34 @@ function SalesProductPhoto({
 }
 
 /** Vitrine e venda comercial próprias: PDV não participa da conclusão. */
-export function TabSales() {
-  const { activeOrganizationId, user, hasPermission, loading: authLoading } = useAuth();
+export function TabSales({embeddedCustomer,onEmbeddedComplete,onEmbeddedSaleCreated}:{embeddedCustomer?:{organizationId:string;customerId:string};onEmbeddedComplete?:()=>void;onEmbeddedSaleCreated?:(saleId:string)=>void}={}) {
+  const { activeOrganizationId, user, hasPermission } = useAuth();
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
-  const currentView = location.pathname.startsWith("/admin/sales/orders") ? "orders"
+  const currentView = embeddedCustomer ? "storefront" : location.pathname.startsWith("/admin/sales/orders") ? "orders"
     : location.pathname.startsWith("/admin/sales/proposals") ? "proposals"
       : location.pathname.startsWith("/admin/sales/management") ? "management" : "storefront";
   const salesModeSuffix = new URLSearchParams(location.search).get("mode") === "crm" ? "?mode=crm" : "";
   const organizationId = activeOrganizationId || "";
   const canView = hasPermission("sales.view");
   const canSell = hasPermission("sales.create");
-  const cartStorageKey = organizationId && user?.id ? "union-sales-cart:v1:" + organizationId + ":" + user.id : "";
+  const crmParams=new URLSearchParams(location.search);
+  const requestedCustomerId=embeddedCustomer?.customerId||crmParams.get("customer");
+  const crmCustomerId=(embeddedCustomer?.organizationId||crmParams.get("organization"))===organizationId&&requestedCustomerId&&/^[0-9a-f-]{36}$/i.test(requestedCustomerId)?requestedCustomerId:null;
+  const crmCustomerQuery=useQuery({
+    queryKey:["sales",organizationId,"crm-customer",crmCustomerId],
+    enabled:!!crmCustomerId&&canView&&canSell,
+    retry:false,
+    queryFn:async():Promise<PdvCustomer>=>{
+      const {data,error}=await supabase.from("customers").select("id,full_name,trade_name,document,cnpj,phone,whatsapp").eq("organization_id",organizationId).eq("id",crmCustomerId!).single();
+      if(error||!data)throw new Error("Cliente não disponível nesta empresa.");
+      return {id:data.id,name:data.trade_name||data.full_name,document:data.cnpj||data.document,phone:data.phone,whatsapp:data.whatsapp};
+    }
+  });
+  const crmCustomerBlocked=!!requestedCustomerId&&(!crmCustomerId||!crmCustomerQuery.data);
+
+  const cartStorageKey = !embeddedCustomer && organizationId && user?.id ? "union-sales-cart:v1:" + organizationId + ":" + user.id : "";
   const favoritesStorageKey = organizationId && user?.id ? "union-sales-favorites:v1:" + organizationId + ":" + user.id : "";
   const cartRef = useRef<HTMLDivElement>(null);
   const categoriesRef=useRef<HTMLDivElement>(null);
@@ -140,7 +155,7 @@ export function TabSales() {
   const [proposalFor,setProposalFor]=useState<string|null>(null);
   const checkoutIntent=Boolean(organizationId&&checkoutFor===organizationId);
   const proposalIntent=Boolean(organizationId&&proposalFor===organizationId);
-  const setCheckoutIntent=(open:boolean)=>setCheckoutFor(open?organizationId:null);
+  const setCheckoutIntent=(open:boolean)=>{if(open&&crmCustomerBlocked)return;setCheckoutFor(open?organizationId:null);};
   const setProposalIntent=(open:boolean)=>setProposalFor(open?organizationId:null);
   const [lastSaleCompleted, setLastSaleCompleted] = useState(false);
   const [mobileCartOpen,setMobileCartOpen] = useState(false);
@@ -217,30 +232,9 @@ export function TabSales() {
   const totalFiltered=Number(productsQuery.data?.total_count||0);
   const totalProducts=Number(categoriesQuery.data?.total_products||0);
   const totalPages=Math.max(1,Math.ceil(totalFiltered/40));
-  // A vitrine e as três subseções são preparadas sem desmontar o cabeçalho.
-  // A primeira entrada completa fica registrada apenas para este usuário/empresa.
-  const [readyViews,setReadyViews]=useState<Record<string,true>>({});
-  const markSalesSectionReady=useCallback((view:"orders"|"proposals"|"management")=>{
-    if(!organizationId)return;
-    const key=`${organizationId}:${view}`;
-    setReadyViews(previous=>previous[key]?previous:{...previous,[key]:true});
-  },[organizationId]);
   // Model compatibility and catalog rows settle together to avoid jumping cards.
   const catalogResultsLoading = (productsQuery.isPending && !productsQuery.data)
     || (catalogProductIds.length > 0 && deviceModelsQuery.isPending && !deviceModelsQuery.data);
-  const storefrontReady=!canView || (
-    !categoriesQuery.isPending && (debouncedSearch.trim().length===1 || !catalogResultsLoading)
-  );
-  const sectionReady=currentView==="storefront"
-    ? storefrontReady
-    : Boolean(readyViews[`${organizationId}:${currentView}`]);
-  const firstPageLoading=useWorkspaceFirstVisit(
-    "sales",
-    organizationId&&user?.id?`${user.id}:${organizationId}`:"",
-    !authLoading && sectionReady,
-  );
-
-
   const prepareProduct=async(product:PdvProduct)=>{
     if(preparingProduct)return;
     const seq=++preparingSeqRef.current;
@@ -349,11 +343,8 @@ export function TabSales() {
 
   return <div className="min-w-0 space-y-4 pb-20 md:pb-6">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    {firstPageLoading && <AdminOverviewPageSkeleton variant="sales" salesSection={currentView}
-      tabs={hasPermission("sales.reports.view")?4:3} rows={currentView==="storefront"?12:15} />}
-    {/* Mount active section during first load so its query can signal readiness. */}
-    <div className={firstPageLoading ? "hidden" : "min-w-0 space-y-5"} aria-hidden={firstPageLoading}>
-    <PageHeader className="!border-b-0 !pb-0" title="Vendas" subtitle="Vitrine, propostas comerciais, pedidos e recebimentos integrados ao Financeiro, sem depender do PDV." />
+    <div className="min-w-0 space-y-5">
+    {!embeddedCustomer&&<><PageHeader className="!border-b-0 !pb-0" title="Vendas" subtitle="Vitrine, propostas comerciais, pedidos e recebimentos integrados ao Financeiro, sem depender do PDV." />
     <AdminSubsectionTabs
       value={currentView}
       ariaLabel="Seções de Vendas"
@@ -367,13 +358,13 @@ export function TabSales() {
         setSelected(null);
         navigate("/admin/sales" + (view === "storefront" ? "" : "/" + view) + salesModeSuffix);
       }}
-    />
+    /></>}
     {currentView === "orders"
-      ? <SalesOrdersPage onInitialReady={markSalesSectionReady} onNewSale={() => navigate("/admin/sales" + salesModeSuffix)} />
+      ? <SalesOrdersPage onNewSale={() => navigate("/admin/sales" + salesModeSuffix)} />
       : currentView === "management"
-      ? <SalesManagementPage onInitialReady={markSalesSectionReady} />
+      ? <SalesManagementPage />
       : currentView === "proposals"
-      ? <SalesProposalsPage onInitialReady={markSalesSectionReady} />
+      ? <SalesProposalsPage />
       : <>
     {proposalIntent && <SalesProposalEditorDialog
       key={"new-proposal:" + organizationId + ":" + (user?.id || "")}
@@ -388,18 +379,20 @@ export function TabSales() {
         navigate("/admin/sales/proposals" + salesModeSuffix);
       }}
     />}
-    {checkoutIntent && <SalesCheckoutDialog
-      key={organizationId + ":" + (user?.id || "")}
+    {checkoutIntent && !crmCustomerBlocked && <SalesCheckoutDialog
+      key={organizationId + ":" + (user?.id || "") + ":" + (crmCustomerId||"")}
       open
+      initialCustomer={crmCustomerQuery.data}
       items={cart}
       onClose={() => {
         setCheckoutIntent(false);
         if (lastSaleCompleted) {
           setLastSaleCompleted(false);
-          navigate("/admin/sales/orders" + salesModeSuffix);
+          if(embeddedCustomer)onEmbeddedComplete?.();else navigate("/admin/sales/orders" + salesModeSuffix);
         }
       }}
       onCompleted={sale => {
+        if(embeddedCustomer)onEmbeddedSaleCreated?.(sale.id);
         setCart([]);
         setLastSaleCompleted(true);
         setToast({ msg: "Pedido comercial #" + sale.order_number + " registrado com sucesso.", type: "success" });
@@ -409,6 +402,10 @@ export function TabSales() {
       }}
     />}
 
+    {requestedCustomerId&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+      <span>{crmCustomerQuery.data?"Venda para "+crmCustomerQuery.data.name:crmCustomerQuery.isPending&&crmCustomerId?"Consultando cliente vinculado…":"Cliente não disponível. Verifique o cadastro antes de concluir."}</span>
+      {!embeddedCustomer&&<button type="button" className="text-xs font-semibold text-primary" onClick={()=>{setCheckoutIntent(false);navigate("/admin/sales"+salesModeSuffix,{replace:true});}}>Remover vínculo</button>}
+    </div>}
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(300px,350px)]">
       <section className="min-w-0 space-y-3">
         {/* Keep the search, category chips and cart mounted when product results change. */}
@@ -722,15 +719,15 @@ export function TabSales() {
             <span className="text-sm font-semibold text-muted-foreground">Total estimado</span>
             <strong className="text-xl tabular-nums text-emerald-700 dark:text-emerald-400">{formatCurrency(cartTotal)}</strong>
           </div>
-          <AdminButton className="w-full justify-center" disabled={!canSell || cart.length === 0}
+          <AdminButton className="w-full justify-center" disabled={!canSell || cart.length === 0 || crmCustomerBlocked}
             onClick={() => setCheckoutIntent(true)}><CheckCircle2 size={16} /> Finalizar venda</AdminButton>
-          {hasPermission("sales.proposals.manage") && <AdminButton
+          {!embeddedCustomer&&hasPermission("sales.proposals.manage") && <AdminButton
             variant="secondary" className="w-full justify-center" disabled={cart.length===0}
             onClick={() => setProposalIntent(true)}>
             <ShoppingBag size={16} /> Criar proposta
           </AdminButton>}
           <p className="text-[11px] leading-4 text-muted-foreground">
-            A venda é confirmada no próprio módulo Vendas. O carrinho fica salvo neste navegador para esta conta e empresa.
+            {embeddedCustomer?"Carrinho exclusivo desta venda.":"A venda é confirmada no próprio módulo Vendas. O carrinho fica salvo neste navegador para esta conta e empresa."}
           </p>
         </div>
       </aside>
@@ -755,13 +752,13 @@ export function TabSales() {
           <strong className="text-xl tabular-nums text-emerald-700 dark:text-emerald-400">{formatCurrency(cartTotal)}</strong>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {hasPermission("sales.proposals.manage")&&<AdminButton size="sm" variant="secondary"
+          {!embeddedCustomer&&hasPermission("sales.proposals.manage")&&<AdminButton size="sm" variant="secondary"
             className="w-full justify-center" disabled={cart.length===0}
             onClick={()=>{setMobileCartOpen(false);setProposalIntent(true);}}>
             <ShoppingBag size={15}/> Criar proposta
           </AdminButton>}
           <AdminButton size="sm" className="w-full justify-center"
-            disabled={!canSell||cart.length===0}
+            disabled={!canSell||cart.length===0||crmCustomerBlocked}
             onClick={()=>{setMobileCartOpen(false);setCheckoutIntent(true);}}>
             <CheckCircle2 size={15}/> Finalizar venda
           </AdminButton>

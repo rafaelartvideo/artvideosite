@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Printer, Search, Trash2 } from "lucide-react";
+import { LoaderCircle, Plus, Printer, Search, Trash2 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
-import { InlineLoading, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { AdminFieldLabel, FCurrencyInput, FInput, FSelect, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { Popover, PopoverAnchor, PopoverContent } from "@/shared/ui/primitives/popover";
 import { cn, formatCurrency } from "@/shared/domain/formatters";
@@ -258,16 +258,17 @@ export function FinanceReceiptDialog({ open, onClose }: { open: boolean; onClose
         ) : (
           <div className="space-y-1">
             <AdminFieldLabel label={registrationKind === "customer" ? "Buscar cliente" : "Buscar funcionário"} required />
-            <Popover open={registrationOpen && Boolean(registrationsQuery.data?.length) && registrationSearch.trim().length >= 2}
+            <Popover open={registrationOpen && !registrationsQuery.isFetching && Boolean(registrationsQuery.data?.length) && registrationSearch.trim().length >= 2}
               onOpenChange={setRegistrationOpen}>
               <PopoverAnchor asChild>
                 <div className="relative">
                   <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                  <input className={cn(INPUT, "pl-9", errors.registration && "border-red-500 focus:border-red-500")}
-                    value={registrationSearch} disabled={saving} aria-invalid={Boolean(errors.registration) || undefined}
+                  <input className={cn(INPUT, "pl-9 pr-10", errors.registration && "border-red-500 focus:border-red-500")}
+                    value={registrationSearch} aria-busy={registrationsQuery.isFetching || undefined} disabled={saving} aria-invalid={Boolean(errors.registration) || undefined}
                     placeholder={registrationKind === "customer" ? "Nome, CPF ou CNPJ" : "Nome ou CPF"}
                     onChange={event => { setRegistrationSearch(event.target.value); setRegistrationOpen(true); clearError("registration"); }}
                     onFocus={() => setRegistrationOpen(true)} />
+                  {registrationsQuery.isFetching && registrationSearch.trim().length >= 2 && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
                 </div>
               </PopoverAnchor>
               <PopoverContent align="start" side="bottom" sideOffset={4} collisionPadding={12}
@@ -285,7 +286,6 @@ export function FinanceReceiptDialog({ open, onClose }: { open: boolean; onClose
               </PopoverContent>
             </Popover>
             {errors.registration && <p role="alert" className="text-[10px] font-semibold text-red-600">{errors.registration}</p>}
-            {registrationsQuery.isFetching && registrationSearch.trim().length >= 2 && <InlineLoading text="Buscando cadastros..." />}
             {registrationsQuery.isError && <p className="text-[10px] font-semibold text-red-600">{systemErrorMessage(registrationsQuery.error, "Falha ao pesquisar cadastros.")}</p>}
             {debouncedRegistrationSearch.trim().length >= 2 && !registrationsQuery.isFetching && !registrationsQuery.isError &&
               !registrationsQuery.data?.length && <p className="text-xs text-muted-foreground">Nenhum cadastro encontrado.</p>}
@@ -300,15 +300,16 @@ export function FinanceReceiptDialog({ open, onClose }: { open: boolean; onClose
                 <AdminButton size="sm" variant="secondary" disabled={saving} onClick={clearOrder}>Trocar</AdminButton>
               </div>
             ) : (
-              <Popover open={orderOpen && Boolean(ordersQuery.data?.length)} onOpenChange={setOrderOpen}>
+              <Popover open={orderOpen && !ordersQuery.isFetching && Boolean(ordersQuery.data?.length)} onOpenChange={setOrderOpen}>
                 <PopoverAnchor asChild>
                   <div className="relative">
                     <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                    <input className={cn(INPUT, "pl-9", errors.order && "border-red-500")}
-                      value={osSearch} disabled={saving || !selectedRegistration.legacyCustomerId}
+                    <input className={cn(INPUT, "pl-9 pr-10", errors.order && "border-red-500")}
+                      value={osSearch} aria-busy={ordersQuery.isFetching || undefined} disabled={saving || !selectedRegistration.legacyCustomerId}
                       placeholder="Buscar entre as OS deste cliente"
                       onChange={event => { setOsSearch(event.target.value); setOrderOpen(true); clearError("order"); }}
                       onFocus={() => setOrderOpen(true)} />
+                    {ordersQuery.isFetching && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
                   </div>
                 </PopoverAnchor>
                 <PopoverContent align="start" side="bottom" sideOffset={4} collisionPadding={12}
@@ -327,7 +328,6 @@ export function FinanceReceiptDialog({ open, onClose }: { open: boolean; onClose
               </Popover>
             )}
             {errors.order && <p role="alert" className="text-[10px] font-semibold text-red-600">{errors.order}</p>}
-            {ordersQuery.isFetching && <InlineLoading text="Buscando OS do cliente..." />}
             {ordersQuery.isError && <p className="text-[10px] font-semibold text-red-600">{systemErrorMessage(ordersQuery.error, "Falha ao pesquisar as OS do cliente.")}</p>}
             {!selectedRegistration.legacyCustomerId && <p className="text-xs text-muted-foreground">Este cadastro não possui OS vinculadas.</p>}
             {selectedRegistration.legacyCustomerId && !selectedOrder && !ordersQuery.isFetching && !ordersQuery.isError &&

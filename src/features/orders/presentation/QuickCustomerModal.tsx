@@ -1,4 +1,7 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { useUnvalidatedWhatsAppGate } from "@/features/customers/application/useUnvalidatedWhatsAppGate";
+import { CUSTOMER_CREATION_PROMPT, UnvalidatedWhatsAppPrompt } from "@/features/customers/presentation/UnvalidatedWhatsAppPrompt";
+import { canonicalWhatsapp } from "@/features/customers/domain/whatsapp-validation.mjs";
 import { brazilianWhatsAppNumber, VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 import { useAuth } from "@/lib/auth";
 import { normalizeSharedMapUrl, validateCustomerAddress, type Address } from "@/lib/address";
@@ -32,6 +35,7 @@ import {
 } from "../infrastructure/orders-customer.repository";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { supabaseErrorMessage } from "@/shared/infrastructure/media.repository";
+import { findCustomerWhatsappConflict, duplicateWhatsappMessage, isDuplicateCustomerWhatsappError } from "@/shared/infrastructure/customer-whatsapp.repository";
 import { QuickCustomerAddressesEditor, newQuickCustomerAddress } from "./QuickCustomerAddressesEditor";
 
 const hasAddressData = (address: Address) => Boolean(
@@ -52,14 +56,15 @@ function quickCustomerErrorMessage(error: unknown, fallback: string) {
 function duplicateTaxIdField(error: unknown): "document" | "cnpj" | null {
   if (!error || typeof error !== "object") return null;
   const value = error as { code?: string };
-  const message = supabaseErrorMessage(error).toLocaleLowerCase("pt-BR");
-  if (value.code !== "23505" && !message.includes("duplicate") && !message.includes("duplicad")) return null;
-  if (message.includes("cnpj")) return "cnpj";
-  if (message.includes("document")) return "document";
+  const raw = error as { message?: unknown; details?: unknown };
+  const message = [raw.message, raw.details].map(value => String(value || "")).join(" ").toLocaleLowerCase("pt-BR");
+  if (value.code !== "23505" && !/duplicate|duplicad|já cadastrado/.test(message)) return null;
+  if (/customers_organization_cnpj_unique_idx|\bcnpj\b/.test(message)) return "cnpj";
+  if (/customers_organization_document_unique_idx|\bcpf\b|\bdocument\b/.test(message)) return "document";
   return null;
 }
 
-export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAddress, initialWhatsappFromConversation = false, description, allowCustomerRequests = false }: {
+export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAddress, initialWhatsappFromConversation = false, description, allowCustomerRequests = false, onCreatedWithoutValidation }: {
   onClose: () => void;
   onSaved: (customer: any) => void;
   initialValues?: Partial<CustomerForm>;
@@ -67,6 +72,8 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
   initialWhatsappFromConversation?: boolean;
   description?: string;
   allowCustomerRequests?: boolean;
+  /** O funcionário confirmou o cadastro sem validar o WhatsApp (dispensa a pergunta na OS deste fluxo). */
+  onCreatedWithoutValidation?: (customerId: string, whatsapp: string) => void;
 }) {
   const { hasPermission, activeOrganizationId } = useAuth();
   // O módulo de Pedidos Avulsos pode operar sem liberar o módulo Cadastros.
@@ -85,6 +92,8 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
   const [fieldErrors, setFieldErrors] = useState<CustomerFieldErrors>({});
   const [cpfLoading, setCpfLoading] = useState(false);
   const [cnpjLoading, setCnpjLoading] = useState(false);
+  const whatsAppGate = useUnvalidatedWhatsAppGate({ organizationId: activeOrganizationId, customerRef: createdCustomer?.id || null, phone: form.whatsapp });
+  const dismissedWhatsapp = useRef("");
   const clearFieldError = (field: keyof CustomerForm) => {
     setFieldErrors(current => {
       if (!current[field]) return current;
@@ -131,6 +140,23 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
     let savePhase: "customer" | "address" = "customer";
 
     try {
+      // A OS e os demais fluxos devem mostrar a causa real da duplicidade:
+      // o CPF é independente por empresa; um WhatsApp ocupado nesta empresa não é um CPF duplicado.
+      // Fluxos limitados a customer_requests.create dependem do trigger do banco,
+      // porque a RPC de pré-validação exige permissão de Cadastros.
+      if (hasPermission("customers.create") || hasPermission("customers.edit") || hasPermission("customers.update")) {
+        try {
+          const conflict = await findCustomerWhatsappConflict(activeOrganizationId, form.whatsapp, createdCustomer?.id || null);
+          if (conflict) {
+            setFieldError("whatsapp", duplicateWhatsappMessage(conflict));
+            return;
+          }
+        } catch (error) {
+          notifyAdmin("Não foi possível verificar o WhatsApp: " + quickCustomerErrorMessage(error, "Tente novamente."), "error");
+          return;
+        }
+      }
+
       const payload = customerPayload(form);
       let customer = createdCustomer;
 
@@ -148,6 +174,10 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
           setFieldError(field, duplicateMessage(form.customerType, duplicate.data));
           return;
         }
+
+        const choice = await whatsAppGate.confirm();
+        if (choice === "cancel") return;
+        dismissedWhatsapp.current = choice === "dismissed" ? canonicalWhatsapp(form.whatsapp) : "";
 
         const { data, error } = await createQuickCustomer(activeOrganizationId, payload);
         if (error || !data) throw error || new Error("Cliente não foi cadastrado.");
@@ -181,23 +211,30 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
       }
 
       customer = { ...customer, addresses: savedAddresses };
+      if (dismissedWhatsapp.current && dismissedWhatsapp.current === canonicalWhatsapp(form.whatsapp)) {
+        onCreatedWithoutValidation?.(customer.id, form.whatsapp);
+      }
       onSaved(customer);
       onClose();
     } catch (error) {
       console.error("[ADMIN] quick customer save error:", error);
-      const duplicateField = duplicateTaxIdField(error);
-      if (duplicateField) {
-        setFieldError(
-          duplicateField,
-          duplicateField === "document"
-            ? "CPF já cadastrado. Use o cadastro existente."
-            : "CNPJ já cadastrado. Use o cadastro existente.",
-        );
+      if (isDuplicateCustomerWhatsappError(error)) {
+        setFieldError("whatsapp", quickCustomerErrorMessage(error, "WhatsApp já cadastrado nesta empresa. Use outro número."));
       } else {
-        const fallback = savePhase === "address"
-          ? "Cliente cadastrado, mas não foi possível salvar um dos endereços."
-          : "Não foi possível cadastrar o cliente.";
-        notifyAdmin(quickCustomerErrorMessage(error, fallback), "error");
+        const duplicateField = duplicateTaxIdField(error);
+        if (duplicateField) {
+          setFieldError(
+            duplicateField,
+            duplicateField === "document"
+              ? "CPF já cadastrado. Use o cadastro existente."
+              : "CNPJ já cadastrado. Use o cadastro existente.",
+          );
+        } else {
+          const fallback = savePhase === "address"
+            ? "Cliente cadastrado, mas não foi possível salvar um dos endereços."
+            : "Não foi possível cadastrar o cliente.";
+          notifyAdmin(quickCustomerErrorMessage(error, fallback), "error");
+        }
       }
     } finally {
       setSaving(false);
@@ -318,10 +355,10 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
     className="max-w-4xl"
     footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
       <BtnSecondary className="w-full sm:w-auto" onClick={onClose} disabled={saving}>Cancelar</BtnSecondary>
-      {(hasPermission("customers.create") || (allowCustomerRequests && hasPermission("customer_requests.create"))) && <BtnPrimary className="w-full sm:w-auto" onClick={save} loading={saving} loadingText="Salvando...">Criar</BtnPrimary>}
+      {(hasPermission("customers.create") || (allowCustomerRequests && hasPermission("customer_requests.create"))) && <BtnPrimary className="w-full sm:w-auto" onClick={save} disabled={saving} loading={saving && !whatsAppGate.prompt} loadingText="Salvando...">Criar</BtnPrimary>}
     </div>}
   >
-    <div className="space-y-4">
+    <div className="space-y-4" ref={whatsAppGate.scopeRef}>
 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
               <CustomerTypeToggle value={form.customerType} onChange={customerType => { setFieldErrors({}); setForm({ ...form, customerType }); }} />
 
@@ -329,14 +366,14 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
                 <div className="min-w-0">
                   <AdminFieldLabel label="CPF" required />
                   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
-                    <FCpfInput error={fieldErrors.document} value={form.document} onChange={(e: any) => { clearFieldError("document"); setForm({ ...form, document: e.target.value }); }} />
-                    {canLookupCpf && <AdminButton variant="secondary" size="sm" loading={cpfLoading} loadingText="Consultar" onClick={() => void lookupCpfName()} disabled={saving || !isValidCpf(form.document)} className="h-[42px] shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5" aria-label="Consultar CPF" title="Consultar CPF">Consultar</AdminButton>}
+                    <FCpfInput loading={cpfLoading} error={fieldErrors.document} value={form.document} onChange={(e: any) => { clearFieldError("document"); setForm({ ...form, document: e.target.value }); }} />
+                    {canLookupCpf && <AdminButton variant="secondary" size="sm" onClick={() => void lookupCpfName()} disabled={saving || cpfLoading || !isValidCpf(form.document)} className="h-[42px] shrink-0 border-primary/30 px-4 text-primary hover:bg-primary/5" aria-label="Consultar CPF" title="Consultar CPF">Consultar</AdminButton>}
                   </div>
                 </div>
                 <FInput label="Nome completo" required error={fieldErrors.full_name} value={form.full_name} onChange={(e: any) => { clearFieldError("full_name"); setForm({ ...form, full_name: e.target.value }); }} />
                 <FInput label="Data de nascimento" type="date" required error={fieldErrors.birth_date} value={form.birth_date} max={todayDateOnly()} onChange={(e: any) => { clearFieldError("birth_date"); setForm({ ...form, birth_date: e.target.value }); }} />
               </> : <>
-                <FCnpjInput label="CNPJ" required error={fieldErrors.cnpj} value={form.cnpj} onBlur={(e: any) => void lookupCnpj(e.target.value)} onChange={(e: any) => { const nextCnpj = e.target.value; clearFieldError("cnpj"); setForm({ ...form, cnpj: nextCnpj }); if (nextCnpj.replace(/\D/g, "").length === 14) void lookupCnpj(nextCnpj, { ...form, cnpj: nextCnpj }); }} hint={cnpjLoading ? "Consultando CNPJ..." : undefined} />
+                <FCnpjInput label="CNPJ" required error={fieldErrors.cnpj} value={form.cnpj} onBlur={(e: any) => void lookupCnpj(e.target.value)} onChange={(e: any) => { const nextCnpj = e.target.value; clearFieldError("cnpj"); setForm({ ...form, cnpj: nextCnpj }); if (nextCnpj.replace(/\D/g, "").length === 14) void lookupCnpj(nextCnpj, { ...form, cnpj: nextCnpj }); }} loading={cnpjLoading} />
                 <FInput label="Nome fantasia" required error={fieldErrors.trade_name} value={form.trade_name} onChange={(e: any) => { clearFieldError("trade_name"); setForm({ ...form, trade_name: e.target.value }); }} />
                 <FInput label="Razão social" value={form.legal_name} onChange={(e: any) => setForm({ ...form, legal_name: e.target.value })} />
                 <FInput label="Inscrição estadual" value={form.state_registration} hint="Deixe em branco se não for contribuinte · ISENTO se isento" onChange={(e: any) => setForm({ ...form, state_registration: e.target.value })} />
@@ -345,10 +382,11 @@ export function QuickCustomerModal({ onClose, onSaved, initialValues, initialAdd
 
               <FEmailInput label="E-mail" error={fieldErrors.email} value={form.email} onChange={(e: any) => { clearFieldError("email"); setForm({ ...form, email: e.target.value }); }} />
               <FPhoneInput label="Telefone" required copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => { clearFieldError("phone"); setForm(current => ({...current, phone})); }} error={fieldErrors.phone} value={form.phone} onChange={(e: any) => { clearFieldError("phone"); clearFieldError("whatsapp"); setForm({ ...form, phone: e.target.value }); }} />
-                <VerifiedWhatsAppPhoneInput label="WhatsApp" required mobile verificationEnabled={!initialWhatsappFromConversation || brazilianWhatsAppNumber(form.whatsapp)!==brazilianWhatsAppNumber(initialValues?.whatsapp||"")} copyFromPhone={form.phone} onCopyPhone={phone => { clearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(e: any) => { clearFieldError("whatsapp"); setForm({ ...form, whatsapp: e.target.value }); }} />
+                <VerifiedWhatsAppPhoneInput label="WhatsApp" customerValidation={{ customerRef: createdCustomer?.id }} required mobile verificationEnabled={!initialWhatsappFromConversation || brazilianWhatsAppNumber(form.whatsapp)!==brazilianWhatsAppNumber(initialValues?.whatsapp||"")} copyFromPhone={form.phone} onCopyPhone={phone => { clearFieldError("whatsapp"); setForm(current => ({ ...current, whatsapp: phone })); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(e: any) => { clearFieldError("whatsapp"); setForm({ ...form, whatsapp: e.target.value }); }} />
             </div>
 
             <QuickCustomerAddressesEditor value={addresses} onChange={setAddresses} disabled={saving} required errorsVisible={addressValidationAttempted} />
     </div>
+    <UnvalidatedWhatsAppPrompt gate={whatsAppGate} {...CUSTOMER_CREATION_PROMPT} />
   </AdminDialog>;
 }

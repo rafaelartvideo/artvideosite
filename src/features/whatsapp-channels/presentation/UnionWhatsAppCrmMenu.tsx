@@ -1,3 +1,4 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardList, ContactRound, Cpu, Link2, LoaderCircle, Plus, UserRound } from "lucide-react";
 import { getOrderStatusBadgeClass } from "@/features/orders/domain/order-status-palette";
@@ -83,7 +84,7 @@ type Panel = "registration" | "equipments" | "orders";
 function dateLabel(value: string | null | undefined) {
   if (!value) return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("pt-BR");
+  return Number.isNaN(date.getTime()) ? "" : formatDateTime(date);
 }
 
 function LineField({ label, value }: { label: string; value?: string | number | null }) {

@@ -1,6 +1,7 @@
 import { STATUS_TONE_CLASSES, STATUS_TONE_HEX } from "@/shared/domain/status-tone";
 
 export const ORDER_RETURN_HEX = "#f97316";
+export const ORDER_PENDING_EQUIPMENT_GRADIENT = `linear-gradient(to bottom, ${STATUS_TONE_HEX.success} 0%, ${STATUS_TONE_HEX.success} 50%, ${STATUS_TONE_HEX.pending} 50%, ${STATUS_TONE_HEX.pending} 100%)`;
 
 /** Status geral da OS tem cores próprias, independentes dos estados de tarefas. */
 export function getOrderStatusTone(status?: string | null): "success" | "progress" | "danger" | "neutral" {

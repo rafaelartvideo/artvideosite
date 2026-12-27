@@ -6,7 +6,7 @@ import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(path, "utf8");
 
 test("comprovante da OS gera vínculo no Financeiro, sem duplicar objeto no Storage", () => {
-  const sql = read("supabase/migrations/20261103183000_link_order_payment_proofs_financial_documents.sql");
+  const sql = read("supabase/migrations-archive/20261103183000_link_order_payment_proofs_financial_documents.sql");
   assert.match(sql, /add column if not exists source_media_id uuid/);
   assert.match(sql, /add column if not exists storage_bucket text/);
   assert.match(sql, /source_doc\.service_order_id::text = entry\.origin_reference/);
@@ -48,8 +48,8 @@ test("ação rápida Comprovante está somente no Financeiro desktop e mobile", 
   assert.ok((await transformWithEsbuild(entries, "FinanceEntriesSection.tsx", { loader: "tsx" })).code.length > 0);
   assert.equal(entries.split("<FileCheck2 size={15} /> Comprovante").length - 1, 2);
   assert.match(entries, /canViewFinancialDocuments/);
-  assert.match(entries, /getFinancialEntryProofUrl\(activeOrganizationId, entry\.id\)/);
-  assert.match(entries, /window\.open\("", "_blank"\)/);
+  assert.match(entries, /getFinancialEntryProofAttachment\(activeOrganizationId, entry\.id\)/);
+  assert.match(entries, /<FinanceEvidenceViewer document=\{proofViewer\}/);
   assert.match(repo, /listFinancialAttachments\(organizationId, entryId\)/);
   assert.match(repo, /attachment\.attachment_type === "proof"/);
 });

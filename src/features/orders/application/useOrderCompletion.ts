@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
+import { isVideoUploadFile, MAX_VIDEO_UPLOAD_BYTES } from "@/shared/application/upload-file-optimizer";
 import { completeServiceOrder } from "../infrastructure/orders.repository";
 import { assertOrderRulesForStage } from "../infrastructure/order-rules-validation.repository";
 import {
   attachOrderSituationDocument,
   getOrderCompletionEvidenceConfig,
+  removeOrderSituationDocument,
 } from "../infrastructure/order-documents.repository";
 import { issueWarrantyCertificate, listWarrantyOptions, printWarrantyCertificate, type WarrantyOption, type WarrantyCertificate } from "./order-warranty";
 import {
@@ -25,11 +27,11 @@ export type OrderCompletionDiscountMode = "percentage" | "amount";
 export type OrderCompletionInstallmentDraft = {
   id: string;
   amount: string;
+  cash_tendered?: string;
   due_date: string;
   payment_method_id: string;
   financial_account_id: string;
   received: boolean;
-  received_at: string;
 };
 
 function isOrderOverride(value: unknown): value is Record<string, any> {
@@ -74,7 +76,6 @@ function emptyInstallment(overrides: Partial<OrderCompletionInstallmentDraft> = 
     payment_method_id: "",
     financial_account_id: "",
     received: false,
-    received_at: todayIsoDate(),
     ...overrides,
   };
 }
@@ -93,7 +94,6 @@ function splitInstallments(
     payment_method_id: template?.payment_method_id || "",
     financial_account_id: template?.financial_account_id || "",
     received: index === 0 ? Boolean(template?.received) : false,
-    received_at: index === 0 && template?.received_at ? template.received_at : todayIsoDate(),
   }));
 }
 
@@ -120,6 +120,7 @@ export function useOrderCompletion({
   detail,
   usedItems,
   setDetail,
+  syncConfirmedOrderPatch,
   setOrders,
   reloadOrders,
   hasPermission,
@@ -130,6 +131,7 @@ export function useOrderCompletion({
   detail: any;
   usedItems: any[];
   setDetail: Dispatch<SetStateAction<any>>;
+  syncConfirmedOrderPatch:(id:string,patch:Record<string,unknown>)=>Promise<void>;
   setOrders: Dispatch<SetStateAction<any[]>>;
   reloadOrders: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
@@ -148,8 +150,11 @@ export function useOrderCompletion({
   const [paymentProofEnabled, setPaymentProofEnabled] = useState(true);
   const [paymentProofRequired, setPaymentProofRequired] = useState(false);
   const [deliveryEvidenceEnabled, setDeliveryEvidenceEnabled] = useState(false);
+  const [deliveryFromLogistics, setDeliveryFromLogistics] = useState(false);
   const [deliveryEvidenceRequired, setDeliveryEvidenceRequired] = useState(false);
-  const [deliveryEvidenceFile, setDeliveryEvidenceFile] = useState<File | null>(null);
+  const [removingEvidenceId,setRemovingEvidenceId]=useState<string|null>(null);
+  const removingEvidenceRef=useRef(false);
+  const [deliveryEvidenceFiles, setDeliveryEvidenceFiles] = useState<File[]>([]);
   const [deliveryEvidenceAttachmentTypeId, setDeliveryEvidenceAttachmentTypeId] = useState("");
   const [deliveryEvidenceAlreadyOnOrder, setDeliveryEvidenceAlreadyOnOrder] = useState(false);
   const [deliveryEvidenceAttached, setDeliveryEvidenceAttached] = useState(false);
@@ -173,7 +178,9 @@ export function useOrderCompletion({
   const [commercialItemsLoading, setCommercialItemsLoading] = useState(false);
   const [commercialItemsError, setCommercialItemsError] = useState("");
   const [warrantyOptions, setWarrantyOptions] = useState<WarrantyOption[]>([]);
-  const [warrantyOptionId, setWarrantyOptionId] = useState("");
+  const [warrantyOptionId, setWarrantyOptionIdState] = useState("");
+  const [warrantyPriceInput, setWarrantyPriceInput] = useState("");
+  const warrantyRequestRef = useRef(0);
   const [warrantyLoading, setWarrantyLoading] = useState(false);
   const [warrantyError, setWarrantyError] = useState("");
   const [completedSuccessfully, setCompletedSuccessfully] = useState(false);
@@ -215,6 +222,20 @@ export function useOrderCompletion({
   const returnAwaitingClassification = Boolean(detail?.return_root_id
     && (!detail?.return_classification || detail.return_classification === "analysis"));
 
+  const paidWarrantyAllowed = generatesWarranty && financeEnabled && !coverageFree && !noCustomerCharge;
+  const selectableWarrantyOptions = warrantyOptions.filter(option => option.price == null || paidWarrantyAllowed);
+  const selectedWarranty = selectableWarrantyOptions.find(option => option.id === warrantyOptionId);
+  const canEditWarrantyPrice = hasPermission("orders.warranty.price.edit");
+  const selectedPaidWarranty = paidWarrantyAllowed && selectedWarranty?.price != null;
+  const parsedWarrantyPrice = Number(canEditWarrantyPrice ? warrantyPriceInput : selectedWarranty?.price);
+  const warrantyPriceError = selectedPaidWarranty && (!Number.isFinite(parsedWarrantyPrice) || parsedWarrantyPrice <= 0 || parsedWarrantyPrice > 999999999999.99 || (canEditWarrantyPrice && !warrantyPriceInput.trim())) ? "Informe um valor positivo para a garantia." : "";
+  const warrantyAmount = selectedPaidWarranty && !warrantyPriceError ? Math.round(parsedWarrantyPrice * 100) / 100 : 0;
+  const setWarrantyOptionId = (id:string) => {
+    const option=selectableWarrantyOptions.find(item=>item.id===id);
+    if(id&&!option)return;
+    setWarrantyOptionIdState(id);
+    setWarrantyPriceInput(option?.price==null?"":String(option.price));
+  };
   const legacyPartsTotal = useMemo(() => usedItems.reduce((total, item) =>
     total + Number(item.total_sale_price ?? Number(item.quantity || 0) * Number(item.unit_sale_price || item.inventory_item?.sale_price || 0)), 0), [usedItems]);
   const partsTotal = commercialPricing ? Number(detail?.parts_total || 0) : legacyPartsTotal;
@@ -234,7 +255,7 @@ export function useOrderCompletion({
   const maxDiscount = discountMode === "percentage" ? maxDiscountPercentage : maxDiscountAmount;
   const discountExceedsMax = !coverageFree && !noCustomerCharge && discountValue > maxDiscount;
   const discountExceedsServicePrice = !coverageFree && !noCustomerCharge && discountAmount > discountBase + 0.009;
-  const finalTotal = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+  const finalTotal = Math.max(0, Math.round((subtotal - Math.round(discountAmount * 100) / 100 + warrantyAmount) * 100) / 100);
 
   const installmentTotal = useMemo(
     () => Math.round(installments.reduce((total, item) => total + Math.max(0, Number(item.amount) || 0), 0) * 100) / 100,
@@ -266,14 +287,11 @@ export function useOrderCompletion({
     if (!financeEnabled || finalTotal <= 0) return "";
     if (financeOptionsError) return `Não foi possível carregar as opções financeiras: ${financeOptionsError}`;
     if (installments.length === 0) return "Adicione ao menos uma parcela.";
-    if (installments.some(item => !item.due_date)) return "Informe o vencimento de todas as parcelas.";
     if (installments.some(item => !Number.isFinite(Number(item.amount)) || Number(item.amount) <= 0)) return "Todas as parcelas devem ter valor maior que zero.";
     if (Math.abs(installmentDifference) > 0.009) return "A soma das parcelas precisa ser igual ao valor final da OS.";
     const missingMethodIndex = installments.findIndex(item => !financeOptions.payment_methods.some(method => method.id === item.payment_method_id));
     if (missingMethodIndex >= 0) return installments.length === 1 ? "Selecione a forma de pagamento." : `Selecione a forma de pagamento da parcela ${missingMethodIndex + 1}.`;
-    const receivedWithoutDate = installments.find(item => item.received && !item.received_at);
-    if (receivedWithoutDate) return "Informe a data de recebimento das parcelas recebidas.";
-    if (installments.some(item => item.received && item.received_at > todayIsoDate())) return "A data de recebimento não pode ser futura. Desmarque Recebido se o cliente ainda não pagou.";
+    if (installments.some(item => item.received && financeOptions.payment_methods.some(method=>method.id===item.payment_method_id && method.method_type==="cash") && item.cash_tendered?.trim() && Number(item.cash_tendered) + 0.009 < Number(item.amount))) return "O dinheiro entregue não pode ser inferior ao valor da parcela recebida.";
     return "";
   }, [financeOptionsError, financeEnabled, finalTotal, installments, installmentDifference, financeOptions.payment_methods]);
 
@@ -291,17 +309,21 @@ export function useOrderCompletion({
   };
 
   const loadWarrantyOptions = async (organizationId: string, equipmentTypeId?: string) => {
+    const request=++warrantyRequestRef.current;
     setWarrantyLoading(true);
     setWarrantyError("");
     setWarrantyOptions([]);
-    setWarrantyOptionId("");
+    setWarrantyOptionIdState("");
+    setWarrantyPriceInput("");
     try {
       const all = await listWarrantyOptions(organizationId);
+      if(request!==warrantyRequestRef.current)return;
       const matching = all.filter(option => option.equipment_type_id === equipmentTypeId);
       setWarrantyOptions(matching);
-      setWarrantyOptionId((matching.find(option => option.is_default) || matching[0])?.id || "");
-    } catch (error) { setWarrantyError(formatError(error)); }
-    finally { setWarrantyLoading(false); }
+      const defaultOption=matching.find(option=>option.is_default && option.price==null)||matching.find(option=>option.price==null);
+      setWarrantyOptionIdState(defaultOption?.id||"");
+    } catch (error) { if(request===warrantyRequestRef.current)setWarrantyError(formatError(error)); }
+    finally { if(request===warrantyRequestRef.current)setWarrantyLoading(false); }
   };
 
   const loadFinanceOptions = async (organizationId: string) => {
@@ -347,6 +369,7 @@ export function useOrderCompletion({
     try {
       const config = await getOrderCompletionEvidenceConfig(organizationId, serviceOrderId);
       if (paymentProofRequirementRequestRef.current !== requestId) return;
+      setDeliveryFromLogistics(config.delivery_from_logistics === true);
       setPaymentProofEnabled(config.payment_enabled && !freeCoverage);
       setPaymentProofRequired(config.payment_required && !freeCoverage);
       setDeliveryEvidenceEnabled(config.delivery_enabled);
@@ -361,6 +384,7 @@ export function useOrderCompletion({
       setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
       setPaymentProofAlreadyOnOrder(config.payment_attached);
       setDeliveryEvidenceAlreadyOnOrder(config.delivery_attached);
+      if (config.logistics_block_reason) throw new Error(config.logistics_block_reason);
     } catch (error) {
       if (paymentProofRequirementRequestRef.current === requestId) setPaymentProofRequirementError(formatError(error));
     } finally {
@@ -373,18 +397,32 @@ export function useOrderCompletion({
     if (!open || !detail?.organization_id || !detail?.id) return;
     const requestId = paymentProofRequirementRequestRef.current;
     const organizationId = String(detail.organization_id);
-    const config = await getOrderCompletionEvidenceConfig(organizationId, String(detail.id));
+    let config: Awaited<ReturnType<typeof getOrderCompletionEvidenceConfig>>;
+    try { config = await getOrderCompletionEvidenceConfig(organizationId, String(detail.id)); }
+    catch(error){if(requestId===paymentProofRequirementRequestRef.current)setPaymentProofRequirementError(formatError(error));throw error;}
     if (requestId !== paymentProofRequirementRequestRef.current) return;
+    setPaymentProofRequirementError(config.logistics_block_reason || "");
+    setDeliveryFromLogistics(config.delivery_from_logistics === true);
     setPaymentProofAttachmentTypeId(config.payment_attachment_type_id || "");
     setDeliveryEvidenceAttachmentTypeId(config.delivery_attachment_type_id || "");
-    // Preserve an unsaved local selection when a different evidence arrives by phone.
+    // Preserve unsaved local selections, but clear saved flags when the last evidence is removed.
     setPaymentProofAlreadyOnOrder(config.payment_attached);
     setDeliveryEvidenceAlreadyOnOrder(config.delivery_attached);
+    if(!config.payment_attached)setPaymentProofAttached(false);
+    if(!config.delivery_attached)setDeliveryEvidenceAttached(false);
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["orders", organizationId, String(detail.id), "situation-documents"] }),
       queryClient.invalidateQueries({ queryKey: ["orders", organizationId, String(detail.id), "situation-documents-count"] }),
     ]);
   }, [open, detail?.id, detail?.organization_id, queryClient]);
+
+  const removeSavedEvidence=async(linkId:string)=>{
+    if(!open||!detail?.id||!detail?.organization_id||removingEvidenceRef.current||!hasPermission("orders.documents.remove"))return;
+    removingEvidenceRef.current=true;setRemovingEvidenceId(linkId);
+    try{await removeOrderSituationDocument(linkId);const key=["orders",String(detail.organization_id),String(detail.id),"situation-documents"];queryClient.setQueryData<Array<{id:string}>>(key,current=>current?.filter(item=>item.id!==linkId));await refreshPaymentProofFromMobile();showToast({msg:"Evidência removida da OS.",type:"success"});}
+    catch(error){showToast({msg:formatError(error),type:"error"});}
+    finally{removingEvidenceRef.current=false;setRemovingEvidenceId(null);}
+  };
 
   const choosePaymentProof = (file: File | null) => {
     if (!file) {
@@ -414,15 +452,19 @@ export function useOrderCompletion({
     }
   };
 
-  const chooseDeliveryEvidence = (file: File | null) => {
-    if (!file) { setDeliveryEvidenceFile(null); return; }
+  const chooseDeliveryEvidence = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
     const supportedPdf = file.type === "application/pdf" || (file.type === "" && /\.pdf$/i.test(file.name));
-    if (!supportedImage && !supportedPdf) {
-      showToast({ msg: "Selecione a evidência de entrega em JPG, PNG, WebP ou PDF.", type: "error" });
+    const supportedVideo = isVideoUploadFile(file);
+    if (!supportedImage && !supportedPdf && !supportedVideo) {
+      showToast({ msg: "Selecione a evidência de entrega em JPG, PNG, WebP, PDF ou vídeo (MP4, WebM, MOV).", type: "error" });
       return;
     }
-    if (file.size <= 0 || file.size > (supportedPdf ? 20 : 25) * 1024 * 1024) {
+    if (supportedVideo && file.size > MAX_VIDEO_UPLOAD_BYTES) {
+      showToast({ msg: "O vídeo deve ter até 50 MB.", type: "error" });
+      return;
+    }
+    if (file.size <= 0 || (!supportedVideo && file.size > (supportedPdf ? 20 : 25) * 1024 * 1024)) {
       showToast({ msg: supportedPdf ? "O PDF deve ter até 20 MB." : "A foto deve ter até 25 MB.", type: "error" });
       return;
     }
@@ -430,9 +472,10 @@ export function useOrderCompletion({
       showToast({ msg: "Seu perfil não possui permissão para anexar documentos à OS.", type: "error" });
       return;
     }
-    setDeliveryEvidenceAttached(false);
-    setDeliveryEvidenceFile(file);
+    setDeliveryEvidenceFiles(current => replace ? current.map(item => item === replace ? file : item) : [...current, file]);
   };
+
+  const removeDeliveryEvidence = (file: File) => setDeliveryEvidenceFiles(current => current.filter(item => item !== file));
 
   const resetPaymentState = (targetTotal: number) => {
     setCompletionAttempted(false);
@@ -444,6 +487,7 @@ export function useOrderCompletion({
     // Invalidar a leitura da cobrança antes de fechar: uma resposta atrasada
     // nunca deve reabrir um modal que o operador já cancelou.
     completionBillingRequestRef.current += 1;
+    warrantyRequestRef.current += 1;
     setBillingPreparing(false);
     setBillingError("");
     setOpen(false);
@@ -505,7 +549,7 @@ export function useOrderCompletion({
     setDeliveryEvidenceRequired(false);
     setDeliveryEvidenceAlreadyOnOrder(false);
     setDeliveryEvidenceAttached(false);
-    setDeliveryEvidenceFile(null);
+    setDeliveryEvidenceFiles([]);
     setDeliveryEvidenceAttachmentTypeId("");
     setPaymentProofRequirementLoading(true);
     setPaymentProofRequirementError("");
@@ -515,6 +559,12 @@ export function useOrderCompletion({
     setPaymentProofTypeError("");
     setPaymentProofTypeLoading(false);
     setPaymentProofAttached(false);
+    warrantyRequestRef.current += 1;
+    setWarrantyOptions([]);
+    setWarrantyOptionIdState("");
+    setWarrantyPriceInput("");
+    setWarrantyError("");
+    setWarrantyLoading(false);
     setCompletedSuccessfully(false);
     setIssuedCertificate(null);
     setCertificateError("");
@@ -580,7 +630,10 @@ export function useOrderCompletion({
     }
     const template = installments[0];
     const firstDueDate = template?.due_date || todayIsoDate();
-    setInstallments(splitInstallments(finalTotal, count, firstDueDate, template));
+    const method=financeOptions.payment_methods.find(option=>option.id===template?.payment_method_id);
+    const card=method?.method_type==="credit_card" || method?.method_type==="debit_card";
+    const split=splitInstallments(finalTotal, count, firstDueDate, template);
+    setInstallments(card ? split.map(item=>({...item,due_date:todayIsoDate(),received:Boolean(template?.received)})) : split);
   };
 
   const addInstallment = () => {
@@ -608,13 +661,14 @@ export function useOrderCompletion({
 
       if (patch.payment_method_id !== undefined) {
         const method = financeOptions.payment_methods.find(option => option.id === patch.payment_method_id);
+        if(method?.method_type!=="cash")next.cash_tendered=undefined;
         next.financial_account_id = method?.default_financial_account_id
           || next.financial_account_id
           || financeOptions.accounts[0]?.id
           || "";
       }
 
-      if (patch.received === true && !next.received_at) next.received_at = todayIsoDate();
+      if (patch.received === false) next.cash_tendered=undefined;
       return next;
     }));
   };
@@ -625,7 +679,7 @@ export function useOrderCompletion({
 
     const installmentPayload = installments.map((item, index) => ({
       installment_number: index + 1,
-      due_date: item.due_date,
+      due_date: item.received ? todayIsoDate() : financeOptions.payment_methods.some(method=>method.id===item.payment_method_id && ["credit_card","debit_card"].includes(method.method_type)) ? todayIsoDate() : (item.due_date || todayIsoDate()),
       amount: Math.round(Number(item.amount || 0) * 100) / 100,
     }));
 
@@ -636,7 +690,7 @@ export function useOrderCompletion({
         principal_amount: Math.round(Number(item.amount || 0) * 100) / 100,
         payment_method_id: item.payment_method_id,
         financial_account_id: item.financial_account_id,
-        occurred_at: item.received_at ? new Date(`${item.received_at}T12:00:00`).toISOString() : null,
+        occurred_at: null, // O banco usa o mesmo timestamp de completed_at.
       }];
     });
     const payment_plan = installments.filter(item => item.payment_method_id).map(item => ({
@@ -664,13 +718,14 @@ export function useOrderCompletion({
       showToast({ msg: "Não foi possível validar Produtos e Serviços da OS: " + commercialItemsError, type: "error" });
       return;
     }
-    if (financeValidationMessage) return;
-    if (generatesWarranty && (warrantyLoading || warrantyError)) {
+    if (financeValidationMessage || warrantyPriceError) return;
+    if (generatesWarranty && (warrantyLoading || warrantyError || (warrantyOptionId && !selectedWarranty))) {
       showToast({ msg: warrantyError || "Carregando opções de garantia.", type: "error" });
       return;
     }
+    if (removingEvidenceRef.current) return;
     if (paymentProofRequirementLoading || paymentProofRequirementError) {
-      showToast({ msg: paymentProofRequirementError || "Verificando a exigência do comprovante de pagamento.", type: "error" });
+      showToast({ msg: paymentProofRequirementError || "Verificando os requisitos de conclusão.", type: "error" });
       return;
     }
     if (!coverageFree && paymentProofEnabled && paymentProofRequired && !paymentProofFile && !paymentProofAttached && !paymentProofAlreadyOnOrder) {
@@ -681,17 +736,17 @@ export function useOrderCompletion({
       showToast({ msg: paymentProofTypeError || "Preparando o tipo de anexo do comprovante.", type: "error" });
       return;
     }
-    if (deliveryEvidenceEnabled && deliveryEvidenceRequired && !deliveryEvidenceFile && !deliveryEvidenceAttached && !deliveryEvidenceAlreadyOnOrder) {
+    if (deliveryEvidenceEnabled && deliveryEvidenceRequired && deliveryEvidenceFiles.length === 0 && !deliveryEvidenceAttached && !deliveryEvidenceAlreadyOnOrder) {
       showToast({ msg: "Anexe a evidência de entrega antes de concluir a OS.", type: "error" });
       return;
     }
-    if (deliveryEvidenceFile && !deliveryEvidenceAttachmentTypeId) {
+    if (deliveryEvidenceFiles.length && !deliveryEvidenceAttachmentTypeId) {
       showToast({ msg: "Preparando o tipo de anexo Evidência de entrega.", type: "error" });
       return;
     }
     setSaving(true);
     let attachingPaymentProof = Boolean(paymentProofFile && !paymentProofAttached);
-    let attachingDeliveryEvidence = Boolean(deliveryEvidenceFile && !deliveryEvidenceAttached);
+    let attachingDeliveryEvidence = deliveryEvidenceFiles.length > 0;
     try {
       await assertOrderRulesForStage(String(detail.organization_id),String(detail.id),"finish");
       if (attachingPaymentProof && paymentProofFile) {
@@ -714,18 +769,24 @@ export function useOrderCompletion({
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents-count"] });
       }
 
-      if (attachingDeliveryEvidence && deliveryEvidenceFile) {
+      if (attachingDeliveryEvidence) {
         if (!hasPermission("orders.section.images")) throw new Error("Você não tem permissão para anexar documentos.");
-        await attachOrderSituationDocument({
-          organizationId: String(detail.organization_id),
-          serviceOrderId: String(detail.id),
-          attachmentTypeId: deliveryEvidenceAttachmentTypeId,
-          file: deliveryEvidenceFile,
-          optimizePhoto: true,
-        });
-        setDeliveryEvidenceFile(null);
-        setDeliveryEvidenceAttached(true);
-        setDeliveryEvidenceAlreadyOnOrder(true);
+        for (const file of deliveryEvidenceFiles) {
+          await attachOrderSituationDocument({
+            organizationId: String(detail.organization_id),
+            serviceOrderId: String(detail.id),
+            attachmentTypeId: deliveryEvidenceAttachmentTypeId,
+            file,
+            optimizePhoto: true,
+          });
+          // Keep successful uploads out of the retry queue.
+          setDeliveryEvidenceFiles(current => current.filter(item => item !== file));
+          setDeliveryEvidenceAttached(true);
+          setDeliveryEvidenceAlreadyOnOrder(true);
+          const key = ["orders", String(detail.organization_id), String(detail.id)];
+          void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents"] });
+          void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents-count"] });
+        }
         attachingDeliveryEvidence = false;
         const documentsKey = ["orders", String(detail.organization_id), String(detail.id)];
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents"] });
@@ -734,12 +795,12 @@ export function useOrderCompletion({
 
       const priceOverride = commercialPricing ? null : priceAtCompletion ? (coverageFree ? 0 : servicePrice) : null;
       const response = (financeEnabled || noCustomerCharge)
-        ? await completeServiceOrderWithFinance(detail.id, priceOverride, discountMode, discountValue, buildFinancePayload())
+        ? await completeServiceOrderWithFinance(detail.id, priceOverride, discountMode, discountValue, { ...buildFinancePayload(), ...(selectedPaidWarranty ? {warranty:{option_id:warrantyOptionId,amount:warrantyAmount}} : {}) })
         : await completeServiceOrder(detail.id, priceOverride, discountMode, discountValue);
       const { data, error } = response;
       if (error) throw error;
       const financial = (data || {}) as any;
-      setDetail((current: any) => ({ ...current, ...financial }));
+      void syncConfirmedOrderPatch(detail.id,financial);
       setOrders(current => current.map(order => order.id === detail.id ? { ...order, ...financial } : order));
       setCompletedSuccessfully(true);
       if (generatesWarranty) {
@@ -797,12 +858,12 @@ export function useOrderCompletion({
     generatesWarranty,
     coverageFree, noCustomerCharge, returnAwaitingClassification,
     priceAtCompletion, servicePriceInput, setServicePriceInput, servicePrice, servicePriceValidationMessage,
-    partsTotal, subtotal, maxDiscount, maxDiscountPercentage, maxDiscountAmount,
+    partsTotal, subtotal: subtotal + warrantyAmount, maxDiscount, maxDiscountPercentage, maxDiscountAmount,
     discountPercentage, discountAmount, discountExceedsMax, discountExceedsServicePrice, finalTotal,
     financeEnabled, installments, applyInstallmentCount, addInstallment, removeInstallment, updateInstallment,
     paymentProofFile, choosePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
     paymentProofEnabled, paymentProofRequired, paymentProofRequirementLoading, paymentProofRequirementError, paymentProofAlreadyOnOrder,
-    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryEvidenceFile, chooseDeliveryEvidence,
+    deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryFromLogistics, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
     deliveryEvidenceAlreadyOnOrder, deliveryEvidenceAttached,
     paymentProofAttachmentTypeId, deliveryEvidenceAttachmentTypeId,
     paymentProofOrganizationId: detail?.organization_id ? String(detail.organization_id) : null,
@@ -810,10 +871,12 @@ export function useOrderCompletion({
     paymentProofOsNumber: detail?.os_number ? String(detail.os_number) : null,
     refreshPaymentProofFromMobile,
     canAttachPaymentProof: hasPermission("orders.section.images"),
+    canRemoveEvidence: hasPermission("orders.documents.remove"), removingEvidenceId, removeSavedEvidence,
     installmentTotal, installmentDifference, totalPaidNow, openAmount,
     financeOptions, financeOptionsLoading, financeOptionsError, financeValidationMessage, completionAttempted,
     commercialItems, commercialItemsLoading, commercialItemsError,
-    warrantyOptions, warrantyOptionId, setWarrantyOptionId, warrantyLoading, warrantyError,
+    warrantyOptions:selectableWarrantyOptions, warrantyOptionId, setWarrantyOptionId, warrantyLoading, warrantyError,
+    selectedPaidWarranty, paidWarrantyAllowed, warrantyPriceInput, setWarrantyPriceInput, warrantyAmount, canEditWarrantyPrice, warrantyPriceError,
     completedSuccessfully, issuedCertificate, certificateError, certificateBusy, retryCertificate, printCertificate,
     reloadCommercialItems: () => detail?.id ? loadCommercialItems(String(detail.id)) : Promise.resolve(),
     openCompletion, closeCompletion, billingPreparing, billingError, submit,

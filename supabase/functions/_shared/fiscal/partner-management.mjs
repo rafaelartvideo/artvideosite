@@ -81,7 +81,25 @@ export async function handlePartnerManagement({action,body,company,environment,p
  const op=writing?"partner_catalog_save":action;
  if(!operations.includes(op))fail("FISCAL_PARTNER_OPERATION_UNAVAILABLE");
  const raw=await provider.emission({operation:op,company,environment,payload,confirm:writing});
- if(writing)return {accepted:true,entry:entry(raw?.entry??raw)};
+ if(writing){
+  const accepted=entry(raw?.entry??raw);
+  const id=payload.id??accepted.id;
+  const query=payload.data.catalog_code??(typeof accepted.code==="string"?accepted.code:typeof accepted.label==="string"?accepted.label:String(id??""));
+  // Read back the same record after saving, never repeat a mutation to obtain confirmation.
+  // Search may be truncated, so absence is NOT proof of failure or archival.
+  let verified=null;
+  if(operations.includes("partner_catalog_search")&&validRecordId(id)&&query.length<=80){
+   try{
+    const found=await provider.emission({operation:"partner_catalog_search",company,environment,payload:{kind:payload.kind,query,archived:true}});
+    const matches=Array.isArray(found?.entries)?found.entries.filter(e=>String(e.id)===String(id)):[];
+    if(matches.length===1){
+     const row=payload.kind==="55"?productEntry(matches[0]):catalogEntry(matches[0]);
+     if(payload.data.active===false?row.active===false:row.product&&Object.entries(payload.data).every(([k,v])=>row.product[k]===v))verified=row;
+    }
+   }catch{/* The mutation may have succeeded; leave its verification inconclusive. */}
+  }
+  return {accepted:true,verified:!!verified,entry:verified??accepted};
+ }
  if(action==="partner_profile_options"){
   const review=checkedProfileReview(raw,payload.model,environment,cnpj);
   return {...review,readOnly:review.readOnly||!operations.includes("partner_profile_save")};
