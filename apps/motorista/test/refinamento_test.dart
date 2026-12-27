@@ -228,6 +228,37 @@ void main() {
     });
   });
 
+  group('teclado e tela pequena', () {
+    for (final label in ['Confirmar entrega', 'Despesas da jornada']) {
+      testWidgets('$label: teclado aberto e fonte grande sem estouro', (tester) async {
+        tester.view.physicalSize = const Size(640, 1136);
+        tester.view.devicePixelRatio = 2;
+        addTearDown(tester.view.reset);
+        h.backend.snap = snapshotJson(started: true, jobs: [
+          jobJson('b', kind: 'delivery', address: _address, extra: {'collect_payment': true}),
+        ]);
+        final c = (await tester.runAsync(h.build))!;
+        await tester.pumpWidget(MaterialApp(
+          theme: buildTheme(Brightness.light),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.4)),
+            child: child!,
+          ),
+          home: Scaffold(body: JourneyTab(controller: c)),
+        ));
+        await tester.pump();
+        final open = find.text(label);
+        await tester.scrollUntilVisible(open, 200, scrollable: find.byType(Scrollable).first);
+        await tester.tap(open);
+        await tester.pumpAndSettle();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 560);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        c.dispose();
+      });
+    }
+  });
+
   group('estrutura principal', () {
     testWidgets('abas do menu flutuante e Ajustes na engrenagem', (tester) async {
       tester.view.physicalSize = const Size(720, 1600);

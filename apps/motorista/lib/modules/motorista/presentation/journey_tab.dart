@@ -208,7 +208,7 @@ class GpsBadge extends StatelessWidget {
         children: [
           Icon(icon, size: 13, color: color),
           const SizedBox(width: 4),
-          Text(state.label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
+          Flexible(child: Text(state.label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700))),
         ],
       ),
     );
