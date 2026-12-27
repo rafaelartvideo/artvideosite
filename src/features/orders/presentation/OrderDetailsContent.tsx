@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import type { ReactNode } from "react";
 import { ProvisionalEquipmentPhoto } from "./OrderProvisionalEquipment";
 import { hasPendingEquipment, fieldIsProvisional, PROVISIONAL_TEXT } from "../domain/order-provisional-equipment";
@@ -24,14 +25,16 @@ import { isMobileDeviceType, OrderDeviceUnlockReadOnly } from "./OrderDeviceUnlo
 export function InfoRow({
   label,
   value,
+  extra,
 }: {
   label: string;
   value?: string | null;
+  extra?: React.ReactNode;
 }) {
   return value ? (
     <div>
       <p className="text-[10px] font-bold text-[#5a6a82] uppercase mb-0.5">{label}</p>
-      <p className="text-sm font-medium text-[#0d1b2e] break-words">{value}</p>
+      <p className="text-sm font-medium text-[#0d1b2e] break-words">{value}{extra}</p>
     </div>
   ) : null;
 }
@@ -174,7 +177,7 @@ export function OrderCustomerDetailsSection({
               <InfoRow label="CNPJ" value={formatCnpj((detail.customer as any)?.cnpj || "")} />
               <InfoRow label="Razão social" value={(detail.customer as any)?.legal_name} />
             </> : <InfoRow label="CPF" value={(detail.customer as any)?.document ? formatCpf((detail.customer as any).document) : null} />}
-            <InfoRow label="WhatsApp" value={formatPhone((detail.customer as any)?.whatsapp)} />
+            <InfoRow label="WhatsApp" value={formatPhone((detail.customer as any)?.whatsapp)} extra={<WhatsAppValidatedMark customerRef={detail.customer_id} whatsapp={(detail.customer as any)?.whatsapp} organizationId={detail.organization_id} />} />
             <InfoRow label="Telefone" value={formatPhone((detail.customer as any)?.phone)} />
             <InfoRow label="E-mail" value={(detail.customer as any)?.email} />
           </div>

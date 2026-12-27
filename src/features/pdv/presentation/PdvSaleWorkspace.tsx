@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -1027,7 +1028,7 @@ export function PdvSaleWorkspace({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-black text-foreground">{selectedCustomer.name}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{formatPdvDocument(selectedCustomer.document) || selectedCustomer.whatsapp || selectedCustomer.phone || "Sem documento ou telefone"}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{formatPdvDocument(selectedCustomer.document) || selectedCustomer.whatsapp || selectedCustomer.phone || "Sem documento ou telefone"}<WhatsAppValidatedMark customerRef={selectedCustomer.id} whatsapp={selectedCustomer.whatsapp} label="WhatsApp validado" /></p>
                 </div>
                 <AdminButton variant="ghost" size="sm" onClick={() => setSelectedCustomer(null)}>Trocar</AdminButton>
               </div>
@@ -1055,7 +1056,7 @@ export function PdvSaleWorkspace({
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-bold text-foreground">{customer.name}</span>
-                    <span className="mt-0.5 block truncate text-xs text-[#7a8aa0]">{formatPdvDocument(customer.document) || customer.whatsapp || customer.phone || "Sem documento ou telefone"}</span>
+                    <span className="mt-0.5 block truncate text-xs text-[#7a8aa0]">{formatPdvDocument(customer.document) || customer.whatsapp || customer.phone || "Sem documento ou telefone"}<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} label="WhatsApp validado" /></span>
                   </span>
                   <Plus size={13} className="shrink-0 text-primary" />
                 </button>)}

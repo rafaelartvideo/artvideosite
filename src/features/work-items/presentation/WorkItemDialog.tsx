@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { useEffect, useState } from "react";
 import { AdminSubnav } from "@/shared/ui/admin/AdminSubnav";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -97,7 +98,7 @@ function CustomerSummary({ customer }: { customer: WorkCustomer }) {
   return <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
     <span className="min-w-0 font-semibold text-foreground">{customer.trade_name || customer.full_name}</span>
     {document && <span className="text-xs text-muted-foreground">{document}</span>}
-    {phone && <span className="text-xs text-muted-foreground">{formatPhone(phone)}</span>}
+    {phone && <span className="text-xs text-muted-foreground">{formatPhone(phone)}<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} /></span>}
   </span>;
 }
 

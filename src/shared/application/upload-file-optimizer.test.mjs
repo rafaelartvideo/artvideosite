@@ -193,3 +193,12 @@ test('manual rotation swaps axes and preserves original file', async () => {
   assert.equal(state.closed, 1);
   assert.equal(await rotatePhotoFile(source, 360), source);
 });
+
+test('a failed preparation is retried with the same file instead of staying cached', async () => {
+  const source = photo();
+  browser({ failDraw: true });
+  await assert.rejects(prepareImageForUpload(source, 'evidence-photo'), /otimizar a imagem/);
+  browser({ actualType: 'requested' });
+  const prepared = await prepareImageForUpload(source, 'evidence-photo');
+  assert.equal(prepared.type, 'image/webp');
+});
