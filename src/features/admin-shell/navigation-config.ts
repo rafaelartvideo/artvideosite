@@ -1,5 +1,6 @@
 import {
   Activity,
+  Smartphone,
   History,
   Folders,
   Building2,
@@ -35,6 +36,7 @@ type PermissionAwareHubItem = AdminHubItem & { permissionKey: string };
 
 export const mainItems: AdminNavigationItem[] = [
   { id: "home", label: "Home", icon: House },
+  { id: "applications", label: "Aplicativos", icon: Smartphone },
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "orders", label: "Ordens de Serviço", icon: ClipboardList },
   { id: "customerRequests", label: "Pedidos Avulsos", icon: ClipboardCheck },
@@ -44,11 +46,13 @@ export const mainItems: AdminNavigationItem[] = [
   { id: "workItems", label: "Compromissos e Tarefas", icon: ListTodo },
   { id: "fieldTracking", label: "Mapa de Campo", icon: MapPinned },
   { id: "inventory", label: "Estoque", icon: Package },
+  { id: "sales", label: "Vendas", icon: ShoppingBag },
   { id: "pdv", label: "PDV", icon: ShoppingCart },
   { id: "finance", label: "Financeiro", icon: Landmark },
+  { id: "fiscal", label: "Fiscal", icon: FileText },
   { id: "partnerCompanies", label: "Empresas Parceiras", icon: Building2 },
   { id: "serviceProviders", label: "Prestadores de Serviços", icon: HardHat },
-  { id: "audit", label: "Auditoria", icon: History },
+
   { id: "management", label: "Central de Gestão", icon: Folders },
   { id: "announcements", label: "Avisos", icon: Megaphone },
 ];
@@ -64,6 +68,7 @@ export const siteItems: PermissionAwareHubItem[] = [
 ].sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }));
 
 export const operationItems: PermissionAwareHubItem[] = [
+  { id: "audit", label: "Auditoria", icon: History, description: "Consulte alterações e ações registradas no CRM.", permissionKey: "organizations.audit.view" },
   { id: "equipment", label: "Equipamentos", icon: Wrench, description: "Cadastre equipamentos, marcas e modelos técnicos.", permissionKey: "equipment.view" },
   { id: "checklists", label: "Checklists", icon: ClipboardCheck, description: "Crie perfis de Entrada, Diagnóstico e Saída/QC por equipamento.", permissionKey: "checklists.view" },
   { id: "generalServices", label: "Serviços Gerais", icon: ClipboardList, description: "Cadastre os serviços internos da assistência técnica.", permissionKey: "general_services.view" },
@@ -81,6 +86,7 @@ export const permissionForTab: Record<AdminTab, string> = {
   home: "dashboard.view",
   dashboard: "dashboard.view",
   crm: "dashboard.view",
+  applications: "applications.view",
   announcements: "platform.announcements.view",
   management: "platform.management.view",
   quotes: "quotes.view",
@@ -92,6 +98,7 @@ export const permissionForTab: Record<AdminTab, string> = {
   workItems: "work_items.view",
   fieldTracking: "field_tracking.view",
   products: "products.view",
+  sales: "sales.view",
   pdv: "pdv.view",
   categories: "categories.view",
   brands: "brands.view",
@@ -102,8 +109,10 @@ export const permissionForTab: Record<AdminTab, string> = {
   serviceTypes: "service_types.view",
   inventory: "inventory.view",
   finance: "finance.view",
+  fiscal: "fiscal.documents.view",
   nfse: "nfse.view",
   documents: "documents.view",
+  printCenter: "documents.print_center.manage",
   situations: "situations.view",
   orderStatuses: "order_statuses.view",
   roles: "roles.view",
@@ -129,6 +138,7 @@ export const moduleForTab: Record<AdminTab, string | null> = {
   home: null,
   dashboard: "dashboard",
   crm: null,
+  applications: null,
   announcements: null,
   management: null,
   quotes: "quotes",
@@ -141,6 +151,7 @@ export const moduleForTab: Record<AdminTab, string | null> = {
   fieldTracking: "field_tracking",
   inventory: "inventory",
   finance: "finance",
+  fiscal: "fiscal",
   nfse: "nfse",
   equipment: "equipment",
   checklists: "checklists",
@@ -150,6 +161,7 @@ export const moduleForTab: Record<AdminTab, string | null> = {
   orderStatuses: "order_statuses",
   roles: "employees",
   documents: "documents",
+  printCenter: "documents",
   partnerCompanies: null,
   serviceProviders: null,
   audit: null,
@@ -159,6 +171,7 @@ export const moduleForTab: Record<AdminTab, string | null> = {
   terms: "company_settings",
   contact: "site_settings",
   products: "products",
+  sales: "sales",
   pdv: "pdv",
   categories: "site_categories",
   brands: "site_brands",

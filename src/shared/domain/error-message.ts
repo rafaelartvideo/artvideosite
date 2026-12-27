@@ -64,6 +64,16 @@ export function systemErrorMessage(
     if (owner?.[1]?.trim()) return "O cliente já está em atendimento com " + owner[1].trim() + ".";
   }
 
+  // 42501 também é usado por regras de negócio de OS (ex.: uma OS já
+  // solucionada), e não apenas por falta de acesso. Preserve somente mensagens
+  // explícitas e legíveis; nunca exponha nomes internos de tabelas ou RLS.
+  const safeDomainMessage = /^(?:Esta OS|Uma OS|Este retorno|O retorno|O orçamento|A garantia|A conclusão|A atualização comercial|O vínculo|A classificação|Resolva a OS|Você não possui permissão para|Sem permissão para)\b/i.test(displayText)
+    && displayText.length <= 280
+    && !/(?:permission denied|row-level security|\b(?:schema|relation|column|table)\b|public\.|private\.)/i.test(displayText);
+  if (code === "42501" && status !== "401" && status !== "403" && safeDomainMessage) {
+    return displayText;
+  }
+
   if (
     status === "401"
     || status === "403"
@@ -75,7 +85,12 @@ export function systemErrorMessage(
   ) return "Você não possui permissão para realizar esta ação nesta empresa.";
 
   if (code === "23505" || normalized.includes("duplicate key value violates unique constraint")) {
-    return "Já existe um cadastro com estes dados.";
+    // O trigger de clientes já identifica o campo em conflito na própria empresa.
+    // Preservar apenas mensagens de negócio conhecidas, nunca detalhes SQL/constraints.
+    const safeDuplicateMessage = displayText.length <= 280
+      && /^(?:WhatsApp já cadastrado\b|CPF já cadastrado\b|CNPJ já cadastrado\b|Já existe cliente com este CPF\/CNPJ\b)/i.test(displayText)
+      && !/(?:duplicate key|unique constraint|constraint\b|\b(?:schema|relation|column|table)\b|public\.|private\.)/i.test(displayText);
+    return safeDuplicateMessage ? displayText : "Já existe um cadastro com estes dados.";
   }
 
   if (code === "23503" || normalized.includes("violates foreign key constraint")) {

@@ -20,31 +20,121 @@ if (secret.length < 32 || adminToken.length < 16 || !Number.isInteger(port) || p
 await mkdir(sessionsDir, { recursive: true, mode: 0o700 });
 const seenNonces = new Map();
 const pendingProvision = new Map();
+// Pending downloads only: never retain fulfilled media or raw credentials.
+const mediaPending = new Map();
+const MEDIA_PENDING_MAX_ENTRIES = 128;
 const contactsCache = new Map();
+const contactsPending = new Map();
+const CONTACTS_CACHE_TTL_MS = 5 * 60 * 1000;
+const CONTACTS_CACHE_MAX_ENTRIES = 64;
+const CONTACTS_CACHE_MAX_BYTES = 8 * 1024 * 1024;
+let contactsCacheBytes = 0;
+function removeContactsCacheEntry(key) {
+  const entry = contactsCache.get(key);
+  if (!entry) return;
+  contactsCacheBytes -= entry.estimatedBytes;
+  contactsCache.delete(key);
+}
+function saveContactsCacheEntry(key, contacts) {
+  // Retain only fields used by lookup, with the same normalization. Provider
+  // metadata and unbounded strings must not fill the shared bridge heap.
+  const compact = Object.create(null);
+  let estimatedBytes = 512 + 2 * key.length;
+  for (const [jid, entry] of Object.entries(contacts)) {
+    if (!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(jid) || !entry) continue;
+    const fields = { Found: entry.Found !== false };
+    estimatedBytes += 256 + 2 * jid.length;
+    for (const field of ["FullName", "FirstName", "BusinessName", "PushName"]) {
+      // V8 slices may keep the entire provider string alive. Copy UTF-16 code
+      // units into a fresh string, preserving even a truncated lone surrogate.
+      fields[field] = String(entry[field] || "").trim().slice(0,160).split("").join("");
+      estimatedBytes += 2 * fields[field].length;
+    }
+    if (estimatedBytes > CONTACTS_CACHE_MAX_BYTES) return;
+    compact[jid] = fields;
+  }
+  removeContactsCacheEntry(key);
+  contactsCache.set(key, {contacts:compact, at:Date.now(), estimatedBytes});
+  contactsCacheBytes += estimatedBytes;
+  while (contactsCache.size > CONTACTS_CACHE_MAX_ENTRIES ||
+      contactsCacheBytes > CONTACTS_CACHE_MAX_BYTES) {
+    removeContactsCacheEntry(contactsCache.keys().next().value);
+  }
+}
 const avatarCache = new Map();
-const presenceSubscriptions = new Map();
+const avatarPending = new Map();
+// In-memory only. Estimate UTF-16 string size conservatively so CDN photos
+// cannot exhaust the shared VPS even when many companies open the inbox.
+const AVATAR_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+const AVATAR_CACHE_MAX_ENTRIES = 512;
+const AVATAR_CACHE_FOUND_TTL_MS = 60 * 60 * 1000;
+const AVATAR_CACHE_EMPTY_TTL_MS = 15 * 60 * 1000;
+let avatarCacheBytes = 0;
+const avatarEntryBytes = (key, entry) => 512 + 2 * (
+  key.length + (entry.base64 || "").length + (entry.fallbackUrl || "").length
+  + (entry.mime || "").length + (entry.status || "").length
+);
+function removeAvatarCacheEntry(key) {
+  const entry = avatarCache.get(key);
+  if (!entry) return;
+  avatarCacheBytes -= entry.estimatedBytes;
+  avatarCache.delete(key);
+}
+function saveAvatarCacheEntry(key, entry) {
+  removeAvatarCacheEntry(key);
+  const estimatedBytes = avatarEntryBytes(key, entry);
+  if (estimatedBytes > AVATAR_CACHE_MAX_BYTES) return;
+  avatarCache.set(key, { ...entry, estimatedBytes });
+  avatarCacheBytes += estimatedBytes;
+  while (avatarCacheBytes > AVATAR_CACHE_MAX_BYTES ||
+      avatarCache.size > AVATAR_CACHE_MAX_ENTRIES) {
+    removeAvatarCacheEntry(avatarCache.keys().next().value);
+  }
+}
 const uuid = value => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value || "");
-// WuzAPI voice notes must contain an Ogg/Opus bitstream, not MP4/AAC with a
-// renamed MIME. Conversion happens only on this local private VPS bridge.
-// No third-party conversion service, token or media is exposed.
-const isOggOpus = bytes => bytes.subarray(0,4).toString("ascii")==="OggS"
-  && bytes.subarray(0,8192).includes(Buffer.from("OpusHead"));
-const toVoiceNote = async (input,mime) => {
-  if(mime==="audio/ogg" && isOggOpus(input)) return input;
-  if(input.length>16*1048576) throw new Error("media_too_large");
+// Browser recordings arrive as WebM/Opus or MP4/AAC. WhatsApp recipients
+// have reported unplayable PTT voice notes, despite provider delivery ACKs.
+// Send an ordinary MP3 audio attachment (PTT:false), with verified MPEG-1
+// Layer III frames and an exact duration. No third-party media service.
+// Conversion is intentionally on the private VPS; storage keeps the original
+// recording so browser playback/history remain unchanged.
+const inspectMp3 = bytes => {
+  const bitrates=[0,32,40,48,56,64,80,96,112,128,160,192,224,256,320];
+  let offset=0,frames=0;
+  if(bytes.length<512) throw new Error("audio_conversion_failed");
+  // The encoder below disables ID3 and Xing tags; only real audio frames
+  // must be present. Reject inconsistent/truncated output before WuzAPI.
+  while(offset+4<=bytes.length) {
+    const a=bytes[offset],b=bytes[offset+1],c=bytes[offset+2];
+    if(a!==0xff || (b&0xfe)!==0xfa || ((c>>4)&15)<1 ||
+      ((c>>4)&15)>14 || ((c>>2)&3)!==0) throw new Error("audio_conversion_failed");
+    const bitrate=bitrates[(c>>4)&15];
+    const length=Math.floor(144000*bitrate/44100)+((c>>1)&1);
+    if(length<24 || offset+length>bytes.length) throw new Error("audio_conversion_failed");
+    offset+=length;
+    frames++;
+  }
+  if(offset!==bytes.length || frames<2) throw new Error("audio_conversion_failed");
+  const duration=frames*1152/44100;
+  if(!Number.isFinite(duration)||duration<=0||duration>3600)
+    throw new Error("audio_conversion_failed");
+  return Math.max(1,Math.round(duration));
+};
+const toPlayableAudio = async input => {
+  if(!input?.length || input.length>16*1048576) throw new Error("media_too_large");
   const ffmpeg=process.env.UNION_FFMPEG_PATH || "ffmpeg";
   return await new Promise((resolve,reject)=>{
     let settled=false;
-    const fail=message=>{if(!settled){settled=true;reject(new Error(message));}};
+    const fail=code=>{if(!settled){settled=true;reject(new Error(code));}};
     const convert=spawn(ffmpeg,[
       "-hide_banner","-loglevel","error","-nostdin","-i","pipe:0",
-      "-map","0:a:0","-vn","-ac","1","-ar","48000",
-      "-c:a","libopus","-application","voip","-b:a","32k",
-      "-f","ogg","pipe:1"
+      "-map","0:a:0","-vn","-ac","1","-ar","44100",
+      "-c:a","libmp3lame","-b:a","96k",
+      "-id3v2_version","0","-write_xing","0","-f","mp3","pipe:1",
     ],{stdio:["pipe","pipe","ignore"]});
     const parts=[];
     let size=0;
-    const timer=setTimeout(()=>{convert.kill("SIGKILL");fail("audio_conversion_timeout");},20000);
+    const timer=setTimeout(()=>{convert.kill("SIGKILL");fail("audio_conversion_timeout");},25000);
     convert.stdout.on("data",chunk=>{
       size+=chunk.length;
       if(size>16*1048576){convert.kill("SIGKILL");fail("media_too_large");}
@@ -54,10 +144,13 @@ const toVoiceNote = async (input,mime) => {
     convert.on("close",code=>{
       clearTimeout(timer);
       if(settled)return;
-      const result=Buffer.concat(parts);
-      if(code!==0||!isOggOpus(result))return fail("audio_conversion_failed");
-      settled=true;
-      resolve(result);
+      const bytes=Buffer.concat(parts);
+      if(code!==0)return fail("audio_conversion_failed");
+      try{
+        const seconds=inspectMp3(bytes);
+        settled=true;
+        resolve({bytes,seconds});
+      }catch{fail("audio_conversion_failed");}
     });
     convert.stdin.on("error",()=>undefined);
     convert.stdin.end(input);
@@ -211,12 +304,17 @@ async function engineInfo() {
     observed_at: typeof report.observed_at === "string" ? report.observed_at : null,
   };
 }
-async function operate({ action, connection_id: id, organization_id: org, chat_jid: chatJid, body_text: bodyText, client_message_id: clientMessageId, media_url: mediaUrl, media_name: mediaName, media_mime: mediaMime, media_type: mediaType, download_url: downloadUrl, media_key: mediaKey, file_sha256: fileSHA256, file_enc_sha256: fileEncSHA256, file_length: fileLength }) {
+async function operate({ action, connection_id: id, organization_id: org, chat_jid: chatJid, body_text: bodyText, client_message_id: clientMessageId, media_url: mediaUrl, media_name: mediaName, media_mime: mediaMime, media_type: mediaType, download_url: downloadUrl, media_key: mediaKey, file_sha256: fileSHA256, file_enc_sha256: fileEncSHA256, file_length: fileLength, reply_to_id: replyToId, reply_participant: replyParticipant,
+  group_command: groupCommand, group_jid: groupJid, group_name: groupName,
+  group_topic: groupTopic, group_phones: groupPhones, group_participant_action: groupParticipantAction,
+  group_message: groupMessage, group_mode: groupMode, group_duration: groupDuration,
+  group_invite_code: groupInviteCode, group_reset: groupReset, group_photo: groupPhoto,
+  group_before: groupBefore }) {
   // Consulta de infraestrutura não usa tenant ou sessão de WhatsApp.
   // A autenticação HMAC é exigida antes de chamar operate().
   if (action === "engine_info") return engineInfo();
   if (!uuid(id) || !uuid(org)) throw new Error("bad_request");
-  if (!["provision", "connect", "disconnect", "delete", "status", "qr", "logout", "webhook_setup", "send_text", "send_media", "download_media", "contact_lookup", "contact_avatar", "presence_subscribe", "contacts_export", "number_check"].includes(action)) throw new Error("bad_request");
+  if (!["provision", "connect", "disconnect", "delete", "status", "qr", "logout", "webhook_setup", "send_text", "send_media", "quote_capability", "download_media", "contact_lookup", "contact_avatar", "presence_subscribe", "contacts_export", "number_check", "groups_list", "groups_manage"].includes(action)) throw new Error("bad_request");
   if (action === "provision") return provision(id, org);
   if (action === "delete") {
     const stored = await readSession(id, org);
@@ -251,12 +349,16 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
   const session = await readSession(id, org);
   if (!session) throw new Error("session_missing");
   if (session.ready !== true) throw new Error("session_not_ready");
+  // Explicit feature negotiation: an older bridge must never silently send
+  // an ordinary text while the CRM believes it sent a native quoted reply.
+  if(action==="quote_capability")return {ok:true,reply_supported:true};
   if (action === "download_media") {
     const kind=String(mediaType||"");
     const mime=String(mediaMime||"");
     const allowed=["image","video","audio","file","sticker"].includes(kind);
     const size=Number(fileLength);
-    if(!allowed || !Number.isInteger(size) || size<=0 || size>5242880 ||
+    const maxBytes=kind==="video" || kind==="file" ? 20*1048576 : 5*1048576;
+    if(!allowed || !Number.isSafeInteger(size) || size<=0 || size>maxBytes ||
       !mime || mime.length>160 || typeof mediaKey!=="string" ||
       typeof fileSHA256!=="string" || mediaKey.length>512 || fileSHA256.length>512 ||
       !mediaKey || !fileSHA256) throw new Error("bad_request");
@@ -268,40 +370,257 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
         host==="fbcdn.net" || host.endsWith(".fbcdn.net")) ||
       source.username || source.password) throw new Error("bad_request");
     const endpoints={image:"/chat/downloadimage",video:"/chat/downloadvideo",
-      audio:"/chat/downloadaudio",file:"/chat/downloaddocument",sticker:"/chat/downloadimage"};
+      audio:"/chat/downloadaudio",file:"/chat/downloaddocument",sticker:"/chat/downloadsticker"};
     // Recent whatsmeow versions download media from DirectPath (not URL).
     // WuzAPI still accepts Url for legacy clients, but without DirectPath its
     // Download() returns "no url present" even when Url is populated.
     // Extract the original path + query only after validating the CDN hostname.
     // Whatsmeow appends its own &hash=... to this query on trusted media hosts.
     const directPath=source.pathname+source.search;
-    if(!directPath.startsWith("/") || directPath.length>2048 ||
-      !source.search || source.hash || source.port) throw new Error("bad_request");
-    const result=await wuzapi(endpoints[kind],session.token,"POST",{
+    if(!/^\/(?:o[0-9]+\/)?v\//.test(directPath) || directPath.length>2048 ||
+      source.hash || source.port || source.username || source.password)
+      throw new Error("bad_request");
+    const fields={
       Url:source.href,DirectPath:directPath,
       MediaKey:mediaKey,Mimetype:mime,FileSHA256:fileSHA256,
       FileEncSHA256:String(fileEncSHA256||""),FileLength:size,
-    });
-    const raw=result?.data??result;
-    // WuzAPI /chat/download* returns {data:{Data:"data:audio/ogg;..."}},
-    // not only the lowercase "data" or the specialized "Audio" field.
-    const encoded=typeof raw==="string" ? raw
-      : String(raw?.Data || raw?.Base64 || raw?.base64 || raw?.Image || raw?.Audio ||
-        raw?.Video || raw?.Document || raw?.Media || raw?.data || "");
-    const base64=encoded.replace(/^data:[^,]*,/, "").replace(/\s/g,"");
-    if(!base64 || base64.length>7100000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
-      throw new Error("media_download_unavailable");
-    return {ok:true,base64};
+    };
+    // All authorization and media validation above still apply to every caller.
+    // Hash the exact normalized provider payload and session scope, so overlapping
+    // token rotations and different encryption metadata never share a download.
+    const pendingKey=createHash("sha256").update(JSON.stringify([
+      org,id,session.token,kind,fields,
+    ])).digest("hex");
+    let pending=mediaPending.get(pendingKey);
+    if(!pending) {
+      pending=(async()=>{
+        const result=await wuzapi(endpoints[kind],session.token,"POST",fields);
+        const raw=result?.data??result;
+        // WuzAPI /chat/download* returns {data:{Data:"data:audio/ogg;..."}},
+        // not only the lowercase "data" or the specialized "Audio" field.
+        const encoded=typeof raw==="string" ? raw
+          : String(raw?.Data || raw?.Base64 || raw?.base64 || raw?.Image || raw?.Audio ||
+            raw?.Video || raw?.Document || raw?.Media || raw?.data || "");
+        const base64=encoded.replace(/^data:[^,]*,/, "").replace(/\s/g,"");
+        if(!base64 || base64.length>Math.ceil(maxBytes/3)*4+8 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
+          throw new Error("media_download_unavailable");
+        return {ok:true,base64};
+      })();
+      // At capacity keep serving downloads without tracking new keys. Do not
+      // evict active owners or reject legitimate media because of other tenants.
+      if(mediaPending.size<MEDIA_PENDING_MAX_ENTRIES)mediaPending.set(pendingKey,pending);
+    }
+    try { return await pending; }
+    finally {
+      if(mediaPending.get(pendingKey)===pending)mediaPending.delete(pendingKey);
+    }
   }
-  if (action === "presence_subscribe") {
-    const jid=String(chatJid||"");
-    if(!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(jid)) throw new Error("bad_request");
-    const key=id+"|"+jid;
-    if(Date.now()-(presenceSubscriptions.get(key)||0)<300000) return {ok:true};
-    await wuzapi("/user/presence/subscribe",session.token,"POST",{Phone:jid});
-    presenceSubscriptions.set(key,Date.now());
-    if(presenceSubscriptions.size>1000) presenceSubscriptions.delete(presenceSubscriptions.keys().next().value);
-    return {ok:true};
+  // Compatibility only: presence subscriptions were removed for account safety.
+  if (action === "presence_subscribe") return {ok:true,presence_disabled:true};
+  if(action==="groups_list") {
+    // Somente metadados de grupos da conta autenticada. Não retornar a lista
+    // de participantes nem fazer consultas extras a perfis individuais.
+    const reply=await wuzapi("/group/list",session.token);
+    const payload=reply?.data && typeof reply.data==="object" ? reply.data : reply;
+    const entries=Array.isArray(payload?.Groups) ? payload.Groups :
+      Array.isArray(payload?.groups) ? payload.groups : [];
+    const groups=entries.slice(0,500).flatMap(group=>{
+      const jid=String(group?.JID||group?.jid||"");
+      if(!/^[0-9]{5,30}@g\.us$/.test(jid))return [];
+      return [{
+        jid,
+        name:String(group?.Name||group?.name||"Grupo WhatsApp").replace(/[\x00-\x1f]/g," ").trim().slice(0,160),
+        topic:String(group?.Topic||group?.topic||"").replace(/[\x00-\x1f]/g," ").trim().slice(0,300),
+        participants_count:Array.isArray(group?.Participants)?group.Participants.length:0,
+        is_announce:group?.IsAnnounce===true,
+      }];
+    });
+    return {ok:true,groups,limit_reached:entries.length>500};
+  }
+
+  if(action==="groups_manage"){
+    // All group mutations are bound to the signed tenant/channel session.
+    // Membership is checked against this account, never another WhatsApp login.
+    const command=String(groupCommand||"");
+    const jid=String(groupJid||"");
+    const validJid=/^[0-9]{5,30}@g\.us$/.test(jid);
+    const name=String(groupName||"").trim();
+    const topic=String(groupTopic||"").trim();
+    const phones=Array.isArray(groupPhones)?[...new Set(groupPhones.map(String))]:[];
+    const validPhone=value=>/^[1-9][0-9]{7,14}$/.test(value) ||
+      /^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(value);
+    if(!["create","details","leave","participants","name","topic","send","invite","announce","locked","memberaddmode","ephemeral","joinapproval","join","inviteinfo","requests","requests_update","photo","photo_remove","history","send_image"].includes(command) ||
+      (!["create","join","inviteinfo"].includes(command) && !validJid))throw new Error("bad_request");
+    if(command==="join"||command==="inviteinfo"){
+      const rawCode=String(groupInviteCode||"").trim();
+      const code=rawCode.replace(/^https:\/\/chat\.whatsapp\.com\//i,"").replace(/\?.*$/,"");
+      if(!/^[a-zA-Z0-9]{18,32}$/.test(code))throw new Error("bad_request");
+      if(command==="join"){
+        const result=await wuzapi("/group/join",session.token,"POST",{Code:code});
+        const data=result?.data??result;
+        return {ok:true,jid:String(data?.GroupJID||data?.JID||data?.jid||"")};
+      }
+      const result=await wuzapi("/group/inviteinfo",session.token,"POST",{Code:code});
+      const data=result?.data?.InviteInfo??result?.data??result;
+      return {ok:true,invite_info:{name:String(data?.GroupName||data?.Name||"").slice(0,160),
+        jid:String(data?.GroupJID||data?.JID||"").slice(0,60)}};
+    }
+    if(command==="create"){
+      if(name.length<2 || name.length>100 || phones.length<1 || phones.length>50 ||
+        phones.some(value=>!/^[1-9][0-9]{7,14}$/.test(value)))throw new Error("bad_request");
+      const created=await wuzapi("/group/create",session.token,"POST",{name,participants:phones});
+      const group=created?.data??created;
+      const newJid=String(group?.JID||group?.jid||"");
+      if(!/^[0-9]{5,30}@g\.us$/.test(newJid))throw new Error("provider_confirmation_unknown");
+      return {ok:true,jid:newJid};
+    }
+    const list=await wuzapi("/group/list",session.token);
+    const envelope=list?.data&&typeof list.data==="object"?list.data:list;
+    const entries=Array.isArray(envelope?.Groups)?envelope.Groups:
+      Array.isArray(envelope?.groups)?envelope.groups:[];
+    const group=entries.find(row=>String(row?.JID||row?.jid||"")===jid);
+    if(!group)throw new Error("group_not_found");
+    if(command==="details"){
+      const rawMembers=Array.isArray(group.Participants)?group.Participants:[];
+      return {ok:true,jid,name:String(group.Name||group.name||"").slice(0,160),
+        topic:String(group.Topic||group.topic||"").slice(0,500),
+        is_announce:group.IsAnnounce===true,is_locked:group.IsLocked===true,
+        participants:rawMembers.slice(0,1000).flatMap(member=>{
+          const participantJid=String(member?.JID||member?.jid||"");
+          if(!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(participantJid))return [];
+          return [{jid:participantJid,is_admin:member?.IsAdmin===true,
+            is_super_admin:member?.IsSuperAdmin===true}];
+        }),participants_count:rawMembers.length};
+    }
+    if(command==="history"){
+      const before=Number(groupBefore||0);
+      if(!Number.isSafeInteger(before)||before<0)throw new Error("bad_request");
+      let reply;
+      try{
+        reply=await wuzapi("/chat/messages?chat_jid="+encodeURIComponent(jid)+
+          "&limit=30"+(before?"&before="+before:""),session.token);
+      }catch{
+        return {ok:true,jid,history_available:false,messages:[],has_more:false,next_before:null};
+      }
+      const data=reply?.data&&typeof reply.data==="object"?reply.data:reply;
+      const list=Array.isArray(data?.messages)?data.messages:[];
+      const messages=list.slice(0,30).flatMap(item=>{
+        if(String(item?.chat_jid||"")!==jid)return [];
+        const id=Number(item.id);
+        if(!Number.isSafeInteger(id)||id<=0)return [];
+        const sentAt=String(item.sent_at||item.timestamp||"").slice(0,45);
+        const sender=String(item.sender_jid||"").slice(0,70);
+        const kind=String(item.message_type||"unknown").slice(0,30).toLowerCase();
+        return [{id,sender_jid:sender,sent_at:sentAt,message_type:kind,
+          text:String(item.text_content||"").slice(0,4000)}];
+      });
+      const next=Number(data?.next_before||0);
+      return {ok:true,jid,history_available:true,messages,
+        has_more:data?.has_more===true,
+        next_before:Number.isSafeInteger(next)&&next>0?next:null};
+    }
+    if(command==="send_image"){
+      const photo=String(groupPhoto||"");
+      const base64=photo.replace(/^data:image\/jpeg;base64,/,"");
+      const caption=String(groupMessage||"").slice(0,4000);
+      const clientId=String(clientMessageId||"");
+      if(!uuid(clientId)||!photo.startsWith("data:image/jpeg;base64,") ||
+        base64.length<100||base64.length>140000||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
+        throw new Error("bad_request");
+      const result=await wuzapi("/chat/send/image",session.token,"POST",{
+        Phone:jid,Image:photo,Caption:caption,Id:clientId.replaceAll("-","").toUpperCase(),
+      });
+      const providerMessageId=String(result?.data?.Id||result?.data?.id||"");
+      if(!providerMessageId)throw new Error("provider_confirmation_unknown");
+      return {ok:true,jid,provider_message_id:providerMessageId};
+    }
+    if(command==="invite"){
+      const reset=groupReset===true;
+      const result=await wuzapi("/group/invitelink?groupJID="+encodeURIComponent(jid)+(reset?"&reset=true":""),session.token);
+      const link=String(result?.data?.InviteLink||result?.data?.inviteLink||"");
+      if(!/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{18,32}$/.test(link))
+        throw new Error("provider_confirmation_unknown");
+      return {ok:true,jid,invite_link:link};
+    }
+    if(command==="requests"){
+      const result=await wuzapi("/group/requestparticipants?groupJID="+encodeURIComponent(jid),session.token);
+      const data=Array.isArray(result?.data)?result.data:[];
+      return {ok:true,jid,requests:data.slice(0,250).flatMap(item=>{
+        const person=String(item?.JID||item?.jid||"");
+        if(!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(person))return [];
+        return [{jid:person,requested_at:String(item?.RequestedAt||"").slice(0,40)}];
+      })};
+    }
+    if(command==="requests_update"){
+      const operation=String(groupParticipantAction||"");
+      if(!["approve","reject"].includes(operation)||phones.length<1||phones.length>50||
+        phones.some(phone=>!validPhone(phone)))throw new Error("bad_request");
+      await wuzapi("/group/updaterequestparticipants",session.token,"POST",
+        {GroupJID:jid,Action:operation,Phone:phones});
+      return {ok:true,jid,changed:phones.length};
+    }
+    if(command==="announce"||command==="locked"||command==="joinapproval"){
+      if(typeof groupMode!=="boolean")throw new Error("bad_request");
+      const route=command==="announce"?"/group/announce":
+        command==="locked"?"/group/locked":"/group/joinapprovalmode";
+      const body=command==="announce"?{GroupJID:jid,Announce:groupMode}:
+        command==="locked"?{GroupJID:jid,Locked:groupMode}:
+        {GroupJID:jid,Mode:groupMode};
+      await wuzapi(route,session.token,"POST",body);
+      return {ok:true,jid};
+    }
+    if(command==="memberaddmode"){
+      if(!["admin_add","all_member_add"].includes(groupMode))throw new Error("bad_request");
+      await wuzapi("/group/memberaddmode",session.token,"POST",{GroupJID:jid,Mode:groupMode});
+      return {ok:true,jid};
+    }
+    if(command==="ephemeral"){
+      if(!["off","24h","7d","90d"].includes(groupDuration))throw new Error("bad_request");
+      await wuzapi("/group/ephemeral",session.token,"POST",{GroupJID:jid,Duration:groupDuration});
+      return {ok:true,jid};
+    }
+    if(command==="photo"||command==="photo_remove"){
+      if(command==="photo"){
+        const value=String(groupPhoto||"");
+        const base64=value.replace(/^data:image\/jpeg;base64,/,"");
+        if(!/^data:image\/jpeg;base64,/.test(value) || base64.length>150000 ||
+          base64.length<100 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
+          throw new Error("bad_request");
+        await wuzapi("/group/photo",session.token,"POST",{GroupJID:jid,Image:value});
+      }else{
+        await wuzapi("/group/photo/remove",session.token,"POST",{GroupJID:jid});
+      }
+      return {ok:true,jid};
+    }
+    if(command==="participants"){
+      const operation=String(groupParticipantAction||"");
+      if(!["add","remove","promote","demote"].includes(operation) ||
+        phones.length<1 || phones.length>50 || phones.some(value=>!validPhone(value)))
+        throw new Error("bad_request");
+      await wuzapi("/group/updateparticipants",session.token,"POST",
+        {GroupJID:jid,Phone:phones,Action:operation});
+      return {ok:true,jid,changed:phones.length};
+    }
+    if(command==="name"){
+      if(name.length<2||name.length>100)throw new Error("bad_request");
+      await wuzapi("/group/name",session.token,"POST",{GroupJID:jid,Name:name});
+    } else if(command==="topic"){
+      if(topic.length>500)throw new Error("bad_request");
+      await wuzapi("/group/topic",session.token,"POST",{GroupJID:jid,Topic:topic});
+    } else if(command==="leave"){
+      await wuzapi("/group/leave",session.token,"POST",{GroupJID:jid});
+    } else if(command==="send"){
+      const message=typeof groupMessage==="string"?groupMessage.trim():"";
+      const idText=String(clientMessageId||"");
+      if(!message || message.length>4000 || !uuid(idText))throw new Error("bad_request");
+      const sent=await wuzapi("/chat/send/text",session.token,"POST",{
+        Phone:jid,Body:message,Id:idText.replaceAll("-","").toUpperCase(),
+      });
+      const providerMessageId=String(sent?.data?.Id||sent?.data?.id||"");
+      if(!providerMessageId)throw new Error("provider_confirmation_unknown");
+      return {ok:true,jid,provider_message_id:providerMessageId};
+    }
+    return {ok:true,jid};
   }
   if(action==="contacts_export") {
     const reply=await wuzapi("/user/contacts",session.token);
@@ -330,14 +649,26 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
   }
   if (action === "contact_avatar") {
     const jid=String(chatJid||"");
-    if(!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(jid))
+    if(!/^[0-9]{5,30}@(s\.whatsapp\.net|lid|g\.us)$/.test(jid))
       throw new Error("bad_request");
     const cacheKey=id+"|"+jid;
     const existing=avatarCache.get(cacheKey);
-    if(existing && Date.now()-existing.at < (existing.base64?3600000:86400000))
-      return {ok:true,avatar_base64:existing.base64||null,avatar_mime:existing.mime||null,
-        avatar_cdn_url:!existing.base64?existing.fallbackUrl||null:null,
-        avatar_status:existing.status||"no_public_photo"};
+    if(existing) {
+      const ttl=existing.base64?AVATAR_CACHE_FOUND_TTL_MS:AVATAR_CACHE_EMPTY_TTL_MS;
+      if(Date.now()-existing.at < ttl) {
+        // LRU: frequently viewed contacts remain cached without raising the limit.
+        avatarCache.delete(cacheKey);
+        avatarCache.set(cacheKey,existing);
+        return {ok:true,avatar_base64:existing.base64||null,avatar_mime:existing.mime||null,
+          avatar_cdn_url:!existing.base64?existing.fallbackUrl||null:null,
+          avatar_status:existing.status||"no_public_photo"};
+      }
+      removeAvatarCacheEntry(cacheKey);
+    }
+    // Concurrent operators viewing the same contact share one provider request.
+    const pending=avatarPending.get(cacheKey);
+    if(pending)return await pending;
+    const loadAvatar=(async()=>{
     // One request per contact. Missing/private photos are expected.
     // Avoid legacy GET fallback and full-size retry after a provider 500.
     let avatarResult=null;
@@ -386,9 +717,19 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
         if(!response.ok){status="cdn_http_"+response.status;break;}
         const declared=String(response.headers.get("content-type")||"").split(";")[0].toLowerCase();
         const len=Number(response.headers.get("content-length")||0);
-        if(len && len>200000)break;
-        const bytes=Buffer.from(await response.arrayBuffer());
-        if(!bytes.length || bytes.length>200000)break;
+        if(len && len>200000){await response.body?.cancel().catch(()=>{});break;}
+        // Some CDNs omit Content-Length: enforce the 200 kB limit while
+        // streaming, before a large body can occupy memory on the VPS.
+        if(!response.body)break;
+        const chunks=[];
+        let received=0;
+        for await (const chunk of response.body) {
+          received+=chunk.length;
+          if(received>200000)break;
+          chunks.push(Buffer.from(chunk));
+        }
+        if(!received || received>200000)break;
+        const bytes=Buffer.concat(chunks,received);
         const detected=bytes[0]===255 && bytes[1]===216?"image/jpeg":
           bytes[0]===137 && bytes[1]===80 && bytes[2]===78?"image/png":
           bytes.toString("ascii",0,4)==="RIFF" &&
@@ -399,10 +740,15 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
         break;
       }
     }catch{/* Missing/private photos are expected and not an error. */}
-    avatarCache.set(cacheKey,{base64,mime,fallbackUrl,status,at:Date.now()});
-    if(avatarCache.size>2000) avatarCache.delete(avatarCache.keys().next().value);
+    saveAvatarCacheEntry(cacheKey,{base64,mime,fallbackUrl,status,at:Date.now()});
     return {ok:true,avatar_base64:base64||null,avatar_mime:mime||null,
       avatar_cdn_url:!base64?fallbackUrl||null:null,avatar_status:status};
+    })();
+    avatarPending.set(cacheKey,loadAvatar);
+    try {return await loadAvatar;}
+    finally {
+      if(avatarPending.get(cacheKey)===loadAvatar)avatarPending.delete(cacheKey);
+    }
   }
   if (action === "number_check") {
     // Only the signed Union backend can check a direct recipient; no public enumeration.
@@ -485,28 +831,66 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
     const jid=String(chatJid||"");
     if(!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(jid)) throw new Error("bad_request");
     const now=Date.now();
-    const cached=contactsCache.get(id);
-    let contacts;
-    if(cached && now-cached.at<300000) contacts=cached.contacts;
-    else {
-      const reply=await wuzapi("/user/contacts",session.token);
-      contacts=reply?.data && typeof reply.data==="object" && !Array.isArray(reply.data)
-        ? reply.data : {};
-      contactsCache.set(id,{contacts,at:now});
+    // Authorization/session readiness is checked above even for cache hits.
+    // Scope pending and completed results to the exact tenant + session, so
+    // a delayed response cannot overwrite a rotated token's directory.
+    const cacheKey=createHash("sha256").update(JSON.stringify([org,id,session.token])).digest("hex");
+    for(const [key,value] of contactsCache) {
+      if(now-value.at>=CONTACTS_CACHE_TTL_MS)removeContactsCacheEntry(key);
     }
-    const entry=contacts[jid];
-    if(!entry || entry.Found===false) return {ok:true,name:null,source:null};
-    // An address-book name belongs to the exact recipient JID. WuzAPI
-    // message PushName from outgoing events belongs to our account instead.
-    const full=String(entry.FullName||"").trim().slice(0,160);
-    const first=String(entry.FirstName||"").trim().slice(0,160);
-    const business=String(entry.BusinessName||"").trim().slice(0,160);
-    const push=String(entry.PushName||"").trim().slice(0,160);
-    // BusinessName is a public business profile, not proof of a phonebook
-    // save. Only FullName / FirstName are authoritative saved names.
-    const saved=full||first;
-    const name=saved||push||business;
-    return {ok:true,name:name||null,source:saved?"saved":"push"};
+    const cached=contactsCache.get(cacheKey);
+    let contacts;
+    if(cached) {
+      contactsCache.delete(cacheKey);
+      contactsCache.set(cacheKey,cached);
+      contacts=cached.contacts;
+    }
+    else {
+      let pending=contactsPending.get(cacheKey);
+      if(!pending) {
+        pending=(async()=>{
+          const reply=await wuzapi("/user/contacts",session.token);
+          const directory=reply?.data && typeof reply.data==="object" && !Array.isArray(reply.data)
+            ? reply.data : {};
+          saveContactsCacheEntry(cacheKey,directory);
+          return directory;
+        })();
+        contactsPending.set(cacheKey,pending);
+      }
+      try { contacts=await pending; }
+      finally {
+        if(contactsPending.get(cacheKey)===pending)contactsPending.delete(cacheKey);
+      }
+    }
+    // The signed backend can supply phone aliases already confirmed by the
+    // same provider JID. Never derive aliases from an opaque LID.
+    const readName=entry=>{
+      if(!entry || entry.Found===false)return null;
+      const nameField=field=>cached ? entry[field] : String(entry[field]||"").trim().slice(0,160);
+      const full=nameField("FullName");
+      const first=nameField("FirstName");
+      const business=nameField("BusinessName");
+      const push=nameField("PushName");
+      const saved=full||first;
+      const name=saved||push||business;
+      return name ? {name,source:saved?"saved":"push"} : null;
+    };
+    const exact=readName(contacts[jid]);
+    if(exact)return {ok:true,...exact};
+    let aliases=[];
+    try{
+      const supplied=JSON.parse(String(bodyText||"[]"));
+      if(Array.isArray(supplied))aliases=[...new Set(supplied.filter(value=>
+        typeof value==="string" && /^55[1-9][0-9][0-9]{8,9}@s\.whatsapp\.net$/.test(value)))].slice(0,4);
+    }catch{/* Older callers send an empty string. */}
+    // Read the SAME directory snapshot, without an additional provider call.
+    const candidates=aliases.filter(alias=>alias!==jid).map(alias=>readName(contacts[alias])).filter(Boolean);
+    const names=new Set(candidates.map(candidate=>candidate.name));
+    if(names.size===1){
+      const match=candidates.find(candidate=>candidate.source==="saved")||candidates[0];
+      return {ok:true,...match};
+    }
+    return {ok:true,name:null,source:null};
   }
   if (action === "send_media") {
     const jid=String(chatJid||"");
@@ -538,16 +922,17 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
     if(declared>limits[kind]) throw new Error("media_too_large");
     const buffer=Buffer.from(await response.arrayBuffer());
     if(!buffer.length || buffer.length>limits[kind]) throw new Error("media_too_large");
-    const audioBytes=kind==="audio" ? await toVoiceNote(buffer,mime) : null;
-    const outgoingMime=kind==="audio"?"audio/ogg":mime; // WuzAPI data URL convention; Opus is enforced in the file and MimeType.
-    const dataUrl="data:"+outgoingMime+";base64,"+(audioBytes||buffer).toString("base64");
+    const audio=kind==="audio" ? await toPlayableAudio(buffer) : null;
+    // Data URL, MIME metadata, and bytes must all be the SAME format.
+    const outgoingMime=audio?"audio/mpeg":mime;
+    const dataUrl="data:"+outgoingMime+";base64,"+(audio?.bytes||buffer).toString("base64");
     const fields={Phone:jid,Id:idText.replaceAll("-","").toUpperCase()};
     let resource,path;
     if(kind==="image"){path="/chat/send/image";resource={...fields,Image:dataUrl,Caption:caption};}
-    else if(kind==="audio"){path="/chat/send/audio";resource={...fields,Audio:dataUrl,MimeType:"audio/ogg; codecs=opus",PTT:true};}
+    else if(kind==="audio"){path="/chat/send/audio";resource={...fields,Audio:dataUrl,MimeType:"audio/mpeg",PTT:false,Seconds:audio.seconds};}
     else if(kind==="video"){path="/chat/send/video";resource={...fields,Video:dataUrl,Caption:caption};}
     else if(kind==="sticker"){if(caption.trim())throw new Error("sticker_caption_unsupported");path="/chat/send/sticker";resource={...fields,Sticker:dataUrl};}
-    else {path="/chat/send/document";resource={...fields,Document:dataUrl,FileName:name,MimeType:mime};}
+    else {path="/chat/send/document";resource={...fields,Document:dataUrl,FileName:name,MimeType:mime,Caption:caption};}
     const result=await wuzapi(path,session.token,"POST",resource);
     const resultId=String(result?.data?.Id||result?.data?.id||"");
     if(!resultId || resultId.length>180) throw new Error("provider_confirmation_unknown");
@@ -564,9 +949,18 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
         || !body.trim() || body.length > 4000 || !uuid(clientId)) {
       throw new Error("bad_request");
     }
+    // Native WhatsApp quote requires the provider stanza ID and the actual
+    // sender JID. Only trusted HMAC-authenticated Edge calls reach this branch.
+    const quoteRequested=replyToId!==undefined || replyParticipant!==undefined;
+    if(quoteRequested && (
+      typeof replyToId!=="string" || !/^[a-zA-Z0-9_-]{4,180}$/.test(replyToId) ||
+      typeof replyParticipant!=="string" ||
+      !/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(replyParticipant)
+    )) throw new Error("bad_request");
     const sentId = clientId.replaceAll("-", "").toUpperCase();
     const response = await wuzapi("/chat/send/text", session.token, "POST", {
       Phone: jid, Body: body, Id: sentId,
+      ...(quoteRequested ? {ContextInfo:{StanzaId:replyToId,Participant:replyParticipant}} : {}),
     });
     const confirmedId = String(response?.data?.Id || response?.data?.id || "").trim();
     if (!confirmedId || confirmedId.length > 180) throw new Error("provider_confirmation_unknown");
@@ -583,17 +977,19 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
       hmac_key: webhookKey,
     });
     // Never reconnect/log out the paired device.
-    const url = "https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-whatsapp-webhook"
-      + "?channel=" + encodeURIComponent(id);
+    const endpoint = process.env.UNION_WUZAPI_WEBHOOK_QUEUE === "1"
+      ? "https://wa.unionworld.com.br/union-wuzapi/v1/whatsapp-webhook"
+      : "https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-whatsapp-webhook";
+    const url = endpoint + "?channel=" + encodeURIComponent(id);
     await wuzapi("/webhook", session.token, "POST", {
-      webhookurl: url, events: ["Message", "ReadReceipt", "Receipt", "Presence", "ChatPresence"],
+      webhookurl: url, events: ["Message", "ReadReceipt", "Receipt"],
     });
     return { ok: true, auth_mode: "hmac-sha256",
       token_sha256: createHash("sha256").update(session.token).digest("hex") };
   }
   if (action === "connect") {
     await wuzapi("/session/connect", session.token, "POST", {
-      Subscribe: ["Message", "ReadReceipt", "Receipt", "HistorySync", "ChatPresence"], Immediate: true,
+      Subscribe: ["Message", "ReadReceipt", "Receipt", "HistorySync"], Immediate: true,
     });
   }
   if (action === "disconnect") {
@@ -662,7 +1058,8 @@ createServer(async (req, res) => {
   try {
     for await (const chunk of req) {
       length += chunk.length;
-      if (length > 10000) throw new Error("oversize");
+      // JPEG photo may be up to 110 KB. All requests still require a valid HMAC.
+      if (length > 165000) throw new Error("oversize");
       chunks.push(chunk);
     }
     const raw = Buffer.concat(chunks).toString("utf8");

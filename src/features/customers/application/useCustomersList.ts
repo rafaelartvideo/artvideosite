@@ -1,7 +1,9 @@
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/infrastructure/query/query-keys";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { listExactCustomersPage } from "../infrastructure/customers-filtered-page.repository";
 
 type Options = {
@@ -31,7 +33,7 @@ export function useCustomersList({ organizationId, onToast }: Options) {
   const [selectedCities, setSelectedCities] = useState<string[]>([]);
   const [orderSort, setOrderSort] = useState<CustomerSort>("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5)));
   const debouncedNameSearch = useDebouncedValue(nameSearch);
   const debouncedDocumentSearch = useDebouncedValue(documentSearch);
 
@@ -72,11 +74,13 @@ export function useCustomersList({ organizationId, onToast }: Options) {
     sort: orderSort,
   }), [organizationId, page, pageSize, debouncedNameSearch, debouncedDocumentSearch, selectedStates, selectedCities, orderSort]);
 
-  const query = useQuery({
-    queryKey: [...queryKeys.customers.lists(), queryFilters],
+  const query = useProgressiveItemsQuery({
+    pageSize,
+    queryKey: [...queryKeys.customers.lists(), organizationId, queryFilters],
     enabled: Boolean(organizationId),
-    placeholderData: keepPreviousData,
-    queryFn: () => listExactCustomersPage({
+    // Não desmonta a lista durante refetch nem reaproveita clientes de outra empresa.
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === organizationId ? previous : undefined,
+    queryFn: (page) => listExactCustomersPage({
       organizationId: organizationId!,
       page,
       pageSize,
@@ -141,7 +145,7 @@ export function useCustomersList({ organizationId, onToast }: Options) {
   return {
     customers,
     totalItems,
-    loading: Boolean(organizationId) && query.isFetching,
+    loading: Boolean(organizationId) && query.isPending && !query.data,
     isFetching: query.isFetching,
     refetch: query.refetch,
     refresh,
@@ -169,5 +173,6 @@ export function useCustomersList({ organizationId, onToast }: Options) {
     totalPages,
     safePage,
     pagedCustomers: customers,
+    progressive: query.progressive,
   };
 }

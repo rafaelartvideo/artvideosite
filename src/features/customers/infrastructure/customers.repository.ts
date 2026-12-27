@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { applyPendingWhatsAppValidation } from "./customer-whatsapp-validation.repository";
 
 export type CustomerListPageInput = {
   organizationId: string;
@@ -138,6 +139,7 @@ export async function updateCustomer(
     .eq("id", customerId);
 
   if (error) throw error;
+  await applyPendingWhatsAppValidation(organizationId, customerId, payload.whatsapp);
 }
 
 export async function saveCustomerAddress(
@@ -162,6 +164,7 @@ export async function createCustomer(organizationId: string, payload: Record<str
     .single();
 
   if (error || !data) throw error ?? new Error("Cliente não criado.");
+  await applyPendingWhatsAppValidation(organizationId, data.id, payload.whatsapp);
   return data;
 }
 

@@ -1,7 +1,7 @@
 project_id = "artvideosite"
 
-# Webhooks externos da Uniq não carregam um JWT do Supabase. A função valida
-# um token próprio (UNIQ_WEBHOOK_TOKEN) antes de aceitar qualquer evento.
+# Endpoint legado tombstone: aceita requisições apenas para retornar HTTP 410.
+# Nenhum segredo, conexão ou webhook externo é processado.
 [functions.uniq-webhook]
 verify_jwt = false
 
@@ -31,6 +31,11 @@ verify_jwt = false
 # O usuário do CRM precisa estar autenticado; as credenciais do segundo projeto ficam apenas no servidor.
 [functions.queue-integration]
 verify_jwt = true
+
+# Notificação automática de senha vinda do Union Senhas (servidor para servidor). Sem JWT do Supabase:
+# a função valida o envelope HMAC-SHA256 (QUEUE_NOTIFY_SHARED_SECRET) antes de qualquer consulta.
+[functions.queue-whatsapp-notify]
+verify_jwt = false
 
 # SAC API validates Supabase JWT manually; reverse callbacks validate scoped integration tokens.
 [functions.sac-digital-api]
@@ -73,4 +78,55 @@ verify_jwt = true
 # A VPS usa identidade Ed25519 assinada (sem JWT do navegador).
 # A Edge Function valida chave publica, tempo e sequência antes de consultar ramais.
 [functions.union-pbx-agent]
+verify_jwt = false
+
+# Provisionador central da VPS: mesma identidade Ed25519 assinada, com token de uso único só no cadastro.
+[functions.union-pbx-provisioner]
+verify_jwt = false
+
+# Pré-OS: valida token temporário em ações públicas e JWT/permissões nas ações internas.
+[functions.order-intake]
+verify_jwt = false
+
+# Fiscal archive and platform administration: authenticated JWT + explicit server ACLs.
+[functions.fiscal-read]
+verify_jwt = true
+[functions.fiscal-admin]
+verify_jwt = true
+
+[functions.fiscal-capture-worker]
+verify_jwt = false # Internal cron token verified via service-only RPC.
+
+[functions.union-pbx-queue-preview]
+verify_jwt = false
+
+# Internal avatar refresh worker: private scheduler token checked by service-only claim RPC.
+[functions.union-whatsapp-avatar-worker]
+verify_jwt = false
+
+# One-time high entropy device pairing; verified inside the function before creating Auth users.
+[functions.union-print-pairing]
+verify_jwt = false
+
+# One-time high entropy workstation enrollment code; verified inside the function before creating the device Auth user.
+[functions.workstation-enroll]
+verify_jwt = false
+
+# O WuzAPI chama este webhook sem JWT do Supabase; a produção já roda com verify_jwt desligado.
+# Sem esta entrada, um deploy sem --no-verify-jwt passaria a exigir JWT e derrubaria o recebimento de mensagens.
+[functions.union-whatsapp-webhook]
+verify_jwt = false
+
+# Chamada só pelo pg_cron/pg_net; o segredo do agendador (x-retention-key) é conferido no banco dentro da função.
+[functions.workstation-capture-retention]
+verify_jwt = false
+
+# Validação do WhatsApp do cliente (código de 4 dígitos). Só usuários autenticados; a função confere
+# permissão na empresa. O envio é uma notificação do sistema, sem atendimento nem protocolo.
+[functions.customer-whatsapp-validation]
+verify_jwt = true
+
+# Envio das notificações do aplicativo (FCM). Sem JWT: chamada só pelo agendador do banco, que
+# manda o cabeçalho x-app-push-key conferido por app_push_worker_check_v1.
+[functions.app-push-dispatch]
 verify_jwt = false

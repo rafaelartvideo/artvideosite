@@ -1,3 +1,5 @@
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { Switch } from "@/shared/ui/primitives/switch";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getArtVideoOrganizationId } from "@/lib/organization-identity";
@@ -13,9 +15,8 @@ import { AdminButton, AdminCard, AdminDialog, AdminStickyToolbar, BtnPrimary, Bt
 import { AdminSubsectionButtons } from "@/shared/ui/admin/AdminSubsectionButtons";
 import { SiteContactFields, siteContactGroups } from "./SiteContactFields";
 import { FInput, FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
-import type { UploadImagePreset } from "@/shared/application/upload-file-optimizer";
 import { ImageUpload } from "@/shared/ui/admin/AdminMedia";
-import { LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { Toast } from "@/shared/ui/admin/AdminFeedback";
 
 type Field = { key: string; label: string; placeholder?: string; type?: "text" | "color" | "textarea" };
 
@@ -73,8 +74,8 @@ const groups: { title: string; subtitle?: string; fields: Field[] }[] = [
   ] },
 ];
 
-function ImageSetting({ label, mediaId, onChange, disabled, imagePreset }: {
-  imagePreset?: UploadImagePreset; label: string; mediaId: string; onChange: (id: string) => void; disabled: boolean;
+function ImageSetting({ label, mediaId, onChange, disabled }: {
+  label: string; mediaId: string; onChange: (id: string) => void; disabled: boolean;
 }) {
   const mediaOrganizationQuery = useQuery({
     queryKey: ["organization", "artvideo-id"],
@@ -82,7 +83,7 @@ function ImageSetting({ label, mediaId, onChange, disabled, imagePreset }: {
     staleTime: Infinity,
   });
   return <div className="space-y-2">
-    <ImageUpload bucket="public-assets" imagePreset={imagePreset} organizationId={mediaOrganizationQuery.data}
+    <ImageUpload bucket="public-assets" organizationId={mediaOrganizationQuery.data}
       currentMediaId={mediaId} onUpload={onChange}
       canUpload={!disabled && Boolean(mediaOrganizationQuery.data)}
       label={label} />
@@ -163,8 +164,8 @@ function BannerSettingsEditor({ banners, services, disabled, onChange }: {
               <AdminButton size="sm" variant="secondary" onClick={() => setExpandedBannerId(expanded ? null : banner.id)}
                 aria-expanded={expanded}><Pencil size={14}/>{expanded ? "Fechar edição" : "Editar"}</AdminButton>
               <label className="inline-flex items-center gap-2 text-xs font-semibold">
-                <input type="checkbox" role="switch" aria-label={`Ativar banner ${index + 1}`} checked={banner.active} disabled={disabled}
-                  onChange={event => edit(index, { active: event.target.checked })} className="h-4 w-4 accent-primary"/>
+                <Switch aria-label={`Ativar banner ${index + 1}`} checked={banner.active} disabled={disabled}
+                  onCheckedChange={checked => edit(index, { active: checked })}/>
                 Ativo
               </label>
               <button type="button" onClick={() => move(index, -1)} disabled={disabled || index === 0} title="Subir banner" aria-label="Subir banner"
@@ -344,7 +345,7 @@ export function TabSiteSettings({ onBack, initialSection }: { onBack: () => void
       }))}
       onChange={value => { setEditor(null); setSection(value); }} />
 
-    {settingsQuery.isPending ? <LoadingState /> : settingsQuery.isError
+    {settingsQuery.isPending ? <AdminWorkspaceSkeleton variant="details" rows={3} columns={4} /> : settingsQuery.isError
       ? <Section title="Falha ao carregar dados">
           <AdminButton variant="secondary" onClick={() => void settingsQuery.refetch()}>Tentar novamente</AdminButton>
         </Section>
@@ -415,7 +416,7 @@ export function TabSiteSettings({ onBack, initialSection }: { onBack: () => void
                 placeholder="Buscar serviço" aria-label="Buscar serviço" className="h-9 w-full rounded-md border border-border bg-background pl-9 pr-3 text-xs outline-none focus:border-primary"/>
             </div>
           </div>
-          {servicesLoading ? <LoadingState /> : <div className="max-h-96 divide-y divide-border overflow-y-auto">
+          {servicesLoading ? <AdminWorkspaceSkeleton variant="cards" rows={4} /> : <div className="max-h-96 divide-y divide-border overflow-y-auto">
             {filteredServices.map(service => <div key={service.id} className="flex items-center justify-between gap-3 py-2">
               <span className="min-w-0 truncate text-sm font-medium text-foreground">{service.title}</span>
               <AdminButton size="sm" variant="secondary" onClick={() => setEditor("service:" + service.id)}><Pencil size={14}/> Editar</AdminButton>
@@ -472,7 +473,7 @@ export function TabSiteSettings({ onBack, initialSection }: { onBack: () => void
               onChange={(event: any) => updateSetting(field.key, event.target.value)} />}
           </div>)}
         </div>
-        {editingGroup.title === "Identidade visual" && <ImageSetting imagePreset="logo-image" label="Logotipo do site"
+        {editingGroup.title === "Identidade visual" && <ImageSetting label="Logotipo do site"
           mediaId={String(settings.logo_media_id || "")} onChange={id => updateSetting("logo_media_id", id)} disabled={disabled}/>}
         {editingGroup.title === "Capa da página inicial" && <ImageSetting label="Foto da capa"
           mediaId={String(settings.hero_image_media_id || "")} onChange={id => updateSetting("hero_image_media_id", id)} disabled={disabled}/>}

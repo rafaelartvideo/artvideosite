@@ -1,6 +1,5 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
-import { LoadingSpinner } from "@/shared/ui/admin/AdminFeedback";
 import type { OrderCatalogOption } from "../infrastructure/order-commercial-items.repository";
 
 // Os mesmos controles usados pela seção Produtos e Serviços da OS e pelo orçamento.
@@ -119,14 +118,13 @@ export function CatalogResults({
   fourRows?: boolean;
   contained?: boolean;
 }) {
-  if (!open) return null;
+  if (!open || loading) return null;
 
   return <div role="listbox" aria-busy={loading} className={cn(
     "z-50 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover shadow-lg",
     contained ? "relative mt-2 w-full" : "absolute inset-x-0 top-[calc(100%+4px)]",
     fourRows ? "max-h-[224px]" : "max-h-56",
   )}>
-    {loading && <div className="flex h-14 items-center justify-center" role="status" aria-label="Carregando resultados"><LoadingSpinner size="sm" /></div>}
     {!loading && options.length === 0 && <div className="px-3 py-3 text-xs text-muted-foreground">{emptyLabel}</div>}
     {!loading && options.map(option => {
       const unavailable = Boolean(isUnavailable?.(option));

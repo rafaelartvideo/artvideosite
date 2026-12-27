@@ -19,5 +19,5 @@ export interface NfseProviderAdapter {
 /** Bloqueio proposital: a emissao real so sera desenvolvida apos homologacao. */
 export const NFSE_LIVE_EMISSION_ENABLED = false as const;
 export function assertNfseTransmissionAvailable(): never {
-  throw new Error("A emissao real de NFS-e esta desativada. Nenhum provedor fiscal foi homologado.");
+  throw new Error("A emissão real de nota de serviço está desativada. Nenhum provedor fiscal foi homologado.");
 }

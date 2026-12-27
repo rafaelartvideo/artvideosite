@@ -1,0 +1,7 @@
+set search_path = '';
+select json_build_object(
+'auth_triggers',(select json_agg(pg_get_triggerdef(t.oid)||';' order by t.tgname) from pg_trigger t join pg_class c on c.oid=t.tgrelid join pg_proc f on f.oid=t.tgfoid where not t.tgisinternal and c.relnamespace in ('auth'::regnamespace,'storage'::regnamespace,'realtime'::regnamespace) and f.pronamespace::regnamespace::text in ('public','private','internal_api','finance_reporting_private','maintenance_private')),
+'buckets',(select json_agg(format('insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values (%L, %L, %s, %s, %s) on conflict (id) do update set name = excluded.name, public = excluded.public, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;', b.id, b.name, case when b.public then 'true' else 'false' end, coalesce(b.file_size_limit::text,'null'), coalesce(quote_literal(b.allowed_mime_types::text)||'::text[]','null')) order by b.id) from storage.buckets b),
+'cron',(select json_agg(format('select cron.schedule(%L, %L, %L);', j.jobname, j.schedule, j.command)||case when j.active then '' else format(' select cron.alter_job(job_id := (select jobid from cron.job where jobname = %L), active := false);', j.jobname) end order by j.jobname) from cron.job j),
+'cron_meta',(select json_agg(json_build_object('n',jobname,'db',database,'u',username,'a',active)) from cron.job)
+) as r

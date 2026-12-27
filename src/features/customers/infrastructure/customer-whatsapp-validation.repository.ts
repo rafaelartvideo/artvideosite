@@ -1,0 +1,103 @@
+import { supabase } from "@/lib/supabase";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { pendingProofs } from "../domain/whatsapp-validation.mjs";
+
+export type WhatsAppValidationStatus = {
+  enabled: boolean;
+  integration_configured: boolean;
+  connected: boolean;
+  validated: boolean;
+  validated_at: string | null;
+};
+
+export type ValidationReply = {
+  ok: boolean;
+  error?: string;
+  challenge_id?: string;
+  resend_in?: number;
+  retry_after?: number;
+  attempts_left?: number;
+  unconfirmed?: boolean;
+  applied?: boolean;
+  proof?: string | null;
+};
+
+export const WHATSAPP_VALIDATION_QUERY_KEY = "customer-whatsapp-validation";
+
+export const whatsAppValidationStatusQuery = (organizationId: string, customerRef: string | null, phone: string) => ({
+  queryKey: [WHATSAPP_VALIDATION_QUERY_KEY, organizationId, customerRef || "new", phone],
+  queryFn: async (): Promise<WhatsAppValidationStatus> => {
+    const { data, error } = await (supabase as any).rpc("customer_whatsapp_validation_status_v1", {
+      p_organization_id: organizationId,
+      p_customer_ref: customerRef,
+      p_phone: phone || null,
+    });
+    if (error) throw error;
+    return data as WhatsAppValidationStatus;
+  },
+  staleTime: 15_000,
+  retry: false as const,
+});
+
+async function invoke(body: Record<string, unknown>): Promise<ValidationReply> {
+  const { data, error } = await supabase.functions.invoke("customer-whatsapp-validation", { body });
+  if (!error) return data as ValidationReply;
+  // Respostas com status de erro (sessão, permissão, expediente) trazem o código no corpo.
+  const context = (error as { context?: Response }).context;
+  const detail = context?.json ? await context.json().catch(() => null) : null;
+  return { ok: false, error: String(detail?.error || detail?.code || "network") };
+}
+
+export const sendWhatsAppValidationCode = (input: {
+  organizationId: string; contextId: string; phone: string; customerRef: string | null;
+}) => invoke({
+  action: "send", organization_id: input.organizationId, context_id: input.contextId,
+  phone: input.phone, customer_ref: input.customerRef,
+});
+
+export const verifyWhatsAppValidationCode = (input: {
+  organizationId: string; contextId: string; challengeId: string; phone: string; code: string;
+}) => invoke({
+  action: "verify", organization_id: input.organizationId, context_id: input.contextId,
+  challenge_id: input.challengeId, phone: input.phone, code: input.code,
+});
+
+export const cancelWhatsAppValidationCode = (organizationId: string, challengeId: string) =>
+  invoke({ action: "cancel", organization_id: organizationId, challenge_id: challengeId }).catch(() => ({ ok: false }));
+
+const changeListeners = new Set<() => void>();
+/** Campos abertos consultam de novo a situação depois de um salvamento. */
+export function onWhatsAppValidationChanged(listener: () => void) {
+  changeListeners.add(listener);
+  return () => { changeListeners.delete(listener); };
+}
+const notifyValidationChanged = () => changeListeners.forEach((listener) => listener());
+
+/**
+ * Chamada pelos repositórios logo após salvar um cliente: associa a validação feita antes de salvar.
+ * Nunca interrompe o salvamento; o backend confere usuário, empresa, número e uso único.
+ */
+export async function applyPendingWhatsAppValidation(
+  organizationId: string,
+  customerRef: string | null | undefined,
+  whatsapp: unknown,
+): Promise<void> {
+  const phone = String(whatsapp ?? "");
+  const proof = pendingProofs.get(organizationId, phone);
+  if (!proof || !customerRef) {
+    // O número do cliente pode ter mudado: o gatilho do banco já invalidou o anterior.
+    notifyValidationChanged();
+    return;
+  }
+  try {
+    const { data, error } = await (supabase as any).rpc("consume_customer_whatsapp_validation_v1", {
+      p_organization_id: organizationId, p_customer_ref: customerRef, p_proof: proof,
+    });
+    if (error) throw error;
+    if (data?.applied !== true) throw new Error(String(data?.reason || "not_applied"));
+    pendingProofs.remove(organizationId, phone);
+  } catch {
+    notifyAdmin("Cliente salvo, mas a validação do WhatsApp não foi registrada. Envie um novo código pelo cadastro.", "error");
+  }
+  notifyValidationChanged();
+}

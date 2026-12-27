@@ -22,8 +22,10 @@ import {
 type Toast = { msg: string; type: "success" | "error" };
 
 type Props = {
+  initialIntake?: import("../intake/order-intake.repository").IntakePrefill | null;
   detail: any;
   saving: boolean;
+  canRotateOrderImages?: boolean;
   workspace: ReturnType<typeof useOrdersWorkspace>;
   formState: ReturnType<typeof useOrderFormState>;
   customers: ReturnType<typeof useOrderCustomerSelection>;
@@ -31,6 +33,9 @@ type Props = {
   resolution: ReturnType<typeof useOrderResolution>;
   completion: ReturnType<typeof useOrderCompletion>;
   completionPreparing?: boolean;
+  completionPrepareError?: string;
+  onRetryCompletionPreparation?: () => void;
+  onCancelCompletionPreparation?: () => void;
   partRequests: ReturnType<typeof useOrderPartRequests>;
   onSelectCustomer: (customer: any) => void;
   setToast: Dispatch<SetStateAction<Toast | null>>;
@@ -43,7 +48,8 @@ function appendUniqueById(current: any[], item?: any | null) {
 }
 
 export function OrderWorkflowModals({
-  detail, saving, workspace, formState, customers, images, resolution, completion, completionPreparing = false,
+  initialIntake, detail, saving, canRotateOrderImages = false, workspace, formState, customers, images, resolution, completion, completionPreparing = false,
+  completionPrepareError = "", onRetryCompletionPreparation, onCancelCompletionPreparation,
   partRequests, onSelectCustomer: selectCustomer, setToast, formatCurrency,
 }: Props) {
   const {
@@ -51,11 +57,11 @@ export function OrderWorkflowModals({
   } = workspace;
   const {
     quickEquipment, setQuickEquipment, quickCustomer, setQuickCustomer,
-    form, setForm,
+    form, setForm, whatsAppDismissal,
   } = formState;
   const {
     orderImages, solutionImages, viewImage, setViewImage, addSolutionImages,
-    removeSolutionImage,
+    removeSolutionImage, saveDraftImageRotation,
   } = images;
   const {
     inventoryItems, solveOpen, setSolveOpen, solveDraft, setSolveDraft,
@@ -99,7 +105,10 @@ export function OrderWorkflowModals({
         equipmentBrands={workspace.equipmentBrands}
         equipmentModels={workspace.equipmentModels}
         initialTypeId={form.equipment_type_id}
-        initialBrandId={form.equipment_brand_id}
+        initialBrandId={form.equipment_brand_search.trim()?undefined:form.equipment_brand_id}
+        initialBrandName={form.equipment_brand_search.trim() || (initialIntake&&!form.equipment_brand_id?initialIntake.payload.brand_name||initialIntake.payload.brand_text:undefined)}
+        initialModelId={form.equipment_brand_search.trim()||form.equipment_model_search.trim()?undefined:form.equipment_model_id}
+        initialModelName={form.equipment_model_search.trim() || (initialIntake&&!form.equipment_model_id?initialIntake.payload.model:undefined)}
         onSaved={({ type, brand, model }) => {
           setEquipmentTypes(current => appendUniqueById(current, type));
           setEquipmentBrands(current => appendUniqueById(current, brand));
@@ -111,6 +120,7 @@ export function OrderWorkflowModals({
               equipment_type_id: type.id,
               equipment_brand_id: brand?.id || "",
               equipment_model_id: model?.id || "",
+              equipment_brand_search: "", equipment_model_search: "",
               technicalValues: typeChanged ? {} : current.technicalValues,
             };
           });
@@ -118,9 +128,12 @@ export function OrderWorkflowModals({
         }}
       />}
       {quickCustomer && <QuickCustomerModal
-        initialValues={initialCustomerValues}
+        initialValues={initialIntake?.customerDraft?.values||initialCustomerValues}
+        initialAddress={initialIntake?.customerDraft?.address}
+        initialWhatsappFromConversation={Boolean(initialIntake?.customerDraft)}
         onClose={() => setQuickCustomer(false)}
         onSaved={selectCustomer}
+        onCreatedWithoutValidation={whatsAppDismissal.set}
       />}
       <OrderResolutionPage
         open={solveOpen}
@@ -144,10 +157,15 @@ export function OrderWorkflowModals({
           void saveOrderSolution(detail.id);
         }}
       />
-      <OrderCompletionModal detail={detail} usedItems={completion.usedItems} completion={completion} saving={saving} preparing={completionPreparing} formatCurrency={formatCurrency} />
-      {viewImage && <OrderImageLightbox image={viewImage} onClose={() => setViewImage(null)} />}
+      <OrderCompletionModal detail={detail} usedItems={completion.usedItems} completion={completion} saving={saving}
+        preparing={completionPreparing} preparingError={completionPrepareError}
+        onRetryPreparing={onRetryCompletionPreparation} onCancelPreparing={onCancelCompletionPreparation}
+        formatCurrency={formatCurrency} />
+      {viewImage && <OrderImageLightbox image={viewImage} onClose={() => setViewImage(null)}
+        onSaveRotation={!saving && viewImage.file && !viewImage.mediaId && (viewImage.kind === "solution" ? solveOpen : canRotateOrderImages)
+          ? file => saveDraftImageRotation(viewImage.key, file) : undefined} />}
       {partRequestOpen && detail && (
-        <PartRequestModal orderNumber={detail.os_number} inventoryItems={partRequestInventory} inventoryLoading={partRequestInventoryLoading} inventoryError={partRequestInventoryError} selectedItems={selectedPartRequestItems} search={partRequestSearch} notes={partRequestNotes} purpose={partRequestPurpose} submitting={partRequestSubmitting} onPurposeChange={setPartRequestPurpose} onSearchChange={setPartRequestSearch} onNotesChange={setPartRequestNotes} onSelect={selectPartRequestItem} onQuantityChange={updatePartRequestQuantity} onRemove={removePartRequestItem} onClose={closePartRequestModal} onSubmit={() => void submitPartRequest(detail.id)} />
+        <PartRequestModal orderId={detail.id} orderNumber={detail.os_number} inventoryItems={partRequestInventory} inventoryLoading={partRequestInventoryLoading} inventoryError={partRequestInventoryError} selectedItems={selectedPartRequestItems} search={partRequestSearch} notes={partRequestNotes} purpose={partRequestPurpose} submitting={partRequestSubmitting} onPurposeChange={setPartRequestPurpose} onSearchChange={setPartRequestSearch} onNotesChange={setPartRequestNotes} onSelect={selectPartRequestItem} onQuantityChange={updatePartRequestQuantity} onRemove={removePartRequestItem} onClose={closePartRequestModal} onSubmit={() => void submitPartRequest(detail.id)} />
       )}
       {partApprovalOpen && selectedPartRequest && detail && <ReviewPartRequestModal request={selectedPartRequest} orderNumber={detail.os_number} rejection={false} approvalQuantities={approvalQuantities} notes={partReviewNotes} submitting={partReviewSubmitting} onNotesChange={setPartReviewNotes} onQuantityChange={updateApprovalQuantity} onClose={closePartReview} onSubmit={approvePartRequest} />}
       {partRejectionOpen && selectedPartRequest && detail && <ReviewPartRequestModal request={selectedPartRequest} orderNumber={detail.os_number} rejection={true} approvalQuantities={approvalQuantities} notes={partReviewNotes} submitting={partReviewSubmitting} onNotesChange={setPartReviewNotes} onQuantityChange={updateApprovalQuantity} onClose={closePartReview} onSubmit={rejectPartRequest} />}

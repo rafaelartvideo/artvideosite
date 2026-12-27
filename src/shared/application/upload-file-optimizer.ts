@@ -1,19 +1,28 @@
-import { IMAGE_PRESETS, type UploadImagePreset } from "../../../supabase/functions/_shared/upload-image-profiles.ts";
-export { IMAGE_PRESETS, type UploadImagePreset } from "../../../supabase/functions/_shared/upload-image-profiles.ts";
+export type UploadImagePreset = "service-photo" | "service-label" | "document-image" | "evidence-photo" | "catalog-image" | "whatsapp-image" | "sac-image";
+
+type ImagePresetConfig = {
+  maxDimension: number;
+  quality: number;
+  minQuality: number;
+  minBytesToOptimize: number;
+  targetMaxBytes: number;
+};
+
+const IMAGE_PRESETS: Record<UploadImagePreset, ImagePresetConfig> = {
+  "service-photo": { maxDimension: 1600, quality: 0.80, minQuality: 0.68, minBytesToOptimize: 250 * 1024, targetMaxBytes: 900 * 1024 },
+  "service-label": { maxDimension: 2200, quality: 0.88, minQuality: 0.82, minBytesToOptimize: 450 * 1024, targetMaxBytes: 1600 * 1024 },
+  "document-image": { maxDimension: 1920, quality: 0.84, minQuality: 0.76, minBytesToOptimize: 350 * 1024, targetMaxBytes: 1200 * 1024 },
+  // Fotos de comprovantes e evidências: WebP de alta qualidade, preservando textos pequenos.
+  "evidence-photo": { maxDimension: 2560, quality: 0.90, minQuality: 0.84, minBytesToOptimize: 250 * 1024, targetMaxBytes: 1500 * 1024 },
+  "catalog-image": { maxDimension: 1600, quality: 0.82, minQuality: 0.70, minBytesToOptimize: 250 * 1024, targetMaxBytes: 950 * 1024 },
+  "sac-image": { maxDimension: 1600, quality: 0.80, minQuality: 0.68, minBytesToOptimize: 160 * 1024, targetMaxBytes: 900 * 1024 },
+  "whatsapp-image": { maxDimension: 2560, quality: 0.86, minQuality: 0.68, minBytesToOptimize: 160 * 1024, targetMaxBytes: 3 * 1024 * 1024 },
+};
 
 const MAX_IMAGE_SOURCE_BYTES = 25 * 1024 * 1024;
 const MAX_GENERIC_FILE_BYTES = 20 * 1024 * 1024;
 
-const OUTPUT_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const OPTIMIZABLE_IMAGE_TYPES = new Set([...OUTPUT_IMAGE_TYPES, "image/heic", "image/heif", "image/avif", "image/bmp"]);
-const PRESERVED_IMAGE_TYPES = new Set(["image/gif", "image/svg+xml"]);
-
-export function uploadImageMimeType(file: Pick<File, "type" | "name">): string {
-  const type = file.type.toLowerCase();
-  if (type && type !== "application/octet-stream") return type === "image/jpg" ? "image/jpeg" : type;
-  const extension = file.name.split(".").pop()?.toLowerCase();
-  return ({ jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif", avif: "image/avif", bmp: "image/bmp", gif: "image/gif", svg: "image/svg+xml" } as Record<string, string>)[extension || ""] || type;
-}
+const OPTIMIZABLE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
 function fileBaseName(name: string) {
   const normalized = String(name || "imagem").trim();
@@ -29,21 +38,22 @@ export function extensionForUploadFile(file: File) {
   if (file.type === "image/webp") return "webp";
   if (file.type === "image/jpeg") return "jpg";
   if (file.type === "image/png") return "png";
+  if (file.type === "video/mp4") return "mp4";
+  if (file.type === "video/webm") return "webm";
+  if (file.type === "video/quicktime") return "mov";
   return file.name.split(".").pop()?.toLowerCase() || "bin";
 }
 
 // Weak keys allow selected source files and encoded results to be collected when
 // their form is closed. Share concurrent preparation without recompressing results.
 const preparedImages = new WeakMap<File, Map<UploadImagePreset, Promise<File>>>();
-// Bound decoded pixel memory when a gallery selects many camera photos at once.
-let imageQueue: Promise<unknown> = Promise.resolve();
 
-async function isAnimatedImage(file: File, type: string) {
-  if (type !== "image/png" && type !== "image/webp") return false;
+async function isAnimatedImage(file: File) {
+  if (file.type !== "image/png" && file.type !== "image/webp") return false;
   const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   const text = (bytes: Uint8Array) => String.fromCharCode(...bytes);
-  const png = type === "image/png" && header[0] === 137 && text(header.slice(1, 4)) === "PNG";
-  const webp = type === "image/webp" && text(header.slice(0, 4)) === "RIFF" && text(header.slice(8, 12)) === "WEBP";
+  const png = file.type === "image/png" && header[0] === 137 && text(header.slice(1, 4)) === "PNG";
+  const webp = file.type === "image/webp" && text(header.slice(0, 4)) === "RIFF" && text(header.slice(8, 12)) === "WEBP";
   if (!png && !webp) return false;
   // Read only chunk headers, never copy all compressed pixels into JS memory.
   let offset = png ? 8 : 12;
@@ -66,7 +76,7 @@ async function decodeImage(file: File): Promise<{
 }> {
   if (typeof createImageBitmap === "function") {
     try {
-      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const bitmap = await createImageBitmap(file);
       return { image: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
     } catch { /* Some mobile browsers decode through HTMLImageElement only. */ }
   }
@@ -87,6 +97,81 @@ async function decodeImage(file: File): Promise<{
   } catch (error) { release(); throw error; }
 }
 
+// JPEG orientation is stored in TIFF IFD0 inside APP1. Only inspect headers;
+// the browser decoder applies the EXIF transform (including mirrored values).
+export async function jpegExifOrientation(file: Blob): Promise<number> {
+  if (file.type !== "image/jpeg") return 1;
+  const data = new DataView(await file.slice(0, 512 * 1024).arrayBuffer());
+  if (data.byteLength < 4 || data.getUint16(0) !== 0xffd8) return 1;
+  let offset = 2;
+  while (offset + 4 <= data.byteLength) {
+    if (data.getUint8(offset++) !== 0xff) return 1;
+    while (offset < data.byteLength && data.getUint8(offset) === 0xff) offset++;
+    if (offset + 3 > data.byteLength) return 1;
+    const marker = data.getUint8(offset++);
+    if (marker === 0xda || marker === 0xd9) return 1;
+    const length = data.getUint16(offset);
+    const end = offset + length;
+    if (length < 2 || end > data.byteLength) return 1;
+    const start = offset + 2;
+    if (marker === 0xe1 && end - start >= 14 &&
+        data.getUint32(start) === 0x45786966 && data.getUint16(start + 4) === 0) {
+      const tiff = start + 6;
+      const order = data.getUint16(tiff);
+      if (order !== 0x4949 && order !== 0x4d4d) return 1;
+      const little = order === 0x4949;
+      if (data.getUint16(tiff + 2, little) !== 42) return 1;
+      const ifd = tiff + data.getUint32(tiff + 4, little);
+      if (ifd + 2 > end) return 1;
+      const count = data.getUint16(ifd, little);
+      for (let i = 0; i < count; i++) {
+        const entry = ifd + 2 + i * 12;
+        if (entry + 12 > end) return 1;
+        if (data.getUint16(entry, little) === 0x0112 &&
+            data.getUint16(entry + 2, little) === 3 && data.getUint32(entry + 4, little) === 1) {
+          const value = data.getUint16(entry + 8, little);
+          return value >= 1 && value <= 8 ? value : 1;
+        }
+      }
+    }
+    offset = end;
+  }
+  return 1;
+}
+
+// Explicit edits bake the rotation into pixels, without modifying the source.
+// Reuse the existing browser decoder and retain dimensions and transparency.
+export async function rotatePhotoFile(file: File, degrees: number): Promise<File> {
+  const rotation = ((degrees % 360) + 360) % 360;
+  if (rotation === 0) return file;
+  if (![90, 180, 270].includes(rotation) || !OPTIMIZABLE_IMAGE_TYPES.has(file.type))
+    throw new Error("Formato de imagem ou rotação não suportado.");
+  if (file.size > MAX_IMAGE_SOURCE_BYTES || await isAnimatedImage(file))
+    throw new Error("Não é possível girar esta imagem sem comprometer o arquivo.");
+  const decoded = await decodeImage(file);
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    const { image, width, height } = decoded;
+    const sideways = rotation === 90 || rotation === 270;
+    canvas = document.createElement("canvas");
+    canvas.width = sideways ? height : width;
+    canvas.height = sideways ? width : height;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Não foi possível preparar a rotação.");
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(rotation * Math.PI / 180);
+    context.drawImage(image, -width / 2, -height / 2, width, height);
+    const blob = await canvasToBlob(canvas, file.type, 0.97);
+    if (!blob?.size || !OPTIMIZABLE_IMAGE_TYPES.has(blob.type))
+      throw new Error("Não foi possível salvar a imagem girada.");
+    return new File([blob], fileBaseName(file.name) + "." + extensionForUploadFile({ type: blob.type, name: file.name } as File),
+      { type: blob.type, lastModified: Date.now() });
+  } finally {
+    decoded.release();
+    if (canvas) { canvas.width = 0; canvas.height = 0; }
+  }
+}
+
 export async function prepareImageForUpload(
   file: File,
   preset: UploadImagePreset = "service-photo",
@@ -97,11 +182,11 @@ export async function prepareImageForUpload(
   if (!byPreset) { byPreset = new Map(); preparedImages.set(file, byPreset); }
   let preparation = byPreset.get(preset);
   if (!preparation) {
-    preparation = imageQueue.then(() => optimizeImageForUpload(file, preset));
-    imageQueue = preparation.catch(() => undefined);
+    preparation = optimizeImageForUpload(file, preset);
     byPreset.set(preset, preparation);
-    // A temporary decoder/encoder failure must not poison retries forever.
-    void preparation.catch(() => { byPreset?.delete(preset); });
+    // Uma falha passageira não pode ficar em cache: tentar de novo com o mesmo arquivo refaz a preparação.
+    const cache = byPreset;
+    void preparation.catch(() => cache.delete(preset));
   }
   const prepared = await preparation;
   if (prepared !== file) {
@@ -120,19 +205,9 @@ async function optimizeImageForUpload(
   if (file.size > MAX_IMAGE_SOURCE_BYTES) {
     throw new Error("A imagem deve ter no máximo 25 MB antes da otimização.");
   }
-  const sourceType = uploadImageMimeType(file);
-  // Normalize metadata without decoding pixels again; this also covers small files
-  // and the no-size-increase return, without uploading an empty/octet MIME.
-  if (sourceType.startsWith("image/") && sourceType !== file.type) {
-    file = new File([file], file.name, { type: sourceType, lastModified: file.lastModified });
-  }
-  if (PRESERVED_IMAGE_TYPES.has(sourceType)) return file;
-  if (!OPTIMIZABLE_IMAGE_TYPES.has(sourceType)) {
-    if (sourceType.startsWith("image/")) throw new Error("Formato de imagem não suportado para otimização. Use JPEG, PNG ou WebP.");
-    return file;
-  }
-  if (await isAnimatedImage(file, sourceType)) return file;
-  if (typeof document === "undefined") throw new Error("Este navegador não permite otimizar imagens antes do envio.");
+  if (!OPTIMIZABLE_IMAGE_TYPES.has(file.type)) return file;
+  if (await isAnimatedImage(file)) return file;
+  if (typeof document === "undefined") return file;
 
   const config = IMAGE_PRESETS[preset];
   let decoded: Awaited<ReturnType<typeof decodeImage>> | null = null;
@@ -141,14 +216,11 @@ async function optimizeImageForUpload(
   try {
     decoded = await decodeImage(file);
     const { image, width: sourceWidth, height: sourceHeight } = decoded;
-    if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) || sourceWidth <= 0 || sourceHeight <= 0) {
-      throw new Error("A imagem possui dimensões inválidas.");
-    }
     const largestDimension = Math.max(sourceWidth, sourceHeight);
     const scale = Math.min(1, config.maxDimension / Math.max(1, largestDimension));
     const shouldResize = scale < 1;
-    const providerConversion = (preset === "whatsapp-image" || preset === "sac-image") && sourceType !== "image/jpeg" && sourceType !== "image/png";
-    const shouldReencode = shouldResize || file.size > config.minBytesToOptimize || !OUTPUT_IMAGE_TYPES.has(sourceType) || providerConversion;
+    const normalizeExif = preset !== "whatsapp-image" && preset !== "sac-image" && await jpegExifOrientation(file) !== 1;
+    const shouldReencode = shouldResize || normalizeExif || file.size > config.minBytesToOptimize;
 
     if (!shouldReencode) return file;
 
@@ -159,7 +231,7 @@ async function optimizeImageForUpload(
     canvas.height = height;
 
     const context = canvas.getContext("2d", { alpha: true });
-    if (!context) throw new Error("Canvas indisponível para otimizar a imagem.");
+    if (!context) return file;
 
     context.drawImage(image, 0, 0, width, height);
 
@@ -168,12 +240,10 @@ async function optimizeImageForUpload(
       // sticker there). Optimize before Storage upload, using JPEG for
       // opaque photos while retaining PNG alpha transparency.
       let hasTransparency = false;
-      if (sourceType !== "image/jpeg") {
-        for (let row = 0; row < height && !hasTransparency; row += 64) {
-          const alpha = context.getImageData(0, row, width, Math.min(64, height - row)).data;
-          for (let i = 3; i < alpha.length; i += 4) {
-            if (alpha[i] !== 255) { hasTransparency = true; break; }
-          }
+      if (file.type === "image/png" || file.type === "image/webp") {
+        const alpha = context.getImageData(0, 0, width, height).data;
+        for (let i = 3; i < alpha.length; i += 4) {
+          if (alpha[i] !== 255) { hasTransparency = true; break; }
         }
       }
       const destinationType = hasTransparency ? "image/png" : "image/jpeg";
@@ -191,35 +261,31 @@ async function optimizeImageForUpload(
           optimized = next;
         }
       }
-      if (!optimized?.size) throw new Error("Não foi possível codificar a imagem.");
-      if (optimized.size >= file.size) {
-        if (sourceType === "image/jpeg" || sourceType === "image/png") return file;
-        throw new Error("Não foi possível converter a imagem sem aumentar seu tamanho. Use JPEG ou PNG.");
-      }
-      if (optimized.type !== destinationType) throw new Error("Formato de saída incompatível com o envio de imagem.");
+      if (!optimized?.size) return file;
+      if (!shouldResize && optimized.size >= file.size * 0.98 &&
+        (file.type === "image/jpeg" || file.type === "image/png")) return file;
+      if (optimized.type !== "image/png" && optimized.type !== "image/jpeg") return file;
       const ext = optimized.type === "image/png" ? "png" : "jpg";
       return new File([optimized], `${fileBaseName(file.name)}.${ext}`,
         { type: optimized.type, lastModified: file.lastModified || Date.now() });
     }
 
-    // Logos carry fine edges and may have alpha; PNG encoding is lossless.
-    const encodingType = preset === "logo-image" && sourceType !== "image/jpeg" ? "image/png" : "image/webp";
     let quality = config.quality;
-    let webp = await canvasToBlob(canvas, encodingType, quality);
-    if (!webp?.size || !OUTPUT_IMAGE_TYPES.has(webp.type)) throw new Error("Não foi possível codificar a imagem em um formato compatível.");
+    let webp = await canvasToBlob(canvas, "image/webp", quality);
+    if (!webp?.size || !OPTIMIZABLE_IMAGE_TYPES.has(webp.type)) {
+      if (preset === "evidence-photo") throw new Error("O navegador não conseguiu comprimir a imagem. Tente outra foto ou navegador.");
+      return file;
+    }
 
     while (webp.size > config.targetMaxBytes && quality > config.minQuality) {
       quality = Math.max(config.minQuality, Number((quality - 0.04).toFixed(2)));
-      const next = await canvasToBlob(canvas, encodingType, quality);
+      const next = await canvasToBlob(canvas, "image/webp", quality);
       if (!next?.size || next.size >= webp.size) break;
       webp = next;
     }
 
     // Evita substituir um arquivo que já esteja menor que a versão otimizada.
-    if (webp.size >= file.size) {
-      if (OUTPUT_IMAGE_TYPES.has(sourceType)) return file;
-      throw new Error("Não foi possível converter a imagem sem aumentar seu tamanho. Use JPEG, PNG ou WebP.");
-    }
+    if (!normalizeExif && !shouldResize && webp.size >= file.size * 0.98) return file;
 
     return new File(
       [webp],
@@ -227,7 +293,11 @@ async function optimizeImageForUpload(
       { type: webp.type, lastModified: file.lastModified || Date.now() },
     );
   } catch (error) {
-    throw new Error(`Não foi possível otimizar a imagem. ${error instanceof Error ? error.message : "Selecione outro arquivo."}`);
+    if (preset === "evidence-photo") {
+      throw new Error("Não foi possível otimizar a imagem sem comprometer a leitura. Tente novamente com outra foto.");
+    }
+    console.warn("[MEDIA] Não foi possível otimizar a imagem; enviando o arquivo original.", error);
+    return file;
   } finally {
     decoded?.release();
     // Release the potentially multi-megabyte backing buffer immediately.
@@ -235,17 +305,33 @@ async function optimizeImageForUpload(
   }
 }
 
+export const MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024;
+const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime" };
+
+/** Vídeo (MP4, WebM ou MOV), inclusive quando o celular envia o MIME vazio. */
+export function isVideoUploadFile(file: File) {
+  if (file.type.startsWith("video/")) return true;
+  if (file.type) return false;
+  return Boolean(VIDEO_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""]);
+}
+
+/** Vídeos não passam pelo otimizador de imagens: seguem originais, com limite próprio e MIME correto. */
+export function prepareVideoForUpload(file: File): File {
+  if (file.size > MAX_VIDEO_UPLOAD_BYTES) throw new Error("O vídeo deve ter no máximo 50 MB.");
+  if (file.type) return file;
+  const type = VIDEO_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? "video/mp4";
+  return new File([file], file.name, { type, lastModified: file.lastModified });
+}
+
 export async function prepareFileForUpload(
   file: File,
   preset: UploadImagePreset = "document-image",
-  options: { preserveOriginal?: boolean; maxBytes?: number } = {},
-): Promise<File> {
-  // Explicit binary-integrity exception for signed originals. PDFs and other
-  // non-image documents always retain their bytes, irrespective of the preset.
-  if (options.preserveOriginal || !uploadImageMimeType(file).startsWith("image/")) {
-    const maxBytes = options.maxBytes ?? MAX_GENERIC_FILE_BYTES;
-    if (file.size > maxBytes) throw new Error(`O arquivo deve ter no máximo ${maxBytes / (1024 * 1024)} MB.`);
+) {
+  // Attachments can be contracts, receipts, scans or originals. Keep their
+  // pixels, transparency and bytes intact; only explicit photo flows are lossy.
+  if (preset === "document-image" || !file.type.startsWith("image/")) {
+    if (file.size > MAX_GENERIC_FILE_BYTES) throw new Error("O arquivo deve ter no máximo 20 MB.");
     return file;
   }
-  return prepareImageForUpload(file, preset, options.maxBytes);
+  return prepareImageForUpload(file, preset);
 }

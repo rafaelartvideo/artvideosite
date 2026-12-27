@@ -106,6 +106,56 @@ async function searchCatalog(
   }));
 }
 
+export type OrderCompatibleProduct = {
+  source_inventory_item_id: string;
+  inventory_item_id: string;
+  product_id: string;
+  name: string;
+  sku: string | null;
+  barcode: string | null;
+  price: number | null;
+  cover_media_id: string | null;
+  stock: number;
+  unit: string;
+};
+
+/** Compatibilidade automática por códigos: consulta agrupada para OS, orçamentos e solicitações. */
+export async function listOrderProductCompatibilities(
+  serviceOrderId: string,
+  sourceInventoryItemIds: string[],
+): Promise<OrderCompatibleProduct[]> {
+  if (!serviceOrderId || !sourceInventoryItemIds.length) return [];
+  const { data, error } = await supabase.rpc("list_service_order_product_compatibilities_v1", {
+    p_service_order_id: serviceOrderId,
+    p_source_inventory_ids: [...new Set(sourceInventoryItemIds)].slice(0, 30),
+  });
+  if (error) throw error;
+  return ((data || []) as OrderCompatibleProduct[]).map(item => ({
+    ...item,
+    stock: numberValue(item.stock),
+    price: item.price == null ? null : numberValue(item.price),
+  }));
+}
+
+/** Similaridade comercial explícita. Não equivale à compatibilidade técnica. */
+export async function listOrderProductSimilars(
+  serviceOrderId: string,
+  sourceInventoryItemIds: string[],
+): Promise<OrderCompatibleProduct[]> {
+  if (!serviceOrderId || !sourceInventoryItemIds.length) return [];
+  const { data, error } = await supabase.rpc("list_service_order_product_similars_v1", {
+    p_service_order_id: serviceOrderId,
+    p_source_inventory_ids: [...new Set(sourceInventoryItemIds)].slice(0, 30),
+  });
+  if (error?.code === "PGRST202") return []; // migração de similares pendente
+  if (error) throw error;
+  return ((data || []) as OrderCompatibleProduct[]).map(item => ({
+    ...item,
+    stock: numberValue(item.stock),
+    price: item.price == null ? null : numberValue(item.price),
+  }));
+}
+
 export function searchOrderServices(serviceOrderId: string, search: string) {
   return searchCatalog("search_service_order_services_v1", serviceOrderId, search);
 }
@@ -252,4 +302,23 @@ export async function setOrderCommercialDiscount(
   });
   if (error) throw error;
   return normalizePricing(data);
+}
+
+
+export type OrderRelatedProduct = OrderCompatibleProduct & {
+  relation_type: string;
+  matched_code: string | null;
+};
+
+/** Única fonte para relações por código, variações pai/filhos e vínculos antigos. */
+export async function listOrderRelatedProducts(serviceOrderId: string, sourceInventoryItemIds: string[]): Promise<OrderRelatedProduct[]> {
+  if (!serviceOrderId || !sourceInventoryItemIds.length) return [];
+  const { data, error } = await supabase.rpc("list_service_order_product_relations_v2", {
+    p_service_order_id: serviceOrderId,
+    p_source_inventory_ids: [...new Set(sourceInventoryItemIds)].slice(0, 30),
+  });
+  if (error) throw error;
+  return ((data || []) as OrderRelatedProduct[]).map(item => ({
+    ...item, stock: numberValue(item.stock), price: item.price == null ? null : numberValue(item.price),
+  }));
 }

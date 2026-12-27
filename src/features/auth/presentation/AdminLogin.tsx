@@ -10,9 +10,10 @@ import {
   UsersRound,
 } from "lucide-react";
 import {
-  authenticateAdmin,
+  authenticateAdminWithDetails,
   changeAdminPassword,
 } from "@/features/auth/infrastructure/auth.repository";
+import { takeLoginNotice } from "@/features/auth/domain/login-notice";
 import { LoadingSpinner, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { prefetchAdminModule } from "@/features/admin-shell/application/admin-prefetch";
 
@@ -118,9 +119,12 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
 
   useEffect(() => {
     const remembered = window.localStorage.getItem(REMEMBERED_USERNAME_KEY);
-    if (!remembered) return;
-    setUsername(remembered);
-    setRememberUsername(true);
+    if (remembered) {
+      setUsername(remembered);
+      setRememberUsername(true);
+    }
+    const notice = takeLoginNotice();
+    if (notice) setError(notice);
   }, []);
 
   const clearFeedback = () => {
@@ -141,19 +145,32 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
       window.localStorage.removeItem(REMEMBERED_USERNAME_KEY);
     }
 
-    // Sobrepor o download do primeiro módulo à autenticação. Sem consultas.
-    prefetchAdminModule("home");
-    const result = await authenticateAdmin(normalizedUsername, password);
-
-    if (result === "invalid_credentials") {
-      setError("Credenciais inválidas. Verifique seu usuário e senha.");
-    } else if (result === "inactive_user") {
-      setError("Usuário inativo. Entre em contato com o gestor.");
-    } else if (result === "ip_not_allowed") {
-      setError("Acesso negado. Este endereço IP não está autorizado para este usuário.");
+    try {
+      // Download de código em paralelo à autenticação, sem consultar dados.
+      prefetchAdminModule("home");
+      // Só carregar o CRM depois que o servidor confirmou o expediente.
+      const { result, message } = await authenticateAdminWithDetails(normalizedUsername, password);
+      if (result === "authenticated") {
+        void prefetchAdminModule("home");
+      } else if (result === "invalid_credentials") {
+        setError("Credenciais inválidas. Verifique seu usuário e senha.");
+      } else if (result === "inactive_user") {
+        setError("Usuário inativo. Entre em contato com o gestor.");
+      } else if (result === "ip_not_allowed") {
+        setError("Acesso negado. Este endereço IP não está autorizado para este usuário.");
+      } else if (result === "outside_hours") {
+        // O servidor informa os horários de hoje; sem a mensagem, usar o texto padrão.
+        setError(message || "Você está fora do horário permitido de acesso. Consulte seus horários com o gestor.");
+      } else if (result === "schedule_unavailable") {
+        setError("Não foi possível confirmar seu horário de acesso. Tente novamente.");
+      } else {
+        setError("O servidor está demorando para responder. Tente novamente em instantes.");
+      }
+    } catch {
+      setError("Não foi possível conectar ao CRM. Verifique a conexão e tente novamente.");
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   };
 
   const handlePasswordChange = async (event: React.FormEvent) => {

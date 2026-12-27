@@ -96,7 +96,7 @@ export function PdfPreviewDialog({
     description={pageCount ? `${pageCount} página${pageCount === 1 ? "" : "s"}` : "Documento PDF"}
     className="h-[calc(100dvh-1.5rem)] max-w-[min(96vw,1180px)]"
     minimizedDescription="PDF pronto para continuar depois."
-    footer={<div className="flex w-full flex-wrap items-center justify-between gap-2">
+    footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
       <BtnSecondary onClick={onClose}>Fechar</BtnSecondary>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <AdminButton variant="secondary" onClick={download} disabled={!usableUrl}><Download size={15} /> Baixar</AdminButton>

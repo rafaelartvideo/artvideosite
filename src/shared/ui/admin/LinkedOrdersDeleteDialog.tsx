@@ -70,9 +70,9 @@ export function LinkedOrdersDeleteDialog({
         </> : <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">Nenhuma OS está vinculada. A exclusão está liberada.</div>}
       </div>
 
-      <AlertDialogFooter className="sm:justify-between">
+      <AlertDialogFooter className="flex-row flex-wrap justify-end sm:justify-end">
         <AdminButton variant="secondary" onClick={onRefresh} disabled={loading}><RefreshCw size={14} /> Atualizar lista</AdminButton>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row">
+        <div className="flex flex-wrap justify-end gap-2">
           <AdminButton variant="secondary" onClick={onCancel}>Cancelar</AdminButton>
           <AdminButton variant="danger" onClick={onDelete} disabled={blocked} loadingText="Excluindo...">Excluir</AdminButton>
         </div>

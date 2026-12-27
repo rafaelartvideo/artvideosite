@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, CheckCircle2, ChevronLeft, ChevronRight, ContactRound, Download, LoaderCircle, Pencil, Plus, Search, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, ContactRound, Cpu, Download, History, LoaderCircle, Pencil, Plus, Search, ShieldCheck, UserRound, X } from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { adminPath } from "@/features/admin-shell/admin-routes";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
+import { RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { WhatsAppContactAvatar, formatWhatsAppPhone } from "./WhatsAppInboxVisuals";
+import { UnionWhatsAppContactDetails } from "./UnionWhatsAppContactDetails";
+import { FutureOpportunityContactSection } from "./FutureOpportunities";
+import { formatCrmDocument, formatCrmFullAddress, orderedCrmAddresses, type CrmContactAddress } from "../domain/crm-contact-format";
+import { UnionWhatsAppContactHistory } from "./UnionWhatsAppContactHistory";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { operateUnionWhatsAppInbox, type UnionWhatsAppContact } from "../infrastructure/union-whatsapp-inbox.repository";
+import { findUnionWhatsAppConversationByContact, isUnifiedHistoryPilotEnabled, operateUnionWhatsAppInbox, type UnionWhatsAppContact, type UnionWhatsAppConversation } from "../infrastructure/union-whatsapp-inbox.repository";
 import {
   CONTACT_IMPORT_BATCH_SIZE, parseContactTable, parseContactsCSV,
   type ContactImportSummary,
 } from "../domain/contact-file-import";
 
 const labelFor = (contact: UnionWhatsAppContact) =>
-  contact.display_name || contact.device_name || contact.imported_name || contact.profile_name ||
+  contact.display_name || contact.crm_name || contact.device_name || contact.imported_name || contact.profile_name ||
   contact.contact_phone || "Contato sem nome";
 
 const normalizePhone = (value:string) => {
@@ -25,19 +32,38 @@ const mask = (value:string) => {
 };
 
 export function UnionWhatsAppContactsDialog({
-  organizationId, accountPhone,channelId,canImport, canEdit, onClose, onSaved, onChoose, initialContact, initialName,
+  organizationId, accountPhone,channelId,canImport, canCreate, canEdit, onClose, onSaved, onChoose, initialContact, initialName,
 }:{
   organizationId:string;
   accountPhone:string;
   channelId:string;
   canImport:boolean;
+  canCreate:boolean;
   canEdit:boolean;
   onClose:()=>void;
   onSaved:()=>void;
-  onChoose:(contact:UnionWhatsAppContact)=>boolean;
+  onChoose:(contact:UnionWhatsAppContact)=>Promise<boolean>;
   initialContact?:UnionWhatsAppContact|null;
   initialName?:string;
 }) {
+  const {hasPermission}=useAuth();
+  const canReadCrm=hasPermission("customers.view");
+  const canReadOrders=hasPermission("orders.details.view");
+  const [crmLoading,setCrmLoading]=useState(false);
+  const [contactConversation,setContactConversation]=useState<UnionWhatsAppConversation|null>(null);
+  const [conversationLoading,setConversationLoading]=useState(false);
+  const [openingConversation,setOpeningConversation]=useState(false);
+  const [conversationError,setConversationError]=useState("");
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const [crmPanel,setCrmPanel]=useState<"registration"|"equipments"|"orders"|null>(null);
+  const [crmEquipmentId,setCrmEquipmentId]=useState<string|null>(null);
+  const [crmData,setCrmData]=useState<{
+    customer?:{id:string;name:string;gender?:string|null;phone?:string|null;whatsapp?:string|null;email?:string|null;document?:string|null;cnpj?:string|null;
+      addresses?:CrmContactAddress[]|null}|null;
+    equipments?:Array<{id:string;equipment_type_name?:string|null;equipment_brand_name?:string|null;equipment_model_name?:string|null}>;
+    crm_orders?:Array<{id:string;os_number:string;created_at:string}>;
+    ambiguous?:boolean;
+  }|null>(null);
   const [contacts,setContacts]=useState<UnionWhatsAppContact[]>([]);
   const [search,setSearch]=useState("");
   const [page,setPage]=useState(0);
@@ -50,17 +76,26 @@ export function UnionWhatsAppContactsDialog({
   const [creating,setCreating]=useState(false);
   const [name,setName]=useState(initialName||"");
   const [phone,setPhone]=useState(initialContact?.contact_phone?mask(initialContact.contact_phone):"");
+  // Consultar a conversa sob RLS apenas ao selecionar um contato da agenda.
+  useEffect(()=>{
+    setHistoryOpen(false);
+    if(!selected||creating){
+      setContactConversation(null);setConversationLoading(false);setConversationError("");return;
+    }
+    let cancelled=false;
+    setContactConversation(null);setConversationLoading(true);setConversationError("");
+    void findUnionWhatsAppConversationByContact(organizationId,channelId,accountPhone,selected.chat_jid)
+      .then(result=>{if(!cancelled)setContactConversation(result);})
+      .catch(reason=>{if(!cancelled)setConversationError(systemErrorMessage(reason,
+        "Não foi possível consultar o histórico do contato."));})
+      .finally(()=>{if(!cancelled)setConversationLoading(false);});
+    return()=>{cancelled=true;};
+  },[organizationId,channelId,accountPhone,selected?.chat_jid,creating]);
   const [phoneChecking,setPhoneChecking]=useState(false);
   const [phoneCheckNotice,setPhoneCheckNotice]=useState("");
   const [phoneCheckError,setPhoneCheckError]=useState("");
   const phoneCheckSequence=useRef(0);
-  const [avatar,setAvatar]=useState<string|null>(null);
-  const [avatarLoading,setAvatarLoading]=useState(false);
   const contactListRequestRef=useRef(0);
-  const [listAvatars,setListAvatars]=useState<Record<string,string|null>>({});
-  const avatarRequestsRef=useRef(new Set<string>());
-  const listScrollRef=useRef<HTMLDivElement|null>(null);
-  const [visibleAvatarJids,setVisibleAvatarJids]=useState<string[]>([]);
   const vcfInputRef=useRef<HTMLInputElement|null>(null);
   const spreadsheetInputRef=useRef<HTMLInputElement|null>(null);
   const [pendingImport,setPendingImport]=useState<{
@@ -88,6 +123,27 @@ export function UnionWhatsAppContactsDialog({
     return()=>window.removeEventListener("beforeunload",warnIfLeaving);
   },[importing]);
 
+  // Buscar vínculo por número EXATO e confirmado no banco, somente depois
+  // da seleção do contato. Não gerar uma RPC para cada linha da agenda.
+  useEffect(()=>{
+    if(!selected||creating||!canReadCrm){
+      setCrmData(null);setCrmLoading(false);return;
+    }
+    let cancelled=false;
+    setCrmLoading(true);setCrmData(null);
+    const timer=window.setTimeout(()=>{
+      void operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),
+        "contacts_crm_match",{chat_jid:selected.chat_jid})
+        .then(result=>{if(!cancelled)setCrmData({
+          customer:result.customer||null,equipments:result.equipments||[],
+          crm_orders:result.crm_orders||[],ambiguous:result.ambiguous===true,
+        });})
+        .catch(()=>{if(!cancelled)setCrmData({customer:null});})
+        .finally(()=>{if(!cancelled)setCrmLoading(false);});
+    },250);
+    return()=>{cancelled=true;window.clearTimeout(timer);};
+  },[organizationId,channelId,accountPhone,selected?.chat_jid,creating,canReadCrm]);
+
   const refresh=useCallback(async (value:string,index:number)=>{
     const requestId=++contactListRequestRef.current;
     setLoading(true);
@@ -98,7 +154,6 @@ export function UnionWhatsAppContactsDialog({
       if(requestId!==contactListRequestRef.current)return;
       setContacts((result.contacts||[]).slice(0,100));
       setTotal(result.total||0);
-      setVisibleAvatarJids([]);
       setError("");
     }catch(reason){
       if(requestId===contactListRequestRef.current)
@@ -111,61 +166,13 @@ export function UnionWhatsAppContactsDialog({
     return()=>window.clearTimeout(t);
   },[refresh,search,page]);
 
-  useEffect(()=>{
-    let canceled=false;
-    setAvatar(null);
-    setAvatarLoading(Boolean(selected));
-    if(!selected)return;
-    void operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"contacts_avatar",{
-      chat_jid:selected.chat_jid,
-    }).then(result=>{
-      if(!canceled){
-        setAvatar(result.avatar_url||null);
-        setAvatarLoading(false);
-        setListAvatars(old=>({...old,[selected!.chat_jid]:result.avatar_url||null}));
-      }
-    }).catch(()=>{if(!canceled){setAvatar(null);setAvatarLoading(false);}});
-    return()=>{canceled=true;};
-  },[organizationId,selected?.chat_jid]);
-
-  // Only fetch avatars entering the contact list's viewport. The prior
-  // first-12-only cap permanently left all other contacts as initials.
-  useEffect(()=>{
-    const root=listScrollRef.current;
-    if(!root || loading || !contacts.length)return;
-    const observer=new IntersectionObserver(entries=>{
-      const entering=entries.filter(item=>item.isIntersecting)
-        .map(item=>(item.target as HTMLElement).dataset.avatarJid||"")
-        .filter(Boolean);
-      if(entering.length)setVisibleAvatarJids(old=>[...new Set([...old,...entering])]);
-    },{root,rootMargin:"100px 0px",threshold:0.01});
-    root.querySelectorAll<HTMLElement>("[data-avatar-jid]").forEach(node=>observer.observe(node));
-    return()=>observer.disconnect();
-  },[contacts,loading]);
-  const previewJids=[...new Set([
-    ...contacts.slice(0,3).map(item=>item.chat_jid),
-    ...visibleAvatarJids.filter(jid=>contacts.some(item=>item.chat_jid===jid)),
-  ])].join(",");
-  useEffect(()=>{
-    if(!previewJids || loading)return;
-    const toFetch=previewJids.split(",").filter(jid=>jid &&
-      !Object.prototype.hasOwnProperty.call(listAvatars,jid) &&
-      !avatarRequestsRef.current.has(jid))
-      .slice(0,Math.max(0,3-avatarRequestsRef.current.size));
-    for(const jid of toFetch){
-      avatarRequestsRef.current.add(jid);
-      void operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),
-        "contacts_avatar",{chat_jid:jid})
-        .then(result=>setListAvatars(old=>({...old,[jid]:result.avatar_url||null})))
-        .catch(()=>setListAvatars(old=>({...old,[jid]:null})))
-        .finally(()=>avatarRequestsRef.current.delete(jid));
-    }
-  },[organizationId,previewJids,listAvatars,loading]);
-
+  // Os contatos visíveis e o contato selecionado compartilham o cache global,
+  // com carregamento progressivo no próprio componente de avatar.
   const choose=(contact:UnionWhatsAppContact)=>{
     phoneCheckSequence.current+=1;setPhoneCheckNotice("");setPhoneCheckError("");
     setSelected(contact);setCreating(false);
-    setName(contact.display_name||contact.device_name||contact.imported_name||contact.profile_name||"");
+    setCrmPanel(null);setCrmEquipmentId(null);
+    setName(contact.display_name||contact.crm_name||contact.device_name||contact.imported_name||contact.profile_name||"");
     setPhone(contact.contact_phone ? mask(contact.contact_phone) : "");
     setNotice("");
   };
@@ -391,7 +398,7 @@ export function UnionWhatsAppContactsDialog({
     onClose();
   };
   const checkContactPhone=async()=>{
-    if(!canEdit || phoneChecking || busy)return;
+    if(!(creating ? canCreate : canEdit) || phoneChecking || busy)return;
     const sequence=++phoneCheckSequence.current;
     setPhoneCheckNotice("");setPhoneCheckError("");
     const number=normalizePhone(phone);
@@ -415,7 +422,7 @@ export function UnionWhatsAppContactsDialog({
   };
 
   const save=async()=>{
-    if(!canEdit || busy)return;
+    if(!(creating ? canCreate : canEdit) || busy)return;
     if(name.trim().length<2){setError("Informe um nome com pelo menos dois caracteres.");return;}
     const number=normalizePhone(phone);
     if((creating || (selected?.contact_phone && "55"+number!==selected.contact_phone) || (!selected?.contact_phone && number)) && !/^[1-9][0-9][0-9]{8,9}$/.test(number)){
@@ -439,10 +446,10 @@ export function UnionWhatsAppContactsDialog({
     finally{setBusy(false);}
   };
   const currentName=selected?(name.trim()||labelFor(selected)):name;
-  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-2 sm:p-4"
+  return <div className="fixed inset-x-0 bottom-0 top-16 z-50 flex min-h-0 items-center justify-center bg-black/60 p-2 sm:p-4"
     onClick={event=>{if(event.target===event.currentTarget)closeContacts();}}>
     <div role="dialog" aria-modal="true" aria-label="Gerenciar contatos WhatsApp"
-      className="flex h-[min(83vh,740px)] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
+      className="flex h-full max-h-[960px] min-h-0 w-full max-w-[1180px] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
       <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex min-w-0 items-center gap-2"><ContactRound size={20} className="shrink-0 text-primary"/>
           <div><h2 className="font-bold">Contatos WhatsApp</h2>
@@ -482,7 +489,7 @@ export function UnionWhatsAppContactsDialog({
       {(error||notice) && <div role={error?"alert":"status"} className={`mx-4 mt-3 rounded-lg border p-2 text-xs ${error?"border-red-400/40 text-red-600":"border-primary/30 text-foreground"}`}>
         {error||notice}
       </div>}
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:grid-rows-1">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,1.2fr)] md:grid-cols-[minmax(320px,41%)_minmax(0,1fr)] md:grid-rows-1">
         <div className="flex min-h-0 flex-col border-b border-border md:border-b-0 md:border-r">
           <div className="flex shrink-0 gap-2 p-3">
             <div className="relative min-w-0 flex-1">
@@ -490,21 +497,21 @@ export function UnionWhatsAppContactsDialog({
               <input aria-label="Buscar contatos" value={search} onChange={event=>{setSearch(event.target.value);setPage(0);}}
                 placeholder="Nome ou telefone" className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-2 text-sm outline-none focus:border-primary"/>
             </div>
-            {canEdit && <button type="button" aria-label="Adicionar contato" title="Novo contato"
-              onClick={()=>{phoneCheckSequence.current+=1;setPhoneCheckNotice("");setPhoneCheckError("");setCreating(true);setSelected(null);setName("");setPhone("");setAvatar(null);setNotice("");}}
+            {canCreate && <button type="button" aria-label="Adicionar contato" title="Novo contato"
+              onClick={()=>{phoneCheckSequence.current+=1;setPhoneCheckNotice("");setPhoneCheckError("");setCreating(true);setSelected(null);setCrmPanel(null);setCrmEquipmentId(null);setName("");setPhone("");setNotice("");}}
               className="flex h-10 w-10 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary hover:bg-primary/15">
               <Plus size={18}/>
             </button>}
           </div>
-          <div ref={listScrollRef} className="min-h-0 flex-1 overflow-y-auto">
-            {loading && contacts.length===0 && <p className="p-4 text-center text-xs text-muted-foreground">Carregando contatos...</p>}
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {loading&&<div role="status" className="flex h-full min-h-[180px] flex-col items-center justify-center gap-3 p-6 text-center text-xs text-muted-foreground"><LoaderCircle size={24} className="animate-spin text-primary"/><span>Carregando contatos...</span></div>}
             {!loading && contacts.length===0 && <p className="p-5 text-center text-xs text-muted-foreground">Nenhum contato salvo encontrado. Importe por VCF, Excel ou CSV, sincronize os nomes salvos disponíveis no WuzAPI ou cadastre um contato. Participantes de grupos não entram automaticamente na agenda.</p>}
-            {contacts.map(contact=>{
+            {!loading&&contacts.map(contact=>{
               const display=labelFor(contact);
-              return <button type="button" key={contact.id} data-avatar-jid={contact.chat_jid} onClick={()=>choose(contact)}
+              return <button type="button" key={contact.id} onClick={()=>choose(contact)}
                 className={`flex w-full items-center gap-3 border-b border-border px-3 py-2.5 text-left hover:bg-muted ${selected?.id===contact.id?"bg-primary/10":""}`}>
-                <WhatsAppContactAvatar name={display} src={listAvatars[contact.chat_jid]}
-                  onError={()=>setListAvatars(old=>({...old,[contact.chat_jid]:null}))}/>
+                <WhatsAppContactAvatar name={display}
+                  identity={{organizationId,accountPhone,chatJid:contact.chat_jid}}/>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold">{display}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
@@ -525,38 +532,58 @@ export function UnionWhatsAppContactsDialog({
             </div>
           </div>
         </div>
-        <div className="min-h-0 overflow-y-auto p-4 sm:p-5">
+        <div className="flex min-h-0 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           {!selected && !creating ? <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
             <ContactRound size={34}/>
             <p>Selecione um contato para editar o nome e o número.</p>
           </div> : <div className="space-y-4">
             <div className="flex items-center gap-3">
               <WhatsAppContactAvatar size="detail" name={currentName}
-                src={avatarLoading?undefined:avatar} onError={()=>setAvatar(null)}/>
-              <div className="min-w-0">
+                identity={selected?{organizationId,accountPhone,chatJid:selected.chat_jid}:null}
+                gender={crmData?.customer?.gender}
+                />
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-base font-bold">{creating?"Novo contato":currentName}</p>
                 <p className="text-xs text-muted-foreground">{creating?"Salvar na agenda da Union":
                   selected?.contact_phone?formatWhatsAppPhone(selected.contact_phone):"Número não disponibilizado pelo WhatsApp"}</p>
               </div>
+              {!creating&&selected&&<button type="button"
+                onClick={()=>setHistoryOpen(value=>!value)} aria-expanded={historyOpen}
+                title="Histórico geral do contato" aria-label="Histórico geral do contato"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/5">
+                <History size={16}/><span className="hidden sm:inline">Histórico</span>
+              </button>}
             </div>
+            {historyOpen&&selected&&<section aria-label="Histórico geral do contato" className="rounded-xl border border-border p-4">
+              <h3 className="mb-3 text-sm font-bold">Histórico geral do contato</h3>
+              {conversationLoading?<p role="status" className="flex items-center justify-center gap-2 py-5 text-center text-xs text-muted-foreground">
+                <LoaderCircle size={15} className="animate-spin"/> Consultando histórico...
+              </p>:<>
+                {conversationError&&<p role="alert" className="mb-2 text-xs text-destructive">{conversationError}</p>}
+                <UnionWhatsAppContactHistory key={organizationId+":"+selected.id+":"+(selected.updated_at||"")} organizationId={organizationId}
+                  contactJid={selected.chat_jid} accountPhone={accountPhone} contactId={selected.id} channelId={channelId}
+                  conversation={contactConversation?.chat_jid===selected.chat_jid?contactConversation:null}/>
+              </>}
+            </section>}
             <div>
-              <label className="block text-xs font-semibold" htmlFor="union-contact-name">Nome salvo na Union *</label>
-              <input id="union-contact-name" value={name} disabled={!canEdit}
+              <label className="block text-xs font-semibold" htmlFor="union-contact-name"><RequiredFieldLabel label="Nome salvo na Union" required/></label>
+              <input id="union-contact-name" value={name} disabled={!(creating ? canCreate : canEdit)}
                 onChange={event=>setName(event.target.value)} maxLength={160} placeholder="Nome do contato"
                 className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary disabled:opacity-60"/>
             </div>
             {(creating || selected) && <div>
-              <label htmlFor="union-contact-phone" className="block text-xs font-semibold">WhatsApp *</label>
+              <label htmlFor="union-contact-phone" className="block text-xs font-semibold"><RequiredFieldLabel label="WhatsApp" required/></label>
               <div className="mt-1 flex overflow-hidden rounded-lg border border-border bg-background focus-within:border-primary">
                 <span className="border-r border-border bg-muted px-3 py-2.5 text-sm font-semibold">+55</span>
-                <input id="union-contact-phone" inputMode="tel" value={phone} disabled={!canEdit}
+                <input id="union-contact-phone" inputMode="tel" value={phone} disabled={!(creating ? canCreate : canEdit)}
                   onChange={event=>{
                     phoneCheckSequence.current+=1;setPhoneCheckNotice("");setPhoneCheckError("");
                     setPhone(mask(event.target.value));
                   }} placeholder="(79) 98803-7605"
                   className="min-w-0 flex-1 bg-background px-3 py-2.5 text-sm outline-none disabled:opacity-60"/>
                 <button type="button" aria-label="Verificar número no WhatsApp" title="Verificar número no WhatsApp"
-                  disabled={!canEdit || busy || phoneChecking || !phone.trim()}
+                  disabled={!(creating ? canCreate : canEdit) || busy || phoneChecking || !phone.trim()}
                   onClick={()=>void checkContactPhone()}
                   className="inline-flex shrink-0 items-center justify-center gap-2 border-l border-border px-3 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40">
                   {phoneChecking?<LoaderCircle size={16} className="animate-spin"/>:
@@ -567,22 +594,158 @@ export function UnionWhatsAppContactsDialog({
               {phoneCheckNotice && <p role="status" className="mt-2 text-xs font-medium text-emerald-600">{phoneCheckNotice}</p>}
               {phoneCheckError && <p role="alert" className="mt-2 text-xs font-medium text-red-600">{phoneCheckError}</p>}
             </div>}
-            {!creating && selected && <div className="space-y-2 rounded-lg border border-border p-3 text-xs">
-              <p><span className="text-muted-foreground">Nome importado por arquivo (VCF/Excel/CSV): </span>{selected.device_name||"Não importado"}</p>
-              <p><span className="text-muted-foreground">Nome da agenda sincronizada: </span>{selected.imported_name||"Não disponibilizado"}</p>
-              <p><span className="text-muted-foreground">Nome público do WhatsApp: </span>{selected.profile_name||"Não disponibilizado"}</p>
-              <p className="text-muted-foreground">O nome salvo na Union tem prioridade. A importação não o sobrescreve.</p>
-            </div>}
-            <div className="flex flex-wrap gap-2">
-              {canEdit && <AdminButton disabled={busy || name.trim().length<2} onClick={()=>void save()}>
-                <Pencil size={15}/> {busy?"Salvando...":"Salvar contato"}
-              </AdminButton>}
-              {!creating && selected && <AdminButton variant="secondary"
-                onClick={()=>{if(onChoose(selected))onClose();}}>Abrir conversa</AdminButton>}
-            </div>
+            {!creating && selected && canReadCrm && <section aria-label="Dados do cliente vinculado no CRM"
+              className="overflow-hidden rounded-xl border border-border text-xs">
+              <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/30 px-4 py-3">
+                <h3 className="text-sm font-bold">Dados do CRM</h3>
+                {crmData?.customer&&<a href={adminPath("customers",crmData.customer.id,"customer")}
+                  target="_blank" rel="noopener noreferrer"
+                  className="shrink-0 font-semibold text-primary hover:underline">Abrir cadastro</a>}
+              </div>
+              <div className="p-2.5 sm:p-3">
+                {crmLoading?<p role="status" className="flex items-center justify-center gap-2 px-2 py-4 text-center text-muted-foreground">
+                  <LoaderCircle size={14} className="animate-spin"/> Consultando dados do CRM...
+                </p>:!crmData?.customer?<p className="px-2 py-4 text-center text-muted-foreground">
+                  {crmData?.ambiguous
+                    ?"Mais de um cadastro possui este número. Verifique antes de vincular."
+                    :"Nenhum cliente do CRM encontrado para este número."}
+                </p>:crmPanel===null?<div className="space-y-1">
+                  <button type="button" onClick={()=>setCrmPanel("registration")}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left font-semibold hover:bg-muted">
+                    <UserRound size={17} className="shrink-0"/>
+                    <span className="min-w-0 flex-1">Dados de cadastro</span>
+                    <ChevronRight size={16} className="text-muted-foreground"/>
+                  </button>
+                  <button type="button" onClick={()=>{setCrmPanel("equipments");setCrmEquipmentId(null);}}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left font-semibold hover:bg-muted">
+                    <Cpu size={17} className="shrink-0"/>
+                    <span className="min-w-0 flex-1">Equipamentos</span>
+                    <span className="text-muted-foreground">{crmData.equipments?.length||0}</span>
+                    <ChevronRight size={16} className="text-muted-foreground"/>
+                  </button>
+                  {canReadOrders&&<button type="button" onClick={()=>setCrmPanel("orders")}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left font-semibold hover:bg-muted">
+                    <ClipboardList size={17} className="shrink-0"/>
+                    <span className="min-w-0 flex-1">OS recentes</span>
+                    <span className="text-muted-foreground">{crmData.crm_orders?.length||0}</span>
+                    <ChevronRight size={16} className="text-muted-foreground"/>
+                  </button>}
+                </div>:<div className="min-w-0">
+                  <button type="button" onClick={()=>{
+                    if(crmPanel==="equipments"&&crmEquipmentId)setCrmEquipmentId(null);
+                    else setCrmPanel(null);
+                  }} className="mb-3 inline-flex items-center gap-2 rounded-lg px-2 py-2 font-semibold text-primary hover:bg-primary/5">
+                    <ArrowLeft size={15}/> Voltar
+                  </button>
+                  {crmPanel==="registration"?<div className="space-y-3 px-2 pb-2">
+                    <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
+                      {([
+                        ["Cliente",crmData.customer.name],
+                        [crmData.customer.cnpj || String(crmData.customer.document||"").replace(/\D/g,"").length===14 ? "CNPJ" : "CPF",
+                          formatCrmDocument(crmData.customer.cnpj||crmData.customer.document)],
+                        ["Telefone",crmData.customer.phone?formatWhatsAppPhone(crmData.customer.phone):"Não informado"],
+                        ["WhatsApp",crmData.customer.whatsapp?formatWhatsAppPhone(crmData.customer.whatsapp):"Não informado"],
+                        ["E-mail",crmData.customer.email||"Não informado"],
+                      ] as Array<[string,string]>).map(([label,value])=><div key={label} className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase text-muted-foreground">{label}</p>
+                        <p className="mt-1 break-words font-medium text-foreground">{value}</p>
+                      </div>)}
+                    </div>
+                    <div className="space-y-2 border-t border-border pt-3">
+                      {crmData.customer.addresses?.length
+                        ? orderedCrmAddresses(crmData.customer.addresses).map((address,index)=><div key={address.id||index} className="min-w-0">
+                            <p className="text-[10px] font-semibold uppercase text-muted-foreground">
+                              {address.is_default || index===0 ? "Endereço principal" : "Endereço "+(index+1)}
+                            </p>
+                            <p className="mt-1 break-words font-medium leading-5 text-foreground">{formatCrmFullAddress(address)}</p>
+                          </div>)
+                        : <div className="text-xs text-muted-foreground">
+                            <p className="font-semibold uppercase">Endereço</p>
+                            <p className="mt-1">Nenhum endereço cadastrado.</p>
+                          </div>}
+                    </div>
+                  </div>:crmPanel==="equipments"?(
+                    !crmData.equipments?.length?<p className="px-2 py-3 text-muted-foreground">Nenhum equipamento cadastrado.</p>
+                    :crmEquipmentId?<div className="grid grid-cols-1 gap-3 px-2 pb-2 sm:grid-cols-2">
+                      {(()=>{
+                        const equipment=crmData.equipments.find(item=>item.id===crmEquipmentId);
+                        return equipment?([
+                          ["Tipo",equipment.equipment_type_name||"Não informado"],
+                          ["Marca",equipment.equipment_brand_name||"Não informada"],
+                          ["Modelo",equipment.equipment_model_name||"Não informado"],
+                        ] as Array<[string,string]>).map(([label,value])=><div key={label}>
+                          <p className="text-[10px] font-semibold uppercase text-muted-foreground">{label}</p>
+                          <p className="mt-1 font-medium">{value}</p>
+                        </div>):null;
+                      })()}
+                    </div>:<div className="space-y-1">
+                      {crmData.equipments.map(item=><button type="button" key={item.id}
+                        onClick={()=>setCrmEquipmentId(item.id)}
+                        className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted">
+                        <Cpu size={16} className="shrink-0"/>
+                        <span className="min-w-0 flex-1 truncate font-semibold">
+                          {[item.equipment_type_name,item.equipment_brand_name,item.equipment_model_name].filter(Boolean).join(" · ")||"Equipamento sem descrição"}
+                        </span>
+                        <ChevronRight size={16} className="shrink-0 text-muted-foreground"/>
+                      </button>)}
+                    </div>
+                  ):<div className="space-y-1">
+                    {!crmData.crm_orders?.length?<p className="px-2 py-3 text-muted-foreground">Nenhuma OS encontrada.</p>
+                    :crmData.crm_orders.map(order=><a key={order.id}
+                      href={adminPath("orders",order.id)} target="_blank" rel="noopener noreferrer"
+                      className="flex items-center gap-3 rounded-lg px-3 py-3 font-semibold hover:bg-muted">
+                      <ClipboardList size={16} className="shrink-0"/>
+                      <span className="min-w-0 flex-1">OS {order.os_number}</span>
+                      <ChevronRight size={16} className="shrink-0 text-muted-foreground"/>
+                    </a>)}
+                  </div>}
+                </div>}
+              </div>
+            </section>}
+            {!creating&&selected&&<section aria-label="Mídias, documentos e links do WhatsApp">
+              {conversationLoading?<div role="status" className="flex items-center justify-center gap-2 rounded-xl border border-border px-4 py-6 text-xs text-muted-foreground">
+                <LoaderCircle size={15} className="animate-spin"/> Consultando arquivos da conversa...
+              </div>:contactConversation?.chat_jid===selected.chat_jid?
+                <UnionWhatsAppContactDetails key={contactConversation.id} inline
+                  conversation={contactConversation} organizationId={organizationId}
+                  canRecordOpportunity={hasPermission("whatsapp.inbox.send")}
+                  onClose={()=>undefined}/>:
+                !conversationError&&isUnifiedHistoryPilotEnabled(organizationId)&&hasPermission("whatsapp.history_import.view")&&hasPermission("whatsapp.history_import.manage")&&selected.contact_phone&&selected.chat_jid===selected.contact_phone+"@s.whatsapp.net"?
+                <UnionWhatsAppContactDetails key={"archive:"+selected.id} inline organizationId={organizationId}
+                  archiveContact={{id:selected.id,channelId,accountPhone,name:labelFor(selected)}}
+                  onClose={()=>undefined}/>:
+                <div className="overflow-hidden rounded-xl border border-border text-xs">
+                  <h3 className="border-b border-border bg-muted/30 px-4 py-3 text-sm font-bold">Mídias, documentos e links</h3>
+                  <p className="px-4 py-6 text-center text-muted-foreground">
+                    {conversationError||"Nenhum histórico de arquivos acessível para este contato."}
+                  </p>
+                </div>}
+            </section>}
+            {!creating && selected && (!contactConversation || contactConversation.chat_jid!==selected.chat_jid) &&
+              <FutureOpportunityContactSection key={selected.id} identity={{
+                organization_id:organizationId,channel_id:channelId,account_phone:accountPhone,
+                chat_jid:selected.chat_jid,contact_name:labelFor(selected),contact_phone:selected.contact_phone,
+                conversation_id:null,
+              }} canEdit={hasPermission("whatsapp.inbox.send")}/>}
             {!creating && selected && !selected.contact_phone &&
               <p className="text-xs text-muted-foreground">Se este identificador privado ainda não tiver conversa, será preciso receber uma mensagem antes de iniciar pelo número.</p>}
           </div>}
+          </div>
+          <div className="flex min-h-[58px] shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-4 py-2.5 sm:px-5">
+            {(selected||creating) && <>
+              {(creating ? canCreate : canEdit)&&<AdminButton disabled={busy||name.trim().length<2} onClick={()=>void save()}>
+                <Pencil size={15}/> {busy?"Salvando...":"Salvar contato"}
+              </AdminButton>}
+              {!creating&&selected&&<AdminButton variant="secondary"
+                disabled={openingConversation} onClick={()=>{
+                  if(openingConversation)return;
+                  setOpeningConversation(true);
+                  void onChoose(selected).then(opened=>{if(opened)onClose();})
+                    .catch(reason=>setError(systemErrorMessage(reason,"Não foi possível abrir a conversa.")))
+                    .finally(()=>setOpeningConversation(false));
+                }}>{openingConversation?<><LoaderCircle size={16} className="animate-spin"/> Abrindo conversa...</>:"Abrir conversa"}</AdminButton>}
+            </>}
+          </div>
         </div>
       </div>
     </div>

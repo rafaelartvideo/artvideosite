@@ -2,6 +2,7 @@ import { OrdersFilters } from "./OrdersFilters";
 import { OrdersHeader } from "./OrdersHeader";
 import { OrderSettingsDialog } from "./OrderSettingsDialog";
 import { useState } from "react";
+import { useOrderTableColumns } from "../application/useOrderTableColumns";
 import { OrdersKanban } from "./OrdersKanban";
 import { OrdersTable } from "./OrdersTable";
 import { PartnerOrdersFilters } from "./PartnerOrdersFilters";
@@ -12,7 +13,7 @@ import type { useOrderServiceAddress } from "../application/useOrderServiceAddre
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { OrdersKanbanSkeleton } from "./OrdersSkeletons";
 
 type PermissionCheck = (permission: string) => boolean;
 
@@ -52,7 +53,7 @@ export function OrdersListWorkspace(props: Props) {
     selectedSituationIds, setSelectedSituationIds, selectedServiceTypeIds, setSelectedServiceTypeIds, orderSort, setOrderSort, selectedStates, setSelectedStates,
     selectedCities, setSelectedCities, cityFilterOptions, cityFiltersLoading,
     selectedNeighborhoods, setSelectedNeighborhoods, neighborhoodFilterOptions, neighborhoodsLoading, dateFrom, setDateFrom, dateTo, setDateTo,
-    page, setPage, pageSize, setPageSize, invalidPeriod, filteredOrders, pagedOrders, totalItems, generalTotalItems, totalPages, safePage,
+    page, setPage, pageSize, setPageSize, invalidPeriod, filteredOrders, pagedOrders, totalItems, generalTotalItems, safePage,
     clearFilters, loading: listLoading,
   } = filters;
   const {
@@ -61,10 +62,12 @@ export function OrdersListWorkspace(props: Props) {
   } = mutations;
   const { ibgeStates, ibgeStatesLoading } = serviceAddress;
   const sharedView = compactSharedView || isOrganizationOverride;
+  const tableColumns = useOrderTableColumns(workspace.organizationId, visible && !sharedView && (hasPermission("orders.table.view") || hasPermission("settings.update") || hasPermission("settings.view")));
   const resolvedDisplayMode: "list" | "kanban" = sharedView ? "list" : displayMode;
   // A tabela depende apenas da consulta paginada. Os dados auxiliares (catálogos,
   // situações, funcionários) carregam em paralelo e não bloqueiam as OS já prontas.
   const loading = listLoading;
+  // Cabeçalho, busca e legenda não dependem da primeira resposta da lista.
   const changeKanbanServiceType = (serviceTypeId: string) => {
     // O quadro tem um único atendimento ativo; situações incompatíveis são limpas.
     setFilterSituation("");
@@ -81,12 +84,17 @@ export function OrdersListWorkspace(props: Props) {
     (hasPermission("settings.update") || (hasPermission("settings.view") && hasPermission("settings.details.view")));
 
   return <>
-    <OrdersHeader total={generalTotalItems} displayMode={resolvedDisplayMode} canCreate={canCreate} canConfigure={canConfigure} onConfigure={() => setSettingsOpen(true)} onDisplayModeChange={setViewMode} onCreate={openNew} showViewToggle={!sharedView} />
+    <OrdersHeader total={generalTotalItems} loading={loading && generalTotalItems === 0} displayMode={resolvedDisplayMode} canCreate={canCreate} canConfigure={canConfigure} onConfigure={() => setSettingsOpen(true)} onDisplayModeChange={setViewMode} onCreate={openNew} showViewToggle={!sharedView} />
     {settingsOpen && workspace.organizationId && <OrderSettingsDialog
       open={settingsOpen}
       onClose={() => setSettingsOpen(false)}
       organizationId={workspace.organizationId}
       canEdit={hasPermission("settings.update")}
+      tableColumns={tableColumns.columns}
+      columnsLoading={tableColumns.loading}
+      columnsError={tableColumns.error}
+      onRetryColumns={() => void tableColumns.retry()}
+      onSaveColumns={tableColumns.save}
     />}
 
     {sharedView ? <PartnerOrdersFilters
@@ -183,20 +191,26 @@ export function OrdersListWorkspace(props: Props) {
       pagedOrders={pagedOrders}
       totalItems={totalItems}
       hasActiveFilters={hasActiveFilters}
+      legendStatuses={statuses}
+      selectedStatusIds={selectedStatusIds}
+      onStatusToggle={sharedView?undefined:value=>{setSelectedStatusIds(current=>current.includes(value)?current.filter(id=>id!==value):[...current,value]);setPage(1);}}
       hasPermission={hasPermission}
+      visibleColumns={sharedView ? undefined : tableColumns.columns}
       onOpen={openDetail}
       onSituationChange={updateOrderSituation}
       getSituations={getSituationsForType}
+      serviceTypes={serviceTypes}
       onEdit={(order) => { void openEdit(order); }}
       onComplete={completeOrder}
       formatDate={fmtDate}
       equipmentSummary={equipmentSummary}
-      page={safePage}
       pageSize={pageSize}
-      totalPages={totalPages}
-      onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
-      onPageSizeChange={(nextPageSize) => { setPageSize(nextPageSize); setPage(1); }}
-    /> : workspace.loading ? <LoadingState text="Preparando quadro de ordens" /> : <>
+      hasMore={filters.hasMore}
+      loadingMore={filters.loadingMore}
+      loadMoreError={filters.loadMoreError}
+      onLoadMore={filters.loadMore}
+      onRetryLoadMore={filters.retryLoadMore}
+    /> : workspace.loading ? <OrdersKanbanSkeleton /> : <>
       <OrdersKanban
         filteredOrders={filteredOrders}
         situations={situations}

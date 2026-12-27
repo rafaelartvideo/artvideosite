@@ -1,3 +1,7 @@
+import { getPartnerResponsibleName } from "../domain/partner-company-identity";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,7 +36,7 @@ export function TabPartnerCompanies({ routeResourceId, onRouteChange }: RoutePro
   const queryClient = useQueryClient();
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
   const isPlatformOrganization = activeOrganization?.is_platform_operator === true;
   const canCreate = hasPermission("organizations.create");
   const canEdit = hasPermission("organizations.edit");
@@ -130,17 +134,17 @@ export function TabPartnerCompanies({ routeResourceId, onRouteChange }: RoutePro
       actions={canCreate ? <BtnPrimary onClick={() => onRouteChange?.("new", null)}><Plus size={15} /> Nova empresa</BtnPrimary> : undefined}
     />
 
-    {companiesQuery.isFetching ? <LoadingState text="Carregando empresas..." /> : companiesQuery.isError ? (
+    {(companiesQuery.isPending && !companiesQuery.data) ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} /> : companiesQuery.isError ? (
       <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">Não foi possível carregar as empresas: {(companiesQuery.error as any)?.message || "Erro desconhecido"}</div>
     ) : totalCompanies === 0 ? (
       <EmptyState icon={Building2} title="Nenhuma empresa parceira" message="Cadastre a primeira empresa parceira para iniciar a configuração." />
     ) : (
       <AdminCard>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[720px]">
             <thead><tr><th className="text-left">Empresa</th><th className="text-left">CPF/CNPJ</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead>
             <tbody>{companies.map((company: any) => <tr key={company.id} onClick={() => onRouteChange?.(company.id, null)} className="cursor-pointer">
-              <td><p className="font-bold text-[#0d1b2e]">{company.name}</p><p className="text-xs text-[#5a6a82]">{company.legal_name || (company.settings?.person_type === "PF" ? "Pessoa Física" : "Pessoa Jurídica")}</p></td>
+              <td><p className="font-bold text-[#0d1b2e]">{company.name}</p><p className="text-xs text-[#5a6a82]">{company.settings?.person_type === "PF" ? (getPartnerResponsibleName(company) !== company.name ? `Responsável: ${getPartnerResponsibleName(company)}` : "Pessoa Física") : (company.legal_name || "Pessoa Jurídica")}</p></td>
               <td className="text-sm text-[#5a6a82]">{company.document || "—"}</td>
               <td><span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass(company.status)}`}>{statusLabel(company.status)}</span></td>
               <td onClick={(event) => event.stopPropagation()}><div className="flex justify-end gap-2">

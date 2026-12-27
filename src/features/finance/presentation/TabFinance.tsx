@@ -4,7 +4,7 @@ import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { PageHeader } from "@/shared/ui/admin/AdminLayout";
-import { History, Plus, ReceiptText } from "lucide-react";
+import { History, Plus, ReceiptText, Settings } from "lucide-react";
 import { financeRoute } from "../domain/finance-foundation.mjs";
 import type { FinanceRegistrySection, FinanceSection } from "../domain/finance.types";
 import { FinanceAccountsSection } from "./FinanceAccountsSection";
@@ -15,9 +15,24 @@ import { FinanceCategoriesSection } from "./FinanceCategoriesSection";
 import { FinancePaymentMethodsSection } from "./FinancePaymentMethodsSection";
 import { FinanceSettingsSection } from "./FinanceSettingsSection";
 import { FinanceReportsSection } from "./FinanceReportsSection";
+import { FinanceLossesSection } from "./FinanceLossesSection";
 import { FinanceReceiptDialog } from "./FinanceReceiptDialog";
 import { FinanceReceiptHistoryDialog } from "./FinanceReceiptHistoryDialog";
+import { FinanceCancellationPasswordDialog, FinanceCancelledSettlementsSection } from "./FinanceCancellationDialogs";
 import { FinanceSectionTabs } from "./FinanceSectionTabs";
+
+/** Usa o mesmo filtro operacional da lista, incluindo parcelas parcialmente liquidadas. */
+async function countPendingFinancialEntries(organizationId: string, entryType: "receivable" | "payable"): Promise<number> {
+  const { data, error } = await supabase.rpc("search_financial_entry_page_ids_v4", {
+    p_organization_id: organizationId,
+    p_entry_type: entryType,
+    p_page: 1,
+    p_page_size: 1,
+    p_operational_status: "pending",
+  });
+  if (error) throw error;
+  return Number(data?.[0]?.total_count || 0);
+}
 
 export function TabFinance({
   routeResourceId,
@@ -29,17 +44,14 @@ export function TabFinance({
   onRouteChange?: (resourceId: string | null, subpage?: string | null) => void;
 }) {
   const { hasPermission, activeOrganizationId } = useAuth();
-  // Contagens leves (HEAD/COUNT), por empresa e permissão: não carrega lançamentos inteiros.
+  // Contagens por empresa e permissão: títulos em aberto via RPC paginada; extrato por COUNT.
   const organizationId = activeOrganizationId || "";
   const receivableCount = useQuery({
     queryKey: [...queryKeys.finance.entries(organizationId || "none", "receivable"), "tab-count"],
     enabled: Boolean(activeOrganizationId && hasPermission("finance.receivables.view")),
     staleTime: 30_000,
     queryFn: async () => {
-      const { count, error } = await supabase.from("financial_entries").select("id", { count: "exact", head: true })
-        .eq("organization_id", organizationId).eq("entry_type", "receivable");
-      if (error) throw error;
-      return count ?? 0;
+      return countPendingFinancialEntries(organizationId, "receivable");
     },
   });
   const payableCount = useQuery({
@@ -47,30 +59,62 @@ export function TabFinance({
     enabled: Boolean(activeOrganizationId && hasPermission("finance.payables.view")),
     staleTime: 30_000,
     queryFn: async () => {
-      const { count, error } = await supabase.from("financial_entries").select("id", { count: "exact", head: true })
-        .eq("organization_id", organizationId).eq("entry_type", "payable");
-      if (error) throw error;
-      return count ?? 0;
+      return countPendingFinancialEntries(organizationId, "payable");
     },
   });
-  const accountsCount = useQuery({
-    queryKey: [...queryKeys.finance.accounts(organizationId || "none"), "tab-count"],
+  const movementsCount = useQuery({
+    queryKey: [...queryKeys.finance.movements(organizationId || "none"), "tab-count"],
     enabled: Boolean(activeOrganizationId && hasPermission("finance.accounts.view")),
     staleTime: 30_000,
     queryFn: async () => {
-      const { count, error } = await supabase.from("financial_accounts").select("id", { count: "exact", head: true })
+      const { count, error } = await supabase.from("financial_movements").select("id", { count: "exact", head: true })
         .eq("organization_id", organizationId);
       if (error) throw error;
       return count ?? 0;
     },
   });
+  const lossesCount = useQuery({
+    queryKey:["finance","losses",organizationId,"tab-count"],
+    enabled:Boolean(activeOrganizationId&&hasPermission("finance.reports.view")),
+    staleTime:30_000,
+    queryFn:async()=>{
+      const {count,error}=await (supabase as any).from("finance_losses_unified_v1").select("id",{count:"exact",head:true}).eq("organization_id",organizationId);
+      if(error)throw error;
+      return count??0;
+    },
+  });
+  const cancellationTypes = [...(hasPermission("finance.receivables.view")?["receivable"]:[]),...(hasPermission("finance.payables.view")?["payable"]:[])];
+  const cancelledCount=useQuery({
+    queryKey:["finance","cancelled-settlements",organizationId,"tab-count",cancellationTypes.join(",")],
+    enabled:Boolean(activeOrganizationId&&cancellationTypes.length),
+    staleTime:30_000,
+    queryFn:async()=>{
+      const {count,error}=await (supabase as any).from("financial_cancellation_history").select("id",{count:"exact",head:true}).eq("organization_id",organizationId).eq("settlement_status","reversed").in("entry_type",cancellationTypes);
+      if(error)throw error;
+      return count??0;
+    },
+  });
+  const countErrors: FinanceSection[] = [
+    ...(cancellationTypes.length&&cancelledCount.isError?["cancelled" as const]:[]),
+    ...(hasPermission("finance.receivables.view") && receivableCount.isError ? ["receivables" as const] : []),
+    ...(hasPermission("finance.payables.view") && payableCount.isError ? ["payables" as const] : []),
+    ...(hasPermission("finance.accounts.view") && movementsCount.isError ? ["movements" as const] : []),
+    ...(hasPermission("finance.reports.view") && lossesCount.isError ? ["losses" as const] : []),
+  ];
   const tabCounts: Partial<Record<FinanceSection, number>> = {
+    ...(cancelledCount.data!==undefined?{cancelled:cancelledCount.data}:{}),
     ...(receivableCount.data !== undefined ? { receivables: receivableCount.data } : {}),
     ...(payableCount.data !== undefined ? { payables: payableCount.data } : {}),
-    ...(accountsCount.data !== undefined ? { accounts: accountsCount.data } : {}),
+    ...(movementsCount.data !== undefined ? { movements: movementsCount.data } : {}),
+    ...(lossesCount.data !== undefined ? { losses: lossesCount.data } : {}),
   };
   const [receiptOpen, setReceiptOpen] = useState(false);
   const [receiptHistoryOpen, setReceiptHistoryOpen] = useState(false);
+  const [cancellationSettingsOpen,setCancellationSettingsOpen]=useState(false);
+  const canManageCancellationPassword=hasPermission("finance.settings.manage");
+  const canViewReceivable=hasPermission("finance.receivables.view");
+  const canViewPayable=hasPermission("finance.payables.view");
+  const canViewCancelledSettlements=canViewReceivable||canViewPayable;
   const [newEntrySignal, setNewEntrySignal] = useState(0);
   const [registryModal, setRegistryModal] = useState<FinanceRegistrySection | null>(null);
   const canIssueReceipt = hasPermission("finance.receivables.create") || hasPermission("finance.payables.create");
@@ -89,8 +133,10 @@ export function TabFinance({
     if (hasPermission("finance.dashboard.view")) sections.push("overview");
     if (hasPermission("finance.receivables.view")) sections.push("receivables");
     if (hasPermission("finance.payables.view")) sections.push("payables");
+    if (hasPermission("finance.receivables.view") || hasPermission("finance.payables.view")) sections.push("cancelled");
     if (canViewAccounts) sections.push("movements");
     if (canViewAccounts) sections.push("accounts");
+    if (hasPermission("finance.reports.view")) sections.push("losses");
     if (hasPermission("finance.reports.view") && (hasPermission("finance.reports.dre") || hasPermission("finance.reports.cash_flow"))) sections.push("reports");
     if (hasPermission("finance.view") && availableRegistrySections.length) sections.push("registries");
     return sections;
@@ -139,8 +185,10 @@ export function TabFinance({
     : section === "movements" ? hasPermission("finance.transfers.create")
     : false;
 
+  // Cada seção renderiza seus próprios dados sem bloquear as demais.
   return <div className="min-w-0 space-y-5">
-    <PageHeader title="Financeiro" subtitle="Controle simples das entradas, saídas e contas da empresa."
+    <div className="min-w-0 space-y-5">
+    <PageHeader className="!border-b-0 !pb-0" title={<span className="inline-flex flex-wrap items-center gap-2">Financeiro {canManageCancellationPassword&&<button type="button" aria-label="Senha de cancelamento" title="Senha de cancelamento" onClick={()=>setCancellationSettingsOpen(true)} className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Settings size={20} strokeWidth={2}/></button>}</span>} subtitle="Controle simples das entradas, saídas e contas da empresa."
       actions={canIssueReceipt || canViewReceiptHistory || canCreateInSection ? <div className="flex flex-wrap items-center justify-end gap-2">
         {(canIssueReceipt || canViewReceiptHistory) && <div className="inline-flex max-w-full items-center overflow-hidden rounded-lg border admin-action-blue-outline">
           {canIssueReceipt && <button type="button" onClick={() => setReceiptOpen(true)}
@@ -160,22 +208,28 @@ export function TabFinance({
         </button>}
       </div> : undefined} />
     <FinanceSectionTabs section={section} allowedSections={allowedSections} onSelect={selectSection}
-      counts={tabCounts} availableRegistrySections={availableRegistrySections}
+      counts={tabCounts} countErrors={countErrors} availableRegistrySections={availableRegistrySections}
       activeRegistry={registryModal} onOpenRegistry={openRegistryModal} />
+    {canManageCancellationPassword&&cancellationSettingsOpen&&<FinanceCancellationPasswordDialog key={organizationId} organizationId={organizationId} onClose={()=>setCancellationSettingsOpen(false)}/>}
     {canIssueReceipt && <FinanceReceiptDialog open={receiptOpen} onClose={() => setReceiptOpen(false)} />}
     {canViewReceiptHistory && <FinanceReceiptHistoryDialog open={receiptHistoryOpen} onClose={() => setReceiptHistoryOpen(false)} />}
 
+    <div className="min-w-0">
     {section === "overview" && <FinanceOverviewFoundation onSelectSection={selectSection} onSelectEntry={(type, id) => onRouteChange?.(type === "receivable" ? "receivables" : "payables", id)} />}
     {section === "receivables" && <FinanceEntriesSection newEntrySignal={newEntrySignal} entryType="receivable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("receivables", id)} />}
     {section === "payables" && <FinanceEntriesSection newEntrySignal={newEntrySignal} entryType="payable" selectedEntryId={requested.entryId || null} onSelectEntry={id => onRouteChange?.("payables", id)} />}
+    {section === "cancelled" && canViewCancelledSettlements && <FinanceCancelledSettlementsSection key={organizationId} organizationId={organizationId} canViewReceivable={canViewReceivable} canViewPayable={canViewPayable} />}
     {section === "movements" && <FinanceMovementsSection createSignal={newEntrySignal} />}
     {section === "accounts" && <FinanceAccountsSection createSignal={newEntrySignal} />}
+    {section === "losses" && <FinanceLossesSection />}
     {section === "reports" && <FinanceReportsSection />}
+    </div>
     {registryModal === "categories" && availableRegistrySections.includes("categories") &&
       <FinanceCategoriesSection modalOpen onModalClose={closeRegistryModal} />}
     {registryModal === "payment-methods" && availableRegistrySections.includes("payment-methods") &&
       <FinancePaymentMethodsSection modalOpen onModalClose={closeRegistryModal} />}
     {registryModal === "settings" && availableRegistrySections.includes("settings") &&
       <FinanceSettingsSection modalOpen onModalClose={closeRegistryModal} />}
+    </div>
   </div>;
 }

@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Search } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
-import { INPUT } from "./AdminFormControls";
-import { LoadingSpinner } from "./AdminFeedback";
+import { AdminFieldLabel, INPUT } from "./AdminFormControls";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 
 export type AdminFilterOption = { value: string; label: string };
@@ -43,23 +42,23 @@ export function AdminFilterMultiSelect({
   }, [options, normalizedSearch]);
 
   return <div className="min-w-0">
-    <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground md:mb-1">{label}</label>
+    <AdminFieldLabel label={label} />
     <Popover>
       <PopoverTrigger asChild>
         <button
           type="button"
-          disabled={disabled}
+          disabled={disabled || loading}
+          aria-busy={loading || undefined}
           className={cn(
             INPUT,
             "flex h-[42px] w-full min-w-0 cursor-default items-center justify-between gap-2 text-left text-xs font-normal md:h-9 md:py-1.5",
-            disabled && "cursor-not-allowed opacity-60",
+            (disabled || loading) && "cursor-not-allowed opacity-60",
           )}
         >
           <span className={cn("flex min-w-0 flex-1 items-center gap-2 truncate", selectedValues.length ? "text-foreground" : "text-muted-foreground/70")}>
-            {loading && <LoadingSpinner size="sm" />}
-            <span className="truncate">{loading ? "Carregando..." : selectedValues.length ? selectedLabel : placeholder}</span>
+            <span className="truncate">{selectedValues.length ? selectedLabel : placeholder}</span>
           </span>
-          <ChevronDown size={14} className="shrink-0 text-muted-foreground opacity-70" />
+          {loading ? <LoaderCircle size={16} className="shrink-0 animate-spin text-primary" aria-label="Consultando"/> : <ChevronDown size={14} className="shrink-0 text-muted-foreground opacity-70" />}
         </button>
       </PopoverTrigger>
       <PopoverContent
@@ -79,15 +78,16 @@ export function AdminFilterMultiSelect({
           />
         </div>}
         <div className="max-h-64 overflow-y-auto">
-          {loading ? <div className="flex items-center gap-2 px-2 py-3 text-xs text-muted-foreground"><LoadingSpinner size="sm" /><span>Carregando...</span></div> : filteredOptions.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">Nenhuma opção encontrada.</p> : filteredOptions.map(option => {
+          {loading ? null : filteredOptions.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">Nenhuma opção encontrada.</p> : filteredOptions.map(option => {
             const selected = selectedValues.includes(option.value);
             return <button
               key={option.value}
               type="button"
+              aria-pressed={selected}
               onClick={() => onToggle(option.value)}
               className={cn(
-                "relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-left text-sm outline-none transition-colors hover:bg-primary-soft hover:text-primary focus-visible:bg-primary-soft focus-visible:text-primary",
-                selected && "bg-primary-soft font-semibold text-primary",
+                "relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-left text-sm outline-none transition-colors hover:bg-primary-soft hover:text-[var(--admin-link-text,var(--primary))] focus-visible:bg-primary-soft focus-visible:text-[var(--admin-link-text,var(--primary))]",
+                selected && "bg-primary-soft font-semibold text-[var(--admin-link-text,var(--primary))]",
               )}
             >
               <span className="min-w-0 flex-1 truncate">{option.label}</span>

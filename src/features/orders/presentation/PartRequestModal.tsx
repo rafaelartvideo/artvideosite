@@ -1,4 +1,5 @@
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { CheckCircle, PackagePlus, X } from "lucide-react";
 import { AdminCard, AdminIconButton, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { AdminListSection, AdminListSectionRow } from "@/shared/ui/admin/AdminListSection";
@@ -8,6 +9,9 @@ import { cn } from "@/shared/domain/formatters";
 import { normalizeSearchText } from "../application/order-search";
 import type { PartRequestInventoryItem, SelectedPartRequestItem } from "../domain/part-request.types";
 import { CenteredModal } from "./PartRequestModals";
+import { listOrderRelatedProducts, searchOrderProducts } from "../infrastructure/order-commercial-items.repository";
+import { productRelationLabel } from "@/features/products/domain/product-relation-labels";
+import { CompatibleProductCarousel } from "@/features/products/presentation/CompatibleProductCarousel";
 
 const INVENTORY_PAGE_SIZE = 4;
 
@@ -18,6 +22,7 @@ const packageHint = (item: { package_unit?: string | null; conversion_factor?: n
 
 export function PartRequestModal({
   orderNumber,
+  orderId,
   inventoryItems,
   inventoryLoading,
   inventoryError,
@@ -36,6 +41,7 @@ export function PartRequestModal({
   onSubmit,
 }: {
   orderNumber?: string | null;
+  orderId: string;
   inventoryItems: PartRequestInventoryItem[];
   inventoryLoading: boolean;
   inventoryError: string;
@@ -55,10 +61,24 @@ export function PartRequestModal({
 }) {
   const [inventoryPage, setInventoryPage] = React.useState(1);
   const query = normalizeSearchText(search);
+  const [debouncedQuery, setDebouncedQuery] = React.useState("");
+  React.useEffect(() => {
+    const handle = window.setTimeout(() => setDebouncedQuery(query), 250);
+    return () => window.clearTimeout(handle);
+  }, [query]);
+  const relatedSearchQuery = useQuery({
+    queryKey: ["orders", "related-search", "part-requests", orderId, debouncedQuery],
+    queryFn: () => searchOrderProducts(orderId, debouncedQuery),
+    enabled: Boolean(orderId && !inventoryLoading && debouncedQuery.length >= 2),
+    staleTime: 15_000,
+  });
+  const searchRelatedIds = new Set(
+    debouncedQuery === query ? (relatedSearchQuery.data || []).map(item => item.id) : [],
+  );
+  const directlyMatchesSearch = (item: PartRequestInventoryItem) =>
+    normalizeSearchText(item.name).includes(query) || normalizeSearchText(item.sku).includes(query);
   const visibleItems = inventoryItems.filter(item =>
-    !query
-    || normalizeSearchText(item.name).includes(query)
-    || normalizeSearchText(item.sku).includes(query),
+    !query || directlyMatchesSearch(item) || searchRelatedIds.has(item.id),
   );
   const selectedIds = new Set(selectedItems.map(item => item.inventory_item_id));
   const totalInventoryPages = Math.max(1, Math.ceil(visibleItems.length / INVENTORY_PAGE_SIZE));
@@ -66,6 +86,21 @@ export function PartRequestModal({
     (inventoryPage - 1) * INVENTORY_PAGE_SIZE,
     inventoryPage * INVENTORY_PAGE_SIZE,
   );
+
+  const selectedSourceIds = selectedItems.map(item => item.inventory_item_id);
+  const sourceIds = selectedSourceIds.length
+    ? selectedSourceIds.slice(0,4)
+    : query.length >= 2 ? visibleItems.slice(0,2).map(item => item.id) : [];
+  const sourceKey = sourceIds.join(",");
+  const relatedQuery = useQuery({
+    queryKey: ["orders", "related-products", "part-requests", orderId, sourceKey],
+    queryFn: () => listOrderRelatedProducts(orderId, sourceIds),
+    enabled: Boolean(orderId && sourceIds.length && !inventoryLoading),
+    staleTime: 15_000,
+  });
+  const relatedChoices = Array.from(new Map((relatedQuery.data || [])
+    .filter(item => !selectedIds.has(item.inventory_item_id))
+    .map(item => [item.inventory_item_id,item])).values());
 
   React.useEffect(() => {
     setInventoryPage(1);
@@ -143,11 +178,16 @@ export function PartRequestModal({
           {pagedInventoryItems.map(item => {
             const selected = selectedIds.has(item.id);
             const hint = packageHint(item);
+            const indirectlyMatched = Boolean(query && !directlyMatchesSearch(item) && searchRelatedIds.has(item.id));
+            const relationType = (relatedQuery.data || []).find(related => related.inventory_item_id === item.id)?.relation_type;
             return <AdminListSectionRow key={item.id} className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold text-[#0d1b2e]">{item.name}</p>
                 <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#7c899c]">
                   {item.sku && <span className="truncate">SKU {item.sku}</span>}
+                  {(indirectlyMatched || relationType) && <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-semibold text-primary">
+                    {relationType ? productRelationLabel(relationType) : "Relacionado"}
+                  </span>}
                   <span className="font-semibold text-[#425168]">Disponível: {Number(item.quantity)} un</span>
                   {hint && <span>{hint}</span>}
                 </div>
@@ -167,6 +207,25 @@ export function PartRequestModal({
             </AdminListSectionRow>;
           })}
         </AdminListSection>
+
+        {relatedChoices.length > 0 && <div className="min-w-0 border-b border-border py-3">
+          <CompatibleProductCarousel
+            title="Produtos relacionados"
+            sourceName={selectedItems[0]?.name || visibleItems[0]?.name}
+            products={relatedChoices.map(item => ({
+              id:item.inventory_item_id,name:item.name,sku:item.sku,barcode:item.barcode,
+              coverMediaId:item.cover_media_id,price:item.price,
+              stock:inventoryItems.find(part => part.id===item.inventory_item_id)?.quantity ?? item.stock,
+              unit:item.unit,relationType:item.relation_type,matchedCode:item.matched_code,
+            }))}
+            disabled={submitting}
+            selectedIds={selectedItems.map(item => item.inventory_item_id)}
+            onPick={picked => {
+              const matched = inventoryItems.find(item => item.id===picked.id);
+              if (matched) onSelect(matched);
+            }}
+          />
+        </div>}
 
         <section className="overflow-hidden rounded-xl border border-[#0d1b2e]/10 bg-white">
           <div className="flex items-center justify-between gap-3 border-b border-[#0d1b2e]/8 px-4 py-3.5">

@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { extractClientIp } from "./access-policy.mjs";
+import { mergeAccessIntervals, outsideHoursMessage } from "../_shared/access-schedule.mjs";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -29,10 +30,12 @@ async function resolveLogin(username: string) {
     .select("id,is_active")
     .eq("username", username)
     .maybeSingle();
-  if (error || !profile || profile.is_active === false) return null;
+  if (error) throw error;
+  if (!profile || profile.is_active === false) return null;
 
   const authResult = await admin.auth.admin.getUserById(profile.id);
-  if (authResult.error || !authResult.data.user?.email) return null;
+  if (authResult.error) throw authResult.error;
+  if (!authResult.data.user?.email) return null;
   return { id: profile.id, email: authResult.data.user.email };
 }
 
@@ -48,6 +51,59 @@ async function ipAccessAllowed(profileId: string, req: Request) {
 
 function bearerToken(req: Request) {
   return req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() || "";
+}
+
+// Validate the active schedule after checking the password but BEFORE sending
+// tokens to the browser. No schedule configured is the fast, unrestricted path.
+// All authorization-sensitive reads are scoped to the authenticated actor.
+// When access is denied, also returns today's intervals so the login screen can
+// tell the user exactly when access is allowed.
+type ScheduleDecision = { allowed: boolean; intervals: { start: string; end: string }[] };
+
+async function allowedByEmployeeSchedule(profileId: string, accessToken: string): Promise<ScheduleDecision> {
+  // The common setup state has zero enabled schedules across all tenants.
+  // One indexed read avoids fetching membership lists or executing RLS RPCs.
+  const { data: anyEnabled, error: enabledError } = await admin
+    .from("employee_crm_access_hours").select("organization_id")
+    .eq("enabled", true).limit(1);
+  if (enabledError) throw enabledError;
+  if (!anyEnabled?.length) return { allowed: true, intervals: [] };
+
+  const { data: members, error: membershipError } = await admin
+    .from("organization_members").select("organization_id")
+    .eq("user_id", profileId).eq("status", "active").limit(80);
+  if (membershipError) throw membershipError;
+  const organizationIds = [...new Set((members || []).map(row => row.organization_id))];
+  // Existing bootstrap handles accounts without a tenant.
+  if (!organizationIds.length) return { allowed: true, intervals: [] };
+
+  const { data: enabled, error: scheduleError } = await admin
+    .from("employee_crm_access_hours").select("organization_id")
+    .in("organization_id", organizationIds).eq("enabled", true).limit(1);
+  if (scheduleError) throw scheduleError;
+  if (!enabled?.length) return { allowed: true, intervals: [] };
+
+  const scoped = createClient(url, anonKey, {
+    global: { headers: { Authorization: "Bearer " + accessToken } },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  const statuses = await Promise.all(organizationIds.map(async organizationId => {
+    const { data, error } = await scoped.rpc("check_my_employee_crm_access_hours_v2", {
+      p_organization_id: organizationId,
+    });
+    if (error) throw error;
+    return {
+      allowed: data?.allowed === true,
+      restricted: data?.restricted === true,
+      intervals: Array.isArray(data?.today_intervals) ? data.today_intervals : [],
+    };
+  }));
+  if (statuses.some(status => status.allowed)) return { allowed: true, intervals: [] };
+  // Show the hours of every company where this user is restricted today.
+  return {
+    allowed: false,
+    intervals: mergeAccessIntervals(statuses.filter(status => status.restricted).flatMap(status => status.intervals)),
+  };
 }
 
 Deno.serve(async (req) => {
@@ -87,6 +143,9 @@ Deno.serve(async (req) => {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
     const signIn = await client.auth.signInWithPassword({ email: login.email, password });
+    if (signIn.error && signIn.error.status >= 500) {
+      return json({ error: "Serviço de autenticação temporariamente indisponível.", code: "service_unavailable" }, 503);
+    }
     if (signIn.error || !signIn.data.session) return json({ error: "Credenciais inválidas." }, 400);
 
     if (!await ipAccessAllowed(login.id, req)) {
@@ -98,6 +157,22 @@ Deno.serve(async (req) => {
     }
 
     if (action === "login") {
+      // Auth GoTrue checks credentials first, but the CRM has not received
+      // a usable browser session yet. Refuse outside-hours sign-ins here.
+      let schedule: ScheduleDecision;
+      try {
+        schedule = await allowedByEmployeeSchedule(login.id, signIn.data.session.access_token);
+      } catch (scheduleError) {
+        console.error("[username-auth] schedule check unavailable", scheduleError);
+        await client.auth.signOut({ scope: "local" });
+        return json({ error: "Não foi possível verificar seu expediente. Tente novamente.",
+          code: "schedule_unavailable" }, 503);
+      }
+      if (!schedule.allowed) {
+        await client.auth.signOut({ scope: "local" });
+        return json({ error: outsideHoursMessage(schedule.intervals),
+          code: "outside_hours", today_intervals: schedule.intervals }, 403);
+      }
       return json({
         success: true,
         access_token: signIn.data.session.access_token,
@@ -125,6 +200,6 @@ Deno.serve(async (req) => {
     return json({ error: "Ação não suportada." }, 400);
   } catch (error) {
     console.error("[username-auth]", error);
-    return json({ error: "Não foi possível processar a autenticação." }, 400);
+    return json({ error: "Serviço de autenticação temporariamente indisponível.", code: "service_unavailable" }, 503);
   }
 });

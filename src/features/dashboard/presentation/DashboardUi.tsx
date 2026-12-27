@@ -1,3 +1,4 @@
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { useState, type ElementType, type ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import {
@@ -30,41 +31,15 @@ export type DashboardSlaChartPoint = {
 export type DashboardMetricTone = "blue" | "green" | "amber" | "red" | "purple" | "slate";
 
 export function DashboardModuleNav({
-  items,
-  value,
-  onChange,
+  items, value, onChange,
 }: {
   items: Array<{ id: DashboardModule; label: string; icon: ElementType }>;
   value: DashboardModule;
   onChange: (module: DashboardModule) => void;
 }) {
-  return (
-    <nav className="mx-auto w-fit max-w-full overflow-x-auto rounded-xl border border-border bg-card px-2 shadow-sm" aria-label="Áreas do dashboard">
-      <div className="flex w-max items-center justify-center gap-1">
-        {items.map(item => {
-          const Icon = item.icon;
-          const selected = item.id === value;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={selected ? "page" : undefined}
-              onClick={() => onChange(item.id)}
-              className={cn(
-                "relative inline-flex min-h-11 shrink-0 cursor-default items-center justify-center gap-2 bg-transparent px-3 text-xs font-black transition-colors duration-200 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:origin-center after:rounded-full after:bg-primary after:transition-transform after:duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
-                selected
-                  ? "text-primary after:scale-x-100"
-                  : "text-muted-foreground after:scale-x-0 hover:text-primary",
-              )}
-            >
-              <Icon size={15} />
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-  );
+  return <AdminSubsectionTabs
+    value={value} items={items.map(item => ({ id: item.id, label: item.label, Icon: item.icon }))}
+    onChange={onChange} ariaLabel="Áreas do dashboard" centered />;
 }
 
 export function DashboardMetricCard({
@@ -91,7 +66,7 @@ export function DashboardMetricCard({
     slate: "border-slate-200 bg-slate-50 text-slate-700",
   };
   const card = (
-    <AdminCard className="flex h-full min-h-[92px] items-center justify-between gap-3 p-4 transition-colors">
+    <AdminCard className="flex h-full min-h-[92px] w-full min-w-0 items-center justify-between gap-3 p-4 transition-colors">
       <div className="min-w-0">
         <p className="truncate text-[10px] font-black uppercase tracking-[0.1em] text-[#5a6a82]">{label}</p>
         <p className="mt-1 truncate text-2xl font-black leading-none text-[#0d1b2e]" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>{value}</p>
@@ -101,7 +76,7 @@ export function DashboardMetricCard({
     </AdminCard>
   );
   return onClick ? <button type="button" onClick={onClick} aria-label={`Ver detalhes de ${label}`}
-    className="min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&>*]:hover:border-primary/40 [&>*]:hover:bg-muted/30">{card}</button> : card;
+    className="h-full w-full min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&>*]:hover:border-primary/40 [&>*]:hover:bg-muted/30">{card}</button> : card;
 }
 
 export function DashboardPanel({
@@ -112,6 +87,7 @@ export function DashboardPanel({
   headerAside,
   children,
   className,
+  headerClassName,
 }: {
   title: string;
   subtitle?: string;
@@ -120,10 +96,11 @@ export function DashboardPanel({
   headerAside?: ReactNode;
   children: ReactNode;
   className?: string;
+  headerClassName?: string;
 }) {
   return (
-    <AdminCard className={cn("flex min-h-0 flex-col", className)}>
-      <AdminCardHeader className="min-h-[52px] py-2.5">
+    <AdminCard className={cn("flex h-[580px] min-h-0 w-full min-w-0 flex-col overflow-hidden", className)}>
+      <AdminCardHeader className={cn("min-h-[52px] py-2.5",headerClassName)}>
         <div className="flex min-w-0 items-center gap-2.5">
           {Icon && <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0057e7]/8 text-[#0057e7]"><Icon size={15} /></div>}
           <div className="min-w-0">
@@ -132,7 +109,7 @@ export function DashboardPanel({
           </div>
         </div>
         {(headerAside || onOpen) && (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex max-w-full shrink-0 items-center gap-2">
             {headerAside}
             {onOpen && (
               <button type="button" onClick={onOpen} className="inline-flex shrink-0 cursor-default items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-black uppercase tracking-wide text-[#0057e7] hover:bg-[#0057e7]/5">
@@ -142,7 +119,7 @@ export function DashboardPanel({
           </div>
         )}
       </AdminCardHeader>
-      <div className="min-h-0 flex-1 p-3 sm:p-4">{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden p-3 sm:p-4">{children}</div>
     </AdminCard>
   );
 }
@@ -165,6 +142,7 @@ export function DashboardBarChart({
   selectedKey,
   onSelect,
   minHeight = 210,
+  fixedHeight,
 }: {
   data: DashboardChartPoint[];
   color?: string;
@@ -172,20 +150,21 @@ export function DashboardBarChart({
   selectedKey?: string | null;
   onSelect?: (point: DashboardChartPoint) => void;
   minHeight?: number;
+  fixedHeight?: number;
 }) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   if (!data.length) return <DashboardEmpty text="Sem dados para o período." />;
   const vertical = layout === "vertical";
-  const chartHeight = vertical ? Math.max(minHeight, data.length * 40 + 38) : minHeight;
+  const chartHeight = fixedHeight ?? (vertical ? Math.max(minHeight, data.length * 40 + 38) : minHeight);
   const pointKey = (point: DashboardChartPoint) => point.key || point.name;
 
   return (
-    <div className="w-full" style={{ height: chartHeight, minHeight: chartHeight }}>
+    <div className="w-full min-w-0" style={{ height: chartHeight, minHeight: chartHeight }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={data}
           layout={vertical ? "vertical" : "horizontal"}
-          margin={vertical ? { top: 6, right: 16, left: 8, bottom: 2 } : { top: 10, right: 8, left: -18, bottom: 4 }}
+          margin={vertical ? { top: 6, right: 16, left: 8, bottom: 2 } : { top: 8, right: 12, left: -18, bottom: 2 }}
         >
           <CartesianGrid strokeDasharray="3 3" horizontal={!vertical} vertical={vertical} stroke="#e8edf4" />
           {vertical ? (
@@ -194,23 +173,25 @@ export function DashboardBarChart({
               <YAxis
                 type="category"
                 dataKey="name"
-                width={132}
+                width={194}
                 axisLine={false}
                 tickLine={false}
                 tick={{ fontSize: 11, fontWeight: 600, fill: "#718096" }}
-                tickFormatter={value => String(value).length > 21 ? `${String(value).slice(0, 19)}…` : String(value)}
+                tickFormatter={value => String(value).length > 34 ? `${String(value).slice(0, 32)}…` : String(value)}
               />
             </>
           ) : (
             <>
-              <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#718096" }} interval={0} />
+              <XAxis dataKey="name" axisLine={false} tickLine={false} interval={0} height={84} angle={-38} textAnchor="end"
+                  tick={{ fontSize: 11, fontWeight: 600, fill: "var(--muted-foreground)" }}
+                  tickFormatter={value => String(value).length > 13 ? `${String(value).slice(0, 11)}…` : String(value)} />
               <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#718096" }} />
             </>
           )}
           <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabelStyle} itemStyle={tooltipItemStyle} cursor={{ fill: "rgba(0,87,231,.04)" }} />
           <Bar
             dataKey="value"
-            name="Total"
+            name="Quantidade de OS"
             fill={color}
             radius={vertical ? [0, 7, 7, 0] : [7, 7, 0, 0]}
             maxBarSize={vertical ? 28 : 50}
@@ -253,6 +234,8 @@ export function DashboardSlaDistributionChart({
   selectedState,
   onSelect,
   minHeight = 260,
+  fixedHeight,
+  hideLegend = false,
 }: {
   data: DashboardSlaChartPoint[];
   mode: "pie" | "vertical" | "horizontal";
@@ -260,6 +243,8 @@ export function DashboardSlaDistributionChart({
   selectedState?: DashboardSlaState | null;
   onSelect?: (point: DashboardSlaChartPoint, state: DashboardSlaState, value: number) => void;
   minHeight?: number;
+  fixedHeight?: number;
+  hideLegend?: boolean;
 }) {
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null);
   if (!data.length) return <DashboardEmpty text="Sem dados para o período." />;
@@ -294,18 +279,18 @@ export function DashboardSlaDistributionChart({
         segmentKey: segmentKey(point, segment.key),
       }] : [];
     }));
-    const chartHeight = Math.max(minHeight, data.length * 38 + 80);
+    const chartHeight = fixedHeight ?? Math.max(minHeight, data.length * 38 + 80);
 
     return (
       <div>
-        {legend}
+        {!hideLegend && legend}
         <div
-          className="grid w-full grid-cols-[minmax(0,1.08fr)_minmax(150px,.92fr)] items-center gap-4"
+          className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(120px,.85fr)] items-center gap-2"
           style={{ height: chartHeight, minHeight: chartHeight }}
         >
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
-              <Pie data={pieData} dataKey="value" nameKey="label" innerRadius={0} outerRadius="86%" paddingAngle={2}>
+              <Pie data={pieData} dataKey="value" nameKey="label" innerRadius={0} outerRadius="84%" paddingAngle={2}>
                 {pieData.map(item => {
                   const hovered = hoveredSegment === item.segmentKey;
                   return (
@@ -327,37 +312,27 @@ export function DashboardSlaDistributionChart({
             </PieChart>
           </ResponsiveContainer>
 
-          <div className="max-h-full space-y-2 overflow-y-auto pr-1">
+          <div className="flex h-full min-w-0 flex-col justify-center gap-0.5">
             {data.map(point => (
-              <div key={point.key} className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
-                <p className="truncate text-[11px] font-black text-foreground" title={point.name}>{point.name}</p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div key={point.key} className="flex min-h-0 items-center justify-between gap-1.5 py-0.5">
+                <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-foreground" title={point.name}>{point.name}</span>
+                <span className="flex shrink-0 items-center gap-0.5">
                   {visibleSegments.map(segment => {
                     const value = Number(point.sla[segment.key] || 0);
+                    if (value === 0) return null;
                     const key = segmentKey(point, segment.key);
-                    const selected = selectedSegment === key;
-                    return (
-                      <button
-                        key={segment.key}
-                        type="button"
-                        disabled={!onSelect || value <= 0}
-                        title={`${segment.label}: ${value}`}
-                        aria-label={`${point.name}, ${segment.label}: ${value}`}
-                        onMouseEnter={() => value > 0 && setHoveredSegment(key)}
-                        onMouseLeave={() => setHoveredSegment(null)}
-                        onClick={() => value > 0 && onSelect?.(point, segment.key, value)}
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-md border px-1.5 py-1 text-[10px] font-black transition-all",
-                          value > 0 ? "cursor-pointer" : "cursor-default opacity-35",
-                          selected || hoveredSegment === key ? "border-foreground/35 bg-muted" : "border-transparent bg-muted/45",
-                        )}
-                      >
-                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: segment.color }} />
-                        {value}
-                      </button>
-                    );
+                    return <button key={segment.key} type="button"
+                      disabled={!onSelect}
+                      title={`${point.name} · ${segment.label}: ${value}`}
+                      aria-label={`${point.name}, ${segment.label}: ${value}`}
+                      onMouseEnter={() => setHoveredSegment(key)}
+                      onMouseLeave={() => setHoveredSegment(null)}
+                      onClick={() => onSelect?.(point, segment.key, value)}
+                      className={cn("inline-flex items-center gap-1 rounded px-1 py-0.5 text-[10px] font-bold text-foreground hover:bg-muted",selectedSegment === key && "bg-muted")}>
+                      <span className="size-1.5 rounded-full" style={{backgroundColor: segment.color}} />{value}
+                    </button>;
                   })}
-                </div>
+                </span>
               </div>
             ))}
           </div>
@@ -374,17 +349,19 @@ export function DashboardSlaDistributionChart({
     danger: Number(point.sla.danger || 0),
     neutral: Number(point.sla.neutral || 0),
   }));
-  const chartHeight = horizontalBars ? Math.max(minHeight, data.length * 44 + 44) : minHeight;
+  const chartHeight = fixedHeight ?? (horizontalBars ? Math.max(minHeight, data.length * 44 + 44) : minHeight);
+  const innerChartHeight = Math.max(210, chartHeight - 34);
 
   return (
-    <div>
-      {legend}
-      <div className="w-full" style={{ height: chartHeight, minHeight: chartHeight }}>
+    <div className="flex min-w-0 flex-col" style={{height:chartHeight}}>
+      <div className="shrink-0">{legend}</div>
+      <div className="min-h-0 w-full flex-1">
+        <div style={{height:innerChartHeight,width:"100%"}}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
             data={barData}
             layout={horizontalBars ? "vertical" : "horizontal"}
-            margin={horizontalBars ? { top: 6, right: 16, left: 8, bottom: 2 } : { top: 10, right: 8, left: -18, bottom: 4 }}
+            margin={horizontalBars ? { top: 6, right: 12, left: 8, bottom: 2 } : { top: 8, right: 12, left: -18, bottom: 2 }}
           >
             <CartesianGrid strokeDasharray="3 3" horizontal={!horizontalBars} vertical={horizontalBars} stroke="#e8edf4" />
             {horizontalBars ? (
@@ -393,11 +370,11 @@ export function DashboardSlaDistributionChart({
                 <YAxis
                   type="category"
                   dataKey="name"
-                  width={132}
+                  width={194}
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 11, fontWeight: 600, fill: "#718096" }}
-                  tickFormatter={value => String(value).length > 21 ? `${String(value).slice(0, 19)}…` : String(value)}
+                  tickFormatter={value => String(value).length > 34 ? `${String(value).slice(0, 32)}…` : String(value)}
                 />
               </>
             ) : (
@@ -407,7 +384,8 @@ export function DashboardSlaDistributionChart({
                   axisLine={false}
                   tickLine={false}
                   tick={{ fontSize: 11, fontWeight: 600, fill: "#718096" }}
-                  tickFormatter={value => String(value).length > 14 ? `${String(value).slice(0, 12)}…` : String(value)}
+                  tickFormatter={value => String(value).length > 13 ? `${String(value).slice(0, 11)}…` : String(value)}
+                  angle={-38} textAnchor="end" height={84}
                   interval={0}
                 />
                 <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fontSize: 11, fontWeight: 600, fill: "#718096" }} />
@@ -446,17 +424,22 @@ export function DashboardSlaDistributionChart({
             ))}
           </BarChart>
         </ResponsiveContainer>
+        </div>
       </div>
     </div>
   );
 }
 
-export function DashboardLineChart({ data, color = "#0057e7", money = false }: { data: DashboardChartPoint[]; color?: string; money?: boolean }) {
+export function DashboardLineChart({ data, color = "#0057e7", money = false, fixedHeight, onSelect }: { data: DashboardChartPoint[]; color?: string; money?: boolean; fixedHeight?: number; onSelect?: (point: DashboardChartPoint) => void }) {
   if (!data.length) return <DashboardEmpty text="Sem movimentação no período." />;
   return (
-    <div className="h-full min-h-[210px] w-full">
+    <div className="h-full min-h-[210px] w-full" style={fixedHeight ? {height:fixedHeight,minHeight:fixedHeight}:undefined}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 8, right: 8, left: money ? -4 : -22, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 8, left: money ? -4 : -22, bottom: 0 }}
+          onClick={(event: any) => {
+            const point = event?.activePayload?.[0]?.payload as DashboardChartPoint | undefined;
+            if (point) onSelect?.(point);
+          }}>
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e8edf4" />
           <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#718096" }} minTickGap={18} />
           <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 10, fill: "#718096" }} tickFormatter={value => money ? `R$ ${Number(value) / 1000 >= 1 ? `${(Number(value) / 1000).toFixed(0)}k` : value}` : String(value)} />
@@ -474,28 +457,34 @@ export function DashboardDonutChart({
   selectedKey,
   onSelect,
   minHeight = 210,
+  fixedHeight,
   innerRadius = "54%",
+  scrollLegend = false,
 }: {
   data: DashboardChartPoint[];
   colors?: string[];
   selectedKey?: string | null;
   onSelect?: (point: DashboardChartPoint) => void;
   minHeight?: number;
+  fixedHeight?: number;
   innerRadius?: number | string;
+  /** Long date series scroll independently instead of pushing the pie over its footer. */
+  scrollLegend?: boolean;
 }) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   if (!data.length) return <DashboardEmpty text="Sem dados para o período." />;
   const pointKey = (point: DashboardChartPoint) => point.key || point.name;
-  const chartHeight = Math.max(minHeight, data.length * 32 + 58);
+  const chartHeight = fixedHeight ?? Math.max(minHeight, data.length * 32 + 58);
 
   return (
     <div
-      className="grid w-full grid-cols-[minmax(0,1.12fr)_minmax(135px,.88fr)] items-center gap-4"
+      className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_minmax(120px,.85fr)] items-center gap-2"
       style={{ height: chartHeight, minHeight: chartHeight }}
     >
       <ResponsiveContainer width="100%" height="100%">
         <PieChart>
-          <Pie data={data} dataKey="value" nameKey="name" innerRadius={innerRadius} outerRadius="84%" paddingAngle={3}>
+          <Pie data={data} dataKey="value" nameKey="name" innerRadius={innerRadius}
+            cy={scrollLegend ? "44%" : "50%"} outerRadius={scrollLegend ? "75%" : "84%"} paddingAngle={3}>
             {data.map((point, index) => {
               const key = pointKey(point);
               const hovered = hoveredKey === key;
@@ -517,7 +506,17 @@ export function DashboardDonutChart({
           <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabelStyle} itemStyle={tooltipItemStyle} />
         </PieChart>
       </ResponsiveContainer>
-      <div className="max-h-full space-y-2 overflow-y-auto pr-1">
+      <div
+        aria-label={scrollLegend ? "Datas e quantidades do gráfico" : undefined}
+        role={scrollLegend ? "region" : undefined}
+        tabIndex={scrollLegend ? 0 : undefined}
+        className={cn(
+          "flex h-full min-h-0 min-w-0 flex-col gap-1",
+          scrollLegend
+            ? "justify-start overflow-y-auto overscroll-contain pr-1 py-1 [scrollbar-width:thin]"
+            : "justify-center",
+        )}
+      >
         {data.map((point, index) => {
           const key = pointKey(point);
           return (
@@ -529,14 +528,14 @@ export function DashboardDonutChart({
               onClick={() => onSelect?.(point)}
               disabled={!onSelect}
               className={cn(
-                "flex w-full min-w-0 items-center gap-2.5 rounded-lg border px-2 py-1.5 text-[11px] transition-all",
+                "flex w-full min-w-0 items-center gap-2 rounded-lg border px-2 py-1 text-[11px] transition-all",
                 onSelect ? "cursor-pointer hover:bg-muted" : "cursor-default",
                 hoveredKey === key ? "border-foreground/35 bg-muted/70" : "border-transparent",
                 selectedKey && selectedKey !== key && "opacity-45",
               )}
             >
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: point.color || colors[index % colors.length] }} />
-              <span className="min-w-0 flex-1 truncate text-left font-semibold text-muted-foreground">{point.name}</span>
+              <span className="line-clamp-2 min-w-0 flex-1 break-words text-left font-semibold leading-4 text-muted-foreground" title={point.name}>{point.name}</span>
               <strong className="text-foreground">{point.value}</strong>
             </button>
           );

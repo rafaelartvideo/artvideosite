@@ -5,7 +5,8 @@ export type DashboardModule =
   | "inventory"
   | "agenda"
   | "quotes"
-  | "finance";
+  | "finance"
+  | "attendances";
 
 export type DashboardAccess = {
   orders: boolean;
@@ -53,6 +54,15 @@ export type DashboardOrderDistributionItem = {
   sla?: Record<DashboardSlaState, number>;
 };
 
+export type DashboardOrdersCharts = {
+  opened: Array<{ name: string; value: number }>;
+  service_types: Array<{ name: string; value: number }>;
+  equipment_types: Array<{ name: string; value: number }>;
+  equipment_models: Array<{ name: string; value: number }>;
+  quote_approved: Array<{ name: string; value: number }>;
+  quote_rejected: Array<{ name: string; value: number }>;
+};
+
 export type DashboardOrdersSummary = {
   total_orders: number;
   orders_in_period: number;
@@ -63,7 +73,14 @@ export type DashboardOrdersSummary = {
   statuses: DashboardOrderDistributionItem[];
 };
 
+export type DashboardOrderSelectionKind = "situation" | "status" | "opened" | "service_type" | "equipment_type" | "equipment_model" | "quote_approved" | "quote_rejected" | "metric_opened" | "metric_active" | "metric_waiting" | "metric_completed";
+
+export type DashboardOrderSelectionPage = { total: number; rows: DashboardOrderGroupItem[] };
+
 export type DashboardOrderGroupItem = {
+  row_key?: string;
+  event_at?: string | null;
+  quote_version?: number | null;
   id: string;
   os_number: string | null;
   created_at: string;

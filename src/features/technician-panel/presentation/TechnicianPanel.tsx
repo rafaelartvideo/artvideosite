@@ -1,3 +1,4 @@
+import {OrderTechnicalReadout} from "@/features/orders/presentation/OrderTechnicalReadout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
@@ -105,6 +106,8 @@ export function TechnicianPanel() {
   const [items, setItems] = useState<TechnicianTask[]>(() =>
     queryClient.getQueryData<TechnicianTask[]>(technicianTasksKey) || []);
   const [myEmployeeId, setMyEmployeeId] = useState<string | null>(null);
+  const [employeeLookupScope, setEmployeeLookupScope] = useState("");
+  const panelScope = activeOrganizationId && user?.id ? `${activeOrganizationId}:${user.id}` : "";
   const [agendaModalOpen, setAgendaModalOpen] = useState(false);
   const [summaryFilter, setSummaryFilter] = useState<TechnicianSummaryFilter | null>(null);
   const [chatConversationId, setChatConversationId] = useState<string | null>(null);
@@ -149,7 +152,7 @@ export function TechnicianPanel() {
       timestampFrom: agendaCountWindow.timestampFrom,
       timestampToExclusive: agendaCountWindow.timestampToExclusive,
     }),
-    enabled: !routeOrderId && canViewAgenda && Boolean(activeOrganizationId && user?.id && myEmployeeId),
+    enabled: !routeOrderId && canViewAgenda && Boolean(activeOrganizationId && user?.id && myEmployeeId && employeeLookupScope === panelScope),
     staleTime: 60_000,
     retry: 1,
   });
@@ -174,6 +177,7 @@ export function TechnicianPanel() {
     last_protocol_number:number|null;unread_count:number;last_message_at:string|null;
   }>>([]);
   const [myConversationsLoading,setMyConversationsLoading] = useState(false);
+  const [myConversationsScope,setMyConversationsScope] = useState("");
   const refreshConversations=useCallback(async()=>{
     if(!activeOrganizationId||!user?.id||!canViewWhatsApp){setMyConversations([]);return;}
     try{
@@ -202,7 +206,7 @@ export function TechnicianPanel() {
       setMyConversations([...all.values()].sort((a,b)=>
         Date.parse(b.last_message_at||"")-Date.parse(a.last_message_at||"")).slice(0,50));
     }catch{setMyConversations([]);}
-    finally{setMyConversationsLoading(false);}
+    finally{setMyConversationsLoading(false);setMyConversationsScope(activeOrganizationId && user?.id ? `${activeOrganizationId}:${user.id}` : "");}
   },[activeOrganizationId,user?.id,canViewWhatsApp]);
   useEffect(()=>{
     if(!canViewWhatsApp)return;
@@ -223,10 +227,18 @@ export function TechnicianPanel() {
   useEffect(() => {
     let cancelled = false;
     setMyEmployeeId(null);
+    setEmployeeLookupScope("");
     if (!activeOrganizationId || !user?.id) return;
+    const scope = `${activeOrganizationId}:${user.id}`;
     void supabase.from("employees").select("id").eq("organization_id", activeOrganizationId)
       .eq("profile_id", user.id).eq("is_active", true).maybeSingle()
-      .then(({ data, error }) => { if (!cancelled && !error) setMyEmployeeId(data?.id || null); });
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setMyEmployeeId(error ? null : (data?.id || null));
+        setEmployeeLookupScope(scope);
+      }, () => {
+        if (!cancelled) { setMyEmployeeId(null); setEmployeeLookupScope(scope); }
+      });
     return () => { cancelled = true; };
   }, [activeOrganizationId, user?.id]);
   const [orderDetails, setOrderDetails] = useState<TechnicianOrderDetails | null>(null);
@@ -665,7 +677,7 @@ export function TechnicianPanel() {
 
   const renderEquipmentPhotos = (kind: "equipment" | "label") => {
     const files = (orderDetails?.equipment_photos || []).filter(image => image.kind === kind);
-    if (!files.length) return <AdminSectionEmpty compact>{kind === "label" ? "Nenhuma foto da etiqueta cadastrada." : "Nenhuma foto do equipamento cadastrada."}</AdminSectionEmpty>;
+    if (!files.length) return <AdminSectionEmpty compact>{kind === "label" ? "Nenhuma foto da etiqueta cadastrada." : "Nenhum registro do sintoma cadastrado."}</AdminSectionEmpty>;
     return <div className="flex flex-wrap gap-3">
       {files.map(image => {
         const view = { key: image.id, name: image.name || "Imagem do equipamento", kind, url: equipmentPhotoUrls[image.path] };
@@ -677,10 +689,10 @@ export function TechnicianPanel() {
 
   return <div className="mx-auto max-w-6xl space-y-4">
     {!routeOrderId && <PageHeader title="Painel do Técnico"
-      subtitle="Ordens de serviço e atividades atribuídas a você."
-      actions={!online ? <span className="inline-flex items-center gap-2 text-xs font-semibold text-amber-700">
-        <WifiOff size={16} /> Sem internet
-      </span> : undefined} />}
+          subtitle="Ordens de serviço e atividades atribuídas a você."
+          actions={!online ? <span className="inline-flex items-center gap-2 text-xs font-semibold text-amber-700">
+            <WifiOff size={16} /> Sem internet
+          </span> : undefined} />}
 
     {!routeOrderId ? <>
       {(canViewAgenda || canViewWhatsApp) && <div className={`grid w-full min-w-0 gap-2 sm:gap-4 ${canViewAgenda && canViewWhatsApp ? "grid-cols-2" : "grid-cols-1"}`}>
@@ -710,7 +722,7 @@ export function TechnicianPanel() {
           </span>
           <span className="min-w-7 rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-black tabular-nums text-primary"
             title="Atendimentos em andamento">
-            {myConversationsLoading && myConversations.length === 0 ? "…" : myConversations.length}
+            {(myConversationsLoading || myConversationsScope !== panelScope) && myConversations.length === 0 ? "—" : myConversations.length}
           </span>
         </AdminButton>}
       </div>}
@@ -729,7 +741,7 @@ export function TechnicianPanel() {
                   aria-label={`Visualizar ${card.name.toLowerCase()}: ${card.count}`}
                   className="flex h-[104px] w-full flex-col items-center justify-center rounded-xl p-2 text-center transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-[104px] sm:p-4">
                   <p className="whitespace-nowrap text-[11px] font-semibold leading-tight sm:text-xs">{card.name}</p>
-                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{card.count}</p>
+                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{loading ? "—" : card.count}</p>
                 </button>
               </AdminCardContent>
             </AdminCard>)}
@@ -751,7 +763,7 @@ export function TechnicianPanel() {
                   aria-label={`Visualizar ${card.name.toLowerCase()}: ${card.count}`}
                   className="flex h-[104px] w-full flex-col items-center justify-center rounded-xl p-2 text-center transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary sm:min-h-[104px] sm:p-4">
                   <p className="whitespace-nowrap text-[11px] font-semibold leading-tight sm:text-xs">{card.name}</p>
-                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{card.count}</p>
+                  <p className="mt-1 text-2xl font-black tabular-nums sm:text-3xl">{loading ? "—" : card.count}</p>
                 </button>
               </AdminCardContent>
             </AdminCard>)}
@@ -844,7 +856,7 @@ export function TechnicianPanel() {
                 {renderEquipmentPhotos("label")}
               </div>
               <div>
-                <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">Fotos do equipamento</p>
+                <p className="mb-2 text-xs font-bold uppercase text-muted-foreground">Registros do sintoma</p>
                 {renderEquipmentPhotos("equipment")}
               </div>
             </div>
@@ -860,7 +872,7 @@ export function TechnicianPanel() {
           actions={orderDetails.can_edit_diagnosis && !orderDetails.closed && !orderDetails.solved
             ? <BtnSecondary onClick={() => { setDiagnosisDraft(orderDetails.diagnosis || ""); setDiagnosisDialogOpen(true); }}><Pencil size={16} className="shrink-0" aria-hidden="true" /><span>Editar</span></BtnSecondary>
             : undefined}>
-          {orderDetails.diagnosis?<p className="whitespace-pre-wrap break-words text-sm text-foreground">{orderDetails.diagnosis}</p>:<AdminSectionEmpty>Ainda não informado.</AdminSectionEmpty>}
+          {orderDetails.diagnosis?<OrderTechnicalReadout diagnosis={orderDetails.diagnosis} solutionVisible={false}/>:<AdminSectionEmpty>Ainda não informado.</AdminSectionEmpty>}
         </Section>}
       </> : <>
       <Section title={<span className="flex flex-wrap items-center gap-2">
@@ -999,9 +1011,7 @@ export function TechnicianPanel() {
       className="!h-auto !w-[calc(100vw-1.5rem)] !max-w-[1380px] sm:!w-[calc(100vw-3rem)]"
       bodyClassName="!min-h-0 overscroll-contain !p-3 sm:!p-4"
     >
-      {agendaModalOpen && <Suspense fallback={<div className="flex min-h-[50dvh] items-center justify-center">
-        <LoadingState text="Carregando agenda..." />
-      </div>}>
+      {agendaModalOpen && <Suspense fallback={null}>
         <AgendaModalCalendar
           embedded
           onOpenTechnicianOrder={id => {
@@ -1054,7 +1064,7 @@ export function TechnicianPanel() {
           </AdminButton>
         </div>
         {myConversationsLoading && myConversations.length === 0
-          ? <div className="flex min-h-28 justify-center p-4"><LoadingState text="Carregando atendimentos..." /></div>
+          ? null
           : myConversations.length === 0
           ? <AdminSectionEmpty compact>Nenhum atendimento em andamento atribuído a você ou compartilhado.</AdminSectionEmpty>
           : <div className="divide-y divide-border overflow-hidden rounded-xl border border-border">

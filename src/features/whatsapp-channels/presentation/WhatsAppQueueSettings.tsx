@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "@/lib/auth";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -11,7 +12,9 @@ import {
 
 const numeric=(value:number)=>Number.isFinite(value)?value:0;
 
-export function WhatsAppQueueSettings() {
+export function WhatsAppQueueSettings({footerTarget,footerInParent=false}: {
+  footerTarget?: HTMLElement|null;footerInParent?: boolean;
+} = {}) {
   const {activeOrganizationId}=useAuth();
   const [values,setValues]=useState<UnionWhatsAppQueueSettings>(DEFAULT_WHATSAPP_QUEUE_SETTINGS);
   const [saved,setSaved]=useState<UnionWhatsAppQueueSettings>(DEFAULT_WHATSAPP_QUEUE_SETTINGS);
@@ -20,7 +23,9 @@ export function WhatsAppQueueSettings() {
   const dirty=JSON.stringify(values)!==JSON.stringify(saved);
   const valid=Number.isInteger(values.warning_minutes) && values.warning_minutes>=1 &&
     values.warning_minutes<=720 && Number.isInteger(values.critical_minutes) &&
-    values.critical_minutes>values.warning_minutes && values.critical_minutes<=1440;
+    values.critical_minutes>values.warning_minutes && values.critical_minutes<=1440 &&
+    Number.isInteger(values.unanswered_priority_minutes) &&
+    values.unanswered_priority_minutes>=1 && values.unanswered_priority_minutes<=1440;
   const load=useCallback(async()=>{
     if(!activeOrganizationId)return;
     setLoading(true);
@@ -43,6 +48,10 @@ export function WhatsAppQueueSettings() {
     }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível salvar a configuração."),"error");}
     finally{setSaving(false);}
   };
+  const actions=<div className="flex flex-wrap justify-end gap-2">
+    <AdminButton variant="secondary" disabled={!dirty||saving} onClick={()=>setValues({...saved})}>Descartar</AdminButton>
+    <AdminButton disabled={!dirty||!valid||saving||loading} loading={saving} onClick={()=>void save()}>Salvar configurações</AdminButton>
+  </div>;
   return <section className="space-y-4 border-t border-border pt-4">
     <h3 className="text-sm font-bold text-foreground">Preferências da fila</h3>
     {loading ? <LoadingState text="Carregando preferências da fila..."/> : <>
@@ -62,7 +71,16 @@ export function WhatsAppQueueSettings() {
           <span className="mt-1 block font-normal text-muted-foreground">Muda a identificação de espera para vermelho.</span>
         </label>
       </div>
-      {!valid && <p role="alert" className="text-xs text-red-600">A espera crítica precisa ser maior que a de atenção, respeitando os limites indicados.</p>}
+      <div className="rounded-lg border border-border p-3">
+        <label className="block text-xs font-semibold text-foreground">
+          Sem resposta após (minutos)
+          <input type="number" min={1} max={1440} step={1} value={values.unanswered_priority_minutes}
+            onChange={event=>setValues(current=>({...current,unanswered_priority_minutes:numeric(Number(event.target.value))}))}
+            className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"/>
+          <span className="mt-1 block font-normal text-muted-foreground">Padrão: 15 minutos. Define quando uma conversa aparece no filtro Sem resposta. Não altera a ordem de Em atendimento.</span>
+        </label>
+      </div>
+      {!valid && <p role="alert" className="text-xs text-red-600">Verifique os tempos: espera crítica acima de atenção e Sem resposta entre 1 e 1440 minutos.</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         {([
           ["show_wait_time","Exibir tempo de espera","Atualizado automaticamente enquanto o atendimento está na fila."],
@@ -75,10 +93,8 @@ export function WhatsAppQueueSettings() {
               <span className="mt-1 block text-xs text-muted-foreground">{description}</span></span>
           </label>)}
       </div>
-      <div className="flex justify-end gap-2 border-t border-border pt-3">
-        <AdminButton variant="secondary" disabled={!dirty||saving} onClick={()=>setValues({...saved})}>Descartar</AdminButton>
-        <AdminButton disabled={!dirty||!valid||saving} loading={saving} onClick={()=>void save()}>Salvar configurações</AdminButton>
-      </div>
     </>}
+    {footerTarget ? createPortal(actions,footerTarget) : !footerInParent && !loading ?
+      <div className="border-t border-border pt-3">{actions}</div> : null}
   </section>;
 }

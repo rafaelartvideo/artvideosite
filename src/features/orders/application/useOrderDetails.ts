@@ -1,50 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "../../../infrastructure/query/query-keys";
 import { useAuth } from "@/lib/auth";
 import { getServiceOrderWorkspace } from "../infrastructure/orders.repository";
 import { orderImageKindFromSortOrder, type OrderImage } from "../domain/order-image";
 
-export function useOrderDetails({
-  loadPartRequests,
-  clearPartRequests,
-  replaceOrderImages,
-  organizationIdOverride,
-  loadPartRequestsEnabled = true,
-}: {
-  loadPartRequests: (orderId: string) => Promise<void>;
-  clearPartRequests?: () => void;
-  replaceOrderImages: (images: OrderImage[]) => void;
-  organizationIdOverride?: string | null;
-  loadPartRequestsEnabled?: boolean;
-}) {
-  const { activeOrganizationId } = useAuth();
-  const organizationId = organizationIdOverride || activeOrganizationId;
-  const queryClient = useQueryClient();
-  const [detail, setDetail] = useState<any>(null);
-  const [detailHistory, setDetailHistory] = useState<any[]>([]);
-  const [detailUsedItems, setDetailUsedItems] = useState<any[]>([]);
-  const [detailSolutionImages, setDetailSolutionImages] = useState<OrderImage[]>([]);
-  const [selectedOrder, setSelectedOrder] = useState<any>(null);
-  const [hydratedOrderId, setHydratedOrderId] = useState<string | null>(null);
-  const selectedOrderBelongsToOrganization = Boolean(
-    selectedOrder?.id &&
-    organizationId &&
-    selectedOrder?.organization_id === organizationId,
-  );
-
-  const detailQuery = useQuery({
-    queryKey: [
-      ...queryKeys.orders.detail(selectedOrder?.id || ""),
-      organizationId || "none",
-    ],
-    enabled: selectedOrderBelongsToOrganization,
-    staleTime: 5 * 60_000,
-    queryFn: async () => {
+export async function loadOrderDetailWorkspace(organizationId:string,orderId:string) {
       const started = Date.now();
       let workspace: Awaited<ReturnType<typeof getServiceOrderWorkspace>>;
       try {
-        workspace = await getServiceOrderWorkspace(organizationId!, selectedOrder.id);
+        workspace = await getServiceOrderWorkspace(organizationId, orderId);
       } finally {
         const elapsed = Date.now() - started;
         if (elapsed >= 3000) console.warn("[PERF][OS] Detalhes da OS lentos", { duration_ms: elapsed });
@@ -97,7 +62,46 @@ export function useOrderDetails({
         situationDocuments: workspace.situation_documents || [],
         situationVisits: workspace.situation_visits || [],
       };
-    },
+}
+
+export function orderDetailWorkspaceOptions(organizationId:string,orderId:string){
+  return {queryKey:[...queryKeys.orders.detail(orderId),organizationId],staleTime:5*60_000,queryFn:()=>loadOrderDetailWorkspace(organizationId,orderId)};
+}
+
+export function useOrderDetails({
+  loadPartRequests,
+  clearPartRequests,
+  replaceOrderImages,
+  organizationIdOverride,
+  loadPartRequestsEnabled = true,
+  patchOrderList,
+}: {
+  loadPartRequests: (orderId: string) => Promise<void>;
+  clearPartRequests?: () => void;
+  replaceOrderImages: (images: OrderImage[]) => void;
+  organizationIdOverride?: string | null;
+  loadPartRequestsEnabled?: boolean;
+  patchOrderList?: (orderId:string,patch:Record<string,unknown>)=>void;
+}) {
+  const { activeOrganizationId } = useAuth();
+  const organizationId = organizationIdOverride || activeOrganizationId;
+  const queryClient = useQueryClient();
+  const [detail, setDetail] = useState<any>(null);
+  const [detailHistory, setDetailHistory] = useState<any[]>([]);
+  const [detailUsedItems, setDetailUsedItems] = useState<any[]>([]);
+  const [detailSolutionImages, setDetailSolutionImages] = useState<OrderImage[]>([]);
+  const [selectedOrder, setSelectedOrder] = useState<any>(null);
+  const [hydratedOrderId, setHydratedOrderId] = useState<string | null>(null);
+  const [lastHydratedOrderId, setLastHydratedOrderId] = useState<string | null>(null);
+  const selectedOrderBelongsToOrganization = Boolean(
+    selectedOrder?.id &&
+    organizationId &&
+    selectedOrder?.organization_id === organizationId,
+  );
+
+  const detailQuery = useQuery({
+    ...orderDetailWorkspaceOptions(organizationId || "none",selectedOrder?.id || ""),
+    enabled: selectedOrderBelongsToOrganization,
   });
 
   useEffect(() => {
@@ -111,7 +115,10 @@ export function useOrderDetails({
     replaceOrderImages([]);
   }, [organizationId, replaceOrderImages, selectedOrder, clearPartRequests]);
 
-  useEffect(() => {
+  const selectionRef=useRef({orderId:selectedOrder?.id,organizationId});
+  selectionRef.current={orderId:selectedOrder?.id,organizationId};
+  // Hydrate cached data before paint; do not briefly render an empty page.
+  useLayoutEffect(() => {
     if (!detailQuery.data || !selectedOrderBelongsToOrganization || !selectedOrder) return;
     const {
       currentOrder,
@@ -138,20 +145,51 @@ export function useOrderDetails({
     setDetailUsedItems(usedItems || []);
     setDetailSolutionImages(solutionImages);
     replaceOrderImages(orderImages);
-    setDetail({ ...selectedOrder, ...(currentOrder || {}), technical_values: technicalValues });
+    setDetail((current:any)=>({ ...selectedOrder, ...(current?.id===selectedOrder.id&&current.organization_id===organizationId?current:{}), ...(currentOrder || {}), technical_values: technicalValues }));
     setHydratedOrderId(selectedOrder.id);
+    setLastHydratedOrderId(selectedOrder.id);
     if (loadPartRequestsEnabled) void loadPartRequests(selectedOrder.id);
-  }, [detailQuery.data, selectedOrderBelongsToOrganization, loadPartRequestsEnabled, loadPartRequests]);
+  }, [detailQuery.data, selectedOrder?.id, organizationId, selectedOrderBelongsToOrganization, loadPartRequestsEnabled, loadPartRequests]);
+
+  // A alteração já confirmada pelo servidor precisa chegar tanto à tela quanto
+  // ao workspace em cache; uma leitura iniciada antes dela não pode sobrescrevê-la.
+  const syncConfirmedOrderPatch = async (orderId: string, patch: Record<string, unknown>) => {
+    if (!organizationId) return;
+    const isSelected=()=>selectionRef.current.orderId===orderId&&selectionRef.current.organizationId===organizationId;
+    const key = [...queryKeys.orders.detail(orderId), organizationId];
+    const apply = (current: any) => current?.id === orderId && current.organization_id === organizationId
+      ? { ...current, ...patch } : current;
+    // Update visible details and existing list rows only after server confirmation.
+    setDetail(apply);
+    setSelectedOrder(apply);
+    patchOrderList?.(orderId,patch);
+    queryClient.setQueryData<any>(["orders","route-preview",organizationId,orderId],apply);
+    await queryClient.cancelQueries({ queryKey: key, exact: true }, { revert: false });
+    queryClient.setQueryData<typeof detailQuery.data>(key, current => current
+      ? { ...current, currentOrder: { ...current.currentOrder, ...patch } } : current);
+    setDetail(apply);
+    // Marca os outros consumidores como desatualizados; a consulta abaixo é
+    // a única reconciliação imediata do workspace desta OS.
+    await queryClient.invalidateQueries({ queryKey: queryKeys.orders.all, refetchType: "none" });
+    if(isSelected())void queryClient.refetchQueries({queryKey:key,exact:true,type:"active"});
+  };
 
   const openDetail = (order: any) => {
     if (!organizationId || order?.organization_id !== organizationId) return;
+    // A rota pode ser reconciliada várias vezes enquanto o workspace está em cache.
+    // Não invalide a hidratação da mesma seleção sem mudar a chave da consulta.
+    if (selectionRef.current.orderId === order.id && selectionRef.current.organizationId === organizationId) return;
+    selectionRef.current = {orderId:order.id,organizationId};
     setHydratedOrderId(null);
     setSelectedOrder(order);
-    setDetail(order);
+    // Ao alternar OS original e retorno, mantém a página anterior montada
+    // até receber o workspace completo da nova OS (sem preview incompleto).
+    setDetail((current: any) => current?.id && current.id !== order.id ? current : order);
   };
 
   const openFreshDetail = (order: any) => {
     if (!organizationId || order?.organization_id !== organizationId) return;
+    selectionRef.current = {orderId:order.id,organizationId};
     queryClient.removeQueries({
       queryKey: [...queryKeys.orders.detail(order.id), organizationId],
       exact: true,
@@ -162,9 +200,11 @@ export function useOrderDetails({
   };
 
   const closeDetail = () => {
+    selectionRef.current = {orderId:null,organizationId};
     setDetail(null);
     setSelectedOrder(null);
     setHydratedOrderId(null);
+    setLastHydratedOrderId(null);
     clearPartRequests?.();
   };
 
@@ -172,8 +212,14 @@ export function useOrderDetails({
     organizationId,
     detail,
     setDetail,
+    syncConfirmedOrderPatch,
     // Usado pelo fluxo Concluir da lista: espera o workspace completo, não só o preview da linha.
     detailReady: selectedOrderBelongsToOrganization && hydratedOrderId === selectedOrder?.id && detailQuery.isSuccess && !detailQuery.isFetching && Boolean(detailQuery.data),
+    // Permanece pronto durante refetch em segundo plano; evita remontar a tela e piscar o skeleton.
+    detailHydrated: selectedOrderBelongsToOrganization && hydratedOrderId === selectedOrder?.id && Boolean(detailQuery.data),
+    // Após a primeira OS completa, novas rotas reutilizam o cabeçalho e
+    // mostram skeleton apenas na área de conteúdo enquanto hidratam.
+    hadHydratedOrder: Boolean(lastHydratedOrderId),
     detailLoadError: selectedOrderBelongsToOrganization ? detailQuery.error : null,
     retryDetailLoad: () => detailQuery.refetch(),
     detailHistory,

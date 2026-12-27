@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase";
-import { prepareFileForUpload, prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { assertFileContentMatches } from "@/shared/application/file-content-check";
+import { isVideoUploadFile, prepareFileForUpload, prepareImageForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type MobileOrderChecklistSession = {
   id: string;
@@ -44,12 +45,16 @@ export type MobileChecklistStage = {
 
 export type MobileOrderChecklistData = {
   expires_at: string;
-  mobile_flow?: "payment-proof";
+  mobile_flow?: "payment-proof" | "terminal-return" | "terminal-disposal";
   order: { id: string; os_number: string | null };
   can_manage_checklist?: boolean;
   documents?: {
     attachment_types: { id: string; name: string }[];
     attachment_count: number;
+    terminal_evidence?: "evidencia de devolucao" | "evidencia de descarte";
+    completion_evidence?: { payment_enabled: boolean; delivery_enabled: boolean };
+    can_remove_evidence?: boolean;
+    completion_previews?: { link_id: string; attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[];
     situations: { id: string; name: string; color: string | null; count: number; can_upload: boolean }[];
   } | null;
   checklist: {
@@ -64,7 +69,7 @@ export type MobileOrderChecklistData = {
 };
 
 async function edgeFunctionErrorMessage(error: any) {
-  const fallback = error?.message || "Não foi possível acessar o checklist móvel.";
+  const fallback = error?.message || "Não foi possível acessar a OS pelo celular.";
   const context = error?.context;
   if (!context || typeof context.clone !== "function") return fallback;
 
@@ -79,14 +84,14 @@ async function edgeFunctionErrorMessage(error: any) {
 async function invoke(body: Record<string, unknown> | FormData) {
   const { data, error } = await supabase.functions.invoke("order-mobile-checklist", { body });
   if (error) throw new Error(await edgeFunctionErrorMessage(error));
-  if (!data?.success) throw new Error(data?.error || "Não foi possível acessar o checklist móvel.");
+  if (!data?.success) throw new Error(data?.error || "Não foi possível acessar a OS pelo celular.");
   return data;
 }
 
 export async function createMobileOrderChecklistSession(
   organizationId: string,
   serviceOrderId: string,
-  scope: "checklist" | "documents" | "payment-proof" = "checklist",
+  scope: "checklist" | "documents" | "payment-proof" | "terminal-return" | "terminal-disposal" = "checklist",
 ): Promise<MobileOrderChecklistSession> {
   const data = await invoke({
     action: "create_session",
@@ -111,7 +116,7 @@ export async function pairMobileOrderChecklistCode(code: string) {
     token: String(data.session.token),
     expiresAt: String(data.session.expires_at || ""),
     serviceOrderId: String(data.session.service_order_id || ""),
-    mode: data.session.mode === "payment-proof" ? "payment-proof" as const : undefined,
+    mode: data.session.mode === "payment-proof" ? "payment-proof" as const : data.session.mode === "terminal-return" ? "terminal-return" as const : data.session.mode === "terminal-disposal" ? "terminal-disposal" as const : undefined,
   };
 }
 
@@ -169,7 +174,10 @@ export async function uploadMobileOrderChecklistPhoto(
   itemId: string,
   file: File,
 ) {
-  const preparedFile = await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024);
+  // Vídeos seguem originais (sem recompressão), com limite próprio de 50 MB.
+  const preparedFile = isVideoUploadFile(file)
+    ? prepareVideoForUpload(file)
+    : await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
   body.append("action", "upload_photo");
   body.append("session_id", sessionId);
@@ -185,11 +193,18 @@ export async function uploadMobileOrderDocument(
   kind: "attachment" | "situation",
   targetId: string,
   file: File,
-  purpose: "document-image" | "payment-proof" = "document-image",
 ) {
+  // Anexos enviados como fotos (comprovantes, evidências, notas) também precisam
+  // ser comprimidos. PDFs e documentos originais não devem ser reprocessados.
+  await assertFileContentMatches(file);
+  const photo = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
   const prepared = kind === "situation"
     ? await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024)
-    : await prepareFileForUpload(file, purpose);
+    : photo
+      ? await prepareImageForUpload(file, "evidence-photo", 10 * 1024 * 1024)
+      : isVideoUploadFile(file)
+        ? prepareVideoForUpload(file)
+        : await prepareFileForUpload(file, "document-image");
   const body = new FormData();
   body.append("action", "upload_document");
   body.append("session_id", sessionId);
@@ -198,4 +213,8 @@ export async function uploadMobileOrderDocument(
   body.append(kind === "attachment" ? "attachment_type_id" : "situation_id", targetId);
   body.append("file", prepared);
   return invoke(body);
+}
+
+export async function removeMobileOrderEvidence(sessionId: string, token: string, linkId: string) {
+  return invoke({ action: "remove_evidence", session_id: sessionId, token, link_id: linkId });
 }

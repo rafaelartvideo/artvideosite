@@ -1,0 +1,24 @@
+import {readFileSync} from "node:fs";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {transformWithEsbuild} from "vite";
+const phonePath="src/features/telephony/presentation/UnionPbxToolPage.tsx";
+const presencePath="src/features/telephony/application/pbx-tab-presence.ts";
+test("PBX peer presence shares display status but never grants a second SIP registration",async()=>{
+ const phone=readFileSync(phonePath,"utf8"),presence=readFileSync(presencePath,"utf8");
+ assert.match(presence,/scope\+":presence:"\+endpoint/);
+ assert.match(presence,/navigator\.locks\.query\(\)/);
+ assert.match(presence,/new BroadcastChannel\(key\)/);
+ assert.match(presence,/Date\.now\(\)-current\.at>90000/);
+ assert.match(phone,/navigator\.locks\.request\("union-pbx:sip:" \+ endpoint, \{ ifAvailable: true \}/);
+ assert.match(phone,/connectionStatus=\{displayRegistration\}/);
+ assert.match(phone,/registration=\{displayRegistration\}/);
+ assert.match(phone,/const registeredAndIdle = registration === "registered"/);
+ assert.match(phone,/if\(otherTab\)\{onOpen\(\);return;\}/);
+ assert.match(phone,/sessionRef\.current\|\|outputPendingRef\.current\|\|credentialAbortRef\.current\|\|pendingDialRequest\|\|callState!=="idle"/);
+ assert.match(phone,/if\(scope!==presenceScopeRef\.current\|\|generation!==generationRef\.current\)return;/);
+ assert.match(presence,/m\.expires>=Date\.now\(\)/);
+ assert.match(phone,/await connectManaged\(extension\)/);
+ await transformWithEsbuild(phone,phonePath,{loader:"tsx"});
+ await transformWithEsbuild(presence,presencePath,{loader:"ts"});
+});

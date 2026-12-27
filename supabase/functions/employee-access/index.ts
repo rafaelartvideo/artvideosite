@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { enforceEmployeeHours } from "../_shared/access-hours-guard.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -13,12 +14,6 @@ const authClient = createClient(supabaseUrl, anonKey, {
 async function platformOperatorOrganizationId() {
   const { data, error } = await adminClient.rpc("platform_operator_organization_id");
   if (error || !data) throw error || new Error("Operadora Union World não configurada.");
-  return String(data);
-}
-
-async function artvideoOrganizationId() {
-  const { data, error } = await adminClient.rpc("artvideo_organization_id");
-  if (error || !data) throw error || new Error("Tenant ArtVideo não configurado.");
   return String(data);
 }
 
@@ -155,10 +150,67 @@ async function requireAnyPermission(userId: string, organizationId: string, keys
   return false;
 }
 
+async function testEmployeeOptions(req: Request, organizationId: string) {
+  const client = createClient(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  const { data, error } = await client.rpc("test_employee_options", { p_org: organizationId });
+  if (error) throw new Error("Cadastro de teste ainda não disponível.");
+  return { allowed: data?.allowed === true, roles: Array.isArray(data?.roles) ? data.roles as { id: string; name: string }[] : [] };
+}
+
+async function createTestEmployee(req: Request, callerId: string, organizationId: string, body: any) {
+  const access = await testEmployeeOptions(req, organizationId);
+  if (!access.allowed) return json({ error: "Somente o gestor autorizado desta empresa pode criar funcionários de teste." }, 403);
+  const roleId = String(body.role_id || "");
+  if (!access.roles.some(role => role.id === roleId)) return json({ error: "Selecione um perfil operacional autorizado." }, 400);
+  const name = String(body.full_name || "").trim();
+  const username = normalizeUsername(body.username);
+  const password = String(body.password || "");
+  if (name.length < 3 || name.length > 80 || !validUsername(username) || password.length < 12 || password.length > 72)
+    return json({ error: "Informe nome, usuário válido e senha de 12 a 72 caracteres." }, 400);
+  if (await findProfileByUsername(username)) return json({ error: "Este usuário já está em uso." }, 409);
+  const employeeId = crypto.randomUUID();
+  const { data, error } = await adminClient.auth.admin.createUser({
+    email: internalAuthEmail(employeeId), password, email_confirm: true,
+    user_metadata: { full_name: name, username },
+  });
+  if (error || !data.user) return json({ error: authFailureMessage(error, "create") }, 400);
+  const userId = data.user.id;
+  // Database creation is atomic; never delete an account if a successful
+  // transaction may already have linked it. Uncertain results are reconciled.
+  try {
+    const { data: entityId, error: finishError } = await adminClient.rpc("finish_test_employee_v1", {
+      p_org: organizationId, p_actor: callerId, p_user: userId, p_employee: employeeId,
+      p_role: roleId, p_name: name, p_username: username,
+    });
+    if (!finishError && entityId) return json({ success: true, entity_id: entityId, employee_id: employeeId, username });
+    const { data: employee, error: checkError } = await adminClient.from("employees")
+      .select("id,profile_id,is_test").eq("id", employeeId).eq("organization_id", organizationId).maybeSingle();
+    if (checkError) return json({ error: "Resultado ainda não confirmado. Consulte Cadastros antes de repetir." }, 503);
+    if (employee?.profile_id === userId && employee.is_test === true) {
+      const { data: entity, error: entityError } = await getEntityForEmployeeSafe(organizationId, employeeId);
+      if (!entityError && entity?.id) return json({ success: true, entity_id: entity.id, employee_id: employeeId, username });
+      return json({ error: "Cadastro criado; atualize a lista antes de repetir." }, 503);
+    }
+    if (employee) return json({ error: "Resultado divergente. Consulte o gestor antes de repetir." }, 503);
+    const cleanup = await adminClient.auth.admin.deleteUser(userId);
+    if (cleanup.error) return json({ error: "Cadastro não confirmado; a conta precisa de revisão administrativa." }, 503);
+    return json({ error: "Não foi possível concluir o cadastro de teste." }, 400);
+  } catch {
+    return json({ error: "Resultado ainda não confirmado. Consulte Cadastros antes de repetir." }, 503);
+  }
+}
+
+function getEntityForEmployeeSafe(organizationId: string, employeeId: string) {
+  return adminClient.from("entities").select("id").eq("organization_id", organizationId).eq("legacy_employee_id", employeeId).eq("registration_source", "test").maybeSingle();
+}
+
 async function getEmployee(organizationId: string, employeeId: string) {
   const { data, error } = await adminClient
     .from("employees")
-    .select("id,organization_id,profile_id,role_id,full_name,cpf,phone,function_name,is_active,uniq_subscriber_id")
+    .select("id,organization_id,profile_id,role_id,full_name,cpf,phone,function_name,is_active")
     .eq("organization_id", organizationId)
     .eq("id", employeeId)
     .maybeSingle();
@@ -196,7 +248,6 @@ async function loadAccess(organizationId: string, employee: any) {
       username: null,
       email: null,
       role_id: employee.role_id ?? null,
-      uniq_subscriber_id: employee.uniq_subscriber_id ?? null,
       is_owner: false,
       restrict_by_ip: false,
       allowed_ips: [],
@@ -219,7 +270,6 @@ async function loadAccess(organizationId: string, employee: any) {
     username: profile?.username ?? null,
     email: authResult.data.user?.email ?? profile?.email ?? null,
     role_id: membership?.role_id ?? employee.role_id ?? profile?.role_id ?? null,
-    uniq_subscriber_id: employee.uniq_subscriber_id ?? null,
     is_owner: membership?.is_owner === true,
     restrict_by_ip: profile?.restrict_by_ip === true,
     allowed_ips: Array.isArray(profile?.allowed_ips) ? profile.allowed_ips.map(String) : [],
@@ -231,17 +281,12 @@ async function syncEmployeeAccessLinks(
   employee: any,
   userId: string,
   roleId: string | null,
-  uniqSubscriberId: string | null | undefined,
 ) {
-  const artvideoTenantId = await artvideoOrganizationId();
   const employeePayload: Record<string, unknown> = {
     profile_id: userId,
     role_id: roleId,
     updated_at: new Date().toISOString(),
   };
-  if (organizationId === artvideoTenantId && uniqSubscriberId !== undefined) {
-    employeePayload.uniq_subscriber_id = uniqSubscriberId || null;
-  }
   const { error: employeeError } = await adminClient
     .from("employees")
     .update(employeePayload)
@@ -256,9 +301,6 @@ async function syncEmployeeAccessLinks(
     role_id: roleId,
     updated_at: new Date().toISOString(),
   };
-  if (organizationId === artvideoTenantId && uniqSubscriberId !== undefined) {
-    detailPayload.uniq_subscriber_id = uniqSubscriberId || null;
-  }
   const { error: detailError } = await adminClient
     .from("entity_employee_details")
     .update(detailPayload)
@@ -267,16 +309,12 @@ async function syncEmployeeAccessLinks(
 }
 
 async function restoreEmployeeAccessLinks(organizationId: string, employee: any) {
-  const artvideoTenantId = await artvideoOrganizationId();
   const restoredEmployee: Record<string, unknown> = {
     profile_id: employee.profile_id ?? null,
     role_id: employee.role_id ?? null,
     is_active: employee.is_active !== false,
     updated_at: new Date().toISOString(),
   };
-  if (organizationId === artvideoTenantId) {
-    restoredEmployee.uniq_subscriber_id = employee.uniq_subscriber_id ?? null;
-  }
   const { error: employeeError } = await adminClient
     .from("employees")
     .update(restoredEmployee)
@@ -291,9 +329,6 @@ async function restoreEmployeeAccessLinks(organizationId: string, employee: any)
     role_id: employee.role_id ?? null,
     updated_at: new Date().toISOString(),
   };
-  if (organizationId === artvideoTenantId) {
-    restoredDetail.uniq_subscriber_id = employee.uniq_subscriber_id ?? null;
-  }
   const { error: detailError } = await adminClient
     .from("entity_employee_details")
     .update(restoredDetail)
@@ -315,9 +350,14 @@ Deno.serve(async (req) => {
     const employeeId = String(body?.employee_id ?? "").trim();
 
     if (!uuidPattern.test(organizationId)) return json({ error: "Empresa inválida." }, 400);
+    // Token ainda válido não autoriza operação com service role fora do expediente.
+    const outsideHours = await enforceEmployeeHours(caller.id, organizationId, corsHeaders);
+    if (outsideHours) return outsideHours;
     if (!(await employeeModuleEnabled(organizationId))) {
       return json({ error: "O módulo de funcionários não está disponível para esta empresa." }, 403);
     }
+
+    if (action === "create_test_employee") return await createTestEmployee(req, caller.id, organizationId, body);
 
     if (action === "check_username_availability") {
       if (!await requireAnyPermission(caller.id, organizationId, ["employees.view", "employees.create", "employees.edit", "roles.view"])) {
@@ -504,7 +544,6 @@ Deno.serve(async (req) => {
         employee,
         userId,
         roleId,
-        body.uniq_subscriber_id === undefined ? undefined : String(body.uniq_subscriber_id || "").trim() || null,
       );
 
       const { error: activeStateError } = await adminClient.rpc("admin_set_employee_active_state", {
@@ -514,15 +553,11 @@ Deno.serve(async (req) => {
       });
       if (activeStateError) throw activeStateError;
 
-      const artvideoTenantId = await artvideoOrganizationId();
       const refreshedEmployee = {
         ...employee,
         profile_id: userId,
         role_id: roleId,
         is_active: enabled,
-        uniq_subscriber_id: organizationId === artvideoTenantId && body.uniq_subscriber_id !== undefined
-          ? String(body.uniq_subscriber_id || "").trim() || null
-          : employee.uniq_subscriber_id,
       };
       return json({ success: true, access: await loadAccess(organizationId, refreshedEmployee) });
     } catch (error) {

@@ -1,3 +1,6 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
 import { getArtVideoOrganizationId } from "@/lib/organization-identity";
@@ -11,10 +14,9 @@ import { AdminButton, AdminCard, AdminIconButton, AdminPage, AdminStickyToolbar,
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { BrandAdminLogo, ImageUpload } from "@/shared/ui/admin/AdminMedia";
 import { cn } from "@/shared/domain/formatters";
-import { ConfirmDialog, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, ConfirmDialog, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { FInput, FIntegerInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { generateUniqueSlug } from "@/shared/infrastructure/unique-slug.repository";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 
 export function TabBrands({ onBack, routeResourceId, routeSubpage, onRouteChange }: { onBack: () => void; routeResourceId?: string | null; routeSubpage?: string | null; onRouteChange?: (resourceId: string | null, subpage?: string | null) => void }) {
   const { hasPermission } = useAuth();
@@ -41,7 +43,7 @@ export function TabBrands({ onBack, routeResourceId, routeSubpage, onRouteChange
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; website_url?: string; sort_order?: string }>({});
   const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
 
   useEffect(() => { if (brandsQuery.error) setToast({ msg: `Erro ao carregar marcas: ${systemErrorMessage(brandsQuery.error)}`, type: "error" }); }, [brandsQuery.error]);
   const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: queryKeys.catalog.all }), queryClient.invalidateQueries({ queryKey: queryKeys.publicSite.brands() })]);
@@ -90,7 +92,7 @@ export function TabBrands({ onBack, routeResourceId, routeSubpage, onRouteChange
   const totalPages = Math.max(1, Math.ceil(brands.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pagedBrands = [...brands].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "pt-BR", { sensitivity: "base" }))
-    .slice((safePage - 1) * pageSize, safePage * pageSize);
+    .slice(0, safePage * pageSize);
   useEffect(() => { setPage(1); }, [brands.length]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
@@ -98,8 +100,8 @@ export function TabBrands({ onBack, routeResourceId, routeSubpage, onRouteChange
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     {delId && <ConfirmDialog message="Excluir esta marca?" onConfirm={() => handleDelete(delId)} onCancel={() => setDelId(null)} />}
     {!routeResourceId && <>
-      <PageHeader title="Marcas" subtitle={`${brands.length} marca${brands.length !== 1 ? "s" : ""}`} />
-      {canViewTable && <AdminCard>{loading ? <LoadingState /> : brands.length === 0 ? <EmptyState icon={Tag} title="Nenhuma marca cadastrada" onAdd={canCreate ? openNewPage : undefined} addLabel="Nova marca" /> : <><div className="grid grid-cols-1 gap-3 p-3 xs:grid-cols-2 sm:grid-cols-3 md:p-5 lg:grid-cols-4">{pagedBrands.map(b => <AdminCard key={b.id} className={cn("flex min-w-0 flex-col items-center gap-3 p-3 transition-all hover:shadow-md sm:p-4", b.is_active ? "" : "bg-[#f8fafc] opacity-60")}><BrandAdminLogo mediaId={b.logo_media_id} name={b.name} /><div className="w-full min-w-0"><div className="space-y-2 text-left sm:hidden"><div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8a96a8]">Marca</p><p className="truncate text-sm font-bold text-[#0d1b2e]">{b.name}</p></div><div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8a96a8]">Status</p><div className="mt-1"><StatusBadge status={b.is_active ? "Ativo" : "Inativo"} /></div></div></div><div className="hidden min-w-0 text-center sm:block"><p className="truncate text-sm font-bold text-[#0d1b2e]">{b.name}</p><StatusBadge status={b.is_active ? "Ativo" : "Inativo"} /></div></div><div className="flex w-full justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar marca" title="Editar" onClick={() => openEditPage(b)} className="h-9 w-9"><Edit2 size={14} /></AdminIconButton>}{canDelete && <AdminIconButton ariaLabel="Excluir marca" title="Excluir" variant="danger" onClick={() => setDelId(b.id)} className="h-9 w-9"><Trash2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={b.is_active} entityLabel="marca" onClick={() => toggleActive(b)} className="h-9 w-9" iconSize={14} />}</div></AdminCard>)}</div><PaginationBar page={safePage} pageSize={pageSize} totalItems={brands.length} onPageChange={nextPage => setPage(Math.max(1, Math.min(nextPage, totalPages)))} onPageSizeChange={nextPageSize => { setPageSize(nextPageSize); setPage(1); }} /></>}</AdminCard>}
+      <PageHeader title="Marcas" subtitle={<StableQuerySubtitle loading={loading} text="Consultando quantidade de marcas...">{`${brands.length} marca${brands.length !== 1 ? "s" : ""}`}</StableQuerySubtitle>} />
+      {canViewTable && <AdminProgressiveTable loadedCount={pagedBrands.length} totalCount={brands.length} countLabel="marcas" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>{loading ? <AdminWorkspaceSkeleton columns={4} rows={pageSize} variant="table" /> : brands.length === 0 ? <EmptyState icon={Tag} title="Nenhuma marca cadastrada" onAdd={canCreate ? openNewPage : undefined} addLabel="Nova marca" /> : <><div className="grid grid-cols-1 gap-3 p-3 xs:grid-cols-2 sm:grid-cols-3 md:p-5 lg:grid-cols-4">{pagedBrands.map(b => <AdminCard key={b.id} className={cn("flex min-w-0 flex-col items-center gap-3 p-3 transition-all hover:shadow-md sm:p-4", b.is_active ? "" : "bg-[#f8fafc] opacity-60")}><BrandAdminLogo mediaId={b.logo_media_id} name={b.name} /><div className="w-full min-w-0"><div className="space-y-2 text-left sm:hidden"><div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8a96a8]">Marca</p><p className="truncate text-sm font-bold text-[#0d1b2e]">{b.name}</p></div><div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wide text-[#8a96a8]">Status</p><div className="mt-1"><StatusBadge status={b.is_active ? "Ativo" : "Inativo"} /></div></div></div><div className="hidden min-w-0 text-center sm:block"><p className="truncate text-sm font-bold text-[#0d1b2e]">{b.name}</p><StatusBadge status={b.is_active ? "Ativo" : "Inativo"} /></div></div><div className="flex w-full justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar marca" title="Editar" onClick={() => openEditPage(b)} className="h-9 w-9"><Edit2 size={14} /></AdminIconButton>}{canDelete && <AdminIconButton ariaLabel="Excluir marca" title="Excluir" variant="danger" onClick={() => setDelId(b.id)} className="h-9 w-9"><Trash2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={b.is_active} entityLabel="marca" onClick={() => toggleActive(b)} className="h-9 w-9" iconSize={14} />}</div></AdminCard>)}</div></>}</AdminProgressiveTable>}
       <AdminStickyToolbar className="justify-between">
         <AdminButton variant="secondary" onClick={onBack}>Voltar</AdminButton>
         {canCreate && <AdminButton onClick={openNewPage}>Nova</AdminButton>}

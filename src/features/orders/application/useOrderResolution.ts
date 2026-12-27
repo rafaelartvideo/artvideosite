@@ -1,3 +1,4 @@
+import {hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import {
   useEffect,
   useState,
@@ -24,6 +25,7 @@ import {
 } from "../infrastructure/order-resolution-extra.repository";
 import {
   listAvailableResolutionPartRequests,
+  getServiceOrderPartsExecution,
   listServiceOrderSolutionAttempts,
   undoServiceOrderSolution,
   type ServiceOrderSolutionAttempt,
@@ -38,6 +40,8 @@ type SolveDraft = {
   solution: string;
   looseParts: string;
   usedItems: any[];
+  directStock?: boolean;
+  approvedSolution?: string | null;
 };
 
 const emptySolveDraft: SolveDraft = {
@@ -51,6 +55,7 @@ export function useOrderResolution({
   organizationId,
   detail,
   setDetail,
+  syncConfirmedOrderPatch,
   setOrders,
   detailPartRequests,
   getTestPendingQuantity,
@@ -68,6 +73,7 @@ export function useOrderResolution({
   organizationId?: string | null;
   detail: any;
   setDetail: Dispatch<SetStateAction<any>>;
+  syncConfirmedOrderPatch:(id:string,patch:Record<string,unknown>)=>Promise<void>;
   setOrders: Dispatch<SetStateAction<any[]>>;
   detailPartRequests: PartRequestForReview[];
   getTestPendingQuantity: (
@@ -232,7 +238,15 @@ export function useOrderResolution({
         });
       });
 
-    const approvedItems = Array.from(approvedByInventory.values());
+    let execution;
+    try { execution=await getServiceOrderPartsExecution(order.id); }
+    catch(error){showToast({msg:"Não foi possível verificar a regra de estoque: "+formatError(error),type:"error"});return;}
+    if(execution.direct&&execution.products.length&&!execution.canMove){
+      showToast({msg:"A baixa direta requer permissão para movimentar o estoque.",type:"error"});return;
+    }
+    const approvedItems = execution.direct
+      ? execution.products.map(item=>({id:item.inventory_item_id,inventory_item_id:item.inventory_item_id,approved_quantity:Number(item.quantity),prewithdrawn_quantity:0,inventory_item:{id:item.inventory_item_id,name:item.name,unit:"un",quantity:item.active?Number(item.available):0}}))
+      : Array.from(approvedByInventory.values());
     setInventoryItems(
       approvedItems.map((item: any) => item.inventory_item).filter(Boolean),
     );
@@ -278,6 +292,8 @@ export function useOrderResolution({
       diagnosis: currentOrder?.diagnosis || order.diagnosis || approvedQuote?.diagnosis || "",
       solution: currentOrder?.solution || order.solution || approvedQuote?.proposed_solution || "",
       looseParts,
+      directStock: execution.direct,
+      approvedSolution: approvedQuote?.proposed_solution ?? null,
       usedItems: approvedItems.map((item: any) => ({
         id: item.id,
         inventory_item_id: item.inventory_item_id,
@@ -285,7 +301,7 @@ export function useOrderResolution({
         unit: item.inventory_item?.unit || "un",
         quantity: Number(item.approved_quantity),
         approved_quantity: Number(item.approved_quantity),
-        prewithdrawn_quantity: Number(item.prewithdrawn_quantity || 0),
+        prewithdrawn_quantity: execution.direct ? 0 : Number(item.approved_quantity || 0),
       })),
     });
     setSolveOpen(true);
@@ -312,19 +328,28 @@ export function useOrderResolution({
     const diagnosis = solveDraft.diagnosis.trim();
     const solution = solveDraft.solution.trim();
     const resolutionFields = (detail?.order_rules_snapshot as RuleSet | null)?.fields;
-    if (!diagnosis && (!resolutionFields?.diagnosis || requiredAt(resolutionFields.diagnosis,"finish"))) {
+    if (!hasTechnicalContent(diagnosis) && (!resolutionFields?.diagnosis || requiredAt(resolutionFields.diagnosis,"finish"))) {
       showToast({
         msg: "Informe o diagnóstico antes de concluir a solução.",
         type: "error",
       });
       return;
     }
-    if (!solution && (!resolutionFields?.solution || requiredAt(resolutionFields.solution,"finish"))) {
+    if (!hasTechnicalContent(solution) && (!resolutionFields?.solution || requiredAt(resolutionFields.solution,"finish"))) {
       showToast({
         msg: "Informe a solução antes de concluir a OS.",
         type: "error",
       });
       return;
+    }
+    if (!hasValidTechnicalDefects(diagnosis,solution)) {
+      showToast({msg:"Corrija o defeito constatado: informe a falha, não a ação de reparo.",type:"error"});return;
+    }
+    if (resolutionFields?.solution?.mode !== "hidden" && !hasCompleteTechnicalPairs(diagnosis,solution)) {
+      showToast({msg:"Vincule uma solução executada a cada diagnóstico.",type:"error"});return;
+    }
+    if (hasReplacementChange(solveDraft.approvedSolution,solution)) {
+      showToast({msg:"Revise e aprove o orçamento antes de solucionar: a substituição foi alterada.",type:"error"});return;
     }
     if (hasPendingTestParts()) {
       showToast({
@@ -380,14 +405,13 @@ export function useOrderResolution({
 
       // A solução e os uploads terminaram. Não aguardar GETs de listas e
       // imagens para encerrar o estado de salvamento e informar o resultado.
-      setDetail((current: any) => current ? ({
-        ...current,
+      void syncConfirmedOrderPatch(orderId,{
         is_solved: true,
         solved_at: new Date().toISOString(),
         diagnosis,
         solution,
         loose_parts: solveDraft.looseParts || null,
-      }) : current);
+      });
       setOrders(current => current.map(order => order.id === orderId ? {
         ...order,
         is_solved: true,
@@ -403,7 +427,7 @@ export function useOrderResolution({
             listServiceOrderUsedItems(orderId),
             listServiceOrderMedia(orderId),
           ]);
-          if (freshDetail.data) setDetail({ ...freshDetail.data, technical_values: technicalValuesResult.data || [] });
+          if (freshDetail.data) setDetail((current:any)=>current?.id===orderId&&current.organization_id===targetOrganizationId?{...current,...freshDetail.data,technical_values:technicalValuesResult.data||[]}:current);
           setDetailUsedItems(usedResult.data || []);
           const mediaLinks = mediaResult.data || [];
           replaceOrderImages(mediaLinks
@@ -480,22 +504,24 @@ export function useOrderResolution({
 
     setUndoSubmitting(true);
     try {
+      const execution=await getServiceOrderPartsExecution(orderId);
+      if(execution.directReturnRequired&&!window.confirm("Confirma que todos os produtos da solução foram devolvidos fisicamente ao estoque? A baixa será estornada sem alterar o orçamento."))return;
       const result = await undoServiceOrderSolution({
         organizationId: targetOrganizationId,
         serviceOrderId: orderId,
         reason: reason.trim(),
+        confirmDirectReturn: execution.directReturnRequired,
       });
 
       // O RPC de reversão já confirmou a transação. Atualizar as leituras
       // secundárias sem reter "Desfazendo..." nem tratar falha de GET como falha da reversão.
-      setDetail((current: any) => current ? ({
-        ...current,
+      void syncConfirmedOrderPatch(orderId,{
         is_solved: false,
         solved_at: null,
         diagnosis: null,
         solution: null,
         loose_parts: null,
-      }) : current);
+      });
       setOrders(current => current.map(order => order.id === orderId ? {
         ...order,
         is_solved: false,
@@ -516,7 +542,7 @@ export function useOrderResolution({
             listServiceOrderUsedItems(orderId),
             listServiceOrderMedia(orderId),
           ]);
-          if (freshDetail.data) setDetail({ ...freshDetail.data, technical_values: technicalValuesResult.data || [] });
+          if (freshDetail.data) setDetail((current:any)=>current?.id===orderId&&current.organization_id===targetOrganizationId?{...current,...freshDetail.data,technical_values:technicalValuesResult.data||[]}:current);
           setDetailUsedItems(usedResult.data || []);
           const mediaLinks = mediaResult.data || [];
           replaceOrderImages(mediaLinks
@@ -538,7 +564,7 @@ export function useOrderResolution({
         queryClient.invalidateQueries({ queryKey: queryKeys.orders.partRequests(orderId) }),
       ]);
       showToast({
-        msg: result.parts_return_pending
+        msg: result.direct_stock_returned ? "Solução desfeita e produtos devolvidos ao estoque." : result.parts_return_pending
           ? "Solução desfeita. As peças utilizadas ficaram com devolução pendente e voltarão ao estoque após a confirmação do estoquista."
           : "Solução desfeita com sucesso.",
         type: "success",

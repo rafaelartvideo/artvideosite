@@ -1,3 +1,7 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useMemo, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -7,6 +11,7 @@ import {
   listPermissions,
   listRoleMembers,
   listRoles,
+  type RoleMemberRecord,
   updateRole,
   saveRolePermissions,
 } from "../infrastructure/roles.repository";
@@ -16,16 +21,13 @@ import {
 } from "@/features/employees/domain/permission-taxonomy";
 import {
   AdminCard,
-  AdminPage,
-  BtnPrimary,
+  AdminDialog, BtnPrimary,
   BtnSecondary,
-  AdminStickyToolbar,
-  PageHeader,
+  OperationPageHeader,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { PermissionMatrix } from "./PermissionMatrix";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 
@@ -60,6 +62,17 @@ const emptyForm = (): FormState => ({
   selected: [],
 });
 
+// O resumo utiliza nome + um sobrenome; o modal conserva o nome completo.
+function shortMemberName(fullName: string) {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 3) return parts.join(" ");
+  let surnameIndex = 1;
+  while (surnameIndex < parts.length - 1 && /^(de|da|do|das|dos|e)$/i.test(parts[surnameIndex])) surnameIndex++;
+  return parts.slice(0, surnameIndex + 1).join(" ");
+}
+
+type DisplayRoleMember = { id: string; fullName: string; shortName: string };
+
 export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteProps) {
   const { hasPermission, activeOrganizationId, organizations } = useAuth();
   const canView = hasPermission("roles.view");
@@ -71,7 +84,8 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
 
   const [roles, setRoles] = useState<RoleRecord[]>([]);
   const [permissions, setPermissions] = useState<PermissionRecord[]>([]);
-  const [memberCounts, setMemberCounts] = useState<Record<string, number>>({});
+  const [roleMembers, setRoleMembers] = useState<RoleMemberRecord[]>([]);
+  const [selectedMembersRoleId, setSelectedMembersRoleId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [permissionListReady, setPermissionListReady] = useState(false);
@@ -79,20 +93,39 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
   const [form, setForm] = useState<FormState>(emptyForm());
   const [nameError, setNameError] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
-  const editorOpen = routeResourceId === "new" || Boolean(routeResourceId);
-  const roleBeingEdited = roles.find(item => item.id === routeResourceId) ?? null;
+  const [localEditorId, setLocalEditorId] = useState<string | null>(null);
+  const editorId = localEditorId || routeResourceId;
+  const editorOpen = Boolean(editorId) && (editorId === "new" ? canCreate : canViewDetails);
+  const roleBeingEdited = roles.find(item => item.id === editorId) ?? null;
   const catalogReady = !loading && permissions.length > 0;
   const activeCompany = organizations.find(organization => organization.organization_id === activeOrganizationId);
   const hasPlatformOperatorAccess = activeCompany?.is_platform_operator !== true
     && organizations.some(organization => organization.is_platform_operator && organization.is_direct_member);
+  const membersByRole = useMemo(() => {
+    const grouped = new Map<string, DisplayRoleMember[]>();
+    for (const member of roleMembers) {
+      if (!member.role_id) continue;
+      const fullName = member.profile?.full_name?.trim() || "Usuário sem nome";
+      const list = grouped.get(member.role_id) || [];
+      list.push({ id: member.user_id, fullName, shortName: shortMemberName(fullName) });
+      grouped.set(member.role_id, list);
+    }
+    for (const list of grouped.values()) {
+      list.sort((a, b) => a.fullName.localeCompare(b.fullName, "pt-BR", { sensitivity: "base" }));
+    }
+    return grouped;
+  }, [roleMembers]);
+  const selectedMembersRole = roles.find(role => role.id === selectedMembersRoleId) || null;
+  const selectedMembers = selectedMembersRoleId ? membersByRole.get(selectedMembersRoleId) || [] : [];
 
   const load = async () => {
     if (!activeOrganizationId || !canView) {
       setRoles([]);
       setPermissions([]);
+      setRoleMembers([]);
       setLoading(false);
       return;
     }
@@ -108,16 +141,15 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
       setToast({ msg: `Erro ao carregar funções: ${systemErrorMessage(error)}`, type: "error" });
       return;
     }
-    const counts: Record<string, number> = {};
-    (membersResult.data || []).forEach((member: any) => {
-      if (member.role_id) counts[member.role_id] = (counts[member.role_id] || 0) + 1;
-    });
     setRoles((rolesResult.data || []) as RoleRecord[]);
     setPermissions((permissionsResult.data || []) as PermissionRecord[]);
-    setMemberCounts(counts);
+    setRoleMembers(membersResult.data || []);
   };
 
-  useEffect(() => { void load(); }, [activeOrganizationId, canView]);
+  useEffect(() => {
+    setSelectedMembersRoleId(null);
+    void load();
+  }, [activeOrganizationId, canView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,7 +160,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
       setNameError("");
       return () => { cancelled = true; };
     }
-    if (routeResourceId === "new") {
+    if (editorId === "new") {
       setPermissionListReady(true);
       setEditing(null);
       setForm(emptyForm());
@@ -151,7 +183,7 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
       setPermissionListReady(true);
     });
     return () => { cancelled = true; };
-  }, [editorOpen, routeResourceId, roleBeingEdited?.id, canViewDetails]);
+  }, [editorOpen, editorId, roleBeingEdited?.id, canViewDetails]);
 
   const permissionByKey = useMemo(
     () => new Map(permissions.map(permission => [permission.key, permission])),
@@ -212,9 +244,9 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
     });
   };
 
-  const closeEditor = () => onRouteChange?.(null, null);
-  const openNew = () => canCreate && onRouteChange?.("new", "edit");
-  const openRole = (role: RoleRecord) => canViewDetails && onRouteChange?.(role.id, "edit");
+  const closeEditor = () => { setLocalEditorId(null); if (routeResourceId) onRouteChange?.(null, null); };
+  const openNew = () => canCreate && setLocalEditorId("new");
+  const openRole = (role: RoleRecord) => canViewDetails && setLocalEditorId(role.id);
 
   const save = async () => {
     if (!activeOrganizationId || saving || !permissionListReady || !catalogReady) return;
@@ -280,23 +312,25 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
   const totalPages = Math.max(1, Math.ceil(roles.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const pagedRoles = [...roles].sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "pt-BR", { sensitivity: "base" }))
-    .slice((safePage - 1) * pageSize, safePage * pageSize);
+    .slice(0, safePage * pageSize);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
   if (!canView) return null;
 
-  if (editorOpen) {
-    if (routeResourceId !== "new" && !editing) {
-      return <AdminPage open onClose={closeEditor} breadcrumb="Operação > Funções e Permissões" title="Carregando função"><LoadingState /></AdminPage>;
+  const renderEditor = () => {
+    if (!editorOpen) return null;
+    if (editorId !== "new" && !editing) {
+      return <AdminDialog open onClose={() => { if (!saving) closeEditor(); }} title="Funções e Permissões" preparing preparingText="Preparando funções e permissões..."><div /></AdminDialog>;
     }
-    const creating = routeResourceId === "new";
-    return <AdminPage
+    const creating = editorId === "new";
+    return <AdminDialog className="!max-w-[1280px]" footer={<div className="flex justify-end gap-2">
+        <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
+        {(creating ? canCreate : canEdit || canManagePermissions) && <BtnPrimary onClick={save} disabled={!permissionListReady || !catalogReady} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
+      </div>}
       open
-      onClose={closeEditor}
-      breadcrumb="Operação > Funções e Permissões"
+      onClose={() => { if (!saving) closeEditor(); }}
       title={creating ? "Nova função" : form.name || "Editar função"}
-      subtitle="Defina o perfil-base e as permissões herdadas pelos usuários vinculados."
-      maxW="max-w-6xl"
+      description="Defina o perfil-base e as permissões herdadas pelos usuários vinculados."
     >
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
       <div className="space-y-5 p-4 sm:p-5">
@@ -319,43 +353,69 @@ export function TabRoles({ onBack, routeResourceId, onRouteChange }: RolesRouteP
             canManage={canManagePermissions}
             onToggle={togglePermission}
             onToggleMany={toggleGroup}
-          /> : <LoadingState text="Carregando permissões da função..." />}
+          /> : <OperationPreparing text="Preparando permissões da função..." />}
         </Section>
       </div>
-      <AdminStickyToolbar className="justify-end">
-        <BtnSecondary onClick={closeEditor}>Cancelar</BtnSecondary>
-        {(creating ? canCreate : canEdit || canManagePermissions) && <BtnPrimary onClick={save} disabled={!permissionListReady || !catalogReady} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-      </AdminStickyToolbar>
-    </AdminPage>;
-  }
+      
+    </AdminDialog>;
+  };
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    <PageHeader
+    <OperationPageHeader
       title="Funções e Permissões"
+      onBack={onBack}
+      actions={canCreate && <BtnPrimary onClick={openNew}>Novo</BtnPrimary>}
       subtitle="Configure os perfis-base e os acessos herdados pelos funcionários."
     />
 
-    {canViewTable && <AdminCard>
-      {loading ? <LoadingState /> : roles.length === 0 ? <EmptyState icon={ShieldCheck} title="Nenhuma função cadastrada" message="Cadastre a primeira função para definir permissões." /> : <>
-        <div className="overflow-x-auto">
+    {canViewTable && <AdminProgressiveTable loadedCount={pagedRoles.length} totalCount={roles.length} countLabel="perfis" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
+      {loading ? <OperationPreparing text="Preparando funções e permissões..." /> : roles.length === 0 ? <EmptyState icon={ShieldCheck} title="Nenhuma função cadastrada" message="Cadastre a primeira função para definir permissões." /> : <>
+        <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[720px]">
             <thead><tr><th className="text-left">Função</th><th className="text-left">Descrição</th><th className="text-left">Vinculados</th><th className="text-left">Status</th></tr></thead>
             <tbody>{pagedRoles.map(role => <tr key={role.id} onClick={() => openRole(role)} className={canViewDetails ? "cursor-pointer" : undefined}>
               <td className="font-bold text-[#0d1b2e]">{role.name}</td>
               <td className="max-w-sm text-xs text-[#5a6a82]">{role.description || "—"}</td>
-              <td className="text-xs text-[#5a6a82]">{memberCounts[role.id] || 0}</td>
+              <td className="max-w-[320px] text-xs">
+                {(() => {
+                  const members = membersByRole.get(role.id) || [];
+                  if (!members.length) return <span className="text-muted-foreground">Nenhum funcionário</span>;
+                  const preview = members.slice(0, 3).map(member => member.shortName).join(", ")
+                    + (members.length > 3 ? ", ..." : "");
+                  return <button type="button"
+                    className="block w-full max-w-[300px] truncate text-left font-medium text-primary hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                    title="Ver todos os funcionários vinculados"
+                    aria-label={`Ver todos os ${members.length} funcionários do perfil ${role.name}`}
+                    onClick={event => { event.stopPropagation(); setSelectedMembersRoleId(role.id); }}>
+                    {preview}
+                  </button>;
+                })()}
+              </td>
               <td><StatusBadge status={role.is_active ? "Ativo" : "Inativo"} /></td>
               
             </tr>)}</tbody>
           </table>
         </div>
-        <PaginationBar page={safePage} pageSize={pageSize} totalItems={roles.length} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
+        
       </>}
-    </AdminCard>}
-    <AdminStickyToolbar>
-      <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>
-      {canCreate && <BtnPrimary onClick={openNew}>Novo</BtnPrimary>}
-    </AdminStickyToolbar>
+    </AdminProgressiveTable>}
+    {renderEditor()}
+    <AdminDialog
+      open={Boolean(selectedMembersRole)}
+      onClose={() => setSelectedMembersRoleId(null)}
+      title="Funcionários vinculados"
+      description={selectedMembersRole ? `${selectedMembersRole.name} · ${selectedMembers.length} ${selectedMembers.length === 1 ? "funcionário" : "funcionários"}` : undefined}
+      className="max-w-lg"
+      footer={<div className="flex justify-end"><BtnSecondary onClick={() => setSelectedMembersRoleId(null)}>Fechar</BtnSecondary></div>}
+    >
+      <ul className="divide-y divide-border">
+        {selectedMembers.map(member => <li key={member.id} className="py-3 first:pt-0 last:pb-0">
+          <p className="text-sm font-semibold text-foreground">{member.shortName}</p>
+          {member.fullName !== member.shortName && <p className="mt-0.5 text-xs text-muted-foreground">{member.fullName}</p>}
+        </li>)}
+      </ul>
+    </AdminDialog>
+    
   </div>;
 }

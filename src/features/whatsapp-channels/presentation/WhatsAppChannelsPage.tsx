@@ -1,12 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, CheckCircle2, CircleAlert, LoaderCircle, Facebook, Instagram, Plus, RefreshCw, ShieldCheck, Trash2, Unplug } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { AdminButton, AdminCard, AdminCardContent, AdminDialog, AdminStickyToolbar, PageHeader } from "@/shared/ui/admin/AdminLayout";
-import { LoadingSpinner, LoadingState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
-import { operateWhatsAppChannel, type WhatsAppChannel } from "../infrastructure/whatsapp-channels.repository";
+import { AdminButton, AdminCard, AdminDialog, AdminStickyToolbar, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { LoadingSpinner, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { operateWhatsAppChannel, type WhatsAppChannel, type WhatsAppChannelPurpose } from "../infrastructure/whatsapp-channels.repository";
 import { WhatsAppOperationsSettings } from "./WhatsAppOperationsSettings";
 import { WhatsAppRolePermissions } from "./WhatsAppRolePermissions";
+import { WhatsAppQuickRepliesSettings } from "./WhatsAppQuickRepliesSettings";
+import type { WhatsAppSettingsInlinePaneChange } from "./WhatsAppSettingsInlinePane";
 
 const dateLabel = (value: string | null) =>
   value ? new Date(value).toLocaleString("pt-BR") : "Ainda não verificado";
@@ -32,7 +39,7 @@ function WhatsAppIcon() {
   </svg>;
 }
 
-type ChannelSection = "configuration" | "connections" | "departments" | "queues" | "operators" | "permissions";
+type ChannelSection = "configuration" | "connections" | "departments" | "queues" | "operators" | "permissions" | "quick-replies";
 const channelSections: Array<{ id: ChannelSection; label: string }> = [
   { id: "configuration", label: "Configuração do canal" },
   { id: "connections", label: "Conexões" },
@@ -40,19 +47,31 @@ const channelSections: Array<{ id: ChannelSection; label: string }> = [
   { id: "queues", label: "Filas" },
   { id: "operators", label: "Operadores" },
   { id: "permissions", label: "Perfis e Permissões" },
+  { id: "quick-replies", label: "Mensagens rápidas" },
 ];
 
 // Exibe sucesso e erro no balão global do CRM (sucesso: 3s; erro: 6s).
 const showSuccess = (message: string) => { if (message) notifyAdmin(message, "success"); };
 const showError = (message: string) => { if (message) notifyAdmin(message, "error"); };
 
-export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "configuration" }: { onBack: () => void; onOpenInbox?: () => void; initialSection?: ChannelSection }) {
+export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "configuration", embeddedSection, onSectionChange, createConnectionRequest = 0, onCanCreateChange, footerTarget, onInlinePaneChange }: {
+  onBack: () => void; onOpenInbox?: () => void; initialSection?: ChannelSection;
+  embeddedSection?: ChannelSection; onSectionChange?: (section:ChannelSection)=>void;
+  createConnectionRequest?: number; onCanCreateChange?: (ready:boolean)=>void;
+  footerTarget?: HTMLElement|null; onInlinePaneChange?: WhatsAppSettingsInlinePaneChange;
+}) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const canView = hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete");
   const canManage = hasPermission("settings.channels.manage");
   const canDelete = hasPermission("settings.channels.delete");
-  const [section, setSection] = useState<ChannelSection>(initialSection);
+  const [section, setSection] = useState<ChannelSection>(embeddedSection || initialSection);
   const [settingsCreateRequest, setSettingsCreateRequest] = useState(0);
+  const previousConnectionCreateRequest = useRef(createConnectionRequest);
+  useEffect(() => {
+    if (previousConnectionCreateRequest.current === createConnectionRequest) return;
+    previousConnectionCreateRequest.current = createConnectionRequest;
+    if (embeddedSection === "connections") setCreateConnectionOpen(true);
+  }, [createConnectionRequest, embeddedSection]);
   const [channel, setChannel] = useState<WhatsAppChannel | null>(null);
   const [channels, setChannels] = useState<WhatsAppChannel[]>([]);
   const channelRef = useRef<WhatsAppChannel | null>(null);
@@ -62,9 +81,13 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
   const [createConnectionOpen, setCreateConnectionOpen] = useState(false);
   const [creatingWhatsApp, setCreatingWhatsApp] = useState(false);
   const [connectionName, setConnectionName] = useState("");
+  const [connectionPurpose,setConnectionPurpose]=useState<WhatsAppChannelPurpose>("service");
   const registerInFlight = useRef(false);
   const [statusError, setStatusError] = useState("");
   const [qr, setQr] = useState<string | null>(null);
+  const [qrError, setQrError] = useState("");
+  const [qrAttempt, setQrAttempt] = useState(0);
+  const restartPairingRef = useRef(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<WhatsAppChannel | null>(null);
   const [confirmSwitch, setConfirmSwitch] = useState(false);
@@ -121,10 +144,11 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     setChannel(null);
     setChannels([]);
     setQr(null);
+    setQrError("");
     setQrOpen(false);
     setCreateConnectionOpen(false);
     setCreatingWhatsApp(false);
-    setConnectionName("");
+    setConnectionName("");setConnectionPurpose("service");
     setStatusError("");
     setConfirmLogout(false);
     setDeleteTarget(null);
@@ -136,7 +160,7 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
   // connection is paused or logged out, do not schedule ANY WuzAPI status
   // checks; a user-initiated reconnect resumes the state machine.
   useEffect(() => {
-    if (!activeOrganizationId || !channel?.id || !canView ||
+    if (qrOpen || !activeOrganizationId || !channel?.id || !canView ||
       (channel.state!=="connected" && channel.state!=="connecting"))return;
     const org = activeOrganizationId;
     const connectionId = channel.id;
@@ -168,8 +192,13 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
       } finally {
         statusInFlight.current = false;
         const currentState = channelRef.current?.state;
-        if(currentState==="connected" || currentState==="connecting")
-          schedule(currentState === "connecting" ? 5000 : 30000);
+        if(currentState==="connected" || currentState==="connecting") {
+          const healthyDelay = currentState === "connecting" ? 5000 : 30000;
+          const retryDelay = failures > 0
+            ? Math.min(120000, 15000 * (2 ** Math.min(failures - 1, 3)))
+            : healthyDelay;
+          schedule(retryDelay);
+        }
       }
     };
     const onVisibilityChange = () => {
@@ -185,47 +214,123 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
       if (timer !== undefined) window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [activeOrganizationId, channel?.id, channel?.state, canView, applyChannel]);
+  }, [activeOrganizationId, channel?.id, channel?.state, canView, applyChannel, qrOpen]);
 
-  // Refresh the QR less often than the connection status. The QR can expire;
-  // a failed QR retrieval must never stop the status poll.
+  // Pairing uses one serialized loop: status and QR never race the initial
+  // connect request. Stop on an explicit failure instead of spinning forever.
   useEffect(() => {
     if (!qrOpen || !activeOrganizationId || !channel?.id || !canManage) return;
-    let cancelled = false;
-    let qrUnavailableCount = 0;
     const org = activeOrganizationId;
     const id = channel.id;
-    const interval = window.setInterval(async () => {
-      if (document.visibilityState !== "visible" || qrInFlight.current) return;
+    const restartRequested = restartPairingRef.current;
+    const resumeRequested = channelRef.current?.state === "connecting";
+    let cancelled = false;
+    let timer: number | undefined;
+    let startedAt = 0;
+    let lastQrAt = 0;
+    let connectedAttemptAt = 0;
+    let automaticReconnects = 0;
+    let initial = true;
+    let lastError = "";
+    let finished = false;
+    const apply = (result: Awaited<ReturnType<typeof operateWhatsAppChannel>>) => {
+      if (cancelled) return false;
+      if (result.channel?.organization_id === org && result.channel.id === id) {
+        applyChannel(result.channel);
+        if (result.channel.state === "connected") {
+          finished = true;
+          return true;
+        }
+      }
+      return false;
+    };
+    const schedule = (delay: number) => {
+      if (!cancelled && !finished) timer = window.setTimeout(() => void tick(), delay);
+    };
+    const startConnection = async () => {
+      connectedAttemptAt = Date.now();
+      const result = await operateWhatsAppChannel(org, "connect", id);
+      return apply(result);
+    };
+    const tick = async () => {
+      if (cancelled || finished) return;
+      if (document.visibilityState !== "visible" || qrInFlight.current || statusInFlight.current) {
+        schedule(2000);
+        return;
+      }
       qrInFlight.current = true;
+      if (!startedAt) startedAt = Date.now();
       try {
-        const result = await operateWhatsAppChannel(org, "qr", id);
-        if (cancelled) return;
-        if (result.qr) {
-          qrUnavailableCount = 0;
-          setQr(result.qr);
+        if (initial) {
+          initial = false;
+          let resumeExisting = false;
+          if (restartRequested || resumeRequested) {
+            const status = await operateWhatsAppChannel(org, "status", id);
+            if (cancelled || apply(status)) return;
+            resumeExisting = !restartRequested && status.channel?.state === "connecting";
+            // A restart is requested explicitly by the user only after a QR
+            // failure. Disconnect preserves the device credentials/history.
+            if (status.channel?.state === "connecting") {
+              const stopped = await operateWhatsAppChannel(org, "disconnect", id);
+              if (cancelled) return;
+              apply(stopped);
+            }
+          }
+          if (!resumeExisting && (await startConnection() || cancelled)) return;
+          if (resumeExisting) connectedAttemptAt = Date.now();
+        } else {
+          const status = await operateWhatsAppChannel(org, "status", id);
+          if (cancelled || apply(status)) return;
+          // Wait for the provider to finish opening its QR channel. Only
+          // restart an explicitly disconnected session, once per attempt.
+          if (status.channel?.state === "disconnected" && automaticReconnects < 1 &&
+              Date.now() - connectedAttemptAt >= 12000 && (!lastQrAt || Date.now() - lastQrAt >= 15000)) {
+            automaticReconnects += 1;
+            if (await startConnection() || cancelled) return;
+          }
         }
-      } catch {
-        // A QR that stops being available after it was displayed can mean
-        // that pairing started. Two failures avoid transitioning on one hiccup.
-        // This is only a progress indicator, never proof of connection.
-        qrUnavailableCount += 1;
-        if (!cancelled && qrUnavailableCount >= 2 && channelRef.current?.state === "connecting") {
-          // QR can disappear when pairing begins; wait for actual status.
-          setQr(null);
+        try {
+          const result = await operateWhatsAppChannel(org, "qr", id);
+          if (cancelled) return;
+          if (result.qr) {
+            lastQrAt = Date.now();
+            lastError = "";
+            setQr(result.qr);
+            setQrError("");
+          } else {
+            lastError = "O provedor ainda não disponibilizou o QR Code.";
+          }
+        } catch (error) {
+          lastError = systemErrorMessage(error, "Não foi possível obter o QR Code.");
         }
+      } catch (error) {
+        lastError = systemErrorMessage(error, "Não foi possível iniciar a conexão.");
       } finally {
         qrInFlight.current = false;
+        if (!cancelled && !finished) {
+          const now = Date.now();
+          if (lastError && lastQrAt && now - lastQrAt >= 15000) setQr(null);
+          if (lastError && now - (lastQrAt || startedAt) >= 45000) {
+            setQr(null);
+            setQrError(lastError + " Tente novamente para reiniciar a tentativa sem excluir a sessão.");
+            finished = true;
+          } else {
+            schedule(lastQrAt && !lastError ? 5000 : 3000);
+          }
+        }
       }
-    }, 15000);
-    return () => { cancelled = true; window.clearInterval(interval); };
-  }, [qrOpen, activeOrganizationId, channel?.id, canManage]);
+    };
+    void tick();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [qrOpen, qrAttempt, activeOrganizationId, channel?.id, canManage, applyChannel]);
 
   const perform = useCallback(async (operation: "activate" | "status" | "qr" | "disconnect" | "logout" | "webhook_setup", connectionId?:string) => {
     if (!activeOrganizationId || (!canManage && operation !== "status") || action) return;
     setAction(operation);
     
-    if (operation !== "status") 
     try {
       const result = await operateWhatsAppChannel(activeOrganizationId, operation, connectionId || channelRef.current?.id);
       if (result.channel) applyChannel(result.channel);
@@ -254,41 +359,25 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     }
   }, [activeOrganizationId, action, canManage, applyChannel]);
 
-  const openQr = async (target?:WhatsAppChannel) => {
-    const chosen=target||channelRef.current;
+  const openQr = (target?: WhatsAppChannel) => {
+    const chosen = target || channelRef.current;
+    if (chosen?.purpose === "operational") { showError("Canal operacional aguardando liberação do recebimento isolado."); return; }
     if (!activeOrganizationId || !chosen || !canManage || action) return;
-    channelRef.current=chosen;
+    channelRef.current = chosen;
     setChannel(chosen);
-    
     setStatusError("");
-    
     setQr(null);
+    setQrError("");
+    restartPairingRef.current = false;
+    setQrAttempt(value => value + 1);
     setQrOpen(true);
-    setAction("connect");
-    try {
-      // Explicitly connect before fetching /session/qr. If the session was
-      // already paired on the phone, status is authoritative: don't log out.
-      const connection = await operateWhatsAppChannel(activeOrganizationId, "connect", chosen.id);
-      if (connection.channel) applyChannel(connection.channel);
-      if (connection.logged_in) {
-        showSuccess("Sessão reconectada. O mesmo número e seus atendimentos foram recuperados.");
-        return;
-      }
-      try {
-        const code = await operateWhatsAppChannel(activeOrganizationId, "qr", chosen.id);
-        setQr(code.qr || null);
-      } catch {
-        // A retained session can reconnect after /session/connect returns.
-        // Don't abort the entire flow on a temporary unavailable QR.
-        setQr(null);
-        showSuccess("Conexão iniciada. Aguardando a sessão ou um QR Code válido.");
-      }
-    } catch (e) {
-      showError(systemErrorMessage(e, "Não foi possível iniciar o QR Code."));
-      setQrOpen(false);
-    } finally {
-      setAction(null);
-    }
+  };
+  const retryQr = () => {
+    if (!qrOpen || !canManage || !qrError) return;
+    restartPairingRef.current = true;
+    setQr(null);
+    setQrError("");
+    setQrAttempt(value => value + 1);
   };
 
   const addConnection = async () => {
@@ -298,18 +387,18 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     registerInFlight.current=true;
     setAction("register");
     try{
-      const result=await operateWhatsAppChannel(activeOrganizationId,"register",undefined,label);
-      const activeConnection=channels.find(item=>item.state==="connected" || item.state==="connecting");
+      const result=await operateWhatsAppChannel(activeOrganizationId,"register",undefined,label,connectionPurpose);
+      const activeConnection=channels.find(item=>item.purpose!=="operational" && (item.state==="connected" || item.state==="connecting"));
       if(result.channels)setChannels(result.channels);
       // Cadastrar uma sessão em espera não deve trocar a sessão ativa da tela
       // nem interromper a verificação periódica do número já conectado.
-      if(result.channel && !activeConnection){channelRef.current=result.channel;setChannel(result.channel);}
+      if(result.channel && !activeConnection && connectionPurpose==="service"){channelRef.current=result.channel;setChannel(result.channel);}
       const hasOtherActive=Boolean(activeConnection);
       setCreateConnectionOpen(false);
       setCreatingWhatsApp(false);
       setConnectionName("");
       setSection("connections");
-      showSuccess(hasOtherActive
+      showSuccess(result.activation_pending ? `Canal "${label}" reservado. A ativação operacional será liberada após a validação.` : hasOtherActive
         ? `Sessão "${label}" criada. Desconecte a conexão atual antes de conectar esse número.`
         : `Sessão "${label}" criada. Clique em Conectar para ler o QR Code.`);
     }catch(e){
@@ -327,7 +416,7 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
       const result = await operateWhatsAppChannel(activeOrganizationId, "delete", deleteTarget.id);
       const remaining = result.channels || channels.filter(item => item.id !== deleteTarget.id);
       setChannels(remaining);
-      const primary = remaining.find(item => item.state === "connected" || item.state === "connecting") || remaining[0] || null;
+      const primary = remaining.find(item => item.purpose!=="operational" && (item.state === "connected" || item.state === "connecting")) || remaining.find(item=>item.purpose!=="operational") || null;
       channelRef.current = primary;
       setChannel(primary);
       setQr(null);
@@ -348,6 +437,46 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     setCreatingWhatsApp(false);
     setConnectionName("");
   };
+  useEffect(() => {
+    if (embeddedSection === "connections") {
+      onCanCreateChange?.(canManage && !loading && Boolean(channel && channel.state !== "not_connected") &&
+        channels.length < 3 && !Boolean(action));
+    }
+  }, [embeddedSection, onCanCreateChange, canManage, loading, channel, channels.length, action]);
+
+  const inlineStage=embeddedSection ? (
+    createConnectionOpen ? (action==="register" ? "connection-progress" :
+      creatingWhatsApp ? "connection-form" : "connection-provider") :
+    qrOpen ? "qr" : deleteTarget ? "delete" : confirmLogout ? "disconnect" :
+    confirmSwitch ? "switch" : null
+  ) : null;
+  const closeInlineStage=()=>{
+    if(action==="register" || action==="delete" || action==="disconnect" || action==="logout")return;
+    if(createConnectionOpen){
+      if(creatingWhatsApp){setCreatingWhatsApp(false);return;}
+      closeCreateConnection();return;
+    }
+    if(qrOpen){setQrOpen(false);setQr(null);return;}
+    if(deleteTarget){setDeleteTarget(null);return;}
+    if(confirmLogout){setConfirmLogout(false);return;}
+    if(confirmSwitch){setConfirmSwitch(false);}
+  };
+  useLayoutEffect(()=>{
+    if(!embeddedSection || !onInlinePaneChange)return;
+    if(!inlineStage){onInlinePaneChange(null);return;}
+    const details={
+      "connection-progress":{title:"Criando conexão",description:"Preparando a nova sessão do WhatsApp.",compact:true},
+      "connection-provider":{title:"Nova conexão",description:"Selecione a rede social que deseja conectar.",compact:true},
+      "connection-form":{title:"Nova conexão",description:"Informe o nome para identificar a sessão.",compact:true},
+      "qr":{title:"Conectar número",description:"No WhatsApp, acesse Aparelhos conectados e leia o QR Code.",compact:true},
+      "delete":{title:"Excluir conexão permanentemente?",description:deleteTarget?.display_name || "Confirme a exclusão da sessão.",compact:true},
+      "disconnect":{title:"Desconectar WhatsApp?",description:"A sessão e o número permanecerão vinculados.",compact:true},
+      "switch":{title:"Trocar o número do WhatsApp?",description:"O número atual será desconectado.",compact:true},
+    }[inlineStage];
+    onInlinePaneChange({key:inlineStage,...details,
+      blocked:["register","delete","disconnect","logout"].includes(action||"")},closeInlineStage);
+  },[embeddedSection,inlineStage,deleteTarget?.display_name,action,onInlinePaneChange]);
+
   if (!canView) return <div className="p-5 text-sm text-muted-foreground">Você não possui permissão para visualizar canais de atendimento nesta empresa.</div>;
 
   const enabled = Boolean(channel && channel.state !== "not_connected");
@@ -358,63 +487,167 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
   const anotherActive=(id:string)=>channels.some(c=>c.id!==id &&
     (c.state==="connected" || c.state==="connecting"));
 
+  // No módulo de Atendimentos, o formulário ocupa a MESMA instância do modal.
+  // As janelas independentes abaixo permanecem apenas para o uso como página.
+  if(embeddedSection && inlineStage){
+    const cancel=<AdminButton variant="secondary" disabled={Boolean(action)} onClick={closeInlineStage}>Cancelar</AdminButton>;
+    const actions=inlineStage==="connection-form" ? <>
+      {cancel}
+      <AdminButton disabled={Boolean(action)||connectionName.trim().length<2}
+        loading={action==="register"} onClick={()=>void addConnection()}>Criar sessão</AdminButton>
+    </> : inlineStage==="connection-progress" ? <AdminButton disabled>Preparando...</AdminButton>
+      : inlineStage==="delete" ? <>
+        {cancel}
+        <AdminButton variant="danger" disabled={Boolean(action)} loading={action==="delete"}
+          onClick={()=>void deleteConnection()}><Trash2 size={15}/> Excluir definitivamente</AdminButton>
+      </> : inlineStage==="disconnect" ? <>
+        {cancel}
+        <AdminButton variant="danger" disabled={Boolean(action)} loading={action==="disconnect"}
+          onClick={()=>void perform("disconnect")}>Desconectar</AdminButton>
+      </> : inlineStage==="switch" ? <>
+        {cancel}
+        <AdminButton variant="danger" disabled={Boolean(action)} loading={action==="logout"}
+          onClick={()=>void perform("logout")}>Encerrar sessão</AdminButton>
+      </> : inlineStage==="qr" ? <>{qrError && <AdminButton onClick={retryQr}>Tentar novamente</AdminButton>}<AdminButton variant="secondary" onClick={closeInlineStage}>Fechar QR Code</AdminButton></>
+      : null;
+    return <div className="min-w-0 space-y-4" data-whatsapp-inline-stage={inlineStage}>
+      {inlineStage==="connection-progress" ?
+        <div role="status" aria-live="polite" aria-busy="true"
+          className="flex min-h-48 flex-col items-center justify-center gap-3 px-3 py-8 text-center">
+          <p className="text-sm font-semibold">Criando sessão de WhatsApp...</p>
+          <LoadingSpinner size="md"/>
+          <p className="text-xs text-muted-foreground">Preparando a conexão {connectionName.trim()}.</p>
+        </div>
+      : inlineStage==="connection-form" ?
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/20 px-4 py-3">
+            <span className="rounded-lg bg-emerald-500/10 p-2 text-emerald-600"><WhatsAppIcon/></span>
+            <div><p className="text-sm font-bold">WhatsApp</p>
+              <p className="text-xs text-muted-foreground">Nome de identificação da sessão</p></div>
+          </div>
+          <label className="block text-sm font-semibold">
+            Nome da sessão <span className="text-red-600">*</span>
+            <input autoFocus type="text" maxLength={80} value={connectionName}
+              onChange={event=>setConnectionName(event.target.value)}
+              onKeyDown={event=>{if(event.key==="Enter"){event.preventDefault();void addConnection();}}}
+              placeholder="Ex.: Atendimento principal"
+              className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm font-normal outline-none focus:border-primary"/>
+          </label>
+          <label className="block text-sm font-semibold">Finalidade <span className="text-red-600">*</span><select className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm font-normal" value={connectionPurpose} onChange={e=>setConnectionPurpose(e.target.value as WhatsAppChannelPurpose)}><option value="service">Atendimento ao cliente</option><option value="operational">Comunicação operacional</option></select></label>{connectionPurpose==="operational"&&<p className="text-xs text-muted-foreground">Reserva uma conexão exclusiva, sem protocolos. A conexão por QR ficará disponível após a validação do fluxo isolado.</p>}
+          {connectionPurpose==="service"&&channels.some(item=>item.state==="connected"||item.state==="connecting") &&
+            <p className="text-xs text-muted-foreground">Desconecte a sessão ativa antes de conectar o novo número.</p>}
+        </div>
+      : inlineStage==="connection-provider" ?
+        <div className="grid gap-3 sm:grid-cols-3">
+          <button type="button" disabled={!canStartConnection}
+            onClick={()=>{setCreatingWhatsApp(true);setConnectionName("");}}
+            className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border border-primary/35 bg-primary/10 px-4 py-5 text-primary hover:border-primary hover:bg-primary/15">
+            <WhatsAppIcon/><span className="text-sm font-bold">WhatsApp</span>
+            <span className="text-xs">Disponível</span>
+          </button>
+          <div className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted/25 p-4 text-muted-foreground opacity-65">
+            <Instagram size={19}/><span className="text-sm font-semibold">Instagram</span><span className="text-xs">Em breve</span>
+          </div>
+          <div className="flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted/25 p-4 text-muted-foreground opacity-65">
+            <Facebook size={19}/><span className="text-sm font-semibold">Facebook</span><span className="text-xs">Em breve</span>
+          </div>
+        </div>
+      : inlineStage==="qr" ?
+        <div className="flex min-h-[300px] flex-col items-center justify-center gap-4 p-3">
+          {qr ? <img src={qr} width={240} height={240} alt="QR Code para conectar WhatsApp"
+            className="rounded-lg bg-white p-3"/> : qrError ?
+            <div role="alert" className="flex max-w-sm flex-col items-center gap-3 text-center text-sm text-muted-foreground"><CircleAlert size={32} className="text-amber-600 dark:text-amber-400"/><strong className="text-foreground">Não foi possível gerar o QR Code</strong><span>{qrError}</span></div> :
+            <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground">
+              <LoaderCircle size={40} className="animate-spin text-primary motion-reduce:animate-none"/>
+              <span>Gerando QR Code ou reconectando a sessão...</span>
+            </div>}
+          <p className="max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
+            Após escanear, a Union reconhece a conexão e ativa o recebimento automaticamente.
+          </p>
+        </div>
+      : inlineStage==="delete" ?
+        <div className="flex items-start gap-3 p-3 text-sm text-muted-foreground">
+          <CircleAlert size={23} className="shrink-0 text-destructive"/>
+          <p>Esta ação é irreversível: removerá a sessão, contatos importados, conversas, mensagens e protocolos vinculados.
+            Para manter o histórico, use <strong>Desconectar</strong>.</p>
+        </div>
+      : inlineStage==="disconnect" ?
+        <div className="flex items-start gap-3 p-3 text-sm text-muted-foreground">
+          <CircleAlert size={22} className="shrink-0"/>
+          O recebimento será pausado, mas a sessão será preservada para reconectar sem QR Code se o WhatsApp não a revogar.
+        </div>
+      : <div className="flex items-start gap-3 p-3 text-sm text-muted-foreground">
+          <CircleAlert size={22} className="shrink-0"/>
+          As conversas anteriores permanecerão arquivadas. Para usar outro número, conecte uma nova sessão após encerrar esta.
+        </div>}
+      {footerTarget && actions && createPortal(<div className="flex flex-wrap gap-2">{actions}</div>,footerTarget)}
+    </div>;
+  }
+
   return <div className="space-y-5">
-    <PageHeader title="Canais de Atendimento" subtitle="Configure o canal e gerencie os números conectados." />
-    <nav aria-label="Subseções de canais de atendimento" className="mr-auto flex w-fit max-w-full justify-start overflow-x-auto">
-      <div className="flex w-max items-center justify-start gap-1">
-        {channelSections.map(item => <button key={item.id} type="button"
-          onClick={() => setSection(item.id)} aria-current={section === item.id ? "page" : undefined}
-          className={`relative inline-flex min-h-11 shrink-0 items-center justify-center bg-transparent px-3 text-xs font-black transition-colors duration-200 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:origin-center after:rounded-full after:bg-primary after:transition-transform after:duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${section === item.id ? "text-primary after:scale-x-100" : "text-muted-foreground after:scale-x-0 hover:text-primary"}`}>
-          {item.label}
-        </button>)}
-      </div>
-    </nav>
-    {loading && (section === "configuration" || section === "connections") ? <LoadingState text="Carregando canais..." /> : section === "configuration" ?
-      <AdminCard>
-        <AdminCardContent className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="max-w-2xl">
-              <p className="text-sm font-semibold">WhatsApp da empresa</p>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                Ative o canal uma única vez. A Union prepara a integração e configura o recebimento automaticamente quando um número é conectado.
+    {!embeddedSection && <>
+      <PageHeader title="Canais de Atendimento" subtitle="Configure o canal e gerencie os números conectados." />
+      <AdminSubsectionTabs value={section} items={channelSections}
+        onChange={setSection} ariaLabel="Subseções de canais de atendimento" />
+    </>}
+    {loading && (section === "configuration" || section === "connections") ? <AdminWorkspaceSkeleton variant="cards" rows={5} /> : section === "configuration" ?
+      <div className={embeddedSection ? "space-y-4" : "space-y-4 rounded-xl border border-border bg-card p-5"}>
+          <div className="flex items-start gap-3 rounded-xl border border-border p-4">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${enabled?"bg-emerald-500/15 text-emerald-600":"bg-primary/10 text-primary"}`}>
+              {enabled?<CheckCircle2 size={20}/>:1}
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold">1. Ativar o canal da empresa</p>
+                <StatusBadge status={enabled?"Ativo":"Desativado"}/>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Ative o WhatsApp uma única vez. Cada empresa utiliza suas próprias conexões e permissões.
+              </p>
+              {!enabled && canManage && <AdminButton size="sm" disabled={Boolean(action)}
+                loading={action==="activate"} onClick={()=>void perform("activate")}>Ativar WhatsApp</AdminButton>}
+            </div>
+          </div>
+          <div className="flex items-start gap-3 rounded-xl border border-border p-4">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${connected?"bg-emerald-500/15 text-emerald-600":"bg-primary/10 text-primary"}`}>
+              {connected?<CheckCircle2 size={20}/>:2}
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold">2. Conectar o número</p>
+                <StatusBadge status={connected?"Conectado":"Pendente"}/>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Cadastre o número, faça a leitura do QR Code e gerencie as sessões do WhatsApp.
+              </p>
+              {enabled && <AdminButton size="sm" variant="secondary" onClick={()=>
+                embeddedSection ? onSectionChange?.("connections") : setSection("connections")}>
+                Gerenciar conexões
+              </AdminButton>}
+            </div>
+          </div>
+          <div className="flex items-start gap-3 rounded-xl border border-border p-4">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold ${receiving?"bg-emerald-500/15 text-emerald-600":"bg-primary/10 text-primary"}`}>
+              {receiving?<CheckCircle2 size={20}/>:3}
+            </span>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold">3. Recebimento e atendimento</p>
+                <StatusBadge status={receiving?"Ativo":connected?"Configurando":"Pendente"}/>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {receiving ? "Recebimento, entrega e leitura estão sendo acompanhados automaticamente." :
+                  connected ? "O número já está conectado. A Union finaliza o recebimento automaticamente." :
+                    "Esta etapa será preparada após conectar o WhatsApp."}
               </p>
             </div>
-            <StatusBadge status={enabled ? "Ativo" : "Desativado"} />
           </div>
-          {!enabled && canManage && <AdminButton disabled={Boolean(action)} loading={action === "activate"}
-            onClick={() => void perform("activate")}>Ativar WhatsApp</AdminButton>}
-          {enabled && <div className="grid gap-4 rounded-xl border border-border bg-muted/20 p-4 sm:grid-cols-2">
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-emerald-600"/>
-              <div><p className="text-sm font-semibold">Integração preparada</p>
-                <p className="mt-1 text-xs text-muted-foreground">Sessão segura criada para esta empresa.</p></div>
-            </div>
-            <div className="flex items-start gap-2.5">
-              {receiving ? <ShieldCheck size={18} className="mt-0.5 shrink-0 text-emerald-600"/> :
-                connected ? <LoaderCircle size={18} className="mt-0.5 shrink-0 animate-spin text-amber-600 motion-reduce:animate-none"/> :
-                  <CircleAlert size={18} className="mt-0.5 shrink-0 text-muted-foreground"/>}
-              <div><p className="text-sm font-semibold">Recebimento de mensagens</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {receiving ? "Autenticado e ativo." :
-                    connected ? "Número conectado. Finalizando configuração automaticamente." :
-                      "Será configurado após conectar um número."}
-                </p></div>
-            </div>
-          </div>}
-          {connected && canManage &&
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/25 p-3">
-              <p className="text-xs text-muted-foreground">Sincronize os eventos de recebimento, entrega e leitura após atualizar a ponte da VPS.</p>
-              <AdminButton variant="secondary" size="sm" disabled={Boolean(action)}
-                loading={action === "webhook_setup"} onClick={() => void perform("webhook_setup", channels.find(c=>c.state==="connected")?.id)}>
-                <RefreshCw size={15}/> Tentar novamente
-              </AdminButton>
-            </div>}
-        </AdminCardContent>
-      </AdminCard> : section === "departments" || section === "queues" || section === "operators" ?
+      </div> : section === "departments" || section === "queues" || section === "operators" ?
       <WhatsAppOperationsSettings key={section} section={section} createRequest={settingsCreateRequest}/> : section === "permissions" ?
-      <WhatsAppRolePermissions onBack={onBack}/> :
+      <WhatsAppRolePermissions onBack={onBack}/> : section === "quick-replies" ?
+      <WhatsAppQuickRepliesSettings/> :
       <AdminCard square>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[850px] w-full">
             <thead><tr>
               <th className="text-left">Canal</th>
@@ -436,28 +669,29 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
                     <span className="rounded-lg bg-emerald-500/10 p-2 text-emerald-600"><WhatsAppIcon/></span>
                     <div className="min-w-0">
                       <p className="font-semibold">{item.display_name||"WhatsApp"}</p>
-                      <p className="text-xs text-muted-foreground">{connected?"Conexão ativa":"Sessão armazenada"}</p>
+                      <p className="text-xs text-muted-foreground">{item.purpose==="operational"?"Operacional · Aguardando liberação":connected?"Atendimento · Conexão ativa":"Atendimento · Sessão armazenada"}</p>
                     </div>
                   </div></td>
                   <td className="whitespace-nowrap font-medium tabular-nums">{formatPhone(item.phone)}</td>
                   <td><StatusBadge status={status}/></td>
                   <td><StatusBadge status={receiving?"Ativo":connected?"Configurando":"Inativo"}/></td>
-                  <td className="whitespace-nowrap text-xs text-muted-foreground">{dateLabel(item.last_connected_at)}</td>
-                  <td><div className="flex flex-wrap justify-end gap-2">
-                    {connected && onOpenInbox && <AdminButton variant="secondary" size="sm"
+                  <td className="whitespace-nowrap text-xs text-muted-foreground"><TableDateTime value={dateLabel(item.last_connected_at)} /></td>
+                  <td className="w-px whitespace-nowrap"><div className="flex flex-nowrap items-center justify-end gap-2">
+                    {item.purpose!=="operational" && connected && onOpenInbox && <AdminButton variant="secondary" size="sm"
                       disabled={Boolean(action)||!receiving} onClick={onOpenInbox}>Abrir conversas</AdminButton>}
                     {canManage && connected && <AdminButton variant="danger" size="sm"
                       disabled={Boolean(action)} onClick={()=>{
                         channelRef.current=item;setChannel(item);setConfirmLogout(true);
                       }}><Unplug size={15}/> Desconectar</AdminButton>}
-                    {canManage && !connected && item.state!=="connecting" &&
+                    {canManage && item.purpose!=="operational" && !connected &&
                       <AdminButton variant="secondary" size="sm"
                         disabled={Boolean(action)||anotherActive(item.id)}
                         loading={action==="connect"} onClick={()=>void openQr(item)}
                         title={anotherActive(item.id)?"Desconecte o número ativo antes.":"Conectar esta sessão"}>
-                        <RefreshCw size={15}/> {canResumeSameSession?"Reconectar":"Conectar"}
+                        <RefreshCw size={15}/> {item.state==="connecting"?"Continuar conexão":canResumeSameSession?"Reconectar":"Conectar"}
                       </AdminButton>}
-                    {!connected && anotherActive(item.id) &&
+                    {item.purpose==="operational"&&<span className="self-center text-xs text-muted-foreground">Ativação pendente</span>}
+                    {item.purpose!=="operational" && !connected && anotherActive(item.id) &&
                       <span className="self-center text-[11px] text-muted-foreground">Em espera</span>}
                     {canDelete && <AdminButton variant="danger" size="sm"
                       disabled={Boolean(action)} onClick={() => setDeleteTarget(item)}><Trash2 size={15}/> Excluir</AdminButton>}
@@ -474,8 +708,8 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
           O WhatsApp está confirmando a conexão. A verificação ocorre automaticamente.
         </p>}
       </AdminCard>}
-    {section !== "permissions" && <AdminStickyToolbar className="justify-between">
-      <AdminButton variant="secondary" onClick={onBack}><ArrowLeft size={16}/> Voltar</AdminButton>
+    {!embeddedSection && section !== "permissions" && <AdminStickyToolbar className="justify-between">
+      {!embeddedSection && <AdminButton variant="secondary" onClick={onBack}><ArrowLeft size={16}/> Voltar</AdminButton>}
       {(section === "departments" || section === "queues") && canManage &&
         <AdminButton onClick={() => setSettingsCreateRequest(value => value + 1)}>Novo</AdminButton>}
       {section === "connections" && canManage && <AdminButton onClick={() => setCreateConnectionOpen(true)}
@@ -522,7 +756,8 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
               placeholder="Ex.: Atendimento principal"
               className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm font-normal outline-none focus:border-primary"/>
           </label>
-          {channels.some(item=>item.state==="connected" || item.state==="connecting") &&
+          <label className="block text-sm font-semibold">Finalidade <span className="text-red-600">*</span><select className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm font-normal" value={connectionPurpose} onChange={e=>setConnectionPurpose(e.target.value as WhatsAppChannelPurpose)}><option value="service">Atendimento ao cliente</option><option value="operational">Comunicação operacional</option></select></label>{connectionPurpose==="operational"&&<p className="text-xs text-muted-foreground">Reserva uma conexão exclusiva, sem protocolos. A conexão por QR ficará disponível após a validação do fluxo isolado.</p>}
+          {connectionPurpose==="service"&&channels.some(item=>item.state==="connected" || item.state==="connecting") &&
             <p className="text-xs leading-relaxed text-muted-foreground">
               Você pode cadastrar esta sessão agora. Para conectá-la, primeiro desconecte a sessão ativa.
             </p>}
@@ -551,19 +786,17 @@ export function WhatsAppChannelsPage({ onBack, onOpenInbox, initialSection = "co
     </AdminDialog>
     <AdminDialog open={qrOpen} onClose={() => { setQrOpen(false); setQr(null); }}
       title="Conectar número" description="No WhatsApp, acesse Aparelhos conectados e leia o QR Code."
-      footer={<AdminButton variant="secondary" onClick={() => { setQrOpen(false); setQr(null); }}>Fechar</AdminButton>}>
+      footer={<>{qrError && <AdminButton onClick={retryQr}>Tentar novamente</AdminButton>}<AdminButton variant="secondary" onClick={() => { setQrOpen(false); setQr(null); }}>Fechar</AdminButton></>}>
       <div className="flex min-h-[310px] flex-col items-center justify-center gap-4 p-5">
-        {qr ? <img src={qr} width={240} height={240} className="rounded-lg bg-white p-3" alt="QR Code para conectar o WhatsApp"/> :
+        {qr ? <img src={qr} width={240} height={240} className="rounded-lg bg-white p-3" alt="QR Code para conectar o WhatsApp"/> : qrError ?
+          <div role="alert" className="flex max-w-sm flex-col items-center gap-3 text-center text-sm text-muted-foreground"><CircleAlert size={32} className="text-amber-600 dark:text-amber-400"/><strong className="text-foreground">Não foi possível gerar o QR Code</strong><span>{qrError}</span></div> :
           <div className="flex flex-col items-center gap-3 text-sm text-muted-foreground">
             <LoaderCircle size={40} className="animate-spin text-primary motion-reduce:animate-none"/>
-            <span>{action === "connect" ? "Gerando QR Code..." : "Aguardando QR Code ou confirmação..."}</span>
+            <span>Gerando QR Code ou reconectando a sessão...</span>
           </div>}
         <p className="max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
           Após escanear, a Union reconhece a conexão e ativa o recebimento automaticamente, sem etapas adicionais.
         </p>
-        <AdminButton variant="secondary" disabled={Boolean(action)} loading={action === "qr"} onClick={() => void perform("qr")}>
-          <RefreshCw size={16}/> Atualizar QR Code
-        </AdminButton>
       </div>
     </AdminDialog>
 

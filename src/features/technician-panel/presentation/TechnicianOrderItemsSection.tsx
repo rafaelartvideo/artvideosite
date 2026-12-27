@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from "react";
-import { ChevronDown, ChevronUp, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronUp, LoaderCircle, Plus, Search } from "lucide-react";
 import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -145,12 +145,12 @@ export function TechnicianOrderItemsSection({
           disabled={busy || blocked || !selectedService} loading={busy}>Adicionar</BtnPrimary>
       </div>}>
       <div className="space-y-4">
-        <FInput label="Buscar serviço" value={serviceSearch}
+        <FInput label="Buscar serviço" loading={serviceLoading} value={serviceSearch}
           placeholder="Nome do serviço" onChange={(event: ChangeEvent<HTMLInputElement>) => {
             setServiceSearch(event.target.value); setSelectedService(null);
           }} />
         <div className="max-h-60 min-h-32 overflow-y-auto rounded-lg border border-border">
-          {serviceLoading ? <p className="p-4 text-center text-xs text-muted-foreground">Buscando serviços...</p>
+          {serviceLoading ? null
             : !serviceOptions.length ? <p className="p-4 text-center text-xs text-muted-foreground">Nenhum serviço encontrado.</p>
             : serviceOptions.map(option => <button key={option.id} type="button"
               aria-pressed={selectedService?.id === option.id}
@@ -180,7 +180,7 @@ export function TechnicianOrderItemsSection({
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Produto</label>
             <div className="relative">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input value={productSearch}
+              <input value={productSearch} aria-busy={productLoading || undefined}
                 onFocus={() => setProductSearchOpen(true)}
                 onBlur={() => window.setTimeout(() => setProductSearchOpen(false), 120)}
                 onChange={event => {
@@ -189,11 +189,11 @@ export function TechnicianOrderItemsSection({
                   setProductSearchOpen(true);
                 }}
                 placeholder="Busque no estoque por nome ou SKU"
-                className={INPUT + " pl-9"} />
+                className={INPUT + " pl-9 pr-10"} />
+              {productLoading && productSearchOpen && !selectedProduct && <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span>}
             </div>
-            {productSearchOpen && !selectedProduct && <div className="max-h-56 overflow-y-auto border border-border bg-popover shadow-sm">
-              {productLoading ? <p className="p-3 text-center text-xs text-muted-foreground">Buscando produtos...</p>
-                : !productOptions.length ? <p className="p-3 text-center text-xs text-muted-foreground">Nenhum produto encontrado.</p>
+            {productSearchOpen && !selectedProduct && !productLoading && <div className="max-h-56 overflow-y-auto border border-border bg-popover shadow-sm">
+              {!productOptions.length ? <p className="p-3 text-center text-xs text-muted-foreground">Nenhum produto encontrado.</p>
                 : productOptions.map(option => <button key={option.id} type="button"
                   onMouseDown={event => event.preventDefault()}
                   onClick={() => { setSelectedProduct(option); setProductSearch(option.name); setProductSearchOpen(false); }}

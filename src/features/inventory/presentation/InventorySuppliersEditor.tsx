@@ -1,5 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { Link2, Trash2 } from "lucide-react";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link2, Plus, Search, Trash2 } from "lucide-react";
+import { INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { useAuth } from "@/lib/auth";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
+import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
 import { AdminListSection, AdminListSectionRow } from "@/shared/ui/admin/AdminListSection";
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { formatCnpj, formatCpf } from "@/shared/domain/formatters";
@@ -35,28 +40,40 @@ export function InventorySuppliersEditor({
   onChange: (suppliers: InventorySupplier[]) => void;
   disabled?: boolean;
 }) {
+  const { hasPermission } = useAuth();
+  const canCreateSupplier = hasPermission("customers.create");
+  const [creatingSupplier, setCreatingSupplier] = useState(false);
   const [available, setAvailable] = useState<InventorySupplier[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
   const debouncedSearch = useDebouncedValue(search);
   const selectedIds = useMemo(() => new Set(value.map(supplier => supplier.id)), [value]);
   const selectedIdList = useMemo(() => Array.from(selectedIds), [selectedIds]);
   const selectedKey = selectedIdList.join(",");
   const [loading, setLoading] = useState(Boolean(organizationId));
+  const loadedOrganizationRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     let cancelled = false;
     const load = async () => {
       if (!organizationId) {
+        loadedOrganizationRef.current = null;
         setAvailable([]);
         setTotalItems(0);
         setLoading(false);
         return;
       }
-      setLoading(true);
+      // O vínculo de fornecedores do produto chega depois da primeira consulta.
+      // Nessas atualizações, conservar a lista visível evita uma piscada de skeleton.
+      // Ao trocar de empresa, nunca manter itens da empresa anterior na tela.
+      if (loadedOrganizationRef.current !== organizationId) {
+        setAvailable([]);
+        setTotalItems(0);
+        setLoading(true);
+      }
       setError(null);
       try {
         const result = await listAvailableInventorySuppliersPage(
@@ -67,6 +84,7 @@ export function InventorySuppliersEditor({
           selectedIdList,
         );
         if (!cancelled) {
+          loadedOrganizationRef.current = organizationId;
           setAvailable(result.items);
           setTotalItems(result.total);
           const totalPages = Math.max(1, Math.ceil(result.total / pageSize));
@@ -104,15 +122,29 @@ export function InventorySuppliersEditor({
     onChange([...value, supplier]);
   };
 
-  return <AdminListSection
+  return <>
+  <div className="mb-3 flex min-w-0 items-center gap-2">
+    <div className="relative min-w-0 flex-1">
+      <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+      <input
+        type="search"
+        aria-label="Buscar fornecedor por nome ou CPF/CNPJ"
+        value={search}
+        onChange={event => setSearch(event.target.value)}
+        placeholder="Buscar por nome ou CPF/CNPJ"
+        className={`${INPUT} h-10 w-full pl-9 pr-3 text-sm`}
+      />
+    </div>
+    {canCreateSupplier && !disabled && <AdminButton
+      variant="primary" size="sm" type="button"
+      ariaLabel="Adicionar fornecedor"
+      className="h-10 w-10 shrink-0 !p-0"
+      onClick={() => setCreatingSupplier(true)}
+    ><Plus size={18}/></AdminButton>}
+  </div>
+  <AdminListSection
     title="Fornecedores"
-    description="Vincule os fornecedores disponíveis a este item do estoque."
-    count={loading ? undefined : totalItems}
-    countSingular="fornecedor"
-    countPlural="fornecedores"
-    searchValue={search}
-    onSearchChange={setSearch}
-    searchPlaceholder="Buscar por nome ou CPF/CNPJ"
+    headerless
     loading={loading}
     loadingText="Carregando fornecedores..."
     error={error ? `Erro ao carregar fornecedores: ${error}` : undefined}
@@ -168,5 +200,16 @@ export function InventorySuppliersEditor({
         </div>
       </AdminListSectionRow>;
     })}
-  </AdminListSection>;
+  </AdminListSection>
+  {creatingSupplier && organizationId && <SupplierQuickCreateDialog
+    organizationId={organizationId}
+    onClose={() => setCreatingSupplier(false)}
+    onCreated={supplier => {
+      onChange(selectedIds.has(supplier.id) ? value : [...value, supplier]);
+      setSearch("");
+      setPage(1);
+      setAvailable(previous => [supplier, ...previous.filter(item => item.id !== supplier.id)]);
+    }}
+  />}
+  </>;
 }

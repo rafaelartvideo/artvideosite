@@ -13,7 +13,8 @@ test("Site, orçamentos da web e suas rotas são exclusivos da Artvideo, não ba
     assert.match(source,/!isArtVideoOrganization/);
     assert.match(source,/tab === "siteRequests"\) return isArtVideoOrganization && hasPermission\("site.view"\)/);
   }
-  assert.match(app(),/!canAccessTab\(activeTab\)/);
+  assert.match(app(),/const canAccessCurrentRoute = activeTab === "customers"[\s\S]*?: canAccessTab\(activeTab\);/);
+  assert.match(app(),/!canAccessCurrentRoute/);
   assert.match(nav(),/export const siteModuleKeys = \[\s*"site_categories"/);
   assert.doesNotMatch(nav().slice(nav().indexOf("export const siteModuleKeys"),nav().indexOf("export const operationModuleKeys")),/"quotes"/);
   assert.match(read("src/features/settings/presentation/SiteRequestsPage.tsx"),/const canQuotes = isArtvideo && hasPermission\("site.view"\)/);
@@ -38,7 +39,7 @@ test("painéis, funções e módulos de parceiras não oferecem a loja ou o orç
   const dashboard=read("src/features/dashboard/presentation/TabDashboard.tsx");
   const perms=read("src/features/access/domain/permission-scope.ts");
   const partner=read("src/features/partner-companies/presentation/PartnerCompanyPermissionsSection.tsx");
-  const sql=read("supabase/migrations/20261028233000_artvideo_site_and_quotes_only.sql");
+  const sql=read("supabase/migrations-archive/20261028233000_artvideo_site_and_quotes_only.sql");
   assert.match(dashboard,/quotes: activeOrganization\?\.is_artvideo_tenant === true/);
   assert.match(perms,/return key.startsWith\("quotes\."\)/);
   assert.match(partner,/isArtvideoOnlyModule/);

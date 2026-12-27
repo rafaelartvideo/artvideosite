@@ -61,11 +61,16 @@ test("botões dentro dos inputs copiam telefone e WhatsApp nos dois sentidos", (
 });
 
 
-test("abrir Cadastros reaproveita a linha da tabela sem tela de carregamento nem animação", () => {
+test("Cadastros prepara a ficha completa e só reaproveita páginas da mesma empresa", () => {
   const tab = read("src/features/registrations/presentation/TabRegistrations.tsx");
   const details = read("src/features/registrations/presentation/RegistrationDetails.tsx");
-  assert.match(tab, /placeholderData: \(\) => registrationsQuery\.data\?\.items\.find/);
-  assert.match(tab, /item\.id === routeRegistrationId && item\.organization_id === activeOrganizationId/);
+  assert.match(tab, /placeholderData: \(previous, previousQuery\) => previousQuery\?\.queryKey\[2\] === activeOrganizationId \? previous : undefined/);
+  const start = tab.indexOf("  const detailQuery =");
+  const end = tab.indexOf("  const routeRegistration =", start);
+  assert.ok(start >= 0 && end > start);
+  assert.doesNotMatch(tab.slice(start, end), /placeholderData/);
+  assert.match(tab, /const registrationPreparing = recordLoading \|\| supplierDetailsPending \|\| employeeAccessPending/);
+  assert.match(tab, /if \(registrationPreparing \|\| registrationPreparationError\) return registrationPreparationPage\(closeDetail\)/);
   assert.match(tab, /preview=\{detailPreview\}/);
   assert.match(details, /smoothMotion=\{false\}/);
   assert.match(details, /\{!preview && <Section title="Endereços"/);
@@ -88,4 +93,25 @@ test("lista de Cadastros mantém cache e volta à posição anterior", () => {
   assert.match(tab, /registrationsQuery\.isPending && !registrationsQuery\.data/);
   assert.match(admin, /customersListScrollRef\.current = contentRef\.current\?\.scrollTop/);
   assert.match(admin, /root\.scrollTop = customersListScrollRef\.current/);
+});
+
+test("cadastros usam a mesma ordem em duas colunas e localização opcional na última linha", () => {
+  const fields = read("src/shared/ui/address/AddressFields.tsx");
+  const options = read("src/shared/ui/address/AddressLocationFields.tsx");
+  assert.match(fields,/field\("complement", "Complemento", showMapLink \? "min-w-0" : "min-w-0 sm:col-span-2"\)/);
+  assert.match(fields, /sm:grid-cols-2[\s\S]*?\{zipField\}[\s\S]*?field\("number", "Número"\)[\s\S]*?<AddressLocationFields[\s\S]*?field\("street", "Rua \/ Logradouro"\)[\s\S]*?field\("complement", "Complemento"[\s\S]*?field\("shared_map_url", "Link de localização"\)/);
+  assert.match(options, /label="Estado \(UF\)"[\s\S]*?label="Cidade"[\s\S]*?label="Bairro"/);
+  assert.match(options, /servicodados\.ibge\.gov\.br/);
+  assert.match(options, /"Zona rural"/);
+  assert.match(options, /eq\("organization_id",activeOrganizationId!\)\.eq\("state",uf\)\.eq\("city",city\)/);
+  assert.match(options, /onChange\(\{state,city:"",neighborhood:""\}\)/);
+  assert.match(options, /freeText allowCreate=\{false\}/);
+  for (const path of [
+    "src/features/orders/presentation/QuickCustomerAddressesEditor.tsx",
+    "src/features/registrations/presentation/RegistrationAddressesEditor.tsx",
+    "src/features/customers/presentation/CreateCustomerPage.tsx",
+    "src/features/customers/presentation/CustomerDetailsPage.tsx",
+    "src/features/orders/presentation/OrderCustomerSection.tsx",
+    "src/features/sales/presentation/SalesQuickCustomerDialog.tsx",
+  ]) assert.match(read(path), /<AddressFields[\s\S]*?showMapLink/,path);
 });

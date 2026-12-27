@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import path from "path";
+import { execFileSync } from "node:child_process";
 import { rm, writeFile } from "node:fs/promises";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
@@ -42,7 +43,10 @@ function appDocumentMeta(target: AppTarget) {
   return {
     name: "app-document-meta",
     transformIndexHtml(html: string) {
+      // Keep release metadata in HTML: changing a commit must not invalidate the JS chunk graph.
+      const buildSha = process.env.GITHUB_SHA || execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
       return html
+        .replace("</head>", `<meta name="union-build-sha" content="${buildSha}" />\n</head>`)
         .replace(/<title>.*?<\/title>/, `<title>${meta.title}</title>`)
         .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${meta.description}" />`)
         .replace(/<meta name="robots" content="[^"]*" \/>/, `<meta name="robots" content="${meta.robots}" />`)

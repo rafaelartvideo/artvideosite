@@ -1,7 +1,8 @@
 import { getActiveOrganizationId } from "@/lib/active-organization";
 import { supabase } from "@/lib/supabase";
 import { createMediaRecord } from "@/shared/infrastructure/media.repository";
-import { extensionForUploadFile, prepareFileForUpload } from "@/shared/application/upload-file-optimizer";
+import { assertFileContentMatches } from "@/shared/application/file-content-check";
+import { extensionForUploadFile, isVideoUploadFile, prepareFileForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 import type {
   AttachmentType,
   OrderSituationDocument,
@@ -33,6 +34,36 @@ export async function listAttachmentTypes(activeOnly = true, organizationIdOverr
     .order("name", { ascending: true });
   if (activeOnly) query = query.eq("is_active", true);
   return query as Promise<{ data: AttachmentType[] | null; error: any }>;
+}
+
+export type OrderCompletionEvidenceConfig = {
+  payment_enabled: boolean;
+  payment_required: boolean;
+  delivery_enabled: boolean;
+  delivery_required: boolean;
+  payment_attachment_type_id: string | null;
+  delivery_attachment_type_id: string | null;
+  payment_attached: boolean;
+  delivery_attached: boolean;
+  logistics_block_reason?: string | null;
+  delivery_from_logistics?: boolean;
+};
+
+export async function getOrderCompletionEvidenceConfig(
+  organizationId: string, serviceOrderId: string,
+): Promise<OrderCompletionEvidenceConfig> {
+  const { data, error } = await (supabase as any).rpc("get_order_completion_evidence_config_v1", {
+    p_organization_id: organizationId, p_service_order_id: serviceOrderId,
+  });
+  if (error) throw error;
+  if (!data || typeof data !== "object") throw new Error("Não foi possível obter as exigências dos anexos de conclusão.");
+  return data as OrderCompletionEvidenceConfig;
+}
+
+export async function hasOrderCompletionEvidence(
+  organizationId: string, serviceOrderId: string, attachmentTypeIds: string[],
+): Promise<boolean> {
+  return hasOrderPaymentProof(organizationId, serviceOrderId, attachmentTypeIds);
 }
 
 export async function getOrderPaymentProofRequirement(organizationId: string): Promise<boolean> {
@@ -75,7 +106,7 @@ export async function listOrderSituationDocuments(serviceOrderId: string, organi
   const organizationId = organizationIdOverride || await getServiceOrderOrganizationId(serviceOrderId);
   return supabase
     .from("service_order_situation_media")
-    .select("id,service_order_id,situation_id,media_id,attachment_type_id,created_at,media:media(id,file_name,mime_type),attachment_type:attachment_types(id,name,is_active)")
+    .select("id,service_order_id,situation_id,media_id,attachment_type_id,created_at,uploaded_by,uploaded_by_profile:profiles!service_order_situation_media_uploaded_by_fkey(full_name),media:media(id,file_name,mime_type,bucket_id),attachment_type:attachment_types(id,name,is_active)")
     .eq("organization_id", organizationId)
     .eq("service_order_id", serviceOrderId)
     .order("created_at", { ascending: true }) as unknown as Promise<{
@@ -109,9 +140,13 @@ export async function attachOrderSituationDocument({
   if (orderError) throw orderError;
   if (!order) throw new Error("A OS não pertence à empresa informada ou não está disponível para este acesso.");
 
-  // Optimize photographed documents before transfer; non-images (including PDFs)
-  // retain their original bytes in the shared preparer.
-  const preparedFile = await prepareFileForUpload(file, optimizePhoto ? "payment-proof" : "document-image");
+  // Comprovantes fotografados usam o otimizador do CRM com preset legível para documentos;
+  // os anexos comuns e os PDFs preservam os bytes originais.
+  await assertFileContentMatches(file);
+  // Vídeos seguem originais (limite de 50 MB, MIME corrigido pela extensão).
+  const preparedFile = isVideoUploadFile(file)
+    ? prepareVideoForUpload(file)
+    : await prepareFileForUpload(file, optimizePhoto && file.type.startsWith("image/") ? "service-label" : "document-image");
   const extension = extensionForUploadFile(preparedFile);
   const scope = situationId ? `situations/${situationId}` : "attachments";
   const path = `orders/${serviceOrderId}/${scope}/${Date.now()}-${crypto.randomUUID()}.${extension}`;

@@ -1,3 +1,7 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -15,12 +19,14 @@ import { Toast } from "@/shared/ui/admin/AdminFeedback";
 import { AdminCard } from "@/shared/ui/admin/AdminLayout";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
-import { AdminFieldLabel, AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { AdminFieldLabel, AdminSelect, INPUT, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/shared/ui/primitives/dropdown-menu";
 import { StoreAfterSalesStaff } from "./StoreAfterSalesStaff";
+import { createStoreOrdersRefresh, loadStoreOrdersSnapshot } from "../application/store-orders-refresh.mjs";
+import { startForegroundPolling } from "@/infrastructure/query/foreground-polling";
 
 type StoreOrder = {
   id: string; order_number: number; inventory_item_id: string | null; created_at: string; status: string; quantity: number;
@@ -132,7 +138,8 @@ function DeliveryBadge({ status }: { status: FulfillmentStatus }) {
 }
 
 export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () => void; embedded?: boolean }) {
-  const { activeOrganization, hasPermission } = useAuth();
+  const { activeOrganization, activeOrganizationId, hasPermission } = useAuth();
+  const organizationId = activeOrganizationId || activeOrganization?.organization_id;
   const canManage = hasPermission("site_settings.update");
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [lines, setLines] = useState<StoreOrderLine[]>([]);
@@ -151,7 +158,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
   const [deliveryFilter, setDeliveryFilter] = useState("all");
   const [supportFilter,setSupportFilter]=useState("all");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalView, setModalView] = useState<"order" | "afterSales">("order");
   const [pickupHelp, setPickupHelp] = useState(false);
@@ -184,31 +191,29 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
   const recipientRequired = nextStatus === "delivered" || nextStatus === "picked_up";
   const issueRequired = nextStatus === "delivery_issue";
 
-  const refresh = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    setError("");
-    const [orderResult, lineResult, fulfillmentResult, supportResult] = await Promise.all([
-      supabase.from("artvideo_store_orders")
-        .select("id,order_number,created_at,status,payment_issue_status,payment_issue_at,quantity,inventory_item_id,product_name,unit_price,shipping_price,shipping_service_id,shipping_service_name,postal_code,buyer,preference_id,payment_id,payment_provider,paid_at,expires_at")
-        .order("created_at", { ascending: false }).limit(500),
-      supabase.from("artvideo_store_order_items")
-        .select("id,order_id,inventory_item_id,product_name,quantity,unit_price")
-        .order("created_at", { ascending: true }).limit(2000),
-      supabase.from("artvideo_store_fulfillments")
-        .select("order_id,status,updated_at,recipient_name,delivered_at"),
-      supabase.from("artvideo_store_support_cases")
-        .select("order_id,status").order("created_at",{ascending:false}).limit(2000),
-    ]);
-    const issue = orderResult.error || lineResult.error || fulfillmentResult.error || supportResult.error;
-    if (issue) setError(systemErrorMessage(issue));
-    else {
-      setOrders((orderResult.data || []) as StoreOrder[]);
-      setLines((lineResult.data || []) as StoreOrderLine[]);
-      setFulfillments((fulfillmentResult.data || []) as Fulfillment[]);
-      setSupportCases((supportResult.data || []) as SupportCaseSummary[]);
-    }
-    setLoading(false);
-  }, []);
+  const refreshRef = useRef<ReturnType<typeof createStoreOrdersRefresh> | null>(null);
+  const refresh = useCallback((silent = false) => refreshRef.current?.request(silent) ?? Promise.resolve(), []);
+  const scheduleRefresh = useCallback(() => refreshRef.current?.schedule(), []);
+  useEffect(() => {
+    setOrders([]); setLines([]); setFulfillments([]); setSupportCases([]);
+    setSelectedId(null); setEvents([]); setError("");
+    const coordinator = createStoreOrdersRefresh({
+      load: (signal: AbortSignal) => loadStoreOrdersSnapshot(supabase, organizationId, signal),
+      onSnapshot: (snapshot: any) => {
+        setOrders(snapshot.orders); setLines(snapshot.lines);
+        setFulfillments(snapshot.fulfillments); setSupportCases(snapshot.supportCases);
+        setError("");
+      },
+      onError: (cause: unknown) => setError(systemErrorMessage(cause)),
+      onLoading: setLoading,
+    });
+    refreshRef.current = coordinator;
+    void coordinator.request();
+    return () => {
+      coordinator.dispose();
+      if (refreshRef.current === coordinator) refreshRef.current = null;
+    };
+  }, [organizationId]);
 
   const loadHistory = useCallback(async (orderId: string) => {
     setHistoryLoading(true);
@@ -220,32 +225,26 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
     setHistoryLoading(false);
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
   // A confirmação do pagamento chega pelo webhook/conciliador e atualiza a
   // linha no banco. Realtime avisa este painel, sem simular aprovação no cliente.
   useEffect(() => {
-    if (!activeOrganization?.id) return;
-    const channel = supabase.channel("artvideo-store-orders-" + activeOrganization.id)
+    if (!organizationId) return;
+    const channel = supabase.channel("artvideo-store-orders-" + organizationId)
       .on("postgres_changes", {
         event: "*", schema: "public", table: "artvideo_store_orders",
-        filter: "organization_id=eq." + activeOrganization.id,
-      }, () => { if (!document.hidden) void refresh(true); })
+        filter: "organization_id=eq." + organizationId,
+      }, () => { if (!document.hidden) scheduleRefresh(); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [activeOrganization?.id, refresh]);
+  }, [organizationId, scheduleRefresh]);
   useEffect(() => {
-    const onVisible = () => { if (!document.hidden) void refresh(true); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refresh]);
+    if (!organizationId) return;
+    return startForegroundPolling(60_000, async () => { scheduleRefresh(); });
+  }, [organizationId, scheduleRefresh]);
   useEffect(() => { dialogBodyRef.current?.scrollTo(0, 0); }, [modalView]);
   useEffect(() => {
     if (!selectedId) { setModalView("order"); setPickupHelp(false); setStockLine(null); }
   }, [selectedId]);
-  useEffect(() => {
-    const id = window.setInterval(() => { if (!document.hidden) void refresh(true); }, 60000);
-    return () => window.clearInterval(id);
-  }, [refresh]);
   useEffect(() => {
     if (!selectedId) { setEvents([]); return; }
     setActionMode("advance"); setNote(""); setRecipient("");
@@ -361,7 +360,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
         const [orderResult,linesResult,fulfillmentResult]=await Promise.all([
           supabase.from("artvideo_store_orders")
             .select("id,order_number,created_at,status,payment_issue_status,payment_issue_at,quantity,inventory_item_id,product_name,unit_price,shipping_price,shipping_service_id,shipping_service_name,postal_code,buyer,preference_id,payment_id,payment_provider,paid_at,expires_at")
-            .eq("id",orderId).eq("organization_id",activeOrganization!.id).maybeSingle(),
+            .eq("id",orderId).eq("organization_id",organizationId!).maybeSingle(),
           supabase.from("artvideo_store_order_items")
             .select("id,order_id,inventory_item_id,product_name,quantity,unit_price")
             .eq("order_id",orderId),
@@ -491,6 +490,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
       </p>
     </AdminCard>}
 
+
     <AdminSearchPanel title="Buscar pedidos" headerActions={
       hasActiveFilters ? <AdminSearchClearButton onClick={() => {
         setCustomerSearch(""); setOrderSearch(""); setProductSearch("");
@@ -507,16 +507,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
           { value: "delivery", label: "Entrega" },
           { value: "support", label: "Pós-venda" },
         ]}
-        onChange={value => {
-          setMobileSearchCriterion(value);
-          setCustomerSearch("");
-          setOrderSearch("");
-          setProductSearch("");
-          setPaymentFilter("all");
-          setDeliveryFilter("all");
-          setSupportFilter("all");
-          setPage(1);
-        }}
+        onChange={setMobileSearchCriterion}
       >
         {mobileSearchCriterion === "payment"
           ? <AdminSelect className="h-[42px] w-full min-w-0" ariaLabel="Filtrar pagamento" value={paymentFilter}
@@ -586,8 +577,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
           Falha ao carregar os pedidos: {error}
           <button type="button" onClick={() => void refresh()} className="ml-2 font-bold underline">Tentar novamente</button>
         </div>}
-        {loading && !orders.length ? <p className="py-8 text-center text-sm text-muted-foreground">Carregando pedidos...</p>
-        : !rows.length ? <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+        {loading && !orders.length ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : !rows.length ? <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           <ShoppingBag size={29} className="mx-auto mb-3"/>
           {orders.length ? "Nenhum pedido encontrado neste filtro." : "Nenhum pedido registrado."}
         </div>
@@ -600,7 +590,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <strong className="block text-sm">{orderCode(order)}</strong>
-                  <span className="text-xs text-muted-foreground">{timeText(order.created_at)}</span>
+                  <span className="text-xs text-muted-foreground"><TableDateTime value={timeText(order.created_at)} /></span>
                 </div>
                 <div onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
                   {quickActions(order)}
@@ -623,7 +613,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
                 <DeliveryBadge status={deliveryOf(order)}/>
               </div>}
             </article>)}</div>
-          <div className="hidden overflow-x-auto md:block">
+          <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
           <table className="min-w-[830px]">
             <thead>
               <tr><th scope="col" className="p-3 text-left">Pedido</th><th scope="col" className="p-3 text-left">Cliente</th>
@@ -796,11 +786,11 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
                 Registrar ocorrência
               </button>
             </div>}
-            {recipientRequired && <label className="block text-xs font-bold">Nome de quem recebeu *
+            {recipientRequired && <label className="block text-xs font-bold"><RequiredFieldLabel label="Nome de quem recebeu" required/>
               <input type="text" maxLength={120} value={recipient} onChange={e => setRecipient(e.target.value)}
                 placeholder="Nome do recebedor" className="mt-1.5 h-10 w-full rounded-md border border-border bg-background px-3 text-sm"/>
             </label>}
-            {nextStatus === "picked_up" && <label className="block text-xs font-bold">Código de retirada ou link de acompanhamento *
+            {nextStatus === "picked_up" && <label className="block text-xs font-bold"><RequiredFieldLabel label="Código de retirada ou link de acompanhamento" required/>
               <input type="text" autoComplete="off" spellCheck={false}
                 maxLength={512} value={pickupCode}
                 onChange={e => setPickupCode(e.target.value.slice(0, 512))}
@@ -812,7 +802,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
                 A confirmação é validada no servidor para este pedido.
               </span>
             </label>}
-            {nextStatus !== "picked_up" && <label className="block text-xs font-bold">Observação {issueRequired ? "*" : "(opcional)"}
+            {nextStatus !== "picked_up" && <label className="block text-xs font-bold">Observação {issueRequired ? <RequiredFieldLabel label="" required/> : "(opcional)"}
               <textarea rows={2} maxLength={500} value={note} onChange={e => setNote(e.target.value)}
                 placeholder={issueRequired ? "Descreva o que aconteceu com a entrega..." : "Adicione alguma informação sobre a movimentação"}
                 className="mt-1.5 w-full resize-y rounded-md border border-border bg-background p-3 text-sm"/>

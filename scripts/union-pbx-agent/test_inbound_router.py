@@ -11,6 +11,13 @@ import agent as pbx
 
 
 class InboundRouteSafetyTests(unittest.TestCase):
+    def test_unlimited_queue_route_has_no_overall_deadline(self):
+        q={"id":str(uuid.uuid4()),"enabled":True,"max_wait_seconds":0}
+        self.assertIn(("Queue("+pbx.queue_identity(q["id"])+",r,,,)").encode(),inbound.queue_route(q))
+        for invalid in (-1,29,301):
+            with self.assertRaises(pbx.AgentError):
+                inbound.queue_route({**q,"max_wait_seconds":invalid})
+
     def test_select_queue_parses_asterisk_full_output(self):
         queue_id=str(uuid.uuid4())
         name=pbx.queue_identity(queue_id)
@@ -125,16 +132,16 @@ class InboundRouteSafetyTests(unittest.TestCase):
         content=inbound.queue_route(item).decode()
         name=pbx.queue_identity(item["id"])
         self.assertIn("QUEUE_MEMBER("+name+",count)",content)
-        self.assertIn("n(fila),Progress()",content)
         self.assertNotIn("Ringing()",content)
-        self.assertIn("Queue("+name+",r,,,120)",content)
+        self.assertNotIn("Progress()",content)
+        self.assertIn("n(fila),Queue("+name+",r,,,120)",content)
         self.assertNotIn("Answer()",content)
         self.assertIn("n(reserva),Dial(PJSIP/union-301,25)",content)
         self.assertIn("same => n,Return()",content)
         self.assertNotIn("union-fvx-registration",content)
         self.assertNotIn("sip2.fvx.com.br",content)
         self.assertNotIn("pjsip.conf",content)
-        for wait in (0, 301, "120"):
+        for wait in (-1, 29, 301, "120"):
             with self.subTest(wait=wait):
                 with self.assertRaises(pbx.AgentError):
                     inbound.queue_route({**item,"max_wait_seconds":wait})

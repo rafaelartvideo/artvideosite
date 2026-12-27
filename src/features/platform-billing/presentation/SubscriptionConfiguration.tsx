@@ -1,3 +1,5 @@
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Database, PackagePlus, Settings2, SlidersHorizontal } from "lucide-react";
@@ -565,20 +567,13 @@ export function SubscriptionConfiguration({ financeData, canManage, onChanged }:
       </AdminCardContent>
     </AdminCard>
 
-    <div className="border-b border-border">
-      <div className="flex gap-5 overflow-x-auto">
-        {[
-          { id: "plans" as const, label: "Planos e limites" },
-          { id: "addons" as const, label: "Add-ons" },
-          { id: "companies" as const, label: "Empresas" },
-        ].map(item => <button
-          key={item.id}
-          type="button"
-          onClick={() => setSection(item.id)}
-          className={"shrink-0 border-b-2 px-1 pb-3 pt-1 text-xs font-bold transition-colors " + (section === item.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}
-        >{item.label}</button>)}
-      </div>
-    </div>
+    <AdminSubsectionTabs value={section}
+      items={[
+        { id: "plans" as const, label: "Planos e limites", Icon: SlidersHorizontal },
+        { id: "addons" as const, label: "Add-ons", Icon: PackagePlus },
+        { id: "companies" as const, label: "Empresas", Icon: Building2 },
+      ]}
+      onChange={setSection} ariaLabel="Subseções da configuração de assinaturas" />
 
     {section === "plans" && <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {financeData.plans.map(plan => {
@@ -615,7 +610,7 @@ export function SubscriptionConfiguration({ financeData, canManage, onChanged }:
         </div>
         {canManage && <AdminButton size="sm" onClick={openNewAddon}><PackagePlus size={14} /> Novo add-on</AdminButton>}
       </AdminCardHeader>
-      {config.addons.length ? <div className="overflow-x-auto">
+      {config.addons.length ? <div className="overflow-x-auto"><TopTableScrollbar />
         <table className="min-w-[900px]">
           <thead><tr><th className="text-left">Add-on</th><th className="text-left">Código</th><th className="text-left">Cobrança</th><th className="text-left">Valor</th><th className="text-left">Situação</th><th className="text-right">Ações</th></tr></thead>
           <tbody>{config.addons.map(addon => <tr key={addon.id}>
@@ -637,7 +632,7 @@ export function SubscriptionConfiguration({ financeData, canManage, onChanged }:
           <p className="mt-1 text-xs text-muted-foreground">Adicione extras e exceções sem alterar o plano-base.</p>
         </div>
       </AdminCardHeader>
-      {financeData.subscriptions.length ? <div className="overflow-x-auto">
+      {financeData.subscriptions.length ? <div className="overflow-x-auto"><TopTableScrollbar />
         <table className="min-w-[920px]">
           <thead><tr><th className="text-left">Empresa</th><th className="text-left">Plano</th><th className="text-left">Add-ons ativos</th><th className="text-left">Exceções</th><th className="text-right">Ações</th></tr></thead>
           <tbody>{financeData.subscriptions.map(subscription => {

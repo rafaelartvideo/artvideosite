@@ -1,3 +1,6 @@
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,7 +17,7 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
-import { EmptyState, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { EmptyState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import {
   loadWorkEmployees, loadWorkItems, updateWorkStatus,
   type WorkEmployee, type WorkItem, type WorkKind, type WorkPriority, type WorkStatus,
@@ -210,7 +213,7 @@ export function TabWorkItems() {
   const [mobileCriterion, setMobileCriterion] = useState<"query" | "scope" | "kind" | "status">("query");
   const [sort, setSort] = useState<"due" | "newest" | "priority">("due");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
   const [selected, setSelected] = useState<WorkItem | null>(null);
   const [newKind, setNewKind] = useState<WorkKind>("task");
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -332,6 +335,7 @@ export function TabWorkItems() {
   const completionRatio = overview.total ? Math.round(overview.completed / overview.total * 100) : 0;
 
   return <div className="min-w-0 space-y-5">
+
     <PageHeader title="Compromissos e Tarefas" subtitle="Organize o trabalho, acompanhe promessas e cumpra prazos."
       actions={canCreate ? <BtnPrimary onClick={() => newTask()}>Novo</BtnPrimary> : undefined} />
 
@@ -356,7 +360,7 @@ export function TabWorkItems() {
           <div className="absolute inset-0 rounded-full" style={{ background: "conic-gradient(var(--primary, #1032dc) " + completionRatio + "%, rgba(128,128,128,.13) 0)" }} />
           <div className="absolute inset-[9px] rounded-full bg-card" />
           <div className="relative text-center">
-            <p className="text-2xl font-black tabular-nums text-foreground">{completionRatio}%</p>
+            <p className="text-2xl font-black tabular-nums text-foreground">{itemQuery.isPending ? "—" : `${completionRatio}%`}</p>
             <p className="text-[9px] font-bold uppercase text-muted-foreground">Concluído</p>
           </div>
         </div>
@@ -374,7 +378,7 @@ export function TabWorkItems() {
         <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", metric.bg, metric.tint)}><Icon size={20} /></div>
         <div className="min-w-0">
           <p className="text-[11px] font-semibold text-muted-foreground">{metric.label}</p>
-          <p className="text-2xl font-black tabular-nums leading-tight text-foreground">{metric.count}</p>
+          <p className="text-2xl font-black tabular-nums leading-tight text-foreground">{itemQuery.isPending ? "—" : metric.count}</p>
         </div>
       </div>; })}
     </div>
@@ -396,7 +400,7 @@ export function TabWorkItems() {
     </>}>
       <AdminMobileSearchSwitch value={mobileCriterion}
         options={[{value:"query",label:"Título / Cliente / Descrição"},{value:"scope",label:"Exibição"},{value:"kind",label:"Tipo"},{value:"status",label:"Situação"}]}
-        onChange={value=>{setMobileCriterion(value);setQueryText("");setScope("all");setKind("all");setFilterStatus("all");setPage(1);}}>
+        onChange={setMobileCriterion}>
         {mobileCriterion==="scope"
           ? <select className={cn(INPUT,"h-[42px] w-full min-w-0 text-sm")} value={scope} aria-label="Filtrar atividades"
               onChange={event=>{setScope(event.target.value as Scope);setPage(1);}}>
@@ -443,8 +447,7 @@ export function TabWorkItems() {
       </div>
     </AdminSearchPanel>
 
-    {itemQuery.isPending && <LoadingState text="Carregando atividades..." />}
-    {!itemQuery.isPending && !itemQuery.isError && <>
+    {itemQuery.isPending ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} variant={view === "board" ? "cards" : "table"} /> : !itemQuery.isError && <>
       {view === "overview" && <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(260px,1fr)]">
         <AdminCard>
           <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -495,7 +498,7 @@ export function TabWorkItems() {
               <TaskCard compact item={item} employees={employees} canPerform={canPerformItem(item)} onOpen={openTask} />
             </div>)}
           </div>
-          <div className="hidden overflow-x-auto md:block">
+          <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
             <table className="min-w-[770px]">
               <thead><tr><th className="text-left">Atividade</th><th className="text-left">Andamento</th><th className="text-left">Prioridade</th><th className="text-left">Prazo</th><th className="text-left">Responsáveis</th></tr></thead>
               <tbody>{listPage.map(item => <tr key={item.id} role="button" tabIndex={0} onClick={() => openTask(item)}

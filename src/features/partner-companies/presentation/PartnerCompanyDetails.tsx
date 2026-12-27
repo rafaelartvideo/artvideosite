@@ -1,3 +1,5 @@
+import { getPartnerResponsibleName } from "../domain/partner-company-identity";
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
@@ -6,7 +8,7 @@ import { getAddressMapUrl } from "@/lib/address";
 import { cn, normalizeDigits } from "@/shared/domain/formatters";
 import { AdminCard, AdminCardContent, AdminCardHeader, InternalBackButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { PartnerCompanyUsersSection } from "./PartnerCompanyUsersSection";
-import { CompanyWhatsAppAction } from "@/features/sac-digital/presentation/CompanyWhatsAppAction";
+import { CompanyWhatsAppAction } from "@/shared/ui/whatsapp/CompanyWhatsAppAction";
 import { PartnerCompanyPermissionsSection } from "./PartnerCompanyPermissionsSection";
 import { PartnerCompanySharedDataSection } from "./PartnerCompanySharedDataSection";
 import { PartnerCompanyOrderMonitoringSection } from "./PartnerCompanyOrderMonitoringSection";
@@ -59,27 +61,9 @@ export function PartnerCompanyDetails({ company, canEdit, onBack, onEdit }: { co
       actions={<InternalBackButton onBack={onBack} />}
     />
 
-    <nav className="mx-auto w-fit max-w-full overflow-x-auto rounded-xl border border-border bg-card px-2 shadow-sm" aria-label="Seções da empresa parceira">
-      <div className="flex w-max items-center justify-center gap-1">
-        {visibleSections.map(section => {
-          const Icon = section.icon;
-          const selected = activeSection === section.key;
-          return <button
-            key={section.key}
-            type="button"
-            aria-current={selected ? "page" : undefined}
-            onClick={() => setActiveSection(section.key)}
-            className={cn(
-              "relative inline-flex min-h-11 shrink-0 items-center justify-center gap-2 bg-transparent px-3 text-xs font-black transition-colors duration-200 after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:origin-center after:rounded-full after:bg-primary after:transition-transform after:duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
-              selected ? "text-primary after:scale-x-100" : "text-muted-foreground after:scale-x-0 hover:text-primary",
-            )}
-          >
-            <Icon size={15} />
-            {section.label}
-          </button>;
-        })}
-      </div>
-    </nav>
+    <AdminSubsectionTabs value={activeSection}
+      items={visibleSections.map(section => ({ id: section.key, label: section.label, Icon: section.icon }))}
+      onChange={setActiveSection} ariaLabel="Seções da empresa parceira" />
 
     {activeSection === "general" && <>
       <AdminCard>
@@ -100,6 +84,7 @@ export function PartnerCompanyDetails({ company, canEdit, onBack, onEdit }: { co
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Tipo</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{settings.person_type === "PF" ? "Pessoa Física" : "Pessoa Jurídica"}</p></div>
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">CPF/CNPJ</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{company.document || "—"}</p></div>
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Status</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{statusLabel(company.status)}</p></div>
+          {settings.person_type === "PF" && <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Responsável</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{getPartnerResponsibleName(company) || "—"}</p></div>}
           {company.legal_name && <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Razão social</p><p className="mt-1 text-sm font-bold text-[#0d1b2e]">{company.legal_name}</p></div>}
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">Telefone</p><p className="mt-1 text-sm text-[#0d1b2e]">{settings.phone || "—"}</p></div>
           <div><p className="text-[10px] font-bold uppercase tracking-wider text-[#5a6a82]">WhatsApp</p><p className="mt-1 text-sm text-[#0d1b2e]">{settings.whatsapp || "—"}</p></div>

@@ -6,7 +6,7 @@ import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(path, "utf8");
 
 test("comprovante da OS gera vínculo no Financeiro, sem duplicar objeto no Storage", () => {
-  const sql = read("supabase/migrations/20261103183000_link_order_payment_proofs_financial_documents.sql");
+  const sql = read("supabase/migrations-archive/20261103183000_link_order_payment_proofs_financial_documents.sql");
   assert.match(sql, /add column if not exists source_media_id uuid/);
   assert.match(sql, /add column if not exists storage_bucket text/);
   assert.match(sql, /source_doc\.service_order_id::text = entry\.origin_reference/);
@@ -31,7 +31,14 @@ test("documentos do Financeiro abrem arquivo no bucket correto", async () => {
   assert.match(repo, /storage_bucket,source_media_id/);
   assert.match(repo, /supabase\.storage\.from\(storageBucket\)\.createSignedUrl/);
   assert.match(documents, /attachment\.storage_bucket \|\| "financial-documents"/);
-  assert.match(documents, /Vinculado à OS/);
+  // O vínculo agora inclui um componente clicável com fallback textual quando não há OS navegável.
+  assert.match(documents, /Vinculado à\s*\{orderId \?\s*<FinanceServiceOrderLink\b/);
+  assert.match(documents, /<FinanceServiceOrderLink orderId=\{orderId\} number=\{orderNumber\}/);
+  assert.match(documents, /: "OS"\}/);
+  const orderLink = read("src/features/finance/presentation/FinanceServiceOrderLink.tsx");
+  assert.match(orderLink, /href=\{adminPath\("orders", id\)\}/);
+  assert.match(orderLink, /target="_blank"/);
+  assert.match(orderLink, /rel="noopener noreferrer"/);
   assert.match(documents, /!item\.source_media_id/);
 });
 
@@ -41,8 +48,8 @@ test("ação rápida Comprovante está somente no Financeiro desktop e mobile", 
   assert.ok((await transformWithEsbuild(entries, "FinanceEntriesSection.tsx", { loader: "tsx" })).code.length > 0);
   assert.equal(entries.split("<FileCheck2 size={15} /> Comprovante").length - 1, 2);
   assert.match(entries, /canViewFinancialDocuments/);
-  assert.match(entries, /getFinancialEntryProofUrl\(activeOrganizationId, entry\.id\)/);
-  assert.match(entries, /window\.open\("", "_blank"\)/);
+  assert.match(entries, /getFinancialEntryProofAttachment\(activeOrganizationId, entry\.id\)/);
+  assert.match(entries, /<FinanceEvidenceViewer document=\{proofViewer\}/);
   assert.match(repo, /listFinancialAttachments\(organizationId, entryId\)/);
   assert.match(repo, /attachment\.attachment_type === "proof"/);
 });

@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { applyPendingWhatsAppValidation } from "@/features/customers/infrastructure/customer-whatsapp-validation.repository";
 
 export async function findQuickCustomerByTaxId(
   organizationId: string,
@@ -16,8 +17,11 @@ export async function findQuickCustomerByTaxId(
 }
 
 
-export const createQuickCustomer = (organizationId: string, payload: Record<string, unknown>) =>
-  supabase.from("customers").insert({ ...payload, organization_id: organizationId }).select().single();
+export const createQuickCustomer = async (organizationId: string, payload: Record<string, unknown>) => {
+  const result = await supabase.from("customers").insert({ ...payload, organization_id: organizationId }).select().single();
+  if (!result.error && result.data) await applyPendingWhatsAppValidation(organizationId, result.data.id, payload.whatsapp);
+  return result;
+};
 
 export const createQuickCustomerAddress = (
   organizationId: string,
@@ -38,11 +42,15 @@ export const getQuickCustomerDefaultAddress = (organizationId: string, customerI
     .limit(1)
     .maybeSingle();
 
-export const updateOrderCustomer = (
+export const updateOrderCustomer = async (
   organizationId: string,
   customerId: string,
   payload: Record<string, unknown>,
-) => supabase.from("customers").update(payload).eq("organization_id", organizationId).eq("id", customerId);
+) => {
+  const result = await supabase.from("customers").update(payload).eq("organization_id", organizationId).eq("id", customerId);
+  if (!result.error) await applyPendingWhatsAppValidation(organizationId, customerId, payload.whatsapp);
+  return result;
+};
 
 export const saveOrderCustomerAddress = (
   organizationId: string,
@@ -53,7 +61,7 @@ export const saveOrderCustomerAddress = (
     ? supabase.from("customer_addresses").update(payload).eq("organization_id", organizationId).eq("id", addressId)
     : supabase.from("customer_addresses").insert({ ...payload, organization_id: organizationId });
 
-export const searchOrderCustomers = (organizationId: string, query: string) => {
+export const searchOrderCustomers = (organizationId: string, query: string, signal?: AbortSignal) => {
   const term = query.trim();
   const digits = term.replace(/\D/g, "");
   const numericOnly = /^[\d\s./()+-]+$/.test(term);
@@ -80,19 +88,48 @@ export const searchOrderCustomers = (organizationId: string, query: string) => {
   }
   if (!conditions.length) return Promise.resolve({ data: [], error: null });
 
-  return supabase
+  const request = supabase
     .from("customers")
-    .select("id,customer_type,full_name,document,email,whatsapp,phone,trade_name,legal_name,cnpj,state_registration,foundation_date,birth_date,addresses:customer_addresses(*)")
+    .select("id,customer_type,full_name,document,whatsapp,phone,trade_name,legal_name,cnpj")
     .eq("organization_id", organizationId)
     .or(conditions.join(","))
     .limit(8);
+  return signal ? request.abortSignal(signal) : request;
 };
 
 
-export const getOrderCustomerById = (organizationId: string, customerId: string) =>
-  supabase
-    .from("customers")
-    .select("id,customer_type,full_name,document,email,whatsapp,phone,trade_name,legal_name,cnpj,state_registration,foundation_date,birth_date,addresses:customer_addresses(*)")
+/** Cliente e número atual da OS que vai originar um retorno ou uma reabertura. */
+export async function getOrderReturnCustomer(organizationId: string, orderId: string) {
+  const { data, error } = await supabase
+    .from("service_orders")
+    .select("customer:customers(id,whatsapp)")
     .eq("organization_id", organizationId)
-    .eq("id", customerId)
+    .eq("id", orderId)
     .maybeSingle();
+  if (error) throw error;
+  return ((data as any)?.customer || null) as { id: string; whatsapp: string | null } | null;
+}
+
+export const getOrderCustomerById = (organizationId: string, customerId: string, signal?: AbortSignal) => {
+  const request = supabase
+    .from("customers")
+    .select("id,customer_type,full_name,document,email,whatsapp,phone,trade_name,legal_name,cnpj,state_registration,foundation_date,birth_date,gender,addresses:customer_addresses(*)")
+    .eq("organization_id", organizationId)
+    .eq("id", customerId);
+  return (signal ? request.abortSignal(signal) : request).maybeSingle();
+};
+
+/** Only fill missing verified CPF fields after the order has actually been saved.
+ * Conditional updates avoid overwriting concurrent edits or a different CPF. */
+export async function completeIntakeCustomerDemographics(organizationId:string, customerId:string, verified:{document:string;birthDate?:string|null;gender?:string|null}) {
+  const document=verified.document.replace(/\D/g,"");
+  if(document.length!==11)return;
+  if(verified.birthDate&&/^\d{4}-\d{2}-\d{2}$/.test(verified.birthDate)){
+    const {error}=await supabase.from("customers").update({birth_date:verified.birthDate}).eq("organization_id",organizationId).eq("id",customerId).eq("document",document).is("birth_date",null);
+    if(error)throw error;
+  }
+  if(verified.gender&&["M","F","I"].includes(verified.gender)){
+    const {error}=await supabase.from("customers").update({gender:verified.gender}).eq("organization_id",organizationId).eq("id",customerId).eq("document",document).or("gender.is.null,gender.eq.");
+    if(error)throw error;
+  }
+}

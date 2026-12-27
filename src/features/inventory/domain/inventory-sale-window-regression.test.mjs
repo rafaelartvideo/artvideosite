@@ -47,13 +47,18 @@ test("cadastro de produtos tem prazo comercial opcional e remove consulta autom�
   assert.ok(ui.includes("O que significa"));
   assert.match(ui, /sale_window_days: form\.sale_window_days\.trim\(\) \? Number\(form\.sale_window_days\) : null/);
   assert.match(ui, /sale_window_days: product\.sale_window_days == null \? "" : String\(product\.sale_window_days\)/);
-  assert.match(ui, /parseRelatedCodesInput\(relatedCodesInput, form\.related_codes\)/);
-  assert.match(ui, /placeholder="Ex.: AKB76037602, AKB75675304, EBR123456"/);
+  assert.ok(ui.includes("validateTypedRelatedCodes(form.related_codes, form.manufacturer_code)"));
+  const relationOptions = read("src/features/products/domain/product-relation-labels.ts");
+  assert.ok(relationOptions.includes("Código antigo (substituído pelo atual)"));
+  assert.ok(ui.includes("RELATED_CODE_TYPE_OPTIONS"));
+  assert.ok(!ui.includes("Peça compatível"));
+  assert.ok(ui.includes("RELATED_CODE_TYPE_OPTIONS"));
+  assert.ok(ui.includes("Adicionar código"));
   assert.doesNotMatch(ui, /Consultar catálogo|searchCodeSuggestions|searchExternalProducts\(/);
 });
 
 test("gatilho cria lotes por entrada, consome os mais antigos e não altera prazos anteriores", () => {
-  const migration = read("supabase/migrations/20261106154320_inventory_sale_window_batch_tracking.sql");
+  const migration = read("supabase/migrations-archive/20261106154320_inventory_sale_window_batch_tracking.sql");
   assert.match(migration, /add column if not exists sale_window_days integer/);
   assert.match(migration, /create table if not exists public\.inventory_sale_batches/);
   assert.match(migration, /alter table public\.inventory_sale_batches enable row level security/);
@@ -74,7 +79,7 @@ test("estoque mostra avisos da quantidade certa, inclusive entradas sem prazo re
   const product = read("src/features/products/presentation/TabProducts.tsx");
   const stock = read("src/features/inventory/presentation/TabInventoryV2.tsx");
   const repo = read("src/features/inventory/infrastructure/inventory-sale-batches.repository.ts");
-  const summary = read("supabase/migrations/20261106154654_inventory_sale_batch_summaries.sql");
+  const summary = read("supabase/migrations-archive/20261106154654_inventory_sale_batch_summaries.sql");
   for (const [name, content] of [
     ["InventorySaleWindowStatus.tsx", ui],
     ["TabInventoryV2.tsx", stock],
@@ -96,4 +101,76 @@ test("estoque mostra avisos da quantidade certa, inclusive entradas sem prazo re
   assert.match(summary, /overdue_quantity/);
   assert.match(summary, /get_inventory_sale_batch_summaries_v1/);
   assert.match(summary, /grant execute on function/);
+});
+
+test("movimentação apresenta NCM e prazo por entrada e usa operação atômica com Financeiro", async () => {
+  const ui = read("src/features/inventory/presentation/InventoryMovementFinancePage.tsx");
+  const repo = read("src/features/inventory/infrastructure/inventory-finance.repository.ts");
+  const sql = read("supabase/migrations-archive/20261110140000_inventory_movement_easy_ncm_and_sale_window.sql");
+  const legacy = read("supabase/migrations-archive/20261110143000_inventory_movement_legacy_items_compatibility.sql");
+  assert.ok((await transformWithEsbuild(ui, "InventoryMovementFinancePage.tsx", { loader: "tsx" })).code);
+  assert.ok((await transformWithEsbuild(repo, "inventory-finance.repository.ts", { loader: "ts" })).code);
+  assert.ok(ui.includes('label="NCM (Mercosul)"'));
+  assert.ok(ui.includes('<AdminFieldLabel label="Prazo para vender"'));
+  assert.ok(ui.includes('label="Outro prazo (dias)"'));
+  assert.ok(ui.includes("Data-limite estimada"));
+  assert.ok(ui.includes("Após movimentação"));
+  assert.ok(ui.includes('aria-pressed={form.type === option.type}'));
+  assert.ok(ui.includes("recordInventoryMovementWithDetails"));
+  assert.ok(!ui.includes("recordInventoryPurchaseWithFinance("));
+  assert.ok(repo.includes('"record_inventory_movement_with_details_v1"'));
+  assert.ok(repo.includes("p_sale_window_days"));
+  assert.ok(repo.includes("p_update_ncm"));
+  assert.ok(sql.includes("private.has_effective_organization_permission(p_organization_id,'inventory.movements.create')"));
+  assert.ok(sql.includes("private.has_effective_organization_permission(p_organization_id,'products.update')"));
+  assert.ok(sql.includes("set_config('app.inventory_sale_window_days'"));
+  assert.ok(sql.includes("ncm_snapshot"));
+  assert.ok(legacy.includes("Itens antigos podem existir sem vínculo"));
+});
+
+test("movimentação reutiliza seções do CRM, quantidade com mais/menos e cadastro de fornecedor no mesmo modal", async () => {
+  const movement = read("src/features/inventory/presentation/InventoryMovementFinancePage.tsx");
+  const details = read("src/features/products/presentation/InventoryProductDetailsDialog.tsx");
+  const products = read("src/features/products/presentation/TabProducts.tsx");
+  const quick = read("src/features/registrations/presentation/SupplierQuickCreateDialog.tsx");
+  const registration = read("src/features/registrations/presentation/RegistrationEditor.tsx");
+  for (const [name, source] of [["InventoryMovementFinancePage.tsx",movement],["InventoryProductDetailsDialog.tsx",details],["TabProducts.tsx",products],["SupplierQuickCreateDialog.tsx",quick],["RegistrationEditor.tsx",registration]]) {
+    assert.ok((await transformWithEsbuild(source, name, { loader: "tsx" })).code);
+  }
+  assert.ok(movement.includes('aria-label="Diminuir quantidade"'));
+  assert.ok(movement.includes('aria-label="Aumentar quantidade"'));
+  assert.ok(movement.includes('<Section title="Dados da entrada"'));
+  assert.ok(movement.includes('<Section title="Contas a Pagar"'));
+  assert.ok(movement.includes('<AdminFieldLabel label="Fornecedor" required={financeEnabled}'));
+  assert.ok(movement.includes('onClick={openSupplierCreation}'));
+  assert.ok(movement.includes('<SupplierQuickCreateDialog organizationId={organizationId} inline'));
+  assert.ok(movement.includes('setSaleWindowMode'));
+  assert.ok(movement.includes('Data-limite estimada:'));
+  assert.ok(movement.includes('createPortal(<div className="flex w-full justify-end gap-2">{movementActions}</div>, footerTarget)'));
+  assert.ok(!movement.includes('className="sticky bottom-0'));
+  assert.ok(quick.includes('inlineSupplier={inline}'));
+  assert.ok(quick.includes('inlineFooterTarget={footerTarget}'));
+  assert.ok(registration.includes('supplierQuickCreate && inlineSupplier'));
+  assert.ok(registration.includes('inlineFooterTarget && createPortal'));
+  assert.ok(details.includes('ref={setMovementFooterTarget}'));
+  assert.ok(registration.includes('supplierQuickCreate && inlineSupplier'));
+  assert.ok(details.includes('backToDetails ? "Voltar" : "Cancelar"'));
+  assert.ok(products.includes('setDetailsBackAvailable(detailsView === "details"'));
+});
+
+test("rodapé fixo padrão e opções individuais com borda não causam segunda janela", async () => {
+  const modal = read("src/features/inventory/presentation/InventoryMovementFinancePage.tsx");
+  const parent = read("src/features/products/presentation/InventoryProductDetailsDialog.tsx");
+  const registration = read("src/features/registrations/presentation/RegistrationEditor.tsx");
+  assert.ok((await transformWithEsbuild(modal, "InventoryMovementFinancePage.tsx", { loader: "tsx" })).code);
+  assert.ok((await transformWithEsbuild(parent, "InventoryProductDetailsDialog.tsx", { loader: "tsx" })).code);
+  assert.ok((await transformWithEsbuild(registration, "RegistrationEditor.tsx", { loader: "tsx" })).code);
+  assert.match(modal, /footerTarget \? createPortal/);
+  assert.match(modal, /variant="quaternary"/);
+  assert.match(modal, /rounded-lg border bg-card px-2 text-xs/);
+  assert.match(modal, /bg-primary text-primary-foreground/);
+  assert.match(registration, /supplierQuickCreate\s*\? personTypeButtons/);
+  assert.match(registration, /inlineFooterTarget && createPortal/);
+  assert.match(registration, /variant=\{inlineSupplier \? "secondary" : "quaternary"\}/);
+  assert.match(parent, /ref=\{setMovementFooterTarget\}/);
 });

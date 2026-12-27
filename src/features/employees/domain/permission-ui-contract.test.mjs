@@ -68,10 +68,10 @@ test("visualizar e ações aparecem dentro do mesmo módulo, sem abas globais", 
   const matrix = read("src/features/roles/presentation/PermissionMatrix.tsx");
   assert.doesNotMatch(matrix, /role="tablist"/);
   assert.doesNotMatch(matrix, /setMode/);
-  assert.match(matrix, /groups\.map\(group =>/);
-  assert.match(matrix, /kinds\.map\(kind =>/);
+  assert.match(matrix, /groups\.map\(group=>/);
+  assert.match(matrix, /kinds\.map\(kind=>/);
   assert.match(matrix, /kind\.title/);
-  assert.match(matrix, /permissionPresentationKind\(permission\) === kind\.key/);
+  assert.match(matrix, /permissionPresentationKind\(permission\)===kind\.key/);
   assert.match(matrix, /title: "Visualizar"/);
   assert.match(matrix, /title: "Ações"/);
 });
@@ -153,7 +153,7 @@ test("Painel do Técnico segue orders e não exige módulo técnico inexistente"
   assert.equal(scope.isPermissionVisibleForOrganization("technician_panel.view", {
     isPlatformOperator: true, isArtvideoTenant: false, enabledModules: new Set(),
   }), true);
-  const migration = read("supabase/migrations/20261014170500_technician_panel_orders_scope_and_role_defaults.sql");
+  const migration = read("supabase/migrations-archive/20261014170500_technician_panel_orders_scope_and_role_defaults.sql");
   assert.match(migration, /when p_key like 'technician_panel.%' then array\['orders'\]/);
   assert.match(migration, /private.permission_belongs_to_organization\(r.organization_id, p.key\)/);
 });
@@ -169,7 +169,7 @@ test("o formulário nunca salva permissões da função antes de carregá-las", 
 test("atualizações do cargo preservam permissões invisíveis no catálogo", () => {
   const editor = read("src/features/roles/presentation/TabRoles.tsx");
   assert.match(editor, /selectedVisible = form.selected.filter/);
-  const migration = read("supabase/migrations/20261014155000_atomic_role_permission_save.sql");
+  const migration = read("supabase/migrations-archive/20261014155000_atomic_role_permission_save.sql");
   assert.match(migration, /security invoker/i);
   assert.match(migration, /link.permission_id = any\(p_visible_permission_ids\)/);
   assert.match(migration, /not link.permission_id = any\(p_selected_permission_ids\)/);
@@ -180,19 +180,19 @@ test("funções e usuários consultam o mesmo catálogo centralizado", () => {
   const usersRepo = read("src/features/access/infrastructure/user-access.repository.ts");
   assert.match(rolesRepo, /list_organization_permission_catalog_v1/);
   assert.match(usersRepo, /list_organization_permission_catalog_v1/);
-  const migration = read("supabase/migrations/20261014153000_centralize_role_permission_catalog.sql");
+  const migration = read("supabase/migrations-archive/20261014153000_centralize_role_permission_catalog.sql");
   assert.match(migration, /private.permission_belongs_to_organization/);
   assert.match(migration, /security invoker/i);
 });
 
 test("a consulta do login usa o mesmo escopo de módulos", () => {
-  const migration = read("supabase/migrations/20261014161500_auth_permissions_module_scope_alignment.sql");
+  const migration = read("supabase/migrations-archive/20261014161500_auth_permissions_module_scope_alignment.sql");
   assert.match(migration, /where private.permission_belongs_to_organization/);
   assert.doesNotMatch(migration, /candidate.permission_key not like 'orders.images.situation.%'/);
 });
 
 test("Painel do Técnico aparece no catálogo usando o módulo orders", () => {
-  const migration = read("supabase/migrations/20261014170000_fix_technician_panel_permission_catalog.sql");
+  const migration = read("supabase/migrations-archive/20261014170000_fix_technician_panel_permission_catalog.sql");
   assert.ok(migration.includes("when p_key like 'technician_panel.%' then array['orders']"));
   assert.ok(migration.includes("private.permission_required_module_keys('technician_panel.view')"));
   assert.ok(!migration.includes("insert into public.role_permissions"));
@@ -259,4 +259,64 @@ test("salvamento de função confere resultado persistido e atualização ao foc
   assert.match(roleEditor, /const canViewTable = hasPermission\("roles\.table\.view"\);/);
   assert.match(roleEditor, /const canViewDetails = hasPermission\("roles\.details\.view"\);/);
   assert.match(auth, /now - lastCheck < 10_000/);
+});
+
+
+test("funções exibem nomes resumidos e abrem lista completa sem editar o perfil", () => {
+  const roles = read("src/features/roles/presentation/TabRoles.tsx");
+  const repository = read("src/features/roles/infrastructure/roles.repository.ts");
+  assert.match(repository, /profiles!organization_members_user_id_fkey\(full_name\)/);
+  assert.match(repository, /\.eq\("organization_id", organizationId\)/);
+  assert.match(repository, /\.eq\("status", "active"\)/);
+  assert.match(repository, /\.range\(offset, offset \+ pageSize - 1\)/);
+  assert.match(roles, /shortMemberName/);
+  assert.match(roles, /members\.slice\(0, 3\)/);
+  assert.match(roles, /truncate text-left/);
+  assert.match(roles, /event\.stopPropagation\(\); setSelectedMembersRoleId\(role\.id\)/);
+  assert.match(roles, /title="Funcionários vinculados"/);
+  assert.match(roles, /selectedMembers\.map\(member =>/);
+  assert.doesNotMatch(roles, /memberCounts\[role\.id\]/);
+});
+
+
+test("Ferramentas exposes independent Anatel and Logistics has a separate group without treating GPS sharing as viewing",()=>{
+ const keys=["tools.view","tools.anatel.view","field_tracking.view","field_tracking.share","queue.view","pbx.view","marketplace.view","ai.view","whatsapp.inbox.menu.view","settings.channels.view"];
+ const groups=taxonomy.buildPermissionGroups(keys.map((key,id)=>({id:String(id),key})));
+ const group=groups.find(g=>g.name==="Ferramentas");
+ assert.deepEqual(new Set(group.permissions.map(p=>p.key)),new Set(keys.filter(key=>!key.startsWith("field_tracking."))));
+ assert.deepEqual(new Set(groups.find(g=>g.name==="Logística").permissions.map(p=>p.key)),new Set(["field_tracking.view","field_tracking.share"]));
+ assert.equal(taxonomy.permissionSectionName({key:"tools.anatel.view"}),"Anatel");
+ assert.equal(taxonomy.permissionPresentationKind({key:"tools.anatel.view"}),"visual");
+ assert.deepEqual(taxonomy.permissionDependencies("field_tracking.share"),["tools.view"]);
+ assert.ok(taxonomy.permissionDependencies("tools.anatel.view").includes("tools.view"));
+ for(const file of ["src/app/Admin.tsx","src/features/admin-shell/presentation/AdminSidebar.tsx"]){
+  const source=read(file);
+  assert.match(source,/if \(tab === "fieldTracking"\) return hasPermission\("field_tracking.view"\)/);
+  assert.doesNotMatch(source,/hasPermission\("field_tracking.view"\) \|\| hasPermission\("field_tracking.share"\)/);
+  assert.match(source,/hasPermission\("tools.view"\) && hasPermission\("tools.anatel.view"\)/);
+ }
+ const app=read("src/app/Admin.tsx");
+ assert.match(app,/hasPermission\("tools.anatel.view"\) \? \[\{ id: "anatel"/);
+ const sql=read("supabase/migrations-archive/20261204185611_anatel_individual_tool_permission.sql");
+ assert.match(sql,/when p_key='tools.anatel.view' then array\[\]::text\[\]/);
+ assert.doesNotMatch(sql,/insert into public.role_permissions/i);
+});
+
+ test("editor agrupa por módulo e subseção, usa o toggle padrão e preserva permissões detalhadas",()=>{
+ const matrix=read("src/features/roles/presentation/PermissionMatrix.tsx");
+ assert.match(matrix, /<FToggle/);
+ assert.doesNotMatch(matrix, /<Checkbox/);
+ assert.match(matrix, /aria-label="Módulos de permissões"/);
+ assert.match(matrix, /aria-label="Subseções de permissões"/);
+ assert.match(matrix, /"Atendimentos": WhatsAppBrandIcon/);
+ assert.match(matrix, /"PABX Union": PhoneCall/);
+ assert.match(matrix, /"Impressão": Printer/);
+ assert.match(matrix, /allowInheritedOverrides/);
+ assert.equal(taxonomy.permissionPresentationKind({key:"documents.quick_print.use"}),"visual");
+ assert.equal(taxonomy.permissionPresentationKind({key:"documents.print_center.manage"}),"actions");
+ assert.equal(taxonomy.permissionEditorAdvanced({key:"orders.table.customer"}),true);
+ assert.equal(taxonomy.permissionEditorAdvanced({key:"orders.table.view"}),false);
+ assert.equal(taxonomy.permissionEditorAdvanced({key:"finance.receivables.view"}),false);
+ const groups=taxonomy.buildPermissionGroups([{id:"1",key:"orders.table.customer"},{id:"2",key:"orders.table.view"},{id:"3",key:"orders.delete"}]);
+ assert.equal(groups.flatMap(g=>g.permissions).length,3);
 });

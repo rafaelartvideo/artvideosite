@@ -1,13 +1,14 @@
 import { isOrderSituationLocked } from "../domain/order-situation-lock";
-import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { getOrderStatusBadgeClass } from "../domain/order-status-palette";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { Ban, Edit2, GripVertical } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { AdminSelect } from "@/shared/ui/admin/AdminFormControls";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { OrderCancelDialog } from "./OrderCancelDialog";
 import { OrderStatusDot } from "./OrderStatusDot";
+import { OrderLifecycleTag } from "./OrderLifecycleTag";
 
 export function OrdersKanban({ filteredOrders, situations, serviceTypeSituations, serviceTypes, selectedServiceTypeId, onServiceTypeChange, topPagination, draggingId, dragOverSituationId, hasPermission, onDragOver, onDragLeave, onDrop, onCardDragStart, onCardDragEnd, onOpen, onSituationChange, onEdit, onCancel, cancellingId, formatDate }: {
   filteredOrders: any[];
@@ -98,7 +99,8 @@ export function OrdersKanban({ filteredOrders, situations, serviceTypeSituations
   const canCancelPermission = hasPermission("orders.cancel");
   const isCancelled = (order: any) => Boolean(order.cancelled_at) || String(order.order_status?.name || "").toLowerCase() === "cancelada";
   const canCancel = (order: any) => canCancelPermission && !order.completed_at && !isCancelled(order);
-  const canDrag = (order: any) => canChangeSituation && !isOrderSituationLocked(order);
+  const canDrag = (order: any) => canChangeSituation && !isOrderSituationLocked(order)
+    && (!order.return_root_id || order.return_classification !== "analysis");
   return <>
     <div className="mb-3 min-w-0 border-b border-border">
       <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
@@ -190,8 +192,8 @@ export function OrdersKanban({ filteredOrders, situations, serviceTypeSituations
               >
                 <div className="flex min-w-0 items-center gap-2">
                   {draggable && <GripVertical size={14} className="hidden shrink-0 text-[#5a6a82]/60 md:block" />}
-                  <OrderStatusDot status={orderStatus?.name || ""} color={orderStatus?.color} />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs font-black text-primary">{order.os_number || "—"}</span>
+                  <OrderStatusDot status={orderStatus?.name || ""} color={orderStatus?.color} isReturn={Boolean(order.return_root_id)} />
+                  <span className={cn("min-w-0 flex-1 truncate font-mono text-xs font-black", order.return_root_id ? "text-orange-600" : "text-primary")}>{order.os_number || "—"}</span>
                   {orderStatus?.name && <span className={`shrink-0 rounded-full border px-2 py-1 text-[9px] font-black uppercase tracking-wide ${getOrderStatusBadgeClass(orderStatus.name)}`}>{orderStatus.name}</span>}
                 </div>
 
@@ -208,12 +210,14 @@ export function OrdersKanban({ filteredOrders, situations, serviceTypeSituations
                     : <span className="truncate">{(order.situation as any)?.name || "Sem situação"}</span>}
                 </div>
 
-                {order.is_solved && !order.completed_at && !isCancelled(order) && <span className={`mt-2 inline-flex items-center rounded-full border px-2 py-1 text-[10px] font-bold uppercase ${STATUS_TONE_CLASSES.success.badge}`}>✓ OS solucionada</span>}
+                {!isCancelled(order) && (order.completed_at
+                  ? <OrderLifecycleTag status="completed" className="mt-2" />
+                  : order.is_solved ? <OrderLifecycleTag status="solved" situation={order.situation} className="mt-2" /> : null)}
                 {order.cannot_be_solved && !isCancelled(order) && <span className="mt-2 inline-flex items-center rounded-full bg-amber-100 px-2 py-1 text-[10px] font-bold uppercase text-amber-700">⚠ OS não solucionável</span>}
 
                 {(canEdit && !order.is_solved && !isCancelled(order) || canCancel(order)) && <div className="mt-3 flex items-center justify-end gap-2 border-t border-border pt-3" onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
-                  {canEdit && !order.is_solved && !isCancelled(order) && <button type="button" draggable={false} onDragStart={event => event.preventDefault()} onClick={() => onEdit(order)} className="flex min-h-9 cursor-default items-center gap-1 rounded-lg border border-primary/30 px-3 py-1.5 text-xs font-bold text-primary"><Edit2 size={13} /> Editar</button>}
-                  {canCancel(order) && <button type="button" draggable={false} onDragStart={event => event.preventDefault()} onClick={() => setCancelTarget(order)} className="flex min-h-9 cursor-default items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"><Ban size={13} /> Cancelar</button>}
+                  {canEdit && !order.return_root_id && !order.is_solved && !isCancelled(order) && <button type="button" draggable={false} onDragStart={event => event.preventDefault()} onClick={() => onEdit(order)} title="Editar OS" className="flex min-h-9 cursor-default items-center gap-1 rounded-lg border border-primary/30 px-3 py-1.5 text-xs font-bold text-primary"><Edit2 size={13} /> Editar</button>}
+                  {canCancel(order) && <AdminButton variant="quaternary" size="sm" draggable={false} onDragStart={event => event.preventDefault()} onClick={() => setCancelTarget(order)} className="min-h-9 gap-1"><Ban size={13} /> Cancelar</AdminButton>}
                 </div>}
               </div>;
             })}

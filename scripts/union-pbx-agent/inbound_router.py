@@ -70,17 +70,16 @@ def queue_route(queue):
         raise pbx.AgentError("Fila de destino invalida.")
     name = pbx.queue_identity(uid)
     limit = queue["max_wait_seconds"]
-    if type(limit) is not int or not 30 <= limit <= 300:
+    if type(limit) is not int or not (limit == 0 or 30 <= limit <= 300):
         raise pbx.AgentError("Tempo de espera fora dos limites.")
     return (
         "; Union FVX: fila com fallback no ramal 301.\n"
         "[union-fvx-managed]\n"
         "exten => s,1,NoOp(Encaminhamento FVX para fila Union)\n"
         " same => n,GotoIf($[${QUEUE_MEMBER(" + name + ",count)} > 0]?fila:reserva)\n"
-        # Signal early media before Queue(), which may generate ringback RTP.
-        # Progress() sends 183/SDP without answering; Queue(r) provides tone.
-        " same => n(fila),Progress()\n"
-        " same => n,Queue(" + name + ",r,,," + str(limit) + ")\n"
+        # Queue(r) sends its own ringing indication, without answering.
+        # A separate Ringing()/Progress() here duplicates provisional responses.
+        " same => n(fila),Queue(" + name + ",r,,," + (str(limit) if limit else "") + ")\n"
         " same => n,NoOp(Resultado fila: ${QUEUESTATUS})\n"
         " same => n(reserva),Dial(PJSIP/union-301,25)\n"
         " same => n,Return()\n"
@@ -130,7 +129,7 @@ def verify_dialplan(mode, queue_name=None):
     )):
         raise pbx.AgentError("O dialplan nao preservou as rotas originais FVX.")
     if "[ Context 'union-fvx-managed'" not in delegated or \
-       "Dial(PJSIP/union-301,25)" not in delegated:
+       "Dial(PJSIP/union-301,25" not in delegated:
         raise pbx.AgentError("A rota de emergencia para 301 nao foi carregada.")
     if mode=="queue" and (not queue_name or "Queue("+queue_name+"," not in delegated):
         raise pbx.AgentError("O Asterisk nao confirmou a fila selecionada.")
@@ -268,6 +267,21 @@ def change(mode,number=None):
     generated=queue_route(queue) if queue else direct_route()
     old=TARGET.read_bytes()
     stat=TARGET.stat()
+    modes=getattr(pbx,'call_mode_support',lambda:None)()
+    if modes is not None and modes.state(pbx.runtime_api()):
+        import recording_runtime
+        api=pbx.runtime_api()
+        modes.verify(api,json.loads(pbx.AGENT_CONFIG.read_text())['organization_id'])
+        composed,proposed=modes.external_proposal(api,TARGET.name,generated)
+        next_state={**state,'route_sha':digest(composed),'mode':mode,'number':number if queue else None}
+        proposed[TARGET]=recording_runtime.spec(api,composed,TARGET)
+        proposed[STATE]=recording_runtime.spec(api,pbx.json_bytes(next_state),STATE,True)
+        def verify_after():
+            verify_dialplan(mode,name)
+            modes.verify(api,json.loads(pbx.AGENT_CONFIG.read_text())['organization_id'])
+        recording_runtime.transaction(api,proposed,verify_after)
+        print('Rota FVX ativa com permissoes preservadas.')
+        return
     try:
         write(TARGET,generated,stat=stat)
         if "reloaded" not in pbx.asterisk("dialplan reload").lower():
@@ -288,6 +302,9 @@ def change(mode,number=None):
 
 
 def restore_original():
+    modes=getattr(pbx,'call_mode_support',lambda:None)()
+    if modes is not None and modes.state(pbx.runtime_api()):
+        raise pbx.AgentError('Use restore-301 para preservar as permissoes dos ramais; a restauracao integral exige reversao coordenada.')
     state=read_state()
     if not state:
         raise pbx.AgentError("Preparacao FVX nao encontrada.")

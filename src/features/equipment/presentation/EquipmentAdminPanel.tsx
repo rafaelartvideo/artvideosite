@@ -1,25 +1,29 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { findIntroducedDuplicateNameIndices } from "../domain/equipment-name-conflicts.mjs";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit2, Plus, Settings2, Tags, Trash2, Wrench } from "lucide-react";
+import { Edit2, Plus, Settings2, Tags, Trash2, Wrench, ClipboardList } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { REFERENCE_DATA_CACHE_TIME } from "@/infrastructure/query/query-client";
-import type { EquipmentDraft, EquipmentDraftModel, EquipmentTypeRow, TechnicalField } from "../domain/equipment";
+import type { EquipmentCatalog, EquipmentDraft, EquipmentDraftModel, EquipmentTypeRow, TechnicalField } from "../domain/equipment";
 import { createEquipmentBrandForTypes, loadEquipmentBrandDirectory, loadEquipmentCatalog, loadEquipmentServiceSettings, saveEquipmentBrandGroup, saveEquipmentHierarchy, saveTechnicalField, setEquipmentBrandGroupActive, setEquipmentTypeActive } from "../infrastructure/equipment.repository";
 import type { EquipmentServiceSettings } from "../infrastructure/equipment.repository";
 import { createGeneralService } from "@/features/general-services/infrastructure/general-services.repository";
 import { listWarrantyOptions } from "@/features/orders/application/order-warranty";
 import { EquipmentServiceCreate, EquipmentServiceSelector } from "./EquipmentServiceSelector";
 import { brandKey, buildEquipmentBrandChoices, EquipmentBrandCreate, EquipmentBrandSelector, EquipmentBrandsDirectory, EquipmentModelCreate, EquipmentModelsSelector } from "./EquipmentBrands";
+import {EquipmentTechnicalCatalog} from "./EquipmentTechnicalCatalog";
 import { EquipmentChecklistSection } from "./EquipmentChecklistSection";
-import { AdminButton, AdminCard, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, BtnPrimary, BtnSecondary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 
 import { EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { FCurrencyInput, FDecimalInput, FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
+import { FCurrencyInput, FDecimalInput, FInput, FSelect, FToggle, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminInlineSearch, matchesAdminSearch } from "@/shared/ui/admin/AdminInlineSearch";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { slugify } from "@/shared/domain/formatters";
@@ -105,7 +109,10 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const [serviceFormErrors, setServiceFormErrors] = useState<{ name?: string; price?: string; maxDiscountPercentage?: string; maxDiscountAmount?: string }>({});
   const [savingService, setSavingService] = useState(false);
   const [editingField, setEditingField] = useState<TechnicalField | null>(null);
-  const [fieldForm, setFieldForm] = useState({ label: "", is_active: true });
+  const [fieldForm, setFieldForm] = useState({ label: "", is_active: true, default_required: false, is_identifier: false });
+  const [quickFieldNames, setQuickFieldNames] = useState<Record<number, string>>({});
+  const [quickFieldErrors, setQuickFieldErrors] = useState<Record<number, string>>({});
+  const [quickFieldBusy, setQuickFieldBusy] = useState<number | null>(null);
   const loading = catalogQuery.isPending;
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
@@ -135,12 +142,12 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" }));
   const typeTotalPages = Math.max(1, Math.ceil(sortedTypes.length / typePageSize));
   const safeTypePage = Math.min(typePage, typeTotalPages);
-  const pagedTypes = sortedTypes.slice((safeTypePage - 1) * typePageSize, safeTypePage * typePageSize);
+  const pagedTypes = sortedTypes.slice(0, safeTypePage * typePageSize);
   const sortedTechnicalFields = technicalFields.filter(field => matchesAdminSearch(field.label, areaSearch.fields))
     .sort((a, b) => a.label.localeCompare(b.label, "pt-BR", { sensitivity: "base" }));
   const fieldTotalPages = Math.max(1, Math.ceil(sortedTechnicalFields.length / fieldPageSize));
   const safeFieldPage = Math.min(fieldPage, fieldTotalPages);
-  const pagedFields = sortedTechnicalFields.slice((safeFieldPage - 1) * fieldPageSize, safeFieldPage * fieldPageSize);
+  const pagedFields = sortedTechnicalFields.slice(0, safeFieldPage * fieldPageSize);
   useEffect(() => { if (typePage > typeTotalPages) setTypePage(typeTotalPages); }, [typePage, typeTotalPages]);
   useEffect(() => { if (fieldPage > fieldTotalPages) setFieldPage(fieldTotalPages); }, [fieldPage, fieldTotalPages]);
 
@@ -158,11 +165,11 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     name: type?.name || "",
     is_active: type?.is_active ?? true,
     checklist_profile_id: type?.checklist_profile_id ?? null,
-    warrantyOptions: type ? (warrantyOptionsQuery.data ?? []).filter(option => option.equipment_type_id === type.id).map(option => ({ label: option.label, warranty_days: option.warranty_days, is_default: option.is_default }))
-      : [{ label: "Garantia do serviço", warranty_days: 90, is_default: true }],
+    warrantyOptions: type ? (warrantyOptionsQuery.data ?? []).filter(option => option.equipment_type_id === type.id).map(option => ({ label: option.label, warranty_days: option.warranty_days, is_default: option.is_default, price: option.price ?? null }))
+      : [{ label: "Garantia do serviço", warranty_days: 90, is_default: true, price: null }],
     warrantyEdited: !type,
     checklistItems: (catalog?.equipmentChecklistItems ?? []).filter(item => item.equipment_type_id === type?.id).map(item => ({ ...item })),
-    technicalFields: (catalog?.technicalFieldLinks ?? []).filter(link => link.equipment_type_id === type?.id).map(link => ({ technical_field_id: link.technical_field_id, required: link.required, sort_order: link.sort_order })),
+    technicalFields: (catalog?.technicalFieldLinks ?? []).filter(link => link.equipment_type_id === type?.id).map(link => ({ technical_field_id: link.technical_field_id, required: link.required, is_identifier: Boolean(link.is_identifier), sort_order: link.sort_order })),
     // A seleção usa os vínculos carregados, sem regravá-los até o usuário editar.
     brands: brands.filter(brand => brand.equipment_type_id === type?.id).map(brand => ({ id: brand.id, name: brand.name, is_active: brand.is_active, models: models.filter(model => model.equipment_brand_id === brand.id).map(model => ({ id: model.id, name: model.name, is_active: model.is_active })) })),
   });
@@ -198,13 +205,38 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       return { ...brand, models: brand.models.filter((_, k) => k !== mi) };
     }) };
   }));
-  const updateTechnicalField = (ti: number, fieldId: string, checked: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => { if (i !== ti) return type; const existing = type.technicalFields.find(field => field.technical_field_id === fieldId); return { ...type, technicalFields: checked ? existing ? type.technicalFields : [...type.technicalFields, { technical_field_id: fieldId, required: false, sort_order: type.technicalFields.length * 10 }] : type.technicalFields.filter(field => field.technical_field_id !== fieldId) }; })); };
+  const updateTechnicalField = (ti: number, fieldId: string, checked: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => { if (i !== ti) return type; const existing = type.technicalFields.find(field => field.technical_field_id === fieldId); return { ...type, technicalFields: checked ? existing ? type.technicalFields : [...type.technicalFields, { technical_field_id: fieldId, required: Boolean(technicalFields.find(field => field.id === fieldId)?.default_required), is_identifier: Boolean(technicalFields.find(field => field.id === fieldId)?.is_identifier), sort_order: type.technicalFields.length * 10 }] : type.technicalFields.filter(field => field.technical_field_id !== fieldId) }; })); };
+  const addQuickField = async (ti: number) => {
+    if (!canManageFields || !(drafts[ti]?.id ? canEdit : canCreate) || quickFieldBusy !== null || saving) return;
+    const label = (quickFieldNames[ti] || "").trim().replace(/\s+/g, " ");
+    const field_key = slugify(label).replace(/-/g, "_");
+    if (!label || !field_key) { setQuickFieldErrors(current => ({ ...current, [ti]: "Informe o nome do campo." })); return; }
+    const existing = technicalFields.find(field => field.field_key === field_key || normalizeCatalogName(field.label) === normalizeCatalogName(label));
+    if (existing) {
+      if (!existing.is_active && !drafts[ti]?.technicalFields.some(link => link.technical_field_id === existing.id)) { setQuickFieldErrors(current => ({ ...current, [ti]: "Este campo está inativo. Ative-o em Campos extras." })); return; }
+      updateTechnicalField(ti, existing.id, true);
+      setQuickFieldNames(current => ({ ...current, [ti]: "" }));
+      setQuickFieldErrors(current => ({ ...current, [ti]: "" }));
+      return;
+    }
+    setQuickFieldBusy(ti);
+    setQuickFieldErrors(current => ({ ...current, [ti]: "" }));
+    try {
+      const created = await saveTechnicalField({ label, field_key, is_active: true, sort_order: technicalFields.length * 10 });
+      queryClient.setQueryData<EquipmentCatalog>(queryKeys.equipment.catalog(), previous => previous ? { ...previous, technicalFields: [...previous.technicalFields.filter(field => field.id !== created.id), created as TechnicalField] } : previous);
+      updateTechnicalField(ti, created.id, true);
+      setQuickFieldNames(current => ({ ...current, [ti]: "" }));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.equipment.all });
+    } catch (error) { setQuickFieldErrors(current => ({ ...current, [ti]: systemErrorMessage(error, "Não foi possível cadastrar o campo.") })); }
+    finally { setQuickFieldBusy(null); }
+  };
   const updateTechnicalFieldRequired = (ti: number, fieldId: string, required: boolean) => { if (!canManageFields) return; setDrafts(current => current.map((type, i) => i === ti ? { ...type, technicalFields: type.technicalFields.map(field => field.technical_field_id === fieldId ? { ...field, required } : field) } : type)); };
-  const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
-  const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
-  const closeEditor = () => { setServiceDraftIndex(null); setFormOpen(false); setFieldFormOpen(false); onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
-  const openNewPage = () => canCreate && (onRouteChange ? onRouteChange("new", null) : openNew());
-  const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && (onRouteChange ? onRouteChange(type.id, "edit") : openEdit(type));
+  const updateTechnicalFieldIdentifier = (ti:number,fieldId:string,is_identifier:boolean) => { if (!canManageFields) return; setDrafts(current=>current.map((type,i)=>i===ti?{...type,technicalFields:type.technicalFields.map(field=>field.technical_field_id===fieldId?{...field,is_identifier}:field)}:type)); };
+  const openNewField = () => { if (!canManageFields) return; setEditingField(null); setFieldForm({ label: "", is_active: true, default_required: false, is_identifier: false }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
+  const openEditField = (field: TechnicalField) => { if (!canManageFields) return; setEditingField(field); setFieldForm({ label: field.label, is_active: field.is_active, default_required: Boolean(field.default_required), is_identifier: Boolean(field.is_identifier) }); setFormOpen(false); setActiveArea("fields"); setFieldFormOpen(true); };
+  const closeEditor = () => { if (saving || quickFieldBusy !== null) return; setServiceDraftIndex(null); setQuickFieldNames({}); setQuickFieldErrors({}); setFormOpen(false); setFieldFormOpen(false); if (routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands") onRouteChange?.(activeArea === "fields" ? "fields" : null, null); };
+  const openNewPage = () => canCreate && openNew();
+  const openEditPage = (type: EquipmentTypeRow) => canViewDetails && canEdit && openEdit(type);
   const openFieldsPage = () => { if (!canViewFields) return; if (onRouteChange) onRouteChange("fields", null); else setActiveArea("fields"); };
   const openBrandsPage = () => { if (!canViewTable) return; if (onRouteChange) onRouteChange("brands", null); else setActiveArea("brands"); };
   const openRegisteredPage = () => { if (onRouteChange) onRouteChange(null, null); else setActiveArea("registered"); };
@@ -358,9 +390,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const openEditFieldPage = (field: TechnicalField) => { if (canManageFields) openEditField(field); };
 
   useEffect(() => {
-    if (!routeResourceId) { setActiveArea("registered"); if (formOpen) setFormOpen(false); if (fieldFormOpen) setFieldFormOpen(false); return; }
-    if (routeResourceId === "fields") { setActiveArea("fields"); if (formOpen) setFormOpen(false); return; }
-    if (routeResourceId === "brands") { setActiveArea("brands"); if (formOpen) setFormOpen(false); return; }
+    if (!routeResourceId) { setActiveArea("registered"); return; }
+    if (routeResourceId === "fields") { setActiveArea("fields"); return; }
+    if (routeResourceId === "brands") { setActiveArea("brands"); return; }
     if (routeResourceId === "new") { if (canCreate && !formOpen) openNew(); return; }
     if (routeResourceId === "new-field") { if (canManageFields && !fieldFormOpen) openNewField(); return; }
     if (routeSubpage === "edit") {
@@ -382,14 +414,15 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     if (Object.keys(nextErrors).length) return;
     if (editingField
       && editingField.label === fieldForm.label.trim()
-      && editingField.is_active === fieldForm.is_active) {
+      && editingField.is_active === fieldForm.is_active
+      && Boolean(editingField.default_required) === fieldForm.default_required && Boolean(editingField.is_identifier) === fieldForm.is_identifier) {
       closeEditor();
       setToast({ msg: "Nenhuma alteração necessária.", type: "success" });
       return;
     }
     setSaving(true);
     try {
-      await saveTechnicalField({ id: editingField?.id, label: fieldForm.label, field_key: editingField?.field_key || slugify(fieldForm.label).replace(/-/g, "_"), is_active: fieldForm.is_active, sort_order: editingField?.sort_order ?? technicalFields.length * 10 });
+      await saveTechnicalField({ id: editingField?.id, label: fieldForm.label, field_key: editingField?.field_key || slugify(fieldForm.label).replace(/-/g, "_"), is_active: fieldForm.is_active, default_required: fieldForm.default_required, is_identifier: fieldForm.is_identifier, sort_order: editingField?.sort_order ?? technicalFields.length * 10 });
       setToast({ msg: editingField ? "Campo atualizado." : "Campo cadastrado.", type: "success" });
       refresh();
       closeEditor();
@@ -472,6 +505,8 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
         const name = option.label.trim().toLocaleLowerCase("pt-BR");
         if (name.length < 2 || name.length > 100 || warrantyNames.has(name) || !Number.isInteger(Number(option.warranty_days)) || Number(option.warranty_days) < 1 || Number(option.warranty_days) > 3650)
           nextErrors["warranty-"+ti] = "Confira os nomes e os prazos (1 a 3650 dias), sem duplicações.";
+        if (option.price != null && (String(option.price).trim() === "" || !Number.isFinite(Number(option.price)) || Number(option.price) <= 0 || Number(option.price) > 999999999999.99 || option.is_default || Number(option.warranty_days) <= 90))
+          nextErrors["warranty-"+ti] = "Informe um valor positivo apenas para cobertura adicional acima de 90 dias. A garantia padrão deve ser sem preço.";
         warrantyNames.add(name);
       }
       if (draft.checklistItems.length && !draft.checklist_profile_id) {
@@ -505,7 +540,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       refresh();
       setActiveArea("registered");
       setFormOpen(false);
-      onRouteChange?.(null, null);
+      if (routeResourceId) onRouteChange?.(null, null);
     } catch (error) { setToast({ msg: `Erro ao salvar estrutura: ${systemErrorMessage(error)}`, type: "error" }); }
     finally { setSaving(false); }
   };
@@ -514,7 +549,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
   const editorRouteActive = Boolean(routeResourceId && routeResourceId !== "fields" && routeResourceId !== "brands" && routeResourceId !== "new-field" && routeSubpage !== "field");
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    {!editorRouteActive && <><PageHeader title="Equipamentos Técnicos" subtitle="Cadastre equipamentos, vincule marcas e organize os modelos" />
+    {<><OperationPageHeader title="Equipamentos Técnicos" subtitle="Cadastre equipamentos, vincule marcas e organize os modelos" onBack={onBack} actions={activeArea === "registered" ? canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary> : activeArea === "fields" && canManageFields ? <BtnPrimary onClick={openNewFieldPage}>Novo</BtnPrimary> : activeArea === "brands" && canCreate ? <BtnPrimary onClick={openNewBrand}>Novo</BtnPrimary> : null} />
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border">
       <div className="flex w-full min-w-0 items-center sm:w-auto sm:max-w-full sm:flex-none">
         <nav aria-label="Subseções de equipamentos técnicos" className="grid w-full min-w-0 grid-cols-3 items-end gap-1 sm:flex sm:w-auto sm:items-center sm:gap-5">
@@ -530,10 +565,10 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
               else if (id === "fields") openFieldsPage();
               else openBrandsPage();
             }}
-            className={`inline-flex min-h-12 min-w-0 items-center justify-center gap-1 whitespace-nowrap border-b-2 px-0.5 text-[11px] font-semibold transition-colors min-[390px]:text-xs sm:gap-2 sm:px-1 sm:text-sm ${activeArea === id
+            className={`inline-flex min-h-12 min-w-0 items-center justify-center gap-1 whitespace-nowrap border-b-[3px] px-0.5 text-sm font-semibold transition-colors sm:gap-2 sm:px-1 ${activeArea === id
               ? "border-primary text-primary"
               : "border-transparent text-muted-foreground hover:text-foreground"}`}>
-            <Icon size={17} className="hidden shrink-0 sm:block" />{label}
+            <Icon size={14} className="hidden shrink-0 sm:block" />{label}
           </button>
         ))}
         </nav>
@@ -546,32 +581,25 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           ariaLabel={activeArea === "registered" ? "Buscar equipamentos, marcas e modelos" : activeArea === "fields" ? "Buscar campos extras" : "Buscar marcas e equipamentos vinculados"} />
       </div>
     </div>
-    {activeArea === "registered" && canViewTable ? <AdminCard>{loading ? <LoadingState /> : types.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento cadastrado" message="Cadastre o primeiro equipamento com suas marcas e modelos." /> : sortedTypes.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><table className="min-w-[680px]"><thead><tr>{showEquipment && <th className="text-left">Equipamento</th>}{showBrands && <th className="text-left">Marcas</th>}{showModels && <th className="text-left">Modelos</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedTypes.map(type => { const typeBrands = brands.filter(brand => brand.equipment_type_id === type.id); const brandIds = new Set(typeBrands.map(brand => brand.id)); const modelCount = models.filter(model => brandIds.has(model.equipment_brand_id)).length; return <tr key={type.id}>{showEquipment && <td className="font-bold text-[#0d1b2e]"><span>{type.name}</span></td>}{showBrands && <td className="text-xs text-[#5a6a82]">{typeBrands.length}</td>}{showModels && <td className="text-xs text-[#5a6a82]">{modelCount}</td>}{showStatus && <td><StatusBadge status={type.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar equipamento" title="Editar equipamento" onClick={() => openEditPage(type)}><Edit2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={type.is_active} entityLabel="equipamento" onClick={() => void toggleEquipmentActive(type)} iconSize={14} />}</div></td>}</tr>; })}</tbody></table></div><PaginationBar page={safeTypePage} pageSize={typePageSize} totalItems={sortedTypes.length} onPageChange={setTypePage} onPageSizeChange={size => { setTypePageSize(size); setTypePage(1); }} /></>}</AdminCard> : activeArea === "fields" && canViewFields ? <AdminCard>{loading ? <LoadingState /> : technicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra cadastrado" message="Cadastre o primeiro campo extra." /> : sortedTechnicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><table className="min-w-[680px]"><thead><tr>{showFieldName && <th className="text-left">Campo</th>}{showFieldStatus && <th className="text-left">Status</th>}{showFieldActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedFields.map(field => <tr key={field.id}>{showFieldName && <td className="font-bold text-[#0d1b2e]"><span>{field.label}</span></td>}{showFieldStatus && <td><StatusBadge status={field.is_active ? "Ativo" : "Inativo"} /></td>}{showFieldActions && <td><div className="flex justify-end gap-1">{canManageFields && <><AdminIconButton ariaLabel="Editar campo" title="Editar campo" onClick={() => openEditFieldPage(field)}><Edit2 size={14} /></AdminIconButton><AdminActiveStateButton active={field.is_active} entityLabel="campo" onClick={() => void toggleField(field)} iconSize={14} /></>}</div></td>}</tr>)}</tbody></table></div><PaginationBar page={safeFieldPage} pageSize={fieldPageSize} totalItems={sortedTechnicalFields.length} onPageChange={setFieldPage} onPageSizeChange={size => { setFieldPageSize(size); setFieldPage(1); }} /></>}</AdminCard> : activeArea === "brands" && canViewTable ? <EquipmentBrandsDirectory choices={brandChoices} brands={brands} types={types} search={areaSearch.brands}
+    {activeArea === "registered" && canViewTable ? <AdminProgressiveTable loadedCount={pagedTypes.length} totalCount={sortedTypes.length} hasMore={pagedTypes.length < sortedTypes.length} loadingMore={false} onLoadMore={() => setTypePage(p => Math.min(p + 1, typeTotalPages))} onRetry={() => {}} countLabel="equipamentos" hasActiveFilters={Boolean(areaSearch.registered.trim())}>{loading ? <OperationPreparing text="Preparando equipamentos..." /> : types.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento cadastrado" message="Cadastre o primeiro equipamento com suas marcas e modelos." /> : sortedTypes.length === 0 ? <EmptyState icon={Wrench} title="Nenhum equipamento encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[680px]"><thead><tr>{showEquipment && <th className="text-left">Equipamento</th>}{showBrands && <th className="text-left">Marcas</th>}{showModels && <th className="text-left">Modelos</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedTypes.map(type => { const typeBrands = brands.filter(brand => brand.equipment_type_id === type.id); const brandIds = new Set(typeBrands.map(brand => brand.id)); const modelCount = models.filter(model => brandIds.has(model.equipment_brand_id)).length; return <tr key={type.id}>{showEquipment && <td className="font-bold text-[#0d1b2e]"><span>{type.name}</span></td>}{showBrands && <td className="text-xs text-[#5a6a82]">{typeBrands.length}</td>}{showModels && <td className="text-xs text-[#5a6a82]">{modelCount}</td>}{showStatus && <td><StatusBadge status={type.is_active ? "Ativo" : "Inativo"} /></td>}{showActions && <td><div className="flex justify-end gap-1">{canViewDetails && canEdit && <AdminIconButton ariaLabel="Editar equipamento" title="Editar equipamento" onClick={() => openEditPage(type)}><Edit2 size={14} /></AdminIconButton>}{canToggleActive && <AdminActiveStateButton active={type.is_active} entityLabel="equipamento" onClick={() => void toggleEquipmentActive(type)} iconSize={14} />}</div></td>}</tr>; })}</tbody></table></div></>}</AdminProgressiveTable> : activeArea === "fields" && canViewFields ? <AdminProgressiveTable loadedCount={pagedFields.length} totalCount={sortedTechnicalFields.length} hasMore={pagedFields.length < sortedTechnicalFields.length} loadingMore={false} onLoadMore={() => setFieldPage(p => Math.min(p + 1, fieldTotalPages))} onRetry={() => {}} countLabel="campos" hasActiveFilters={Boolean(areaSearch.fields.trim())}>{loading ? <OperationPreparing text="Preparando campos extras..." /> : technicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra cadastrado" message="Cadastre o primeiro campo extra." /> : sortedTechnicalFields.length === 0 ? <EmptyState icon={Wrench} title="Nenhum campo extra encontrado" message="Experimente outro termo de busca." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[680px]"><thead><tr>{showFieldName && <th className="text-left">Campo</th>}{showFieldStatus && <th className="text-left">Status</th>}{showFieldActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedFields.map(field => <tr key={field.id}>{showFieldName && <td className="font-bold text-[#0d1b2e]"><span>{field.label}{field.default_required&&<span className="ml-1 text-destructive" title="Obrigatório por padrão">*</span>}</span></td>}{showFieldStatus && <td><StatusBadge status={field.is_active ? "Ativo" : "Inativo"} /></td>}{showFieldActions && <td><div className="flex justify-end gap-1">{canManageFields && <><AdminIconButton ariaLabel="Editar campo" title="Editar campo" onClick={() => openEditFieldPage(field)}><Edit2 size={14} /></AdminIconButton><AdminActiveStateButton active={field.is_active} entityLabel="campo" onClick={() => void toggleField(field)} iconSize={14} /></>}</div></td>}</tr>)}</tbody></table></div></>}</AdminProgressiveTable> : activeArea === "brands" && canViewTable ? (loading ? <AdminCard><OperationPreparing text="Preparando marcas..." /></AdminCard> : <EquipmentBrandsDirectory choices={brandChoices} brands={brands} types={types} search={areaSearch.brands}
         onEditBrand={canEdit ? openEditBrand : undefined}
         onToggleBrand={canEdit && canToggleActive ? (name, nextActive) => { void toggleBrandActive(name, nextActive); } : undefined}
-        busyBrand={busyBrand} /> : null}
-    <AdminStickyToolbar className="justify-between">
-      <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>
-      {activeArea === "registered" ? canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary>
-        : activeArea === "fields" && canManageFields ? <BtnPrimary onClick={openNewFieldPage}>Novo</BtnPrimary>
-        : activeArea === "brands" && canCreate ? <BtnPrimary onClick={openNewBrand}>Novo</BtnPrimary> : null}
-    </AdminStickyToolbar></>}
-    {editorRouteActive && !formOpen && !fieldFormOpen && <AdminCard className="p-8"><LoadingState /></AdminCard>}
-    <AdminPage open={formOpen} onClose={closeEditor} breadcrumb="Equipamentos Técnicos"
-      title="Cadastro de equipamentos" subtitle="Configure os dados e os vínculos do equipamento">
-      <div className="space-y-5 p-4 sm:p-5">
-        <div role="tablist" aria-label="Seções do cadastro de equipamento" className="grid min-w-0 grid-cols-[0.75fr_1fr_1.5fr] items-end gap-1 border-b border-border sm:flex sm:flex-wrap">
-          {([
-            ["general", "Geral"],
-            ["checklist", "Checklist"],
-            ["brands", "Marcas e modelos"],
-          ] as const).map(([key, label]) => <button key={key} type="button" role="tab"
-            aria-selected={editorSection === key} onClick={() => setEditorSection(key)}
-            className={"min-w-0 whitespace-nowrap border-b-2 px-0.5 py-2.5 text-[11px] font-bold transition-colors min-[390px]:text-xs sm:px-4 " + (editorSection === key
-              ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
-            {label}
-          </button>)}
-        </div>
+        busyBrand={busyBrand} />) : null}
+    </>}
+    {editorRouteActive && !formOpen && !fieldFormOpen && <OperationPreparing text="Preparando equipamentos..." />}
+    <AdminDialog className="!h-[min(52rem,calc(100dvh-1.5rem))] !w-[min(64rem,calc(100vw-1.5rem))] max-w-5xl" bodyClassName="!flex !flex-col !overflow-hidden !p-0" footer={<div className="flex justify-end gap-2">
+        <BtnSecondary onClick={closeEditor} disabled={saving || quickFieldBusy !== null}>Fechar</BtnSecondary>
+        <BtnPrimary onClick={save} loading={saving} loadingText="Salvando..." disabled={saving || quickFieldBusy !== null}>Salvar</BtnPrimary>
+      </div>} open={formOpen} onClose={closeEditor}
+      title="Cadastro de equipamentos" description="Configure os dados e os vínculos do equipamento">
+      <div className="shrink-0 px-4 sm:px-5">
+        <AdminSubsectionTabs value={editorSection} onChange={setEditorSection} ariaLabel="Seções do cadastro de equipamento" items={[
+          { id: "general", label: "Geral", Icon: Settings2 },
+          { id: "checklist", label: "Checklist", Icon: ClipboardList },
+          { id: "brands", label: "Marcas e modelos", Icon: Tags },
+        ]} />
+      </div>
+      <div key={editorSection} className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
         {drafts.map((type, ti) => <div key={`${type.id || "new"}-${ti}`} className="space-y-5">
           {editorSection === "general" && <>
           <Section title="Equipamento">
@@ -591,28 +619,35 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
             </div>
           </Section>
 
-          <Section title="Opções de garantia" actions={(type.id ? canEdit : canCreate) ? <AdminButton size="sm" variant="secondary" disabled={saving || (type.warrantyOptions?.length ?? 0) >= 10}
-            onClick={() => updateDraft(ti, { warrantyOptions: [...(type.warrantyOptions ?? []), { label: "", warranty_days: 90, is_default: !(type.warrantyOptions?.length) }], warrantyEdited: true })}>
+          <Section title="Opções de garantia" actions={(type.id ? canEdit : canCreate) ? <AdminButton size="sm" variant="tertiary" disabled={saving || (type.warrantyOptions?.length ?? 0) >= 10}
+            onClick={() => updateDraft(ti, { warrantyOptions: [...(type.warrantyOptions ?? []), { label: "", warranty_days: 90, is_default: !(type.warrantyOptions?.length), price: null }], warrantyEdited: true })}>
             <Plus size={14} /> Adicionar prazo
           </AdminButton> : undefined}>
-            <p className="mb-3 text-xs text-muted-foreground">Cadastre diferentes prazos para este equipamento. O prazo padrão será sugerido ao concluir uma OS.</p>
-            <div className="space-y-3">
-              {(type.warrantyOptions ?? []).map((option, wi) => <div key={wi} className="grid grid-cols-[minmax(0,1fr)_100px_auto] items-end gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_120px_115px_42px]">
-                <FInput label="Nome da garantia" required value={option.label} placeholder="Ex.: Serviço executado"
-                  disabled={saving} onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, label: e.target.value } : current), warrantyEdited: true })}/>
-                <FInput label="Dias" required type="number" min="1" max="3650" step="1" value={option.warranty_days} disabled={saving}
-                  onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, warranty_days: e.target.value as any } : current), warrantyEdited: true })}/>
-                <label className="col-span-2 flex h-10 cursor-pointer items-center gap-2 text-xs font-semibold text-foreground sm:col-span-1">
+            <p className="mb-3 text-xs text-muted-foreground">Cadastre os prazos deste equipamento. A garantia padrão permanece sem preço; somente a cobertura adicional pode ser cobrada.</p>
+            <div className="divide-y divide-border">
+              {(type.warrantyOptions ?? []).map((option, wi) => <div key={wi} className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 lg:flex-nowrap">
+                <div className="min-w-[140px] flex-1"><FInput label="Nome da garantia" required value={option.label} placeholder="Ex.: Serviço executado"
+                  disabled={saving} onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, label: e.target.value } : current), warrantyEdited: true })}/></div>
+                <div className="w-20 shrink-0"><FInput label="Dias" required type="number" min="1" max="3650" step="1" value={option.warranty_days} disabled={saving}
+                  onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, warranty_days: e.target.value as any } : current), warrantyEdited: true })}/></div>
+                <label className="flex h-10 shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
                   <input type="radio" name={"warranty-default-"+ti} checked={option.is_default} disabled={saving}
-                    onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi })), warrantyEdited: true })}/>
+                    onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi, price: index === wi ? null : current.price })), warrantyEdited: true })}/>
                   Padrão
                 </label>
+                <div className="flex h-10 shrink-0 items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <span>Sem preço</span>
+                  <AdminActiveStateButton active={option.price == null} entityLabel="sem preço" disabled={saving || option.is_default || Number(option.warranty_days) <= 90}
+                    onClick={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:current.price == null?"":null}:current), warrantyEdited:true })}/>
+                </div>
+                {option.price != null && <div className="w-32 shrink-0"><FCurrencyInput label="Valor" required value={option.price} disabled={saving}
+                  onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value}:current),warrantyEdited:true})}/></div>}
                 <button type="button" title="Excluir prazo" disabled={saving} onClick={() => {
                     const remaining = type.warrantyOptions!.filter((_,index)=>index!==wi);
-                    if (option.is_default && remaining.length) remaining[0] = { ...remaining[0], is_default: true };
+                    if (option.is_default && remaining.length) { const free = remaining.findIndex(item => item.price == null); const first = free < 0 ? 0 : free; remaining[first] = { ...remaining[first], is_default: true, price: null }; }
                     updateDraft(ti, { warrantyOptions: remaining, warrantyEdited: true });
                   }}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10"><Trash2 size={15}/></button>
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10"><Trash2 size={15}/></button>
               </div>)}
               {!type.warrantyOptions?.length && <p className="text-xs text-muted-foreground">Nenhum prazo configurado. Ao concluir uma OS, será sugerido o prazo de 90 dias.</p>}
               {hierarchyErrors["warranty-"+ti] && <p className="text-xs font-semibold text-red-600">{hierarchyErrors["warranty-"+ti]}</p>}
@@ -636,7 +671,14 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
             />
           </Section>
 
-          {canViewFields && <Section title="Campos extras">
+          {canViewFields && <Section title="Campos extras" className="[&_.admin-card-header]:flex-wrap [&_.admin-card-header]:gap-3 [&_.admin-card-header>div:last-child]:!max-w-full"
+            actions={canManageFields && (type.id ? canEdit : canCreate) ? <div className="flex min-w-0 items-center gap-2">
+              <input className={`${INPUT} h-9 w-full sm:w-48`} aria-label="Nome do campo extra" placeholder="Nome do campo extra" value={quickFieldNames[ti] || ""} disabled={saving || quickFieldBusy !== null}
+                onChange={event => { setQuickFieldNames(current => ({ ...current, [ti]: event.target.value })); setQuickFieldErrors(current => ({ ...current, [ti]: "" })); }}
+                onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void addQuickField(ti); } }}/>
+              <AdminButton size="sm" variant="tertiary" className="shrink-0" disabled={saving || quickFieldBusy !== null || !(quickFieldNames[ti] || "").trim()} loading={quickFieldBusy === ti} onClick={() => void addQuickField(ti)}><Plus size={14}/> Adicionar</AdminButton>
+            </div> : undefined}>
+            {quickFieldErrors[ti] && <p role="alert" className="mb-2 text-xs text-destructive">{quickFieldErrors[ti]}</p>}
             <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
               {technicalFields
                 .filter(field => field.is_active || type.technicalFields.some(link => link.technical_field_id === field.id))
@@ -656,12 +698,14 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
                             onCheckedChange={checked => updateTechnicalFieldRequired(ti, field.id, checked === true)} />
                           Obrigatório
                         </label>}
+                        {link && <div className="mt-2"><FToggle label="Identificador único" checked={Boolean(link.is_identifier)} disabled={!canManageFields} onChange={checked=>updateTechnicalFieldIdentifier(ti,field.id,checked)}/></div>}
                       </span>
                     </div>
                   </div>;
                 })}
             </div>
           </Section>}
+          {type.id && canViewFields && <EquipmentTechnicalCatalog key={type.id} scope={{organizationId:activeOrganizationId,equipmentTypeId:type.id}} canManage={canManageFields&&canEdit}/>}
 
           </>}
 
@@ -711,11 +755,8 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           </>}
         </div>)}
       </div>
-      <AdminStickyToolbar className="justify-between">
-        <BtnSecondary onClick={closeEditor}>Voltar</BtnSecondary>
-        <BtnPrimary onClick={save} loading={saving} loadingText="Salvando..." disabled={saving}>Salvar</BtnPrimary>
-      </AdminStickyToolbar>
-    </AdminPage>
+      
+    </AdminDialog>
     <AdminDialog
       open={serviceDraftIndex !== null && formOpen && canCreateGeneralService}
       onClose={closeNewService}
@@ -838,7 +879,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
       open={fieldFormOpen && canManageFields}
       onClose={() => { if (!saving) closeEditor(); }}
       title={editingField ? "Editar campo extra" : "Novo campo extra"}
-      description="Defina o nome e a situação do campo. O valor poderá conter letras, números e símbolos."
+      description="Defina o campo extra e sua obrigatoriedade padrão."
       className="max-w-lg"
       minimizable={!saving}
       footer={<div className="flex justify-end gap-2">
@@ -852,6 +893,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
             setFieldErrors(current => ({ ...current, label: undefined }));
             setFieldForm(current => ({ ...current, label: e.target.value }));
           }} />
+        <FToggle label="Obrigatório" description="Novos vínculos com equipamentos já virão marcados como obrigatórios. Os vínculos existentes podem ser ajustados individualmente." checked={fieldForm.default_required}
+          onChange={default_required => setFieldForm(current => ({ ...current, default_required }))} />
+        <FToggle label="Identificador único" checked={fieldForm.is_identifier} onChange={is_identifier=>setFieldForm(current=>({...current,is_identifier}))}/>
         <FToggle label="Ativo" checked={fieldForm.is_active}
           onChange={is_active => setFieldForm(current => ({ ...current, is_active }))} />
       </div>

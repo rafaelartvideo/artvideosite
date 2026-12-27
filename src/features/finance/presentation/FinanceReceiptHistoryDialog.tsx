@@ -1,3 +1,5 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Eye, History, Printer, Search } from "lucide-react";
@@ -6,7 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
-import { financeServiceOrderLabel } from "../domain/finance-origin-label.mjs";
+import { FinanceServiceOrderLink } from "./FinanceServiceOrderLink";
 import { AdminSelect, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AdminSearchPanel, AdminSearchClearButton } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
@@ -58,7 +60,7 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
   const [direction, setDirection] = useState<DirectionFilter>("all");
   const [mobileCriterion, setMobileCriterion] = useState<"query" | "direction">("query");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(() => initialPageSize([10, 20, 50], ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
   const [selected, setSelected] = useState<Receipt | null>(null);
 
   useEffect(() => { setPage(1); }, [search, direction, pageSize]);
@@ -127,6 +129,10 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
   ];
 
   return <AdminDialog open={open} onClose={close}
+    preparing={open && !selected && history.isPending}
+    preparingText="Preparando histórico de recibos..."
+    preparingError={open && !selected && history.isError ? systemErrorMessage(history.error, "Não foi possível carregar os recibos.") : null}
+    onRetryPreparing={() => { void history.refetch(); }}
     title={selected ? receiptLabel(selected.receipt_number) : "Histórico de recibos"}
     description={selected ? "Documento emitido · somente leitura" : "Consulte e reimprima recibos já emitidos, sem gerar um novo documento."}
     className="max-w-5xl" bodyClassName="p-4 md:p-5"
@@ -140,7 +146,7 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
       <div className="grid grid-cols-2 gap-4 border-b border-border pb-4 sm:grid-cols-4">
         <DetailField label="Tipo" value={selected.direction === "received" ? "Recebido" : "Pago"} />
         <DetailField label="Emissão" value={dateTime(selected.issued_at)} />
-        <DetailField label="Ordem de serviço" value={selected.service_order_number ? financeServiceOrderLabel(selected.service_order_number) : "—"} />
+        <DetailField label="Ordem de serviço" value={selected.service_order_number ? <FinanceServiceOrderLink orderId={selected.service_order_id} number={selected.service_order_number} /> : "—"} />
         <DetailField label="Total" value={formatCurrency(Number(selected.total_amount))} />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -179,7 +185,7 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
       }>
         <AdminMobileSearchSwitch value={mobileCriterion}
           options={[{value:"query",label:"Número / Cliente / CPF-CNPJ / OS / Motivo"},{value:"direction",label:"Tipo"}]}
-          onChange={value=>{setMobileCriterion(value);setSearch("");setDirection("all");setPage(1);}}>
+          onChange={setMobileCriterion}>
           {mobileCriterion==="direction"
             ? <AdminSelect value={direction} onValueChange={value=>{setDirection(value as DirectionFilter);setPage(1);}}
                 options={directionOptions} className="h-[42px] w-full min-w-0" ariaLabel="Filtrar recibos por tipo" />
@@ -219,9 +225,9 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
             <thead><tr><th>Recibo</th><th>Emissão</th><th>Cliente / favorecido</th><th>Tipo</th><th className="text-right">Valor</th><th className="text-right">Ações</th></tr></thead>
             <tbody>{records.map(receipt => <tr key={receipt.id}>
               <td className="whitespace-nowrap font-bold">{receiptLabel(receipt.receipt_number)}</td>
-              <td className="whitespace-nowrap text-xs">{dateTime(receipt.issued_at)}</td>
+              <td className="whitespace-nowrap text-xs"><TableDateTime value={dateTime(receipt.issued_at)} /></td>
               <td><div className="max-w-[230px] truncate font-semibold" title={receipt.counterpart_name}>{receipt.counterpart_name}</div>
-                {receipt.service_order_number && <span className="text-xs text-muted-foreground">{financeServiceOrderLabel(receipt.service_order_number)}</span>}
+                {receipt.service_order_number && <div className="text-xs"><FinanceServiceOrderLink orderId={receipt.service_order_id} number={receipt.service_order_number} /></div>}
               </td>
               <td><span className={receipt.direction === "received" ? "font-semibold text-emerald-600 dark:text-emerald-400" : "font-semibold text-blue-600 dark:text-blue-400"}>
                 {receipt.direction === "received" ? "Recebido" : "Pago"}</span></td>

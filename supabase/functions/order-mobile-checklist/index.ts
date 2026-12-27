@@ -1,5 +1,5 @@
-import { assertPreparedUploadImage } from "../_shared/upload-image-guard.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { renewOwnedMobileLease } from "../_shared/mobile-session-lease.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,6 +16,9 @@ const SESSION_MINUTES = 20;
 const PAIRING_CODE_DIGITS = 8;
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const ACCEPTED_VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+const MAX_VIDEOS_PER_ITEM = 3;
 const ACCEPTED_ATTACHMENT_TYPES = new Set([
   ...ACCEPTED_IMAGE_TYPES, "application/pdf", "text/plain",
   "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -23,7 +26,71 @@ const ACCEPTED_ATTACHMENT_TYPES = new Set([
   "application/zip", "application/octet-stream",
 ]);
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id,mobile_flow";
+const MEDIA_EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "application/pdf": "pdf",
+  "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm",
+};
+const ATTACHMENT_EXTENSIONS = new Set(["txt", "csv", "doc", "docx", "xls", "xlsx", "zip"]);
+// BEGIN file-signature
+const FILE_SIGNATURE_HEADER_BYTES = 1024;
+
+const ascii = (bytes, start, end) => String.fromCharCode(...bytes.subarray(start, end));
+const startsWith = (bytes, signature) => signature.every((value, index) => bytes[index] === value);
+
+// "%PDF-" precisa estar no início do arquivo (aceita só BOM UTF-8 e espaços antes).
+function startsWithPdf(bytes) {
+  let offset = 0;
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) offset = 3;
+  while (offset < 16 && [0x20, 0x09, 0x0a, 0x0d].includes(bytes[offset])) offset += 1;
+  return ascii(bytes, offset, offset + 5) === "%PDF-";
+}
+
+/** @param {Uint8Array} bytes primeiros bytes do arquivo (até FILE_SIGNATURE_HEADER_BYTES). */
+function sniffFileType(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  if (startsWith(bytes, [0x4d, 0x5a]) || startsWith(bytes, [0x7f, 0x45, 0x4c, 0x46])
+    || startsWith(bytes, [0xcf, 0xfa, 0xed, 0xfe]) || startsWith(bytes, [0xca, 0xfe, 0xba, 0xbe])) return { mime: "application/x-executable", kind: "executable" };
+  if (startsWithPdf(bytes)) return { mime: "application/pdf", kind: "pdf" };
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return { mime: "image/jpeg", kind: "image" };
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return { mime: "image/png", kind: "image" };
+  if (bytes.length >= 12 && ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP") return { mime: "image/webp", kind: "image" };
+  if (bytes.length >= 12 && ascii(bytes, 4, 8) === "ftyp") {
+    const brand = ascii(bytes, 8, 12);
+    if (["heic", "heix", "hevc", "hevx", "mif1", "msf1", "avif"].includes(brand)) return { mime: "image/heic", kind: "image" };
+    return brand === "qt  " ? { mime: "video/quicktime", kind: "video" } : { mime: "video/mp4", kind: "video" };
+  }
+  if (startsWith(bytes, [0x1a, 0x45, 0xdf, 0xa3])) return { mime: "video/webm", kind: "video" };
+  if (startsWith(bytes, [0x50, 0x4b, 0x03, 0x04])) return { mime: "application/zip", kind: "zip" };
+  if (startsWith(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return { mime: "application/x-ole", kind: "ole" };
+  return null;
+}
+
+const MP4_FAMILY = new Set(["video/mp4", "video/quicktime"]);
+
+/**
+ * O conteúdo real combina com o tipo declarado? Imagens, PDF e vídeos precisam bater com o formato;
+ * qualquer outro tipo declarado só não pode ser executável nem ter conteúdo de outra família de mídia.
+ */
+function contentMatchesDeclaredType(sniffed, declaredMime) {
+  const declared = String(declaredMime ?? "").split(";")[0].trim().toLowerCase();
+  if (sniffed?.kind === "executable") return false;
+  const media = declared.startsWith("video/") || declared.startsWith("image/") || declared === "application/pdf";
+  if (!media) return !sniffed || !["image", "video", "pdf"].includes(sniffed.kind);
+  if (!sniffed) return false;
+  if (declared.startsWith("video/")) return sniffed.kind === "video" && (sniffed.mime === declared || (MP4_FAMILY.has(sniffed.mime) && MP4_FAMILY.has(declared)));
+  return sniffed.mime === declared;
+}
+// END file-signature
+
+async function assertFileContent(file: File) {
+  const header = new Uint8Array(await file.slice(0, FILE_SIGNATURE_HEADER_BYTES).arrayBuffer());
+  const sniffed = sniffFileType(header);
+  if (!contentMatchesDeclaredType(sniffed, file.type)) {
+    throw Object.assign(new Error("O conteúdo do arquivo não corresponde ao formato informado."), { status: 422 });
+  }
+  return sniffed;
+}
+const SESSION_SELECT = "id,organization_id,created_by,token_hash,pairing_code_hash,status,expires_at,created_at,connected_at,last_seen_at,purpose,service_order_id,order_updated_at,equipment_type_id,mobile_flow";
 
 type AdminClient = ReturnType<typeof createClient>;
 type MobileSession = {
@@ -34,6 +101,7 @@ type MobileSession = {
   pairing_code_hash: string | null;
   status: "active" | "closed" | "expired";
   expires_at: string;
+  created_at: string;
   connected_at: string | null;
   last_seen_at: string | null;
   purpose: "order_checklist";
@@ -91,6 +159,9 @@ function safeFileName(value: string) {
 }
 
 function extensionFor(file: File) {
+  if (file.type === "video/mp4") return "mp4";
+  if (file.type === "video/webm") return "webm";
+  if (file.type === "video/quicktime") return "mov";
   if (file.type === "image/png") return "png";
   if (file.type === "image/webp") return "webp";
   return "jpg";
@@ -139,7 +210,20 @@ async function moduleEnabled(admin: AdminClient, organizationId: string, moduleK
   return data?.is_enabled === true;
 }
 
+function terminalEvidenceType(flow:string){return flow==="terminal_return"?"evidencia de devolucao":flow==="terminal_disposal"?"evidencia de descarte":null;}
+function terminalScope(flow:string){return flow==="terminal_return"?"terminal-return":flow==="terminal_disposal"?"terminal-disposal":undefined;}
+async function requireTerminalEvidenceAccess(admin:AdminClient,session:MobileSession){
+  if(!terminalEvidenceType(session.mobile_flow))return;
+  if(!(await memberHasPermission(admin,session.organization_id,session.created_by,"orders.complete")))throw Object.assign(new Error("Sem permissão para confirmar encerramento."),{status:403});
+  const {data,error}=await admin.from("service_orders").select("completed_at,cancelled_at,situation:os_situations(slug)").eq("organization_id",session.organization_id).eq("id",session.service_order_id!).maybeSingle();
+  if(error)throw error;
+  const situation=Array.isArray(data?.situation)?data.situation[0]:data?.situation;
+  const expected=session.mobile_flow==="terminal_return"?"aguardando-retirada-sem-reparo":"aguardando-descarte";
+  if(!data||data.completed_at||data.cancelled_at||situation?.slug!==expected)throw Object.assign(new Error("O encerramento não está mais pendente."),{status:409});
+}
 async function requireSessionPermission(admin: AdminClient, session: MobileSession, permissionKey: string, message: string) {
+  if(terminalEvidenceType(session.mobile_flow)&&permissionKey!=="orders.section.images")throw Object.assign(new Error("Esta conexão é exclusiva para evidência do encerramento."),{status:403});
+  await requireTerminalEvidenceAccess(admin,session);
   if (!(await moduleEnabled(admin, session.organization_id, "orders"))) {
     throw Object.assign(new Error("O módulo de Ordens de Serviço não está disponível para esta empresa."), { status: 403 });
   }
@@ -189,7 +273,7 @@ async function sessionByToken(admin: AdminClient, sessionId: unknown, rawToken: 
   const session = data as MobileSession;
   if (session.status !== "active" || !session.service_order_id) return null;
   if (new Date(session.expires_at).getTime() <= Date.now()) {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
     return null;
   }
   return session;
@@ -358,6 +442,7 @@ async function requireDocumentsOrChecklistPermission(admin: AdminClient, session
   if (!(await moduleEnabled(admin, session.organization_id, "orders"))) {
     throw Object.assign(new Error("O módulo de Ordens de Serviço não está disponível."), { status: 403 });
   }
+  await requireTerminalEvidenceAccess(admin,session);
   const [canChecklist, canDocuments] = await Promise.all([
     memberHasPermission(admin, session.organization_id, session.created_by, "orders.checklists.manage"),
     memberHasPermission(admin, session.organization_id, session.created_by, "orders.section.images"),
@@ -365,7 +450,8 @@ async function requireDocumentsOrChecklistPermission(admin: AdminClient, session
   if (!canChecklist && !canDocuments) {
     throw Object.assign(new Error("Seu acesso aos documentos e checklists da OS foi removido."), { status: 403 });
   }
-  return { canChecklist, canDocuments };
+  if(terminalEvidenceType(session.mobile_flow)&&!canDocuments)throw Object.assign(new Error("Seu acesso aos anexos foi removido."),{status:403});
+  return { canChecklist:terminalEvidenceType(session.mobile_flow)?false:canChecklist, canDocuments };
 }
 
 async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
@@ -383,7 +469,18 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
     if (result.error) throw result.error;
   }
   let situations = situationsResult.data || [];
-  if (order.service_type_id) {
+  let completionEvidence = { payment_enabled: true, delivery_enabled: false };
+  if (session.mobile_flow === "payment_proof" && order.service_type_id) {
+    const { data: type, error: typeError } = await admin.from("service_types")
+      .select("enable_payment_proof_on_completion,enable_delivery_evidence_on_completion")
+      .eq("id", order.service_type_id).eq("organization_id", organizationId).maybeSingle();
+    if (typeError) throw typeError;
+    completionEvidence = {
+      payment_enabled: type?.enable_payment_proof_on_completion !== false,
+      delivery_enabled: type?.enable_delivery_evidence_on_completion === true,
+    };
+  }
+  if (order.service_type_id && session.mobile_flow !== "payment_proof" && !terminalEvidenceType(session.mobile_flow)) {
     const { data: links, error } = await admin.from("service_type_situations")
       .select("situation_id,sort_order").eq("organization_id", organizationId)
       .eq("service_type_id", order.service_type_id).order("sort_order");
@@ -400,15 +497,53 @@ async function loadMobileDocuments(admin: AdminClient, session: MobileSession) {
       countBySituation.set(key, (countBySituation.get(key) || 0) + 1);
     }
   }
-  const permittedSituations = await Promise.all(situations.map(async (item: any) => ({
+  const permittedSituations = await Promise.all((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow) ? [] : situations).map(async (item: any) => ({
     id: item.id, name: item.name, color: item.color,
     count: countBySituation.get(String(item.id)) || 0,
     can_upload: await memberHasPermission(admin, organizationId, session.created_by, "orders.images.situation." + item.id + ".upload"),
   })));
+  // All delivery attachments; latest attachment for other evidence types, scoped to this paired OS.
+  // The caller has already revalidated the session and document permission.
+  const completionPreviews: { link_id: string; attachment_type_id: string; media_id: string; file_name: string; mime_type: string; url: string | null }[] = [];
+  const terminalType=terminalEvidenceType(session.mobile_flow);
+  if (session.mobile_flow === "payment_proof" || terminalType) {
+    const evidenceTypeIds = (attachmentTypesResult.data || []).filter((type: any) => {
+      const name = type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+      if(terminalType)return name===terminalType;
+      return (name === "comprovante de pagamento" && completionEvidence.payment_enabled)
+        || (name === "evidencia de entrega" && completionEvidence.delivery_enabled);
+    }).map((type: any) => String(type.id));
+    const deliveryTypeIds = new Set((attachmentTypesResult.data||[]).filter((type:any)=>!terminalType && type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")==="evidencia de entrega").map((type:any)=>String(type.id)));
+    const remainingSeconds = Math.floor((Date.parse(session.expires_at) - Date.now()) / 1000);
+    if (evidenceTypeIds.length && remainingSeconds > 0) {
+      const { data: rows, error } = await admin.from("service_order_situation_media")
+        .select("id,attachment_type_id,media_id,media:media(id,organization_id,bucket_id,storage_path,file_name,mime_type)")
+        .eq("organization_id", organizationId).eq("service_order_id", session.service_order_id!)
+        .is("situation_id", null).in("attachment_type_id", evidenceTypeIds)
+        .order("created_at", { ascending: false }).order("id", { ascending: false });
+      if (error) throw error;
+      const seen = new Set<string>();
+      for (const row of rows || []) {
+        const typeId = String(row.attachment_type_id);
+        if (seen.has(typeId) && !deliveryTypeIds.has(typeId)) continue;
+        const media = (Array.isArray(row.media) ? row.media[0] : row.media) as any;
+        if (!media || media.organization_id !== organizationId || media.bucket_id !== "service-images"
+          || !String(media.storage_path).startsWith("orders/" + session.service_order_id + "/attachments/")
+          || (!ACCEPTED_IMAGE_TYPES.has(media.mime_type) && !ACCEPTED_VIDEO_TYPES.has(media.mime_type) && media.mime_type !== "application/pdf")) continue;
+        seen.add(typeId);
+        const { data: signed } = await admin.storage.from("service-images").createSignedUrl(media.storage_path, Math.min(remainingSeconds, 300));
+        completionPreviews.push({ link_id: String(row.id), attachment_type_id: typeId, media_id: String(media.id), file_name: String(media.file_name || "Arquivo anexado"), mime_type: String(media.mime_type), url: signed?.signedUrl || null });
+      }
+    }
+  }
   return {
-    attachment_types: attachmentTypesResult.data || [],
+    attachment_types: terminalType?(attachmentTypesResult.data||[]).filter((type:any)=>type.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")===terminalType):attachmentTypesResult.data || [],
+    terminal_evidence:terminalType||undefined,
+    completion_previews: completionPreviews,
+    can_remove_evidence: (session.mobile_flow === "payment_proof" || Boolean(terminalType)) && await memberHasPermission(admin, organizationId, session.created_by, "orders.documents.remove"),
     attachment_count: attachmentCount,
-    situations: permittedSituations,
+    situations: terminalType?[]:permittedSituations,
+    completion_evidence: completionEvidence,
   };
 }
 
@@ -419,8 +554,8 @@ async function uploadMobileDocument(context: any) {
   await requireSessionPermission(admin, session, "orders.section.images", "Seu acesso aos anexos foi removido.");
   const order = await orderById(admin, session.organization_id, session.service_order_id!);
   const kind = text(input.kind, 20);
-  if (session.mobile_flow === "payment_proof" && kind !== "attachment") {
-    throw Object.assign(new Error("Esta sessão aceita somente o comprovante de pagamento."), { status: 403 });
+  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && kind !== "attachment") {
+    throw Object.assign(new Error("Esta sessão aceita somente as evidências de conclusão."), { status: 403 });
   }
   if (kind !== "attachment" && kind !== "situation") {
     throw Object.assign(new Error("Tipo de documento inválido."), { status: 400 });
@@ -429,14 +564,19 @@ async function uploadMobileDocument(context: any) {
   if (!(file instanceof File) || !file.size) {
     throw Object.assign(new Error("Selecione um arquivo para enviar."), { status: 400 });
   }
+  // Vídeo (até 50 MB) só é aceito como evidência de entrega do fluxo de conclusão.
+  const isVideoUpload = ACCEPTED_VIDEO_TYPES.has(file.type);
+  if (isVideoUpload && (kind !== "attachment" || session.mobile_flow !== "payment_proof" || file.size > MAX_VIDEO_BYTES)) {
+    throw Object.assign(new Error("Vídeo só pode ser enviado como evidência de entrega, com até 50 MB."), { status: 422 });
+  }
   if (kind === "situation" && (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size > MAX_IMAGE_BYTES)) {
     throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB para situações."), { status: 400 });
   }
-  if (session.mobile_flow === "payment_proof" && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf") {
-    throw Object.assign(new Error("Comprovantes devem ser JPG, PNG, WebP ou PDF."), { status: 422 });
+  if ((session.mobile_flow === "payment_proof" || terminalEvidenceType(session.mobile_flow)) && !ACCEPTED_IMAGE_TYPES.has(file.type) && file.type !== "application/pdf" && !isVideoUpload) {
+    throw Object.assign(new Error("Evidências devem ser JPG, PNG, WebP, PDF ou vídeo (MP4, WebM, MOV)."), { status: 422 });
   }
-  if (kind === "attachment" && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES
-      || /\.(?:html?|svg|js|exe|bat|cmd|sh|php|apk)$/i.test(file.name))) {
+  if (kind === "attachment" && (/\.(?:html?|svg|js|exe|bat|cmd|sh|php|apk)$/i.test(file.name)
+      || (!isVideoUpload && (!ACCEPTED_ATTACHMENT_TYPES.has(file.type) || file.size > MAX_ATTACHMENT_BYTES)))) {
     throw Object.assign(new Error("Arquivo não permitido. Envie imagens, PDFs ou documentos de até 20 MB."), { status: 400 });
   }
 
@@ -449,8 +589,26 @@ async function uploadMobileDocument(context: any) {
       .eq("is_active", true).maybeSingle();
     if (error) throw error;
     if (!data) throw Object.assign(new Error("Tipo de anexo inválido."), { status: 422 });
-    if (session.mobile_flow === "payment_proof" && data.name.trim().toLocaleLowerCase("pt-BR") !== "comprovante de pagamento") {
-      throw Object.assign(new Error("Esta sessão permite somente o tipo Comprovante de pagamento."), { status: 403 });
+    const terminalType=terminalEvidenceType(session.mobile_flow);
+    if(terminalType&&data.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("pt-BR")!==terminalType)throw Object.assign(new Error("Tipo de evidência não autorizado para esta conexão."),{status:403});
+    if (session.mobile_flow === "payment_proof") {
+      const normalizedType = data.name.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+      const proof = normalizedType === "comprovante de pagamento";
+      const delivery = normalizedType === "evidencia de entrega";
+      if (!proof && !delivery) {
+        throw Object.assign(new Error("Esta sessão aceita somente comprovante de pagamento e evidência de entrega."), { status: 403 });
+      }
+      if (isVideoUpload && !delivery) {
+        throw Object.assign(new Error("Vídeo só é aceito na evidência de entrega."), { status: 422 });
+      }
+      const { data: serviceType, error: typeError } = await admin.from("service_types")
+        .select("enable_payment_proof_on_completion,enable_delivery_evidence_on_completion")
+        .eq("organization_id", session.organization_id).eq("id", order.service_type_id).maybeSingle();
+      if (typeError) throw typeError;
+      if ((proof && serviceType?.enable_payment_proof_on_completion === false)
+        || (delivery && serviceType?.enable_delivery_evidence_on_completion !== true)) {
+        throw Object.assign(new Error("Esta evidência não está habilitada para o tipo de atendimento da OS."), { status: 403 });
+      }
     }
   } else {
     situationId = requireUuid(input.situation_id, "Situação");
@@ -468,15 +626,25 @@ async function uploadMobileDocument(context: any) {
     await requireSessionPermission(admin, session, "orders.images.situation." + situationId + ".upload", "Você não pode anexar imagens nesta situação.");
   }
 
-  if (ACCEPTED_IMAGE_TYPES.has(file.type)) {
-    await assertPreparedUploadImage(file, session.mobile_flow === "payment_proof" ? "payment-proof" : kind === "attachment" ? "document-image" : "service-photo");
+  const sniffed = await assertFileContent(file);
+  // Tipo gravado = o do conteúdo real (imagem, PDF ou vídeo), nunca só o informado pelo cliente.
+  const storedType = sniffed && ["image", "pdf", "video"].includes(sniffed.kind) ? sniffed.mime : file.type;
+  // Imagem, PDF e vídeo: a extensão vem do formato detectado, nunca do nome enviado.
+  // Demais anexos: só extensões da lista de permitidas.
+  const detectedExt = sniffed && ["image", "pdf", "video"].includes(sniffed.kind) ? MEDIA_EXTENSIONS[sniffed.mime] ?? null : null;
+  const originalName = safeFileName(file.name || "arquivo");
+  const originalExt = originalName.includes(".") ? originalName.split(".").pop()!.toLowerCase().replace(/[^a-z0-9]/g, "") : "";
+  if (!detectedExt && !ATTACHMENT_EXTENSIONS.has(originalExt)) {
+    throw Object.assign(new Error("Extensão de arquivo não permitida."), { status: 400 });
   }
-  const safeName = safeFileName(file.name || "arquivo");
-  const safeExt = safeName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "") || "bin";
+  const safeExt = detectedExt ?? originalExt;
+  const safeName = detectedExt
+    ? (isVideoUpload ? `video-${Date.now()}` : originalName.replace(/\.[^.]*$/, "").slice(0, 80) || "arquivo") + "." + detectedExt
+    : originalName;
   const storagePath = "orders/" + session.service_order_id + "/" + (kind === "attachment" ? "attachments" : "situations/" + situationId)
     + "/mobile-" + crypto.randomUUID() + "." + safeExt;
   const { error: uploadError } = await admin.storage.from("service-images")
-    .upload(storagePath, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+    .upload(storagePath, file, { contentType: storedType, cacheControl: "3600", upsert: false });
   if (uploadError) throw uploadError;
   let mediaId: string | null = null;
   try {
@@ -485,7 +653,7 @@ async function uploadMobileDocument(context: any) {
       bucket_id: "service-images",
       storage_path: storagePath,
       file_name: safeName,
-      mime_type: file.type,
+      mime_type: storedType,
       file_size: file.size,
       uploaded_by: session.created_by,
     }).select("id").single();
@@ -510,6 +678,30 @@ async function uploadMobileDocument(context: any) {
   }
 }
 
+async function removeMobileEvidence(context: any) {
+  const { input, admin } = context;
+  const session = await sessionByToken(admin, input.session_id, input.token);
+  if (!session) throw Object.assign(new Error("A conexão expirou ou foi encerrada."), { status: 401 });
+  await requireSessionPermission(admin, session, "orders.section.images", "Seu acesso às evidências foi removido.");
+  if (!(await memberHasPermission(admin, session.organization_id, session.created_by, "orders.documents.remove"))) {
+    throw Object.assign(new Error("Você não possui permissão para remover documentos desta OS."), { status: 403 });
+  }
+  const linkId = requireUuid(input.link_id, "Evidência");
+  const documents = await loadMobileDocuments(admin, session);
+  if (!documents.can_remove_evidence || !documents.completion_previews.some(item => item.link_id === linkId)) {
+    throw Object.assign(new Error("Evidência fora do escopo desta conexão."), { status: 403 });
+  }
+  const { data, error } = await admin.rpc("remove_mobile_order_evidence_v1", { p_session_id: session.id, p_link_id: linkId });
+  if (error) throw error;
+  for (const cleanup of data || []) {
+    if (cleanup.bucket_id === "service-images" && String(cleanup.storage_path).startsWith("orders/" + session.service_order_id + "/attachments/")) {
+      const { error: storageError } = await admin.storage.from("service-images").remove([cleanup.storage_path]);
+      if (storageError) console.warn("Não foi possível limpar evidência órfã do Storage.", storageError.message);
+    }
+  }
+  return { success: true };
+}
+
 async function createSession(context: any) {
   const { request, input, admin, supabaseUrl, anonKey } = context;
   const user = await authenticatedUser(request, supabaseUrl, anonKey);
@@ -518,7 +710,8 @@ async function createSession(context: any) {
   const organizationId = requireUuid(input.organization_id, "Empresa");
   const orderId = requireUuid(input.service_order_id, "OS");
 
-  const documentsMode = input.scope === "documents" || input.scope === "payment-proof";
+  const terminalFlow=input.scope==="terminal-return"?"terminal_return":input.scope==="terminal-disposal"?"terminal_disposal":"";
+  const documentsMode = input.scope === "documents" || input.scope === "payment-proof" || Boolean(terminalFlow);
   const [canChecklist, canDocuments] = await Promise.all([
     memberHasPermission(admin, organizationId, user.id, "orders.checklists.manage"),
     memberHasPermission(admin, organizationId, user.id, "orders.section.images"),
@@ -529,6 +722,10 @@ async function createSession(context: any) {
   }
 
   const order = await orderById(admin, organizationId, orderId);
+  if(terminalFlow){
+    if(!canDocuments)throw Object.assign(new Error("Sem permissão para anexar evidências."),{status:403});
+    await requireTerminalEvidenceAccess(admin,{organization_id:organizationId,service_order_id:orderId,created_by:user.id,mobile_flow:terminalFlow} as MobileSession);
+  }
   if (!documentsMode) {
     const { data: checklist, error: checklistError } = await admin.from("service_order_checklists")
       .select("id").eq("organization_id", organizationId).eq("service_order_id", orderId).neq("status", "superseded").maybeSingle();
@@ -559,7 +756,7 @@ async function createSession(context: any) {
       purpose: "order_checklist",
       service_order_id: orderId,
       equipment_type_id: order.equipment_type_id || null,
-      mobile_flow: input.scope === "payment-proof" ? "payment_proof" : "",
+      mobile_flow: input.scope === "payment-proof" ? "payment_proof" : terminalFlow,
       expires_at: expiresAt,
     }).select(SESSION_SELECT).single();
 
@@ -603,7 +800,7 @@ async function pairCode(context: any) {
       token: `code:${code}`,
       expires_at: data.expires_at,
       service_order_id: data.service_order_id,
-      mode: data.mobile_flow === "payment_proof" ? "payment-proof" : undefined,
+      mode: data.mobile_flow === "payment_proof" ? "payment-proof" : terminalScope(data.mobile_flow),
     },
   };
 }
@@ -634,9 +831,13 @@ async function ownerPoll(context: any) {
   const session = await ownedSession(admin, input.session_id, user.id);
   if (!session) throw Object.assign(new Error("Sessão móvel não encontrada."), { status: 404 });
 
+  if (session.status === "active") {
+    await requireDocumentsOrChecklistPermission(admin, session);
+    await renewOwnedMobileLease(admin, session);
+  }
   const expired = new Date(session.expires_at).getTime() <= Date.now();
   if (expired && session.status === "active") {
-    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id);
+    await admin.from("device_capture_sessions").update({ status: "expired", updated_at: new Date().toISOString() }).eq("id", session.id).eq("status", "active").eq("expires_at", session.expires_at);
   }
 
   const lastSeen = session.last_seen_at ? new Date(session.last_seen_at).getTime() : 0;
@@ -671,17 +872,18 @@ async function getChecklist(context: any) {
 
   const { canChecklist, canDocuments } = await requireDocumentsOrChecklistPermission(admin, session);
   await touchSession(admin, session);
-  const payload = canChecklist && session.mobile_flow !== "payment_proof"
+  const evidenceOnly = session.mobile_flow === "payment_proof" || Boolean(terminalEvidenceType(session.mobile_flow));
+  const payload = canChecklist && !evidenceOnly
     ? await loadChecklist(admin, session)
     : { order: await orderById(admin, session.organization_id, session.service_order_id!), checklist: null };
-  const canReopen = canChecklist && await memberHasPermission(admin, session.organization_id, session.created_by, "orders.checklists.reopen");
+  const canReopen = !evidenceOnly && canChecklist && await memberHasPermission(admin, session.organization_id, session.created_by, "orders.checklists.reopen");
   return {
     success: true,
     expires_at: session.expires_at,
     ...payload,
     can_reopen: canReopen,
-    can_manage_checklist: canChecklist,
-    mobile_flow: session.mobile_flow === "payment_proof" ? "payment-proof" : undefined,
+    can_manage_checklist: !evidenceOnly && canChecklist,
+    mobile_flow: session.mobile_flow === "payment_proof" ? "payment-proof" : terminalScope(session.mobile_flow),
     documents: canDocuments ? await loadMobileDocuments(admin, session) : null,
   };
 }
@@ -898,15 +1100,31 @@ async function uploadPhoto(context: any) {
 
   const file = input.file;
   if (!(file instanceof File)) throw Object.assign(new Error("Nenhuma foto recebida."), { status: 400 });
-  if (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
-    throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB."), { status: 400 });
+  const isVideo = ACCEPTED_VIDEO_TYPES.has(file.type);
+  if (!isVideo && (!ACCEPTED_IMAGE_TYPES.has(file.type) || file.size <= 0 || file.size > MAX_IMAGE_BYTES)) {
+    throw Object.assign(new Error("Use JPG, PNG ou WebP com até 10 MB, ou um vídeo MP4, MOV ou WebM com até 50 MB."), { status: 400 });
+  }
+  if (isVideo) {
+    if (file.size <= 0 || file.size > MAX_VIDEO_BYTES) {
+      throw Object.assign(new Error("O vídeo deve ter no máximo 50 MB."), { status: 400 });
+    }
+    const { data: linked, error: linkedError } = await admin.from("service_order_checklist_item_media")
+      .select("media:media_id(mime_type)")
+      .eq("item_id", item.id)
+      .eq("organization_id", session.organization_id);
+    if (linkedError) throw linkedError;
+    const videos = (linked || []).filter((row: any) => String(row.media?.mime_type || "").startsWith("video/")).length;
+    if (videos >= MAX_VIDEOS_PER_ITEM) {
+      throw Object.assign(new Error(`Limite de ${MAX_VIDEOS_PER_ITEM} vídeos por item atingido.`), { status: 409 });
+    }
   }
 
-  await assertPreparedUploadImage(file, "service-photo");
-  const extension = extensionFor(file);
+  const sniffed = await assertFileContent(file);
+  const storedType = sniffed ? sniffed.mime : file.type;
+  const extension = extensionFor({ type: storedType } as File);
   const storagePath = `orders/${session.organization_id}/${session.service_order_id}/checklists/${checklist.id}/${item.id}/mobile/${crypto.randomUUID()}.${extension}`;
   const { error: uploadError } = await admin.storage.from("service-images")
-    .upload(storagePath, file, { contentType: file.type, cacheControl: "3600", upsert: false });
+    .upload(storagePath, file, { contentType: storedType, cacheControl: "3600", upsert: false });
   if (uploadError) throw uploadError;
 
   let mediaId = "";
@@ -915,8 +1133,8 @@ async function uploadPhoto(context: any) {
       organization_id: session.organization_id,
       bucket_id: "service-images",
       storage_path: storagePath,
-      file_name: safeFileName(file.name || `foto.${extension}`),
-      mime_type: file.type,
+      file_name: safeFileName(file.name || `${isVideo ? "video" : "foto"}.${extension}`),
+      mime_type: storedType,
       file_size: file.size,
       uploaded_by: session.created_by,
     }).select("id").single();
@@ -939,7 +1157,7 @@ async function uploadPhoto(context: any) {
     }, { onConflict: "service_order_id,media_id", ignoreDuplicates: true });
     if (orderMediaError) throw orderMediaError;
 
-    if (stage.situation_id_snapshot) {
+    if (stage.situation_id_snapshot && !isVideo) {
       const { error: situationMediaError } = await admin.from("service_order_situation_media").upsert({
         organization_id: session.organization_id,
         service_order_id: session.service_order_id,
@@ -1008,6 +1226,7 @@ Deno.serve(async request => {
     if (action === "reopen_stage") return json(await reopenStage(context));
     if (action === "upload_photo") return json(await uploadPhoto(context));
     if (action === "upload_document") return json(await uploadMobileDocument(context));
+    if (action === "remove_evidence") return json(await removeMobileEvidence(context));
 
     return json({ success: false, error: "Ação de checklist móvel inválida." }, 400);
   } catch (error) {

@@ -1,11 +1,62 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path, "utf8");
+const MIGRATION_DIRS = ["supabase/migrations-archive", "supabase/migrations"].filter(dir => existsSync(dir));
+const migrationFile = file => MIGRATION_DIRS.map(dir => `${dir}/${file}`).find(path => existsSync(path)) ?? `supabase/migrations/${file}`;
 const panel = read("src/features/technician-panel/presentation/TechnicianPanel.tsx");
-const rpc = read("supabase/migrations/20261014180500_technician_order_address_problem_scope.sql");
+const rpc = read("supabase/migrations-archive/20261014180500_technician_order_address_problem_scope.sql");
+
+// Compare the complete read bodies, including tenant joins, assignments, redaction and ordering.
+// These historical bodies match the production definitions inspected on 2026-11-24.
+function latestTechnicianRead(name) {
+  // Migrations antigas ficam em migrations-archive; o baseline consolidado não conta como definição nova.
+  const files = MIGRATION_DIRS.flatMap(dir => readdirSync(dir).map(file => `${dir}/${file}`))
+    .filter(path => path.endsWith(".sql") && !path.endsWith("_production_baseline.sql") && path.split("/").pop() >= "20261124")
+    .sort((a, b) => a.split("/").pop().localeCompare(b.split("/").pop())).reverse();
+  for (const path of files) {
+    const sql = read(path);
+    if (sql.includes("v_permission_") && sql.toLowerCase().includes(`function public.${name}(`)) return functionBody(sql, name);
+  }
+  assert.fail(`No committed permission-cache migration found for ${name}`);
+}
+
+function functionBody(sql, name) {
+  const start = sql.toLowerCase().indexOf(`function public.${name}(`);
+  assert.ok(start >= 0, `missing ${name}`);
+  const definition = sql.slice(start);
+  const body = definition.match(/\bas\s+(\$[a-z_]*\$)([\s\S]*?)\1\s*;/i);
+  assert.ok(body, `missing body for ${name}`);
+  return body[2];
+}
+
+function expandPermissionCache(body) {
+  const assignments = [...body.matchAll(/(v_permission_[a-z_]+)\s*:=\s*(private\.[^;]+);/g)];
+  assert.ok(assignments.length > 0, "expected invocation-local permission cache");
+  const guardEnd = body.indexOf("end if;");
+  for (const match of assignments) assert.ok(match.index > guardEnd, "cache must follow original access guard");
+  let expanded = body.replace(/^\s*v_permission_[a-z_]+ boolean;\s*$/gm, "")
+    .replace(/^\s*v_permission_[a-z_]+\s*:=\s*private\.[^;]+;\s*$/gm, "");
+  for (const [, variable, expression] of assignments) {
+    expanded = expanded.replace(new RegExp(`\\b${variable}\\b`, "g"), expression.replace("p_order_id,", "ord.id,"));
+  }
+  assert.doesNotMatch(expanded, /v_permission_/);
+  return expanded.replace(/\s+/g, " ").trim();
+}
+
+for (const [name, baseline] of [
+  ["get_my_technician_order_details_v1", "20261028124442_technician_customer_document_permission.sql"],
+  ["list_my_technician_tasks_v1", "20261015084000_employee_self_schedule_and_technician_order_counts.sql"],
+]) {
+  test(`${name}: permission caching preserves every authorization and response expression`, () => {
+    const optimized = latestTechnicianRead(name);
+    const original = functionBody(read(migrationFile(baseline)), name);
+    assert.equal(expandPermissionCache(optimized), original.replace(/\s+/g, " ").trim());
+    assert.doesNotMatch(optimized, /set_config|statement_timeout|disable row level security/i);
+  });
+}
 
 test("painel técnico utiliza padrão de página, seção e toolbar do CRM", () => {
   assert.match(panel, /<PageHeader/);
@@ -45,7 +96,7 @@ test("a RPC da OS técnica protege endereço/problema e filtra serviços por atr
 });
 
 
-const secureMigration = read("supabase/migrations/20261014190000_technician_order_secure_details_actions.sql");
+const secureMigration = read("supabase/migrations-archive/20261014190000_technician_order_secure_details_actions.sql");
 const regularOrder = read("src/features/orders/presentation/OrderDetailsPage.tsx");
 const sharedTabs = read("src/features/orders/presentation/OrderDetailSectionTabs.tsx");
 const repository = read("src/features/technician-panel/infrastructure/technician-tasks.repository.ts");
@@ -96,9 +147,9 @@ test("nenhuma permissão nova concede orders.edit ou visão geral de OS", () => 
 });
 
 
-const catalogMigration = read("supabase/migrations/20261014194500_technician_order_catalog_and_history.sql");
-const guardMigration = read("supabase/migrations/20261014201500_technician_commercial_recalc_guard.sql");
-const notesMigration = read("supabase/migrations/20261014204000_technician_order_problem_internal_notes.sql");
+const catalogMigration = read("supabase/migrations-archive/20261014194500_technician_order_catalog_and_history.sql");
+const guardMigration = read("supabase/migrations-archive/20261014201500_technician_commercial_recalc_guard.sql");
+const notesMigration = read("supabase/migrations-archive/20261014204000_technician_order_problem_internal_notes.sql");
 const catalogUi = read("src/features/technician-panel/presentation/TechnicianOrderItemsSection.tsx");
 const historyUi = read("src/features/technician-panel/presentation/TechnicianOrderHistoryDialog.tsx");
 const taxonomy = read("src/features/employees/domain/permission-taxonomy.ts");
@@ -165,7 +216,7 @@ test("novos checkboxes de técnico exigem visualização e vínculo ao painel", 
 });
 
 
-const strictMigration = read("supabase/migrations/20261014211000_technician_strict_action_type_validation.sql");
+const strictMigration = read("supabase/migrations-archive/20261014211000_technician_strict_action_type_validation.sql");
 
 test("RPCs técnicas rejeitam discriminadores nulos ou desconhecidos", () => {
   assert.match(strictMigration, /p_item_type is null or p_item_type not in/);
@@ -181,7 +232,11 @@ test("modal da Agenda usa altura pelo conteúdo e limites compartilhados do CRM"
 });
 
 test("atalhos usam os botões originais do CRM com contador abaixo, sem cards extras", () => {
-  const section = panel.split('!routeOrderId ? <>')[1]?.split('<div className="space-y-3">')[0] ?? "";
+  // Valida a linha real dos atalhos; o skeleton inicial é apenas um placeholder.
+  const realActionsStart = panel.indexOf('{(canViewAgenda || canViewWhatsApp) && <div className={`grid w-full');
+  const realActionsEnd = panel.indexOf('<div className="space-y-3">', realActionsStart);
+  const section = realActionsStart >= 0 && realActionsEnd > realActionsStart
+    ? panel.slice(realActionsStart, realActionsEnd) : "";
   assert.ok(section.includes('grid w-full min-w-0 gap-2 sm:gap-4'), "A linha ocupa toda a largura do painel");
   assert.ok(section.includes('canViewAgenda && canViewWhatsApp ? "grid-cols-2" : "grid-cols-1"'), "Dois botões dividem igualmente a linha");
   assert.equal(section.split('<AdminButton variant="secondary" size="sm"').length - 1, 2);
@@ -246,7 +301,7 @@ test("resumo técnico usa status dos serviços e mantém layout mobile uniforme"
     services(["completed", "completed"]).map(item => ({ ...item, order_services_completed: true }))
   ), true);
 
-  const migration = read("supabase/migrations/20261015090000_technician_order_completion_from_all_services.sql");
+  const migration = read("supabase/migrations-archive/20261015090000_technician_order_completion_from_all_services.sql");
   assert.match(migration, /'order_services_completed', not exists/);
   assert.match(migration, /other_item\.item_type in \('service','custom_service'\)/);
   assert.match(migration, /other_task\.status is distinct from 'completed'/);
@@ -275,7 +330,7 @@ test("painel técnico usa Realtime e notificações em balão, sem atualizar man
 });
 
 test("foto técnica tem limite também no banco, com validação de vínculo e sem preço", () => {
-  const migration = read("supabase/migrations/20261014215500_technician_equipment_fields_and_photo_limit.sql");
+  const migration = read("supabase/migrations-archive/20261014215500_technician_equipment_fields_and_photo_limit.sql");
   assert.match(migration, /count\(\*\) from public\.service_order_item_task_photos/);
   assert.match(migration, /Limite de 3 imagens por serviço/);
   assert.match(migration, /private\.is_my_technician_task/);
@@ -285,10 +340,10 @@ test("foto técnica tem limite também no banco, com validação de vínculo e s
   assert.doesNotMatch(migration, /'unit_price'|'final_total'|'subtotal'/);
 });
 
-const scopedMedia = read("supabase/migrations/20261014224000_technician_order_customer_equipment_media.sql");
+const scopedMedia = read("supabase/migrations-archive/20261014224000_technician_order_customer_equipment_media.sql");
 
 test("CPF/CNPJ do cliente possui permissão própria e permanece limitado à OS técnica", () => {
-  const documentPermissionMigration = read("supabase/migrations/20261028124442_technician_customer_document_permission.sql");
+  const documentPermissionMigration = read("supabase/migrations-archive/20261028124442_technician_customer_document_permission.sql");
   assert.match(documentPermissionMigration, /technician_panel\.data\.customer_document/);
   assert.match(documentPermissionMigration, /private\.can_access_technician_order_v1\(ord\.id,'technician_panel\.data\.customer_document'\)/);
   assert.match(documentPermissionMigration, /get_my_technician_order_details_v1/);
@@ -346,7 +401,7 @@ test("modal e miniaturas de imagens são os mesmos componentes da OS normal", ()
 test("registros escritos são compartilhados com a OS normal por RPC segura", () => {
   const history = read("src/features/orders/presentation/OrderHistoryPage.tsx");
   const hook = read("src/features/technician-panel/application/useTechnicianOrderRecords.ts");
-  const sql = read("supabase/migrations/20261014231500_technician_shared_order_history_records.sql");
+  const sql = read("supabase/migrations-archive/20261014231500_technician_shared_order_history_records.sql");
   assert.match(panel, /<OrderHistoryPage/);
   assert.match(history, /Novo registro/);
   assert.match(hook, /createMyTechnicianOrderRecord/);
@@ -399,7 +454,7 @@ test("ações do mobile são mais largas e ocultam o ícone original durante o l
   assert.ok(layout.includes('mobileBackOnly && "max-sm:!h-10 max-sm:!w-[72px]'));
   assert.ok(toolbar.includes('max-sm:!min-w-[72px] max-sm:!shrink-0 max-sm:!px-3'));
   assert.ok(layout.includes('resolvedLoading && "[&_svg]:hidden"'));
-  assert.ok(layout.includes('{resolvedLoading ? <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</> : renderedChildren}'));
+  assert.ok(layout.includes('resolvedLoading ? <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</> : statusContent ?? renderedChildren'));
   assert.ok(panel.includes('<Pencil size={16} className="shrink-0" aria-hidden="true" /><span>Editar</span>'));
   assert.ok(catalogUi.includes('<Plus size={16} className="shrink-0" aria-hidden="true" /><span>Adicionar novo</span>'));
 });
@@ -409,7 +464,7 @@ test("OS técnica não exibe tag nem permite alterar situação", () => {
   assert.doesNotMatch(panel, /situationUpdating|can_change_situation|onSituationChange|StatusBadge/);
   assert.doesNotMatch(panel, /ariaLabel="Alterar situação da OS"/);
   assert.doesNotMatch(panel, /aria-label="Carregando OS"/);
-  const migration = read("supabase/migrations/20261015001000_remove_technician_order_situation_change.sql");
+  const migration = read("supabase/migrations-archive/20261015001000_remove_technician_order_situation_change.sql");
   assert.match(migration, /revoke execute on function public\.change_my_technician_order_situation_v1/);
   assert.match(migration, /delete from public\.user_permission_overrides/);
   assert.match(migration, /delete from public\.permissions/);
@@ -474,7 +529,10 @@ test("toolbar mantém ações em uma linha no mobile e Realtime evita consultas 
 test("loader compartilhado exibe texto e spinner circular nos modais", () => {
   const feedback = read("src/shared/ui/admin/AdminFeedback.tsx");
   const layout = read("src/shared/ui/admin/AdminLayout.tsx");
-  assert.match(feedback, /export function LoadingSpinner/);
+  const spinner = read("src/shared/ui/admin/AdminLoadingSpinner.tsx");
+  assert.match(spinner, /export function LoadingSpinner/);
+  assert.match(spinner, /border-r-transparent/);
+  assert.match(feedback, /export \{ LoadingSpinner \} from "\.\/AdminLoadingSpinner"/);
   assert.match(feedback, /<LoadingSpinner size="md" \/>/);
   assert.doesNotMatch(feedback.slice(feedback.indexOf("export function LoadingState"),feedback.indexOf("export function EmptyState")),/LoadingDots/);
   assert.match(layout, /AdminStickyToolbarContext\.Provider/);

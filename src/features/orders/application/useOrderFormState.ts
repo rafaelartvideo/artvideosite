@@ -1,6 +1,10 @@
 import { useState } from "react";
 import type { ServiceOrderTechnicalValue } from "@/features/equipment/domain/equipment";
 import type { DeviceUnlockType } from "../infrastructure/order-device-unlock.repository";
+import type { InvoiceDraft } from "../domain/invoice-draft";
+
+import { readProvisionalFields, type ProvisionalField } from "../domain/order-provisional-equipment";
+import { createCreationDismissal } from "@/features/customers/domain/whatsapp-validation.mjs";
 
 type OrderType = "internal" | "external";
 
@@ -23,6 +27,7 @@ const createEmptyOrderForm = () => ({
   service_id: "",
   general_service_id: "",
   service_type_id: "",
+  disposal_partner_id: "",
   seller_id: "",
   estimated_price: "",
   status_id: "",
@@ -32,10 +37,17 @@ const createEmptyOrderForm = () => ({
   brand_id: "",
   product_id: "",
   model: "",
+  equipment_provisional_fields: [] as ProvisionalField[],
+  equipment_received_at: "",
+  confirm_equipment_receipt: false,
   equipment_type_id: "",
   equipment_brand_id: "",
   equipment_model_id: "",
+  equipment_type_search: "",
+  equipment_brand_search: "",
+  equipment_model_search: "",
   serial_number: "",
+  serial_number_original: "",
   accessories: "",
   equipment_condition: "",
   priority: "normal",
@@ -46,6 +58,11 @@ const createEmptyOrderForm = () => ({
   internal_notes: "",
   customer_notes: "",
   order_type: "internal" as OrderType,
+  order_intake_mode: "store" as "" | "store" | "pickup" | "dropoff" | "onsite",
+  pickup_start_date: "",
+  pickup_start_time: "",
+  pickup_end_date: "",
+  pickup_end_time: "",
   service_state: "",
   service_city: "",
   service_street: "",
@@ -75,15 +92,20 @@ export function useOrderFormState() {
   const [selectedSellerIds, setSelectedSellerIds] = useState<string[]>([]);
   const [quickEquipment, setQuickEquipment] = useState(false);
   const [quickCustomer, setQuickCustomer] = useState(false);
+  // "Sim, criar" sem validar o WhatsApp: vale só para o formulário de OS aberto.
+  const [whatsAppDismissal] = useState(createCreationDismissal);
   const [form, setForm] = useState(createEmptyOrderForm);
   const [needsScheduling, setNeedsScheduling] = useState(false);
   const [hasAccessories, setHasAccessories] = useState(false);
+  // Nota fiscal escolhida na abertura da OS de garantia; o vínculo definitivo ocorre quando a OS é salva.
+  const [invoiceDraft, setInvoiceDraft] = useState<InvoiceDraft | null>(null);
 
   const updateField = (key: string, value: any) => {
     setForm(current => ({ ...current, [key]: value }));
   };
 
   const openNewForm = () => {
+    whatsAppDismissal.clear();
     setSelectedTechnicianIds([]);
     setSelectedSellerIds([]);
     setEditingOS(null);
@@ -91,6 +113,7 @@ export function useOrderFormState() {
     setForm(createEmptyOrderForm());
     setNeedsScheduling(false);
     setHasAccessories(false);
+    setInvoiceDraft(null);
     setFormOpen(true);
   };
 
@@ -109,13 +132,15 @@ export function useOrderFormState() {
         .filter(Boolean)
         .concat(order.seller_id ? [order.seller_id] : []),
     )));
+    setInvoiceDraft(null);
     setNeedsScheduling(Boolean(order.scheduled_at));
-    setHasAccessories(Boolean(String(order.accessories || "").trim()));
+    setHasAccessories(Boolean(String(order.accessories || "").trim()) && order.accessories !== "Sem acessórios");
     setForm({
       ...createEmptyOrderForm(),
       service_id: order.service_id || "",
       general_service_id: order.general_service_id || "",
       service_type_id: order.service_type_id || "",
+      disposal_partner_id: order.disposal_partner_id || "",
       seller_id: order.seller_id || "",
       estimated_price:
         order.estimated_price == null ? "" : String(order.estimated_price),
@@ -126,10 +151,13 @@ export function useOrderFormState() {
       brand_id: order.brand_id || "",
       product_id: order.product_id || "",
       model: order.model || "",
+      equipment_provisional_fields: readProvisionalFields(order.equipment_provisional_fields),
+      equipment_received_at: order.equipment_received_at || "",
       equipment_type_id: order.equipment_type_id || "",
       equipment_brand_id: order.equipment_brand_id || "",
       equipment_model_id: order.equipment_model_id || "",
       serial_number: order.serial_number || "",
+      serial_number_original: order.serial_number || "",
       accessories: order.accessories || "",
       equipment_condition: order.equipment_condition || "",
       priority: order.priority || "normal",
@@ -144,6 +172,8 @@ export function useOrderFormState() {
       internal_notes: order.internal_notes || "",
       customer_notes: order.customer_notes || "",
       order_type: order.order_type === "external" ? "external" : "internal",
+      order_intake_mode: order.order_intake_mode || "",
+      pickup_start_date: "", pickup_start_time: "", pickup_end_date: "", pickup_end_time: "",
       service_state:
         order.order_type === "external" ? order.service_state || "" : "",
       service_city:
@@ -174,8 +204,10 @@ export function useOrderFormState() {
   };
 
   const closeOrderForm = () => {
+    whatsAppDismissal.clear();
     setForm(current => ({ ...current, unlock_value: "", unlock_dirty: false }));
     setFormOpen(false);
+    setInvoiceDraft(null);
     updateField("external_os_number", "");
   };
 
@@ -194,12 +226,15 @@ export function useOrderFormState() {
     setQuickEquipment,
     quickCustomer,
     setQuickCustomer,
+    whatsAppDismissal,
     form,
     setForm,
     needsScheduling,
     setNeedsScheduling,
     hasAccessories,
     setHasAccessories,
+    invoiceDraft,
+    setInvoiceDraft,
     updateField,
     openNewForm,
     hydrateOrderForm,

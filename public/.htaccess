@@ -3,7 +3,7 @@
 </IfModule>
 
 <IfModule mod_headers.c>
-  <FilesMatch "^index\.html$">
+  <FilesMatch "^(?:index\.html|motorista-sw\.js|motorista-app\.webmanifest)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
     Header set Pragma "no-cache"
     Header set Expires "0"
@@ -11,6 +11,9 @@
 
   <FilesMatch "\.(?:js|css|png|jpg|jpeg|gif|svg|webp|ico|woff2?)$">
     Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "^motorista-sw\.js$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
   </FilesMatch>
 </IfModule>
 
@@ -25,11 +28,33 @@
   RewriteCond %{HTTP_HOST} ^www\.unionworld\.com\.br$ [NC]
   RewriteRule ^ https://unionworld.com.br%{REQUEST_URI} [R=301,L,NE]
 
+  # Allow certificate issuance and renewal on the driver vhost before HTTPS.
+  # Only actual validation files are allowed; all other private paths remain blocked.
+  RewriteCond %{HTTP_HOST} ^motorista\.unionworld\.com\.br$ [NC]
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^\.well-known/(?:acme-challenge|pki-validation)/[A-Za-z0-9_.-]+$ - [L]
+
   # Force HTTPS even when the cPanel toggle is unavailable.
   # X-Forwarded-Proto avoids redirect loops if the request passes through a proxy.
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301,NE]
+
+  # Motorista uses the existing CRM release, but exposes only the portal and static resources.
+  RewriteCond %{HTTP_HOST} ^motorista\.unionworld\.com\.br$ [NC]
+  RewriteRule ^admin/motorista/?$ / [R=302,L]
+
+  RewriteCond %{HTTP_HOST} ^motorista\.unionworld\.com\.br$ [NC]
+  RewriteRule ^$ index.html [L]
+
+  RewriteCond %{HTTP_HOST} ^motorista\.unionworld\.com\.br$ [NC]
+  RewriteRule ^(?:index\.html|motorista-app\.webmanifest|motorista-sw\.js|robots\.txt)$ - [L]
+
+  RewriteCond %{HTTP_HOST} ^motorista\.unionworld\.com\.br$ [NC]
+  RewriteRule ^(?:assets|favicon)/[^?]*\.(?:js|css|png|jpg|jpeg|gif|svg|webp|ico|woff2?|json|avif|ttf|otf|wasm)$ - [L,NC]
+
+  RewriteCond %{HTTP_HOST} ^motorista\.unionworld\.com\.br$ [NC]
+  RewriteRule ^ - [R=404,L]
 
   # Preserve CRM links that may still be opened from the public ArtVideo domain.
   RewriteCond %{HTTP_HOST} ^(?:www\.)?eletronicaartvideo\.com\.br$ [NC]

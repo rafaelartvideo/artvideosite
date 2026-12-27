@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { formatCpf, isValidCpf } from "@/shared/domain/formatters";
+import { formatCpf, formatDateTime, isValidCpf } from "@/shared/domain/formatters";
 import { formatSitePhone } from "../infrastructure/customer-account-settings.repository";
 import { CustomerAddresses } from "./CustomerAddresses";
 import { CustomerFavorites } from "./CustomerFavorites";
@@ -38,7 +38,7 @@ const cardClass = "rounded-xl border border-[#e2e8f1] bg-white p-5 shadow-[0_5px
 
 function displayDate(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleDateString("pt-BR");
+  return Number.isNaN(date.getTime()) ? "—" : formatDateTime(date);
 }
 function displayAmount(value: number | undefined) {
   return typeof value === "number" && Number.isFinite(value)

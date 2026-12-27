@@ -33,7 +33,7 @@ test("Integrações fica na Union e Conexões Operacionais não é mais um módu
 test("distribuição reutiliza organization_modules, aplica permissões e não desloca Mercado Pago", () => {
   const platform = read("src/features/integrations/presentation/PlatformIntegrationsPage.tsx");
   const repository = read("src/features/partner-companies/infrastructure/partner-companies.repository.ts");
-  const migration = read("supabase/migrations/20261104090000_union_platform_olx_integration_catalog.sql");
+  const migration = read("supabase/migrations-archive/20261104090000_union_platform_olx_integration_catalog.sql");
   const nav = read("src/features/admin-shell/navigation-config.ts");
   assert.match(platform, /setOrganizationModuleEnabled\(company\.id, selected, enabled, user\?\.id\)/);
   assert.match(platform, /organizations\.modules\.manage/);
@@ -46,30 +46,60 @@ test("distribuição reutiliza organization_modules, aplica permissões e não d
 });
 
 
-test("canais e SAC Digital possuem rotas próprias de configuração dentro de Ferramentas", () => {
+test("configurações do WhatsApp Union permanecem e rotas da SAC legada são bloqueadas", () => {
   const platform = read("src/features/integrations/presentation/PlatformIntegrationsPage.tsx");
   const admin = read("src/app/Admin.tsx");
   const navigation = read("src/features/admin-shell/navigation-config.ts");
   const channels = read("src/features/whatsapp-channels/presentation/WhatsAppChannelsPage.tsx");
   const permissions = read("src/features/whatsapp-channels/presentation/WhatsAppRolePermissions.tsx");
-  const sac = read("src/features/sac-digital/presentation/SacDigitalToolPage.tsx");
+  const attendanceSettings=read("src/features/whatsapp-channels/presentation/WhatsAppAttendanceSettings.tsx");
   const inbox = read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  const operations=read("src/features/whatsapp-channels/presentation/WhatsAppOperationsSettings.tsx");
+  const replies=read("src/features/whatsapp-channels/presentation/WhatsAppQuickRepliesSettings.tsx");
+  const layout=read("src/shared/ui/admin/AdminLayout.tsx");
 
   assert.doesNotMatch(platform, /showingOwnChannels|<WhatsAppChannelsPage|Canais da Union/);
   assert.match(platform, /Atendimentos da Union/);
   assert.match(platform, /Gerenciar motor WuzAPI/);
   assert.match(admin, /route\.subpage === "canais"/);
-  assert.match(admin, /route\.subpage === "configuracoes"/);
-  assert.match(admin, /onConfigure=\{\(\) => navigateAdmin\("tools", "union-whatsapp", "canais"\)\}/);
-  assert.match(admin, /onConfigure=\{\(\) => navigateAdmin\("tools", "sac-digital", "configuracoes"\)\}/);
-  assert.match(admin, /<WhatsAppChannelsPage/);
-  assert.match(admin, /<SacDigitalSettingsPage/);
+  assert.match(admin, /route\.subpage\s*===\s*"configuracoes"/);
+  assert.match(admin, /onConfigure=\{\(\) => navigateAdmin\("tools","union-whatsapp",route\.subpage==="configuracoes" \? null : "configuracoes"\)\}/);
+  assert.doesNotMatch(admin, /onConfigure=\{\(\) => navigateAdmin\("tools", "sac-digital", "configuracoes"\)\}/);
+  assert.match(admin, /<WhatsAppAttendanceSettings/);
+  assert.doesNotMatch(admin, /<SacDigitalSettingsPage/);
   assert.match(channels, /<WhatsAppRolePermissions onBack=\{onBack\}/);
-  assert.match(channels, /section !== "permissions" && <AdminStickyToolbar/);
+  assert.match(channels, /!embeddedSection && section !== "permissions" && <AdminStickyToolbar/);
+  assert.match(attendanceSettings, /<WhatsAppChannelsPage/);
+  assert.match(attendanceSettings, /<WhatsAppQuickRepliesSettings/);
+  assert.match(attendanceSettings, /<WhatsAppRolePermissions/);
+  assert.match(attendanceSettings, /onClick=\{\(\)=>openSection\(item.id\)\}/);
+  assert.match(attendanceSettings, /sectionTrail/);
+  assert.match(attendanceSettings, /backToPrevious/);
+  assert.match(attendanceSettings, /role="menu"/);
+  assert.match(attendanceSettings, /onClose=\{onClose\}/);
+  assert.match(attendanceSettings, /Nova conexão/);
+  assert.match(attendanceSettings, /Novo departamento/);
+  assert.match(attendanceSettings, /transitionKey=\{section/);
+  assert.match(attendanceSettings, /onInlinePaneChange=\{onInlinePaneChange\}/);
+  assert.match(attendanceSettings, /disabled=\{Boolean\(inlinePane\?\.blocked\)\}/);
+  assert.match(channels, /if\(embeddedSection && inlineStage\)/);
+  assert.match(channels, /data-whatsapp-inline-stage/);
+  assert.match(channels, /createPortal\(/);
+  assert.match(operations, /embedded && inlineStage/);
+  assert.match(operations, /!embedded && <AdminDialog/);
+  assert.match(replies, /inlineStage==="reply-delete"/);
+  assert.match(replies, /!embedded && <AdminDialog/);
+  assert.match(layout, /transitionKey\?: string \| number \| null/);
+  assert.doesNotMatch(layout, /previousPanelSizeRef|resizeAnimationRef/);
+  assert.match(attendanceSettings, /ref=\{setFooterTarget\}/);
+  assert.doesNotMatch(attendanceSettings, /<AdminDialog open=\{!section\}/);
+  assert.match(inbox, /data-whatsapp-attendance-settings-trigger/);
+  assert.match(channels, /createConnectionRequest/);
+  assert.match(channels, /\{!embeddedSection && section !== "permissions"/);
   assert.match(permissions, /onBack \? <AdminStickyToolbar/);
   assert.match(permissions, /Salvar permissões/);
-  assert.match(sac, /onConfigure && hasPermission\("sac_digital.settings.manage"\)/);
-  assert.match(inbox, /aria-label="Abrir Canais de Atendimento"/);
+  assert.match(admin, /route\.resourceId === "sac-digital"[\s\S]*?<Navigate to=\{adminPath\("tools"\)\} replace/);
+  assert.match(inbox, /aria-label="Configurações dos Atendimentos"/);
   assert.doesNotMatch(inbox, /settingsModal|settingsMenuRef/);
   assert.match(navigation, /if \(tab === "integrations"\) return true;/);
 });

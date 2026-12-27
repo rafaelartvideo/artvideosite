@@ -1,17 +1,20 @@
+import { warrantyA4CanvasFit } from "../domain/warranty-a4-layout";
 import { supabase } from "@/lib/supabase";
 import { getCompanyPrintContext } from "@/features/settings/infrastructure/company-settings.repository";
 import { loadWarrantyCertificateTemplate, loadWarrantyCertificateOrderItems, type CertificateOrderItem } from "./warranty-certificate-template";
 
-export type WarrantyOption = { id:string; organization_id:string; equipment_type_id:string; label:string; warranty_days:number; is_default:boolean; sort_order:number };
-export type WarrantyDraft = { label:string; warranty_days:number; is_default:boolean };
-export type WarrantyCertificate = { id:string; organization_id:string; service_order_id:string; certificate_number:number; warranty_option_label:string; warranty_days:number; starts_at:string; expires_at:string; issued_at:string; snapshot:Record<string,string|null> };
+import { warrantyFinancialRows, warrantyMoney } from "../domain/warranty-financial";
+
+export type WarrantyOption = { id:string; organization_id:string; equipment_type_id:string; label:string; warranty_days:number; is_default:boolean; price:number|null; sort_order:number };
+export type WarrantyDraft = { label:string; warranty_days:number; is_default:boolean; price?:number|string|null };
+export type WarrantyCertificate = { id:string; organization_id:string; service_order_id:string; certificate_number:number; warranty_option_label:string; warranty_days:number; warranty_amount?:number; starts_at:string; expires_at:string; issued_at:string; snapshot:Record<string,string|null> };
 
 export async function listWarrantyOptions(org:string):Promise<WarrantyOption[]> {
  const {data,error}=await supabase.from("equipment_warranty_options").select("*").eq("organization_id",org).order("sort_order");
  if(error)throw error;return data||[];
 }
 export async function saveWarrantyOptions(org:string,typeId:string,options:WarrantyDraft[]) {
- const {error}=await supabase.rpc("save_equipment_warranty_options_v1",{p_organization_id:org,p_equipment_type_id:typeId,p_options:options});if(error)throw error;
+ const {error}=await supabase.rpc("save_equipment_warranty_options_v1",{p_organization_id:org,p_equipment_type_id:typeId,p_options:options.map(option=>({...option,price:option.price==null?null:Number(option.price)}))});if(error)throw error;
 }
 export async function loadWarrantyCertificate(org:string,orderId:string):Promise<WarrantyCertificate|null> {
  const {data,error}=await supabase.from("service_order_warranty_certificates").select("*").eq("organization_id",org).eq("service_order_id",orderId).maybeSingle();
@@ -44,6 +47,9 @@ const field=(key:string,value:unknown)=>'<div class="field"><span>'+esc(key)+'</
 export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Promise<string> {
   const [company,template,orderItems]=await Promise.all([getCompanyPrintContext(cert.organization_id),loadWarrantyCertificateTemplate(cert.organization_id),loadWarrantyCertificateOrderItems(cert.organization_id,cert.service_order_id)]);
   const d=cert.snapshot||{};
+  const isCoveredReturn=d.covered_return===true && Boolean(d.original_os_number);
+  const todayInBrazil=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  const sealText=cert.expires_at<todayInBrazil?"PRAZO<br>ENCERRADO":"GARANTIA<br>ATIVA";
   const code="CG-"+cert.starts_at.slice(0,4)+"-"+String(cert.certificate_number).padStart(6,"0");
   const mark=(kind:string)=>{
     const paths:Record<string,string>={
@@ -69,17 +75,25 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
     ? '<div class="brand-lockup"><img class="brand-logo" src="'+esc(company.logoUrl)+'" alt="Logo '+esc(brandCompany)+'"><div class="brand-wordmark">'+(artvideoBrand?'<small>Eletrônica</small>':'')+'<strong>'+esc(logoCaption)+'</strong><span>'+esc(template.brand_subtitle)+'</span></div></div>'
     : '<div class="brand-fallback"><span><strong>'+esc(brandCompany)+'</strong></span></div>';
   const metric=(icon:string,label:string,value:string)=>'<div class="metric">'+mark(icon)+'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div></div>';
-  const line=(label:string,value:unknown)=>'<div class="data-line"><span>'+esc(label)+'</span><b>'+esc(value||"—")+'</b></div>';
+  const line=(label:string,value:unknown,essential=true)=>{
+    const missing=!String(value??"").trim() || /^[-–—]+$/.test(String(value).trim());
+    if(missing&&!essential)return "";
+    return '<div class="data-line"><span>'+esc(label)+'</span><b>'+esc(missing?"Não informado":value)+'</b></div>';
+  };
   const section=(label:string,icon:string,inside:string)=>'<section class="block"><div class="ribbon"><span class="ribbon-icon">'+mark(icon)+'</span><strong>'+esc(label)+'</strong></div><div class="block-body">'+inside+'</div></section>';
   const displayItems=(items:CertificateOrderItem[],emptyText:string)=>items.length
     ? '<ul class="certificate-items">'+items.map(item=>
       '<li><strong>'+esc(item.name)+'</strong>'+(item.quantity!==1?'<span>Qtd. '+esc(item.quantity)+'</span>':'')+
+      (item.amount!==null?'<b class="item-price">'+esc(warrantyMoney(item.amount))+'</b>':'')+
       (item.description?'<small>'+esc(item.description)+'</small>':'')+'</li>').join("")+'</ul>'
     : '<p class="empty-items">'+esc(emptyText)+'</p>';
   const services=displayItems(orderItems.services,"Nenhum serviço registrado na OS.");
   const products=displayItems(orderItems.products,"Nenhum produto registrado na OS.");
-  const customer='<div class="data-cols"><div>'+line("Cliente",d.customer_name)+line("CPF/CNPJ",documentMask(d.customer_document))+'</div><div>'+line("Telefone",phoneMask(d.customer_phone))+line("Cidade/UF",[d.customer_city,d.customer_state].filter(Boolean).join("/"))+'</div></div>';
-  const equipment='<div class="data-cols"><div>'+line("Equipamento",d.equipment_name)+line("Marca",d.equipment_brand)+'</div><div>'+line("Modelo",d.equipment_model)+line("Nº de série",d.serial_number)+line("Acessórios",d.accessories)+'</div></div>';
+  const financial= '<div class="financial-summary">'+warrantyFinancialRows(orderItems.financial).filter(row=>row.kind==="total"||(row.value!=="Não registrado"&&(row.kind!=="discount"||Number(orderItems.financial.discount_amount||0)>0))).map(row=>'<div class="financial-row '+esc(row.kind)+'"><span>'+esc(row.label)+'</span><strong>'+esc(row.value)+'</strong></div>').join("")+'</div>'+(orderItems.financial.no_charge?'<p class="empty-items">Atendimento sem cobrança ao cliente.</p>':'');
+  const customer='<div class="data-cols"><div>'+line("Cliente",d.customer_name)+line("CPF/CNPJ",documentMask(d.customer_document))+'</div><div>'+line("Telefone",phoneMask(d.customer_phone))+line("Cidade/UF",[d.customer_city,d.customer_state].filter(Boolean).join("/"),false)+'</div></div>';
+  const accessories=String(d.accessories??"").trim();
+  const hasAccessories=Boolean(accessories)&&!/^(?:[-–—]+|n[aã]o|nenhum(?:a)?(?:\s+acess[oó]rios?)?|sem\s+acess[oó]rios?|n[aã]o\s+informad[oa]|n[aã]o\s+possui(?:\s+acess[oó]rios?)?)\.?$/iu.test(accessories);
+  const equipment='<div class="data-cols"><div>'+line("Equipamento",d.equipment_name)+line("Marca",d.equipment_brand)+'</div><div>'+line("Modelo",d.equipment_model)+line("Nº de série",d.serial_number)+(hasAccessories?line("Acessórios",accessories):"")+'</div></div>';
   const extraWarrantyRows=template.warranty_rows.split(/\r?\n/).map(row=>row.trim()).filter(Boolean).map(row=>{
     const [label,...parts]=row.split("|");
     return '<tr><td>'+esc(label.trim())+'</td><td>'+esc(parts.join("|").trim()||"—")+'</td></tr>';
@@ -87,7 +101,7 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
   const warranty='<table class="warranty-table"><thead><tr><th>Tipo de garantia</th><th>Prazo / Condição</th></tr></thead><tbody>'+
     '<tr><td>'+esc(cert.warranty_option_label||"Garantia do equipamento")+'</td><td>'+esc(cert.warranty_days)+' dias</td></tr>'+
     extraWarrantyRows+'</tbody></table>'+
-    '<div class="warranty-feature"><span>'+mark("shield")+' Garantia aplicada neste atendimento:</span><strong>'+esc(cert.warranty_days)+' dias</strong></div>';
+    '<div class="warranty-feature"><span>'+mark("shield")+(isCoveredReturn?' Prazo original preservado:':' Garantia aplicada neste atendimento:')+'</span><strong>'+esc(cert.warranty_days)+' dias</strong></div>';
   const bullets=(content:string,className:string)=>'<ul class="'+className+'">'+content.split(/\r?\n/).map(t=>t.trim()).filter(Boolean).map(t=>'<li>'+esc(t)+'</li>').join("")+'</ul>';
   const covered=bullets(template.coverage,"coverage");
   const excluded=bullets(template.exclusions,"exclusions");
@@ -96,12 +110,15 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
     '<div class="top-deco" aria-hidden="true"></div><div class="shield-watermark" aria-hidden="true">◆</div>',
     '<div class="masthead"><div class="mast-brand">'+logo+logoText+'</div></div>',
     '<div class="headline"><h1>'+esc(template.title)+'</h1></div>',
-    template.show_seal?'<div class="certificate-seal"><div class="ribbon-tails" aria-hidden="true"></div><div class="round-seal"><div class="stars">★ ★ ★</div>'+mark("shield")+'<strong>GARANTIA<br>ATIVA</strong><small>Certificado</small><div class="stars">★ ★ ★</div></div></div>':'',
+    template.show_seal?'<div class="certificate-seal"><div class="ribbon-tails" aria-hidden="true"></div><div class="round-seal"><div class="stars">★ ★ ★</div>'+mark("shield")+'<strong>'+sealText+'</strong><small>Certificado</small><div class="stars">★ ★ ★</div></div></div>':'',
     '<div class="metadata">'+metric("file","Nº do Certificado",code)+metric("clipboard","OS vinculada",String(d.os_number||"—"))+metric("calendar","Data de emissão",new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo"}).format(new Date(cert.issued_at)))+metric("calendar","Validade até",br(cert.expires_at))+'</div>',
+    ...(isCoveredReturn?[section("RETORNO EM GARANTIA","shield",
+      '<p>Atendimento vinculado à OS '+esc(d.original_os_number)+'. O certificado deste retorno mantém o prazo de cobertura da OS original, até '+esc(br(cert.expires_at))+'. A emissão deste documento não reinicia o prazo de garantia.</p>')]:[]),
     section("DADOS DO CLIENTE","user",customer),
     section("DADOS DO EQUIPAMENTO","screen",equipment),
     section(template.section_services,"tool",services),
     ...(orderItems.products.length?[section(template.section_products,"clipboard",products)]:[]),
+    section("VALORES DO ATENDIMENTO","clipboard",financial),
     section("MODALIDADE E PRAZO DA GARANTIA","shield",warranty),
     '<div class="terms-grid"><div>'+section(template.section_coverage,"approved",covered)+'</div><div>'+section(template.section_exclusions,"excluded",excluded)+'</div></div>',
     ...(template.show_signatures?[section("VALIDAÇÃO E ASSINATURAS","pen",'<div class="sign-row"><div class="sign-field"><i></i><strong>'+esc(template.technician_label)+'</strong></div><div class="sign-field"><i></i><strong>'+esc(template.client_label)+'</strong></div></div>')]:[]),
@@ -122,7 +139,25 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
     @media print{.ribbon,.terms-grid .ribbon{height:7mm;min-height:7mm}}
   `;
   const printOverflowCss="\n@media print{.page.certificate-overflow{height:auto;max-height:none;min-height:297mm;overflow:visible;padding-bottom:10mm}.page.certificate-overflow .contact,.page.certificate-overflow .bottom-notice{position:relative;left:auto;right:auto;bottom:auto;margin-top:2mm}}\n";
-  return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Certificado de Garantia - '+esc(String(d.os_number||'OS'))+'</title><style>'+css+extraCss+printOverflowCss+ribbonLegibilityCss+'</style></head><body><article class="page">'+content+'</article><script>window.addEventListener("load",function(){setTimeout(function(){var p=document.querySelector(".page"), f=document.querySelector(".contact"), a=p&&p.querySelectorAll(".block,.terms-grid,.sign-row"),last=a&&a[a.length-1];if(p&&f&&last&&last.getBoundingClientRect().bottom+12>f.getBoundingClientRect().top){p.classList.add("certificate-overflow")}window.focus();window.print()},450)});</script></body></html>');
+  const financialCss=`.item-price{white-space:nowrap;font-size:8pt;color:#203c5f}.financial-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1mm 5mm;font-size:8pt}.financial-row{display:flex;justify-content:space-between;align-items:baseline;gap:2mm}.financial-row strong{white-space:nowrap}.financial-row.discount{color:#a22626}.financial-row.total{grid-column:1/-1;border-top:1px solid #b1cce8;padding-top:1mm;font-size:9pt;color:#076648}.financial-row.total:only-child{border:0;padding:0}.page.certificate-overflow{height:auto;max-height:none;min-height:297mm;overflow:visible;padding-bottom:10mm}.page.certificate-overflow .contact,.page.certificate-overflow .bottom-notice{position:relative;left:auto;right:auto;bottom:auto;margin-top:2mm}.certificate-overflow .block{break-inside:avoid}.certificate-overflow .certificate-items li{break-inside:avoid}`;
+  // Compact vertical spacing without reducing type sizes or removing terms.
+  const fitCss=`
+    .page,.page.certificate-overflow{height:auto;min-height:296mm;max-height:none;overflow:visible;padding-bottom:5mm;display:flex;flex-direction:column}
+    .page>*{flex-shrink:0}
+    .masthead{height:24mm}.headline{height:13mm}.metadata{margin-top:2mm;margin-bottom:1mm}
+    .block{margin-top:1.5mm}.block-body{padding-top:1.6mm;padding-bottom:1.6mm}
+    .terms-grid .block-body{min-height:0;padding-top:2mm;padding-bottom:2mm}
+    .terms-grid li{margin-bottom:.85mm}
+    .page .contact,.page.certificate-overflow .contact{position:relative;left:auto;right:auto;bottom:auto;margin-top:auto;padding-top:1.4mm;min-height:0}
+    .page .bottom-notice,.page.certificate-overflow .bottom-notice{position:relative;left:auto;right:auto;bottom:auto;margin:1mm 0 0}
+    @media print{
+      html,body{padding:0;margin:0}
+      .page,.page.certificate-overflow{min-height:296mm;height:auto;max-height:none;overflow:visible;box-shadow:none;zoom:var(--certificate-print-scale,1)}
+      .page.certificate-overflow{display:block;zoom:1}
+      .page.certificate-overflow .contact{margin-top:2mm}
+    }
+  `;
+  return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Certificado de Garantia - '+esc(String(d.os_number||'OS'))+'</title><style>'+css+extraCss+printOverflowCss+ribbonLegibilityCss+financialCss+fitCss+'</style></head><body><article class="page">'+content+'</article><script>window.addEventListener("load",function(){setTimeout(function(){var p=document.querySelector(".page");if(p){var r=p.getBoundingClientRect(),limit=r.width*296/210,scale=Math.min(1,limit/r.height);if(scale>=0.87){p.style.setProperty("--certificate-print-scale",String(scale))}else{p.classList.add("certificate-overflow")}}window.focus();window.print()},450)});</script></body></html>');
 }
 
 /** A impressão e o envio usam o mesmo conteúdo e os mesmos dados congelados. */
@@ -144,15 +179,46 @@ export async function createWarrantyCertificatePdfFile(cert:WarrantyCertificate,
  const root=document.createElement("div");
  const style=document.createElement("style");
  style.textContent=parsed.head.querySelector("style")?.textContent||"";
- root.append(style,page.cloneNode(true));
+ const printablePage=page.cloneNode(true) as HTMLElement;
+ root.append(style,printablePage);
  const html2pdf=(await import("html2pdf.js")).default;
  const safeNumber=String(osNumber||"OS").replace(/[^a-z0-9_-]/gi,"");
- const blob=await html2pdf().set({
+ const options={
    margin:0,
    filename:"Certificado de Garantia - "+safeNumber+".pdf",
-   html2canvas:{scale:1.5,useCORS:true,logging:false},
+   html2canvas:{scale:2,useCORS:true,logging:false},
    jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},
-   pagebreak:{mode:["css","legacy"]}
- }).from(root).outputPdf("blob") as Blob;
+   pagebreak:{mode:[] as string[]}
+ };
+ // Capture the entire certificate before pagination. html2pdf otherwise slices
+ // off any excess pixels, even when the second page contains only the border.
+ const worker=html2pdf().set(options).from(root);
+ let canvas:HTMLCanvasElement;
+ let ratio:number;
+ try {
+   canvas=await worker.toCanvas().get("canvas");
+   const pageSize=await worker.get("pageSize");
+   ratio=pageSize.inner.ratio;
+ } finally {
+   const overlay=await worker.get("overlay");
+   overlay?.remove();
+ }
+ const fit=warrantyA4CanvasFit(canvas.width,canvas.height,ratio);
+ let blob:Blob;
+ if(fit) {
+   const sheet=document.createElement("canvas");
+   sheet.width=canvas.width;
+   sheet.height=fit.height;
+   const context=sheet.getContext("2d");
+   if(!context)throw new Error("Não foi possível preparar a folha A4.");
+   context.fillStyle="#fff";
+   context.fillRect(0,0,sheet.width,sheet.height);
+   context.drawImage(canvas,fit.x,0,fit.drawWidth,fit.drawHeight);
+   blob=await html2pdf().set(options).from(sheet,"canvas").outputPdf("blob") as Blob;
+ } else {
+   // Long custom terms or many items must stay readable, never be truncated.
+   printablePage.classList.add("certificate-overflow");
+   blob=await html2pdf().set({...options,pagebreak:{mode:["css","legacy"]}}).from(root).outputPdf("blob") as Blob;
+ }
  return new File([blob],"Certificado de Garantia - "+safeNumber+".pdf",{type:"application/pdf"});
 }

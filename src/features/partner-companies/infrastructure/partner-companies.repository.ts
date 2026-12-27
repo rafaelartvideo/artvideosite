@@ -4,6 +4,7 @@ import { PartnerCompanyError, toPartnerCompanyError, toPartnerFunctionError } fr
 
 export type PartnerCompanySettings = {
   person_type?: "PF" | "PJ";
+  responsible_name?: string;
   phone?: string;
   whatsapp?: string;
   email?: string;
@@ -106,21 +107,6 @@ export async function getPartnerCompany(id: string) {
     : result;
 }
 
-export async function findPartnerCompanyByDocument(document: string, excludeCompanyId?: string | null) {
-  const normalized = String(document || "").trim();
-  if (!normalized) return { data: null, error: null };
-  let query = supabase
-    .from("organizations")
-    .select("id,name,document")
-    .eq("document", normalized)
-    .or("organization_type.eq.partner,settings->>is_artvideo_tenant.eq.true");
-  if (excludeCompanyId) query = query.neq("id", excludeCompanyId);
-  const result = await query.limit(1).maybeSingle();
-  return result.error
-    ? { ...result, error: toPartnerCompanyError(result.error, "Não foi possível verificar se o CPF/CNPJ já está cadastrado.") }
-    : result;
-}
-
 export async function createPartnerCompany(
   payload: PartnerCompanyInput,
   monitoredTypes: PartnerMonitoredServiceTypeDraft[] = [],
@@ -210,6 +196,24 @@ export async function listPartnerRoles(organizationId: string) {
     "Não foi possível carregar as funções da empresa parceira.",
   );
   return { data: result.data?.roles ?? [], error: result.error };
+}
+
+export type ExistingPartnerUser = { id: string; username: string; full_name: string | null };
+
+export async function findExistingPartnerUser(organizationId: string, username: string) {
+  const result = await invokePartnerUsers(
+    { action: "find_existing_partner_user", organization_id: organizationId, username },
+    "Não foi possível consultar o usuário.",
+  );
+  return { data: (result.data?.user ?? null) as ExistingPartnerUser | null, error: result.error };
+}
+
+export async function linkExistingPartnerUser(payload: { organization_id: string; user_id: string; username: string; role_id: string }) {
+  const result = await invokePartnerUsers(
+    { action: "link_existing_partner_user", ...payload },
+    "Não foi possível vincular o usuário à empresa.",
+  );
+  return { data: result.data, error: result.error };
 }
 
 export async function createPartnerUser(payload: PartnerUserInput) {

@@ -15,7 +15,7 @@ test("a Central usa lixeira recuperável em vez de apagar arquivos",()=>{
 test("o cofre não grava a senha em metadados e usa RPC com autorização no servidor",()=>{
   const ui=read("src/features/management/presentation/ManagementPage.tsx");
   const repo=read("src/features/management/infrastructure/management.repository.ts");
-  const sql=read("supabase/migrations/20261028190000_union_central_gestao_extended.sql");
+  const sql=read("supabase/migrations-archive/20261028190000_union_central_gestao_extended.sql");
   assert.match(ui,/saveManagementCredential\(recordId,newSecret\)/);
   assert.match(ui,/kind==="account"\?\{username:accountUser.trim\(\)\}/);
   assert.match(repo,/supabase\.rpc\("management_vault_write"/);
@@ -28,7 +28,7 @@ test("o cofre não grava a senha em metadados e usa RPC com autorização no ser
 });
 
 test("versões e histórico preservam conteúdos e nunca registram segredos",()=>{
-  const sql=read("supabase/migrations/20261028190000_union_central_gestao_extended.sql");
+  const sql=read("supabase/migrations-archive/20261028190000_union_central_gestao_extended.sql");
   const repo=read("src/features/management/infrastructure/management.repository.ts");
   assert.match(sql,/create table if not exists public\.management_file_versions/);
   assert.match(sql,/create table if not exists public\.management_activity/);
@@ -52,7 +52,11 @@ test("menus da Central usam portal com colisão para não serem cortados no roda
   const primitive=read("src/shared/ui/primitives/dropdown-menu.tsx");
   assert.match(page,/DropdownMenuTrigger asChild/);
   assert.match(page,/DropdownMenuContent align="end" sideOffset=\{5\} collisionPadding=\{10\}/);
-  assert.match(primitive,/<DropdownMenuPrimitive\.Portal>/);
+  const content = primitive.slice(primitive.indexOf("function DropdownMenuContent("),primitive.indexOf("function DropdownMenuGroup("));
+  assert.match(content,/const container = usePortalContainer\(\);/);
+  assert.match(content,/<DropdownMenuPrimitive\.Portal container=\{container\}>[\s\S]*?<DropdownMenuPrimitive\.Content\b[\s\S]*?<\/DropdownMenuPrimitive\.Portal>/);
+  assert.match(content,/max-h-\(--radix-dropdown-menu-content-available-height\)/);
+  assert.match(content,/overflow-y-auto/);
   assert.doesNotMatch(page,/absolute right-0 top-full z-30/);
   assert.match(page,/Opções do registro/);
 });
@@ -70,7 +74,7 @@ test("lixeira global funciona em modal com expurgo seguro e prazo de sete dias",
   const page=read("src/features/management/presentation/ManagementPage.tsx");
   const trash=read("src/features/management/presentation/ManagementTrashDialog.tsx");
   const worker=read("supabase/functions/union-management-trash-cleanup/index.ts");
-  const sql=read("supabase/migrations/20261028213000_union_management_trash_seven_day_purge.sql");
+  const sql=read("supabase/migrations-archive/20261028213000_union_management_trash_seven_day_purge.sql");
   assert.match(page,/<AdminButton size="sm" variant="tertiary" onClick=\{\(\)=>setTrashOpen\(true\)\}/);
   assert.match(page,/ManagementTrashDialog open=\{trashOpen\}/);
   assert.match(trash,/Esvaziar lixeira/);
@@ -119,4 +123,29 @@ test("atalhos retirados, busca somente dentro de espaços e botões padronizados
   assert.match(page,/<Plus size=\{15\}\/\>Novo espaço/);
   assert.match(page,/<Plus size=\{15\}\/\>Novo registro/);
   assert.match(page,/variant="tertiary" onClick=\{\(\)=>uploadRef\.current\?\.click\(\)\}/);
+});
+
+
+test("registros abrem detalhes de consulta e só gestores podem editar",()=>{
+  const ui=read("src/features/management/presentation/ManagementPage.tsx");
+  assert.match(ui,/onClick=\{\(\)=>openDetails\(record\)\}/);
+  assert.match(ui,/onClick=\{\(\)=>openDetails\(result\)\}/);
+  assert.match(ui,/data-testid="management-record-details"/);
+  assert.match(ui,/canManage&&detailRecord&&<AdminButton onClick=\{\(\)=>\{closeDetails\(\);openRecord\(detailRecord\);/);
+  assert.match(ui,/if\(!canManage\)return;\s*resetForm\(\);if\(record\)/);
+  assert.match(ui,/editingRecord\?\.folder_id\|\|visibleFolderId/);
+});
+
+test("senha aparece nos detalhes autorizados sem modal separado e sem resposta atrasada",()=>{
+  const ui=read("src/features/management/presentation/ManagementPage.tsx");
+  assert.doesNotMatch(ui,/openVault|Cofre de acesso|vaultRecord/);
+  assert.match(ui,/if\(!detailRecord\|\|detailRecord.kind!=="account"\|\|!canManage\)/);
+  assert.match(ui,/revealManagementCredential\(detailRecord.id\)/);
+  assert.match(ui,/if\(current\)setDetailSecret\(secret\)/);
+  assert.match(ui,/return\(\)=>\{current=false;\};\s*\},\[detailRecord,canManage,detailSecretRetry\]/);
+  assert.match(ui,/setDetailSelection\(null\);setDetailSecret\(null\)/);
+  assert.match(ui,/detailSelection.organizationId===activeOrganizationId/);
+  assert.match(ui,/minimizable=\{false\}/);
+  assert.match(ui,/detailSecretVisible\?detailSecret:"••••••••"/);
+  assert.match(ui,/aria-label="Copiar senha"/);
 });

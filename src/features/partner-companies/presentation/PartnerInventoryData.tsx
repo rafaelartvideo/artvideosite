@@ -1,3 +1,6 @@
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Eraser, History, MapPin, Package, Search } from "lucide-react";
@@ -60,7 +63,7 @@ export function PartnerInventoryData({ organizationId }: { organizationId: strin
   const [inventorySort, setInventorySort] = useState<"name_asc" | "name_desc">("name_asc");
   const [mobileSearchField, setMobileSearchField] = useState<"name" | "sku" | "address">("name");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
   const [detailItem, setDetailItem] = useState<any>(null);
   const [historyItem, setHistoryItem] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
@@ -149,6 +152,7 @@ export function PartnerInventoryData({ organizationId }: { organizationId: strin
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     <PageHeader title="Estoque" subtitle={`${items.length} item${items.length !== 1 ? "s" : ""} cadastrado${items.length !== 1 ? "s" : ""}`} />
 
+    
     <AdminSearchPanel title="Buscar estoque" headerActions={<>
       {hasFilters && <AdminSearchClearButton onClick={clearFilters} />}
       <AdminSearchSortMenu value={inventorySort} onChange={setInventorySort}
@@ -174,7 +178,7 @@ export function PartnerInventoryData({ organizationId }: { organizationId: strin
     </AdminSearchPanel>
 
     <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-      {itemsQuery.isPending ? <LoadingState /> : filtered.length === 0 ? <EmptyState icon={Package} title={items.length ? "Nenhum item encontrado" : "Nenhum item em estoque"} message={items.length ? "Ajuste os filtros para encontrar o item." : "Não há itens cadastrados nesta empresa."} /> : <>
+      {itemsQuery.isPending ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : filtered.length === 0 ? <EmptyState icon={Package} title={items.length ? "Nenhum item encontrado" : "Nenhum item em estoque"} message={items.length ? "Ajuste os filtros para encontrar o item." : "Não há itens cadastrados nesta empresa."} /> : <>
         <div className="divide-y divide-[#0d1b2e]/8 md:hidden">
           {paged.map((item: any) => {
             const quantity = Number(item.quantity ?? 0);
@@ -198,7 +202,7 @@ export function PartnerInventoryData({ organizationId }: { organizationId: strin
             </article>;
           })}
         </div>
-        <div className="hidden overflow-x-auto md:block"><table className="min-w-[860px]"><thead><tr>{showName && <th className="text-left">Nome</th>}{showSku && <th className="text-left">SKU</th>}<th className="text-left">Endereço</th>{showQuantity && <th className="text-left">Quantidade</th>}{showMinQuantity && <th className="text-left">Mínimo</th>}{showPurchasePrice && <th className="text-left">Compra</th>}{showSalePrice && <th className="text-left">Venda</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>
+        <div className="hidden overflow-x-auto md:block"><TopTableScrollbar /><table className="min-w-[860px]"><thead><tr>{showName && <th className="text-left">Nome</th>}{showSku && <th className="text-left">SKU</th>}<th className="text-left">Endereço</th>{showQuantity && <th className="text-left">Quantidade</th>}{showMinQuantity && <th className="text-left">Mínimo</th>}{showPurchasePrice && <th className="text-left">Compra</th>}{showSalePrice && <th className="text-left">Venda</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>
           {paged.map((item: any) => <tr key={item.id} onClick={() => canViewDetails && setDetailItem(item)}>
             {showName && <td><p className="font-semibold text-[#0d1b2e]">{item.name}</p>{item.description && <p className="max-w-xs truncate text-[11px] text-[#5a6a82]">{item.description}</p>}</td>}
             {showSku && <td className="font-mono text-xs text-[#5a6a82]">{item.sku || "—"}</td>}

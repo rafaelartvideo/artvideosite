@@ -19,7 +19,6 @@ export type EmployeeAccess = {
   username: string | null;
   email: string | null;
   role_id: string | null;
-  uniq_subscriber_id: string | null;
   is_owner: boolean;
   restrict_by_ip: boolean;
   allowed_ips: string[];
@@ -33,7 +32,6 @@ export type SaveEmployeeAccessInput = {
   email?: string | null;
   password?: string | null;
   roleId?: string | null;
-  uniqSubscriberId?: string | null;
   restrictByIp?: boolean;
   allowedIps?: string[];
 };
@@ -139,7 +137,6 @@ export async function saveEmployeeAccess(input: SaveEmployeeAccessInput) {
     email: username ? authEmailForUsername(username) : emailInput || null,
     password: input.password || undefined,
     role_id: input.roleId || null,
-    uniq_subscriber_id: input.uniqSubscriberId === undefined ? undefined : input.uniqSubscriberId,
     restrict_by_ip: input.restrictByIp === undefined ? undefined : input.restrictByIp,
     allowed_ips: input.allowedIps,
   });
@@ -153,7 +150,6 @@ export async function setEmployeeAccessActive(organizationId: string, employeeId
   });
 }
 
-export const listObservedUniqSubscribers = () => supabase.rpc("observed_uniq_subscribers");
 
 export type PermissionAccess = {
   roleId: string | null;
@@ -242,4 +238,18 @@ export async function setUserPermissionOverrides(
     dispatchCompatibleEvent(PERMISSIONS_CHANGED_EVENT, LEGACY_PERMISSIONS_CHANGED_EVENT);
   }
   return result;
+}
+
+export type TestEmployeeRole = { id: string; name: string };
+export async function getTestEmployeeOptions(organizationId: string): Promise<{ allowed: boolean; roles: TestEmployeeRole[] }> {
+  const { data, error } = await supabase.rpc("test_employee_options", { p_org: organizationId });
+  if (error) throw error;
+  return { allowed: data?.allowed === true, roles: Array.isArray(data?.roles) ? data.roles : [] };
+}
+
+export async function createTestEmployee(input: { organizationId: string; name: string; username: string; password: string; roleId: string }) {
+  return invokeEmployeeAccess({
+    action: "create_test_employee", organization_id: input.organizationId, full_name: input.name,
+    username: normalizeUsername(input.username), password: input.password, role_id: input.roleId,
+  });
 }

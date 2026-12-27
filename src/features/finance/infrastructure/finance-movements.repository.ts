@@ -3,6 +3,7 @@ import { financeServiceOrderLabel } from "../domain/finance-origin-label.mjs";
 import type {
   FinancialMovement,
   FinancialSettlementDraft,
+  FinancialSettlementStatus,
   FinancialTransfer,
   FinancialTransferDraft,
 } from "../domain/finance.types";
@@ -42,10 +43,12 @@ export async function listFinancialMovementsPage(
   accountId = "",
   startAt = "",
   endAt = "",
+  document = "",
+  os = "",
 ): Promise<FinancialMovementListPage> {
   const org = requiredOrganizationId(organizationId);
   const { data: pageIndex, error: pageIndexError } = await supabase.rpc(
-    "search_financial_movement_page_ids_v2",
+    document || os ? "search_financial_movement_page_ids_v3" : "search_financial_movement_page_ids_v2",
     {
       p_organization_id: org,
       p_page: Math.max(1, page),
@@ -54,6 +57,7 @@ export async function listFinancialMovementsPage(
       p_account_id: accountId || null,
       p_start_at: startAt || null,
       p_end_at: endAt || null,
+      ...(document || os ? { p_document: document, p_os: os } : {}),
     },
   );
   if (pageIndexError) throw pageIndexError;
@@ -76,21 +80,32 @@ export async function listFinancialMovementsPage(
     .filter(item => item.source_type === "settlement" || item.source_type === "settlement_reversal")
     .map(item => item.source_id)));
   const originBySettlement = new Map<string, string>();
+  const orderIdBySettlement = new Map<string, string>();
+  const entryIdBySettlement = new Map<string, string>();
+  const settlementActorById = new Map<string, string>();
+  const settlementStatusById = new Map<string, FinancialSettlementStatus>();
+  const completedActorByOrder = new Map<string, string>();
+  const completedAtByOrder = new Map<string, string>();
+  const warrantyBySettlement = new Set<string>();
 
   // A origem real fica no título vinculado à baixa, não no tipo do lançamento bancário.
   // Uma falha na consulta complementar não deve impedir a visualização do extrato.
   if (settlementIds.length) {
     const { data: settlements, error: settlementsError } = await supabase
       .from("financial_settlements")
-      .select("id,financial_entry_id")
+      .select("id,financial_entry_id,created_by,settlement_status")
       .eq("organization_id", org)
       .in("id", settlementIds);
     if (!settlementsError && settlements?.length) {
+      for (const settlement of settlements) {
+        if (settlement.created_by) settlementActorById.set(settlement.id, settlement.created_by);
+        settlementStatusById.set(settlement.id, settlement.settlement_status as FinancialSettlementStatus);
+      }
       const entryIds = Array.from(new Set(settlements.map(item => item.financial_entry_id).filter(Boolean)));
       if (entryIds.length) {
         const { data: entries, error: entriesError } = await supabase
           .from("financial_entries")
-          .select("id,origin_type,source_details")
+          .select("id,origin_type,origin_reference,source_details")
           .eq("organization_id", org)
           .in("id", entryIds);
         if (!entriesError) {
@@ -98,16 +113,61 @@ export async function listFinancialMovementsPage(
           for (const settlement of settlements) {
             const entry = entryById.get(settlement.financial_entry_id);
             if (!entry) continue;
+            entryIdBySettlement.set(settlement.id, entry.id);
+            if ((entry.source_details as Record<string, unknown> | null)?.billing_model === "partner_warranty") warrantyBySettlement.add(settlement.id);
             const osNumber = String((entry.source_details as Record<string, unknown> | null)?.os_number || "").trim();
             const origin = entry.origin_type === "service_order" ? financeServiceOrderLabel(osNumber)
               : entry.origin_type === "inventory_purchase" ? "Compra de estoque"
               : entry.origin_type === "recurring" ? "Recorrência"
               : entry.origin_type === "manual" ? "Lançamento manual"
               : entry.origin_type === "pdv_sale" ? "PDV"
+              : entry.origin_type === "sales_order" ? "Vendas"
               : "Lançamento financeiro";
             originBySettlement.set(settlement.id, origin);
+            if (entry.origin_type === "service_order" && entry.origin_reference) {
+              orderIdBySettlement.set(settlement.id, entry.origin_reference);
+            }
           }
         }
+      }
+    }
+  }
+
+  // Resolve a autoria em lote somente para os movimentos desta página.
+  // Não confunde o responsável pela OS com quem realmente registrou a baixa.
+  const orderIds = [...new Set(orderIdBySettlement.values())];
+  if (orderIds.length) {
+    const { data: orders, error: ordersError } = await supabase
+      .from("service_orders")
+      .select("id,completed_by,completed_at")
+      .eq("organization_id", org)
+      .in("id", orderIds);
+    if (!ordersError) {
+      for (const order of orders || []) {
+        if (order.completed_by) completedActorByOrder.set(order.id, order.completed_by);
+        if (order.completed_at) completedAtByOrder.set(order.id, order.completed_at);
+      }
+    }
+  }
+  const actorIds = [...new Set([
+    ...settlementActorById.values(),
+    ...completedActorByOrder.values(),
+    ...items.filter(item => item.source_type === "settlement").map(item => item.created_by).filter((id): id is string => Boolean(id)),
+  ])];
+  const actorNames = new Map<string, string>();
+  if (actorIds.length) {
+    const [profilesResult, employeesResult] = await Promise.all([
+      supabase.from("profiles").select("id,full_name").in("id", actorIds),
+      supabase.from("employees").select("profile_id,full_name").eq("organization_id", org).in("profile_id", actorIds),
+    ]);
+    if (!profilesResult.error) {
+      for (const actor of profilesResult.data || []) {
+        if (actor.full_name) actorNames.set(actor.id, actor.full_name);
+      }
+    }
+    if (!employeesResult.error) {
+      for (const employee of employeesResult.data || []) {
+        if (employee.profile_id && employee.full_name) actorNames.set(employee.profile_id, employee.full_name);
       }
     }
   }
@@ -115,6 +175,14 @@ export async function listFinancialMovementsPage(
   return {
     items: items.map(item => ({
       ...item,
+      origin_order_id: orderIdBySettlement.get(item.source_id) || null,
+      origin_entry_id: entryIdBySettlement.get(item.source_id) || null,
+      settlement_status: settlementStatusById.get(item.source_id) || null,
+      completed_at: completedAtByOrder.get(orderIdBySettlement.get(item.source_id) || "") || null,
+      is_warranty: warrantyBySettlement.has(item.source_id),
+      completed_by_name: actorNames.get(completedActorByOrder.get(orderIdBySettlement.get(item.source_id) || "") || "") || null,
+      settlement_by_name: actorNames.get(settlementActorById.get(item.source_id) || "") ||
+        (item.source_type === "settlement" ? actorNames.get(item.created_by || "") : null) || null,
       origin_label: originBySettlement.get(item.source_id) || (
         item.source_type === "transfer" || item.source_type === "transfer_reversal" ? "Transferência entre contas"
         : item.source_type === "cash_session" ? "Caixa físico"
@@ -182,6 +250,14 @@ export async function listFinancialTransfers(organizationId: string): Promise<Fi
 
 export async function registerFinancialSettlement(organizationId: string, draft: FinancialSettlementDraft) {
   const org = requiredOrganizationId(organizationId);
+  if (draft.settle_all && draft.settlement_parts?.length) {
+    const { data, error } = await supabase.rpc("register_financial_multi_settlement" as any, {
+      p_organization_id: org, p_entry_id: draft.entry_id,
+      p_parts: draft.settlement_parts.map(part => ({ ...part, occurred_at: asIso(part.occurred_at) })),
+    });
+    if (error) throw error;
+    return data;
+  }
   const { data, error } = await supabase.rpc(draft.settle_all
     ? "register_financial_bulk_settlement"
     : "register_financial_settlement", {
@@ -228,16 +304,18 @@ export async function confirmFinancialSettlement(organizationId: string, settlem
   return data;
 }
 
-export async function reverseFinancialSettlement(organizationId: string, settlementId: string, reason: string) {
+export async function reverseFinancialSettlement(organizationId: string, settlementId: string, reason: string, password: string) {
   const org = requiredOrganizationId(organizationId);
   const normalizedReason = String(reason || "").trim();
   if (!normalizedReason) throw new Error("Informe o motivo do estorno.");
-  const { data, error } = await supabase.rpc("reverse_financial_settlement", {
+  const { data, error } = await (supabase as any).rpc("cancel_financial_settlement_v1", {
     p_organization_id: org,
     p_settlement_id: settlementId,
     p_reason: normalizedReason,
+    p_password: password,
   });
   if (error) throw error;
+  if (!data?.success) throw new Error(data?.error || "Não foi possível cancelar a baixa.");
   return data;
 }
 
@@ -279,4 +357,29 @@ export async function configureFinancialOpeningBalance(organizationId: string, a
   });
   if (error) throw error;
   return Number(data || 0);
+}
+
+/** Only fetched for an opened statement movement; never fan out across the list. */
+export async function getFinancialSettlementMovementDetails(organizationId: string, settlementId: string) {
+  const org = requiredOrganizationId(organizationId);
+  type Installment = { installment_number: number; total_installments: number };
+  type Allocation = { principal_amount: number; installment: Installment | null };
+  type SettlementDetails = {
+    settlement_status: FinancialSettlementStatus; created_at: string; payment_method_name_snapshot: string; principal_amount: number; interest_amount: number; penalty_amount: number; other_additions: number; discount_amount: number; gross_amount: number; fee_amount: number; net_amount: number;
+    installment: Installment | null; allocations: Allocation[];
+  };
+  // Evita relações PostgREST ambíguas/truncadas; os vínculos são consultados com o mesmo escopo.
+  const {data,error}=await supabase.from("financial_settlements")
+    .select("id,financial_installment_id,payment_method_name_snapshot,principal_amount,interest_amount,penalty_amount,other_additions,discount_amount,gross_amount,fee_amount,net_amount,settlement_status,created_at")
+    .eq("organization_id",org).eq("id",settlementId).maybeSingle();
+  if(error)throw error;
+  if(!data)return null;
+  const allocationsResult=await supabase.from("financial_settlement_allocations")
+    .select("financial_installment_id,principal_amount").eq("organization_id",org).eq("financial_settlement_id",settlementId);
+  const allocations=allocationsResult.data||[];
+  const ids=[...new Set([data.financial_installment_id,...allocations.map(a=>a.financial_installment_id)].filter((id):id is string=>Boolean(id)))];
+  const installmentsResult=ids.length ? await supabase.from("financial_installments").select("id,installment_number,total_installments").eq("organization_id",org).in("id",ids) : {data:[]};
+  const byId=new Map<string,Installment>((installmentsResult.data||[]).map(i=>[i.id,{installment_number:i.installment_number,total_installments:i.total_installments}]));
+  const installment=byId.get(data.financial_installment_id||"")||null;
+  return {...data,installment,allocations:allocations.length?allocations.map(a=>({principal_amount:a.principal_amount,installment:byId.get(a.financial_installment_id||"")||null})):[{principal_amount:data.principal_amount,installment}]} as SettlementDetails;
 }

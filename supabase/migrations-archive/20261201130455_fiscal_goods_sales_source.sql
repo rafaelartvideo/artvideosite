@@ -1,0 +1,4 @@
+alter table public.fiscal_goods_production_operations alter column order_draft_id drop not null, alter column service_order_id drop not null;
+alter table public.fiscal_goods_production_operations add column if not exists sales_order_id uuid references public.sales_orders(id) on delete restrict;
+alter table public.fiscal_goods_production_operations add constraint fiscal_goods_production_source_check check((order_draft_id is not null and service_order_id is not null and sales_order_id is null) or (order_draft_id is null and service_order_id is null and sales_order_id is not null));
+create unique index if not exists fiscal_goods_production_sale_unique on public.fiscal_goods_production_operations(binding_id,sales_order_id) where sales_order_id is not null;

@@ -1,9 +1,11 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Download, FileText, Image as ImageIcon, LoaderCircle, ShieldCheck, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import type { CustomerOrderDetails, CustomerServiceOrder } from "../infrastructure/customer-account.repository";
 import { customerAccessRequest } from "@/lib/customer-access";
+import { warrantyFinancialRows, warrantyMoney } from "@/features/orders/domain/warranty-financial";
 import { CustomerSectionLoading } from "./CustomerSectionLoading";
 
 const date = (value?: string | null) => value ? new Date(value).toLocaleDateString("pt-BR") : "—";
@@ -74,15 +76,20 @@ function WarrantyCertificate({ item, detail, busy, onBusy, onError }: {
       const escape=(value:unknown)=>String(value??"").replace(/[&<>"']/g,m=>({
         "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
       }[m]||m));
+      const groups=[{label:"Serviços realizados",types:["service","custom_service","servico"]},{label:"Produtos e peças",types:["product","produto"]}];
+      const pricing=item.financial ? groups.map(group=>{
+        const rows=(item.items||[]).filter(line=>group.types.includes(line.item_type));
+        return rows.length?'<div style="margin-top:12px"><b>'+escape(group.label)+'</b>'+rows.map(line=>'<div style="display:flex;justify-content:space-between;gap:10px;font-size:11px;padding:5px 0;border-bottom:1px solid #dce5f1"><span>'+escape(line.title)+(line.quantity!==1?' · Qtd. '+escape(line.quantity):'')+'</span><b style="white-space:nowrap">'+(line.amount==null?'':escape(warrantyMoney(line.amount)))+'</b></div>').join("")+'</div>':"";
+      }).join("")+'<div style="margin-top:14px;padding:10px;background:#f0f4ff;border-radius:6px">'+warrantyFinancialRows(item.financial).map(row=>'<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;font-size:12px;'+(row.kind==="discount"?'color:#a22626':row.kind==="total"?'color:#076648;border-top:1px solid #cbd5e1':'')+'"><span>'+escape(row.label)+'</span><b>'+escape(row.value)+'</b></div>').join("")+(item.financial.no_charge?'<p style="font-size:11px">Atendimento sem cobrança ao cliente.</p>':'')+'</div>':"";
       const root=document.createElement("div");
-      root.style.cssText="box-sizing:border-box;width:190mm;min-height:260mm;padding:20mm 16mm;color:#173450;background:#fff;font-family:Arial,sans-serif";
+      root.style.cssText="box-sizing:border-box;width:190mm;min-height:260mm;padding:12mm 14mm;color:#173450;background:#fff;font-family:Arial,sans-serif";
       root.innerHTML=`
         <div style="border-bottom:3px solid #1032dc;padding-bottom:17px">
           <div style="font-size:12px;font-weight:700;letter-spacing:.15em;color:#1032dc">ELETRÔNICA ARTVIDEO</div>
           <h1 style="font-size:23px;margin:13px 0 4px">Certificado de Garantia</h1>
           <p style="font-size:12px;color:#63758a;margin:0">Segunda via simplificada das informações registradas na OS</p>
         </div>
-        <div style="margin-top:28px;font-size:14px;line-height:2.3">
+        <div style="margin-top:14px;font-size:12px;line-height:1.7">
           <p><b>Certificado:</b> ${escape(code)}</p>
           <p><b>Ordem de Serviço:</b> ${escape(detail.order.os_number)}</p>
           <p><b>Equipamento:</b> ${escape([detail.order.equipment_type,detail.order.brand,detail.order.equipment_model||detail.order.model].filter(Boolean).join(" · "))}</p>
@@ -91,12 +98,13 @@ function WarrantyCertificate({ item, detail, busy, onBusy, onError }: {
           <p><b>Início:</b> ${escape(date(item.starts_at))}</p>
           <p><b>Válida até:</b> ${escape(date(item.expires_at))}</p>
         </div>
-        <p style="margin-top:40px;padding:18px;background:#f0f4ff;border-radius:8px;font-size:12px;line-height:1.7">
+        ${pricing}
+        <p style="margin-top:18px;padding:12px;background:#f0f4ff;border-radius:8px;font-size:12px;line-height:1.7">
           Este arquivo é uma segunda via simplificada dos dados da garantia emitida.
           As condições de cobertura são as definidas pela Eletrônica Artvideo no certificado original.
         </p>`;
       await html2pdf().set({margin:0,filename:"Certificado de Garantia - "+String(detail.order.os_number||"OS").replace(/[^a-z0-9_-]/gi,"")+".pdf",
-        html2canvas:{scale:2},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"}}).from(root).save();
+        pagebreak:{mode:["css","legacy"]},html2canvas:{scale:2},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"}}).from(root).save();
     } catch (e) {
       onError(e instanceof Error ? e.message : "Não foi possível preparar o certificado.");
     } finally { onBusy(false); }
@@ -216,8 +224,8 @@ export function CustomerOrderDetailsModal({ order, onClose }: Props) {
             </div>
             <OrderProgress order={data} situations={detail.situations || []}/>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-3 border-t border-[#e6ebf3] pt-3 sm:grid-cols-3">
-              {isFilled(data.created_at) && <Field title="Aberta em">{date(data.created_at)}</Field>}
-              {isFilled(data.scheduled_at) && <Field title="Agendada para">{date(data.scheduled_at)}</Field>}
+              {isFilled(data.created_at) && <Field title="Aberta em">{formatDateTime(data.created_at)}</Field>}
+              {isFilled(data.scheduled_at) && <Field title="Agendada para">{formatDateTime(data.scheduled_at)}</Field>}
               {isFilled(data.completed_at || data.cancelled_at) &&
                 <Field title="Encerramento">{date(data.completed_at || data.cancelled_at)}</Field>}
             </dl>
@@ -239,7 +247,7 @@ export function CustomerOrderDetailsModal({ order, onClose }: Props) {
               :<p className="py-6 text-center text-xs text-[#72849b]">Nenhum serviço ou produto associado disponível.</p>}
           </section>
           <section className="rounded-xl border border-[#dce5f1] bg-white p-4">
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#193756]"><ImageIcon size={17}/> Fotos do equipamento e da etiqueta</h3>
+            <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#193756]"><ImageIcon size={17}/> Registros do sintoma e da etiqueta</h3>
             {detail.photos.length?<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {detail.photos.map(photo=><div key={photo.id} className="overflow-hidden rounded-lg border border-[#e3e9f2] bg-[#f6f8fc]">
                 {photos[photo.id] ? <a href={photos[photo.id]} target="_blank" rel="noopener noreferrer"
@@ -247,7 +255,7 @@ export function CustomerOrderDetailsModal({ order, onClose }: Props) {
                   : <div className="flex aspect-square items-center justify-center"><LoaderCircle size={22} className="animate-spin text-[#1032DC]"/></div>}
                 <div className="flex min-w-0 items-center justify-between gap-2 px-2 py-2">
                   <p className="min-w-0 flex-1 truncate text-[11px] text-[#60758e]" title={photo.name||"Foto da OS"}>{photo.name||"Foto da OS"}</p>
-                  <button type="button" title="Baixar imagem" aria-label={"Baixar "+(photo.name||"foto do equipamento")}
+                  <button type="button" title="Baixar imagem" aria-label={"Baixar "+(photo.name||"registro do sintoma")}
                     disabled={busy==="photo-download:"+photo.id}
                     onClick={()=>void downloadPhoto(photo.id)}
                     className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-blue-200 text-[var(--art-primary)] transition-colors hover:bg-blue-50 disabled:opacity-60">

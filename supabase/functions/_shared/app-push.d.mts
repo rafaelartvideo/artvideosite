@@ -1,0 +1,13 @@
+export type ServiceAccount = { projectId: string; clientEmail: string; privateKey: string; tokenUri: string };
+export type PushDevice = { installation_id: string; token: string };
+export type PushNotification = { id: string; category: string; title: string; body: string; data: Record<string, unknown>; devices: PushDevice[] };
+export type DeliveryRow = { installation_id: string; status: "sent" | "invalid_token" | "retry" | "error"; error_code?: string; message_id?: string };
+export const FCM_SCOPE: string;
+export const PUSH_CHANNELS: Record<string, string>;
+export function parseServiceAccount(raw: unknown): ServiceAccount | null;
+export function base64Url(bytes: ArrayBuffer | Uint8Array): string;
+export function assertionInput(account: ServiceAccount, nowSeconds: number): string;
+export function signAssertion(account: ServiceAccount, nowSeconds: number): Promise<string>;
+export function buildMessage(notification: PushNotification, token: string): unknown;
+export function classifyFcmResponse(status: number, body: unknown): Omit<DeliveryRow, "installation_id">;
+export function deliverBatch(batch: PushNotification[], send: (body: unknown) => Promise<{ status: number; body: unknown }>, concurrency?: number): Promise<{ id: string; rows: DeliveryRow[] }[]>;

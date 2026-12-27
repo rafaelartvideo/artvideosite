@@ -129,20 +129,36 @@ export const listAvailableResolutionPartRequests = (serviceOrderId: string) =>
     .eq("status", "APPROVED")
     .eq("purpose", "RESOLUTION");
 
+export type PartsExecution = {
+  direct: boolean;
+  directReturnRequired: boolean;
+  canMove: boolean;
+  products: Array<{inventory_item_id:string;quantity:number;name:string;available:number;active:boolean}>;
+};
+export async function getServiceOrderPartsExecution(serviceOrderId:string):Promise<PartsExecution> {
+  const {data,error}=await (supabase as any).rpc("get_service_order_parts_execution_v1",{p_service_order_id:serviceOrderId});
+  if(error)throw error;
+  if(!data||typeof data.direct!=="boolean"||!Array.isArray(data.products))throw new Error("Modo de execução de peças não confirmado.");
+  return data as PartsExecution;
+}
+
 export async function undoServiceOrderSolution({
   organizationId,
   serviceOrderId,
   reason,
+  confirmDirectReturn=false,
 }: {
   organizationId: string;
   serviceOrderId: string;
   reason: string;
+  confirmDirectReturn?: boolean;
 }) {
   await assertServiceOrderOrganization(organizationId, serviceOrderId);
 
-  const { data, error } = await (supabase as any).rpc("undo_service_order_solution", {
+  const { data, error } = await (supabase as any).rpc("undo_service_order_solution_v2", {
     p_service_order_id: serviceOrderId,
     p_reason: reason,
+    p_confirm_direct_return: confirmDirectReturn,
   });
 
   if (error) throw error;
@@ -152,5 +168,6 @@ export async function undoServiceOrderSolution({
     reverted_attempt_id: string;
     solution_count: number;
     parts_return_pending: boolean;
+    direct_stock_returned?: boolean;
   };
 }

@@ -1,3 +1,7 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Edit2, FolderTree, Package, Plus, Trash2, Wrench } from "lucide-react";
@@ -17,7 +21,6 @@ import { AdminSubsectionButtons } from "@/shared/ui/admin/AdminSubsectionButtons
 import { ConfirmDialog, EmptyState, LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { FInput, FIntegerInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { ImageUpload } from "@/shared/ui/admin/AdminMedia";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { generateUniqueSlug } from "@/shared/infrastructure/unique-slug.repository";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 
@@ -101,7 +104,7 @@ export function TabCategories({
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
   const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
 
   const products = productQuery.data ?? [];
   const services = serviceQuery.data ?? [];
@@ -109,7 +112,7 @@ export function TabCategories({
   const loading = kind === "products" ? productQuery.isPending : serviceQuery.isPending;
   const totalPages = Math.max(1, Math.ceil(cats.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedCats = cats.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pagedCats = cats.slice(0, safePage * pageSize);
   const label = kind === "products" ? "produtos" : "serviços";
   const iconLibrary = parseMaterialIcon(form.icon) ? "google" : "lucide";
 
@@ -246,12 +249,12 @@ export function TabCategories({
         items={[{ id: "products", label: "Produtos", Icon: Package },
           { id: "services", label: "Serviços", Icon: Wrench }]}
         onChange={value => { setKind(value); setPage(1); }} />
-      {canViewTable && <AdminCard>
-        {loading ? <LoadingState/> : cats.length === 0
+      {canViewTable && <AdminProgressiveTable loadedCount={pagedCats.length} totalCount={cats.length} countLabel="categorias" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>
+        {loading ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} /> : cats.length === 0
           ? <EmptyState icon={FolderTree} title="Nenhuma categoria cadastrada"
               message={`Crie categorias para organizar os ${label} do site.`}
               onAdd={canCreate ? openNewPage : undefined} addLabel="Nova categoria" />
-          : <><div className="overflow-x-auto">
+          : <><div className="overflow-x-auto"><TopTableScrollbar />
               <table className="min-w-[570px]">
                 <thead><tr>
                   {showName && <th className="text-left">Categoria</th>}
@@ -272,10 +275,9 @@ export function TabCategories({
                 </tr>)}</tbody>
               </table>
             </div>
-            <PaginationBar page={safePage} pageSize={pageSize} totalItems={cats.length}
-              onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }}/>
+            
           </>}
-      </AdminCard>}
+      </AdminProgressiveTable>}
       <AdminStickyToolbar className="justify-between">
         <AdminButton variant="secondary" onClick={onBack}>Voltar</AdminButton>
         {canCreate && <AdminButton onClick={openNewPage}><Plus size={16}/> Nova</AdminButton>}

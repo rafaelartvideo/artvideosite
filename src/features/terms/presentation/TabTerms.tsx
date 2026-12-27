@@ -1,3 +1,6 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { Eye, Pencil } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -7,14 +10,12 @@ import {
   AdminCard,
   AdminCardHeader,
   AdminIconButton,
-  AdminPage,
-  AdminStickyToolbar,
-  BtnPrimary,
+  AdminDialog, BtnPrimary,
   BtnSecondary,
-  PageHeader,
+  OperationPageHeader,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
-import { LoadingState, StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { StatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { FInput, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import {
   listOrganizationTerms,
@@ -192,15 +193,16 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
   };
 
   if (!canView) return null;
-  if (loading) return <LoadingState text="Carregando termos e garantias..." />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-    <PageHeader
+    <OperationPageHeader
       title="Termos/Garantia"
+      onBack={onBack}
       subtitle="Consulte os termos da Union World e personalize o certificado de garantia da empresa."
     />
+
 
     <AdminCard>
       <AdminCardHeader>
@@ -211,7 +213,7 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
         <span className="shrink-0 text-xs font-bold text-muted-foreground">2 documentos</span>
       </AdminCardHeader>
 
-      <div className="overflow-x-auto">
+      {loading ? <OperationPreparing text="Preparando termos..." /> : <div className="overflow-x-auto"><TopTableScrollbar />
         <table className="min-w-[820px]">
           <thead>
             <tr>
@@ -235,7 +237,7 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
                 <td className="text-xs font-semibold text-muted-foreground">{meta.audience}</td>
                 <td className="text-xs font-bold text-foreground">v{value.version}</td>
                 <td><StatusBadge status={value.is_active ? "Ativo" : "Inativo"} /></td>
-                <td className="text-xs text-muted-foreground">{value.updated_at ? formatDateTime(value.updated_at, "—") : "—"}</td>
+                <td className="text-xs text-muted-foreground"><TableDateTime value={value.updated_at ? formatDateTime(value.updated_at, "—") : "—"} /></td>
                 <td>
                   <div className="flex justify-end">
                     <AdminIconButton
@@ -251,7 +253,7 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
             })}
           </tbody>
         </table>
-      </div>
+      </div>}
     </AdminCard>
 
     <AdminCard>
@@ -263,27 +265,26 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
           </p>
         </div>
         <AdminIconButton ariaLabel={canManage ? "Personalizar certificado" : "Visualizar modelo"}
-          title={canManage ? "Personalizar certificado" : "Visualizar modelo"} onClick={() => setCertificateOpen(true)}>
+          title={canManage ? "Personalizar certificado" : "Visualizar modelo"} disabled={loading} onClick={() => setCertificateOpen(true)}>
           {canManage ? <Pencil size={14} /> : <Eye size={14} />}
         </AdminIconButton>
       </AdminCardHeader>
-      <div className="px-5 py-4 text-sm text-foreground">
+      {loading ? <OperationPreparing text="Preparando certificado de garantia..." /> : <div className="px-5 py-4 text-sm text-foreground">
         <strong>{certificateConfig.title}</strong>
         <p className="mt-1 text-xs text-muted-foreground">Cabeçalho, serviços, produtos, coberturas, exclusões, assinaturas e rodapé.</p>
-      </div>
+      </div>}
     </AdminCard>
 
-    <AdminStickyToolbar>
-      <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>
-    </AdminStickyToolbar>
+    
 
-    {editor?.kind === "term" && <AdminPage
+    {editor?.kind === "term" && <AdminDialog className="max-w-3xl" footer={<div className="flex justify-end gap-2">
+        <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
+        {canEditTerms && <BtnPrimary onClick={() => void saveTerm()} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
+      </div>}
       open
       onClose={closeEditor}
-      breadcrumb="Operação > Termos/Garantia"
       title={TERM_META[editor.type].name}
-      subtitle={TERM_META[editor.type].description}
-      maxW="max-w-3xl"
+      description={TERM_META[editor.type].description}
     >
       <div className="space-y-5 p-4 sm:p-5">
         <Section title="Configuração do termo">
@@ -322,11 +323,8 @@ export function TabTerms({ onBack }: { onBack: () => void }) {
         </Section>
       </div>
 
-      <AdminStickyToolbar className="justify-end">
-        <BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>
-        {canEditTerms && <BtnPrimary onClick={() => void saveTerm()} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}
-      </AdminStickyToolbar>
-    </AdminPage>}
+      
+    </AdminDialog>}
 
     {certificateOpen && <WarrantyTemplateEditor
       value={certificateConfig}

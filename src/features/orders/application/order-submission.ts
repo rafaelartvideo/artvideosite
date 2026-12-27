@@ -11,6 +11,7 @@ import {
   updateServiceOrderMediaSortOrder,
 } from "../infrastructure/orders.repository";
 import { cleanupFailedOrderCreationImages } from "../infrastructure/order-images.repository";
+import { prepareAtomicOrderUploads } from "./order-upload-concurrency.mjs";
 import { orderImageSortOrder, type OrderImageKind } from "../domain/order-image";
 
 type SubmissionImage = { key?: string; mediaId?: string; file?: File; kind?: OrderImageKind };
@@ -45,6 +46,8 @@ export async function persistServiceOrder({
   editingOrder,
   pendingOrderId,
   creationRequestId,
+  requireAtomic = false,
+  receiptOnly = false,
   payload,
   selectedTechnicianIds,
   selectedSellerIds,
@@ -59,6 +62,8 @@ export async function persistServiceOrder({
   editingOrder: any;
   pendingOrderId?: string | null;
   creationRequestId?: string | null;
+  requireAtomic?: boolean;
+  receiptOnly?: boolean;
   payload: Record<string, any>;
   selectedTechnicianIds: string[];
   selectedSellerIds: string[];
@@ -76,23 +81,21 @@ export async function persistServiceOrder({
   // Caminho seguro para uma NOVA OS: fotos são preparadas antes de existir a OS
   // e todo o estado relacional é persistido por uma única função PostgreSQL.
   // Se qualquer insert de filho falhar, a transação inteira é revertida.
+  if (requireAtomic && !editingOrder && (!creationRequestId || pendingOrderId)) {
+    return { success:false,stage:"record",error:new Error("A Pré-OS exige criação atômica. Reabra a solicitação.") };
+  }
   if (!editingOrder && !pendingOrderId && creationRequestId) {
-    const uploadedInThisAttempt: Array<{ key?: string; mediaId: string }> = [];
-
-    try {
-      for (const image of preparedImages) {
-        if (image.mediaId || !image.file) continue;
-        const mediaId = await uploadImage(image.file, image.kind);
-        image.mediaId = mediaId;
-        uploadedInThisAttempt.push({ key: image.key, mediaId });
-      }
-    } catch (error) {
+    const connection=typeof navigator==='undefined'?undefined:(navigator as any).connection;
+    const restricted=connection?.saveData || ['slow-2g','2g','3g'].includes(connection?.effectiveType);
+    const prepared=await prepareAtomicOrderUploads(preparedImages,uploadImage,restricted?1:2);
+    const uploadedInThisAttempt=prepared.uploaded;
+    if (prepared.failed) {
       await cleanupAtomicUploads({
         orderId: creationRequestId,
         organizationId,
         mediaIds: uploadedInThisAttempt.map(item => item.mediaId),
       });
-      return { success: false, stage: "images", error };
+      return { success: false, stage: "images", error:prepared.error };
     }
 
     const counters: Record<"equipment" | "label", number> = { equipment: 0, label: 0 };
@@ -120,7 +123,7 @@ export async function persistServiceOrder({
     // Compatibilidade temporária enquanto a migration atômica ainda não existe
     // em algum ambiente. Nesse caso os uploads precisam ser preservados para o
     // fluxo legado, e o estado local recebe os mediaIds para evitar novo upload.
-    if (isAtomicRpcUnavailable(atomicResult.error)) {
+    if (isAtomicRpcUnavailable(atomicResult.error) && !requireAtomic) {
       for (const uploaded of uploadedInThisAttempt) {
         if (uploaded.key) onImageUploaded?.(uploaded.key, uploaded.mediaId);
       }
@@ -188,8 +191,8 @@ export async function persistServiceOrder({
     .map((link: any) => link.employee_id).filter(Boolean) as string[];
   const previousSellerLinkIds = (editingOrder?.seller_links || [])
     .map((link: any) => link.employee_id).filter(Boolean) as string[];
-  const techniciansChanged = !editingOrder || !sameIds(uniqueTechnicianIds, previousTechnicianLinkIds);
-  const sellersChanged = !editingOrder || !sameIds(uniqueSellerIds, previousSellerLinkIds);
+  const techniciansChanged = !receiptOnly && (!editingOrder || !sameIds(uniqueTechnicianIds, previousTechnicianLinkIds));
+  const sellersChanged = !receiptOnly && (!editingOrder || !sameIds(uniqueSellerIds, previousSellerLinkIds));
 
   try {
     if (techniciansChanged) {

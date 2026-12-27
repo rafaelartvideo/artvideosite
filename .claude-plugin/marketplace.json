@@ -1,0 +1,12 @@
+{
+  "name": "union-world-local",
+  "owner": { "name": "Equipe Union World" },
+  "description": "Plugins locais do projeto Union World (sem origem externa).",
+  "plugins": [
+    {
+      "name": "union-world-tools",
+      "source": "./.claude/plugins/union-world-tools",
+      "description": "TypeScript LSP para navegação semântica (definições, referências, diagnóstico)."
+    }
+  ]
+}

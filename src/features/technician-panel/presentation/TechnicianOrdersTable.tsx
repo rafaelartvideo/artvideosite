@@ -1,3 +1,5 @@
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, ClipboardList, Search } from "lucide-react";
@@ -6,7 +8,7 @@ import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwit
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
-import { EmptyState, LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminButton, AdminCard } from "@/shared/ui/admin/AdminLayout";
 import type { TechnicianTask } from "../infrastructure/technician-tasks.repository";
 import { isTechnicianOrderCompleted } from "../domain/technician-order-progress";
@@ -48,7 +50,7 @@ export function TechnicianOrdersTable({
   const [draftFrom, setDraftFrom] = useState("");
   const [draftTo, setDraftTo] = useState("");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
 
   const rows = useMemo(() => {
     const matching = orders.filter(services => {
@@ -102,6 +104,7 @@ export function TechnicianOrdersTable({
   };
 
   return <div className="min-w-0 space-y-4">
+
     <AdminSearchPanel title="Minhas ordens de serviço" headerActions={<>
       {(search || filter !== "all" || sort || dateFrom || dateTo) && <AdminSearchClearButton onClick={() => {
         setSearch(""); setFilter("all"); setSort(""); setDateFrom(""); setDateTo(""); setDraftFrom(""); setDraftTo(""); setPage(1);
@@ -117,11 +120,7 @@ export function TechnicianOrdersTable({
           { value: "dateFrom", label: "Agendamento de" },
           { value: "dateTo", label: "Agendamento até" },
         ]}
-        onChange={value => {
-          setMobileCriterion(value);
-          setSearch(""); setFilter("all"); setDateFrom(""); setDateTo("");
-          setDraftFrom(""); setDraftTo(""); setDateOpen(false); setPage(1);
-        }}
+        onChange={value => { setMobileCriterion(value); setDateOpen(false); }}
       >
         {mobileCriterion === "status"
           ? <select className={INPUT + " h-[42px] w-full min-w-0 text-sm"} value={filter}
@@ -205,10 +204,9 @@ export function TechnicianOrdersTable({
       </div>
     </AdminSearchPanel>
     <AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-    {loading ? <LoadingState />
-      : !visible.length ? <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" />
+    {loading && !visible.length ? null : !visible.length ? <EmptyState icon={ClipboardList} title="Nenhuma OS encontrada" />
       : <>
-        <div className="hidden overflow-x-auto md:block">
+        <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
           <table className="min-w-[880px] text-left">
             <thead><tr>
                 <th scope="col" className="px-4 py-3 text-left">OS</th><th scope="col" className="px-4 py-3 text-left">Cliente</th>

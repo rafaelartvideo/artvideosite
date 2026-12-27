@@ -87,6 +87,8 @@ export type CreateDocumentSignatureRequestInput = {
     name: string;
     document: string;
     email: string;
+    skip_email?: boolean;
+    contact_id?: string;
     phone?: string | null;
   } | null;
   manual_employee_entity_id?: string | null;
@@ -167,6 +169,7 @@ function resolveSnapshotField(key: string, context: PrintOrderContext): string {
     "order.customer_notes": order.customer_notes,
     "order.created_at": date(order.created_at),
     "order.updated_at": date(order.updated_at),
+    "order.tracking_url": context.publicTracking?.url,
     "service.name": nameOf(order.general_service || order.service),
     "service.type": nameOf(order.service_type),
     "service.scheduled_at": date(order.scheduled_at),
@@ -212,7 +215,7 @@ function snapshotChecklists(template: PrintTemplateEditorValue, context: PrintOr
   const checklist = context.checklist;
   if (!checklist) return [];
   return checklist.stages
-    .filter(stage => template.selectedFields.has(`checklists.${stage.stage_type_snapshot}`))
+    .filter(stage => template.selectedFields.has(`checklists.${stage.stage_type_snapshot}`) && stage.items.length > 0)
     .sort((left, right) => left.sort_order - right.sort_order)
     .map(stage => ({
       id: stage.id,

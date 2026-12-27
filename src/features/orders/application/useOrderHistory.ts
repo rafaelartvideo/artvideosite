@@ -9,16 +9,27 @@ import {
 type ToastMessage = { msg: string; type: "success" | "error" };
 type ProfileOption = { id: string; full_name?: string | null };
 
+// Notas geradas pela conciliação de orçamentos pertencem à auditoria
+// financeira, não aos registros escritos manualmente pela equipe.
+function isAutomaticQuoteApprovalNote(content: unknown): boolean {
+  return typeof content === "string"
+    && /^Orçamento versão \d+ aprovado\. Conciliação: [\s\S]+\. Total anterior: R\$ /.test(content.trim());
+}
+
 export function useOrderHistory({
   orderId,
   userId,
   statusHistory,
+  equipmentReceivedAt,
+  equipmentReceivedBy,
   profiles,
   showToast,
 }: {
   orderId?: string;
   userId?: string;
   statusHistory: any[];
+  equipmentReceivedAt?: string | null;
+  equipmentReceivedBy?: string | null;
   profiles: ProfileOption[];
   showToast: (toast: ToastMessage) => void;
 }) {
@@ -76,7 +87,7 @@ export function useOrderHistory({
         createdAt: item.created_at,
       };
     });
-    const written = (notesQuery.data || []).map((item: any) => ({
+    const written = (notesQuery.data || []).filter((item: any) => !isAutomaticQuoteApprovalNote(item.content)).map((item: any) => ({
       id: `note-${item.id}`,
       type: "note" as const,
       authorId: item.author_id,
@@ -85,11 +96,20 @@ export function useOrderHistory({
       content: item.content,
       createdAt: item.created_at,
     }));
-    return [...automatic, ...written]
+    const receipt = equipmentReceivedAt ? [{
+      id: "equipment-receipt-" + orderId,
+      type: "system" as const,
+      authorId: equipmentReceivedBy || null,
+      author: equipmentReceivedBy ? profiles.find(profile=>profile.id===equipmentReceivedBy)?.full_name || "Usuário não informado" : "Sistema",
+      title: "Recebimento físico do equipamento",
+      content: "Recebimento confirmado. Preenchimento do equipamento concluído.",
+      createdAt: equipmentReceivedAt,
+    }] : [];
+    return [...automatic, ...receipt, ...written]
       .filter((item) => !userFilter || (userFilter === "system" ? !item.authorId : item.authorId === userFilter))
       .filter((item) => !dateFilter || new Date(item.createdAt).toISOString().slice(0, 10) === dateFilter)
       .sort((left, right) => (new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime()) * (sort === "asc" ? 1 : -1));
-  }, [statusHistory, notesQuery.data, profiles, userFilter, dateFilter, sort]);
+  }, [statusHistory, notesQuery.data, profiles, userFilter, dateFilter, sort, equipmentReceivedAt, equipmentReceivedBy, orderId]);
 
   const authorOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -107,9 +127,9 @@ export function useOrderHistory({
   return {
     modalOpen, setModalOpen, text, setText,
     userFilter, setUserFilter, dateFilter, setDateFilter, sort, setSort,
-    entries, authorOptions, total: statusHistory.length + (notesQuery.data?.length || 0),
+    entries, authorOptions, total: statusHistory.length + (equipmentReceivedAt ? 1 : 0) + (notesQuery.data || []).filter((item: any) => !isAutomaticQuoteApprovalNote(item.content)).length,
     loading: notesQuery.isLoading, saving: createMutation.isPending,
     submit: () => createMutation.mutate(), resetPageState,
-    clearFilters: () => { setUserFilter(""); setDateFilter(""); },
+    clearFilters: () => { setUserFilter(""); setDateFilter(""); setSort("desc"); },
   };
 }

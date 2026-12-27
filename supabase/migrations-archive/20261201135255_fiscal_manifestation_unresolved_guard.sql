@@ -1,0 +1,1 @@
+create unique index if not exists fiscal_recipient_manifestations_unresolved_once on public.fiscal_recipient_manifestations(binding_id,fiscal_key) where state in ('sending','submitted_unverified','uncertain');

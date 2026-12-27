@@ -3,6 +3,8 @@
 import * as React from "react";
 
 import { cn } from "./utils";
+import { TableDateTime } from "./table-date-time";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
@@ -10,6 +12,7 @@ function Table({ className, ...props }: React.ComponentProps<"table">) {
       data-slot="table-container"
       className="relative w-full overflow-x-auto"
     >
+      <TopTableScrollbar />
       <table
         data-slot="table"
         className={cn("w-full caption-bottom text-sm", className)}
@@ -78,7 +81,7 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   );
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+function TableCell({ className, children, ...props }: React.ComponentProps<"td">) {
   return (
     <td
       data-slot="table-cell"
@@ -87,7 +90,9 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
         className,
       )}
       {...props}
-    />
+    >
+      <TableDateTime value={children} />
+    </td>
   );
 }
 

@@ -1,9 +1,10 @@
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
-import { ArrowLeft, CreditCard, Pencil, Plus } from "lucide-react";
+import { CreditCard, Pencil, Plus } from "lucide-react";
 import { FCurrencyInput, FDecimalInput, FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { EmptyState, LoadingState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
+import { EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { FinanceTableRow } from "./FinanceTableRow";
 import { FinanceTableSurface } from "./FinanceTableSurface";
@@ -65,16 +66,16 @@ export function FinancePaymentMethodsSection({ createSignal = 0, modalOpen = fal
 
     </div>
       {queryError && <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{systemErrorMessage(queryError, "Não foi possível carregar as formas de pagamento.")}</div>}
-      {finance.paymentMethodsQuery.isLoading ? <div className="p-8"><LoadingState /></div> : methods.length === 0 ? <div className="p-8"><EmptyState icon={CreditCard} title="Nenhuma forma de pagamento" /></div> : <FinanceTableSurface><table className="min-w-[700px]"><thead><tr><th className="text-left">Forma</th><th className="text-left">Tipo</th><th className="text-left">Taxas</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead><tbody>{methods.map(item => <FinanceTableRow key={item.id} label={`Editar forma de pagamento ${item.name}`} onOpen={() => edit(item)}><td className="font-bold text-[#0d1b2e]">{item.name}</td><td className="text-xs text-[#5a6a82]">{typeLabel(item.method_type)}</td><td className="text-xs text-[#5a6a82]">{Number(item.percentage_fee).toLocaleString("pt-BR")} % + {Number(item.fixed_fee).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1"><AdminIconButton ariaLabel="Editar forma de pagamento" onClick={() => edit(item)}><Pencil size={15} /></AdminIconButton><AdminActiveStateButton active={item.is_active} entityLabel="forma de pagamento" onClick={() => void finance.togglePaymentMethod.mutateAsync({ id: item.id, isActive: !item.is_active })} /></div></td></FinanceTableRow>)}</tbody></table></FinanceTableSurface>}
+      {finance.paymentMethodsQuery.isLoading ? <AdminWorkspaceSkeleton rows={5} columns={5} /> : methods.length === 0 ? <div className="p-8"><EmptyState icon={CreditCard} title="Nenhuma forma de pagamento" /></div> : <FinanceTableSurface><table className="min-w-[700px]"><thead><tr><th className="text-left">Forma</th><th className="text-left">Tipo</th><th className="text-left">Taxas</th><th className="text-left">Status</th><th className="text-right">Ações</th></tr></thead><tbody>{methods.map(item => <FinanceTableRow key={item.id} label={`Editar forma de pagamento ${item.name}`} onOpen={() => edit(item)}><td className="font-bold text-[#0d1b2e]">{item.name}</td><td className="text-xs text-[#5a6a82]">{typeLabel(item.method_type)}</td><td className="text-xs text-[#5a6a82]">{Number(item.percentage_fee).toLocaleString("pt-BR")} % + {Number(item.fixed_fee).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</td><td><StatusBadge status={item.is_active ? "Ativo" : "Inativo"} /></td><td><div className="flex justify-end gap-1"><AdminIconButton ariaLabel="Editar forma de pagamento" onClick={() => edit(item)}><Pencil size={15} /></AdminIconButton><AdminActiveStateButton active={item.is_active} entityLabel="forma de pagamento" onClick={() => void finance.togglePaymentMethod.mutateAsync({ id: item.id, isActive: !item.is_active })} /></div></td></FinanceTableRow>)}</tbody></table></FinanceTableSurface>}
 
 
   </div>;
   const editor = <div className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><FInput label="Nome" required error={fieldErrors.name} value={form.name} onChange={(event: any) => { setFieldErrors(current => ({ ...current, name: undefined })); setForm(current => ({ ...current, name: event.target.value })); }} /><FSelect label="Tipo" required value={form.method_type} options={METHOD_TYPES} onChange={(event: any) => setForm(current => ({ ...current, method_type: event.target.value as FinancialPaymentMethodType }))} /></div><div className="grid gap-4 sm:grid-cols-2"><FDecimalInput label="Taxa percentual (%)" decimalPlaces={4} error={fieldErrors.percentage_fee} value={form.percentage_fee} onChange={(event: any) => { setFieldErrors(current => ({ ...current, percentage_fee: undefined })); setForm(current => ({ ...current, percentage_fee: event.target.value })); }} /><FCurrencyInput label="Taxa fixa" error={fieldErrors.fixed_fee} value={form.fixed_fee} onChange={(event: any) => { setFieldErrors(current => ({ ...current, fixed_fee: undefined })); setForm(current => ({ ...current, fixed_fee: event.target.value })); }} /></div><div className="grid gap-3 sm:grid-cols-1"><FToggle label="Exige conta financeira" description="A baixa deverá informar uma conta de origem ou destino." checked={form.requires_financial_account} onChange={value => setForm(current => ({ ...current, requires_financial_account: value, default_financial_account_id: value ? current.default_financial_account_id : "" }))} /></div>{form.requires_financial_account && <FSelect label="Conta padrão" value={form.default_financial_account_id} options={[{ value: "", label: "Sem conta padrão" }, ...accounts.map(item => ({ value: item.id, label: item.name }))]} onChange={(event: any) => setForm(current => ({ ...current, default_financial_account_id: event.target.value }))} />}<div className="rounded-xl border border-[#0d1b2e]/10 bg-[#f8fafc] p-4"><p className="text-[11px] font-bold uppercase tracking-wide text-[#5a6a82]">Prévia sobre R$ 100,00</p><p className="mt-1 text-lg font-black text-[#0d1b2e]">Líquido: {Number(preview).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p></div></div>;
-  const editorFooter = <div className="flex flex-wrap items-center justify-between gap-2">
-    <AdminButton variant="secondary" onClick={close} disabled={finance.savePaymentMethod.isPending}><ArrowLeft size={16} /> Voltar</AdminButton>
+  const editorFooter = <div className="flex flex-wrap items-center justify-end gap-2">
+    <AdminButton variant="secondary" onClick={close} disabled={finance.savePaymentMethod.isPending}>{modalOpen ? "Voltar" : "Fechar"}</AdminButton>
     <AdminButton onClick={() => void save()} loading={finance.savePaymentMethod.isPending} loadingText="Salvando...">Salvar forma</AdminButton>
   </div>;
-  const listingFooter = <div className="flex flex-wrap items-center justify-between gap-2">
+  const listingFooter = <div className="flex flex-wrap items-center justify-end gap-2">
     <AdminButton variant="secondary" onClick={closeModal}>Fechar</AdminButton>
     <AdminButton onClick={openNew}><Plus size={16} /> Novo</AdminButton>
   </div>;
@@ -84,8 +85,8 @@ export function FinancePaymentMethodsSection({ createSignal = 0, modalOpen = fal
     onClose={closeModal}
     title={open ? form.id ? "Editar forma de pagamento" : "Nova forma de pagamento" : "Formas de pagamento"}
     className={open
-      ? "h-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-2xl transition-[max-width,height] duration-300 ease-out"
-      : "h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-5xl transition-[max-width,height] duration-300 ease-out"}
+      ? "h-auto max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-2xl"
+      : "h-[min(760px,calc(100dvh-2rem))] w-[calc(100vw-1.5rem)] max-w-5xl"}
     bodyClassName={open ? "flex-none overscroll-contain" : "overscroll-contain"}
     footer={open ? editorFooter : listingFooter}
   >{open ? editor : listing}</AdminDialog>;

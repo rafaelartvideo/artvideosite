@@ -17,6 +17,7 @@ import {
   Trash2,
   UserRound,
   WalletCards,
+  LoaderCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
@@ -33,13 +34,17 @@ import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@
 import { EmptyState, LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { FCurrencyInput, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { ProductAdminThumb } from "@/shared/ui/admin/AdminMedia";
+import { CompatibleProductCarousel } from "@/features/products/presentation/CompatibleProductCarousel";
+import { CompatibleDeviceModelsList } from "@/features/products/presentation/CompatibleDeviceModelsList";
+import { listCompatibleModelsForProducts, type CompatibleDeviceModel } from "@/features/products/infrastructure/product-compatible-models.repository";
+import { productRelationLabel } from "@/features/products/domain/product-relation-labels";
 import {
   finalizePdvSale,
   loadPdvSaleDetail,
   searchPdvCustomers,
   searchPdvProducts,
-  listPdvCompatibleProducts,
-  type PdvCompatibleProduct,
+  listPdvRelatedProducts,
+  type PdvRelatedProduct,
   type PdvBootstrap,
   type PdvCustomer,
   type PdvPaymentMethod,
@@ -199,22 +204,39 @@ export function PdvSaleWorkspace({
     () => (productsQuery.data || []).map(product => product.product_id),
     [productsQuery.data],
   );
-  const compatibleQuery = useQuery({
-    queryKey: ["pdv", "compatible-products", organizationId, debouncedSearch, foundProductIds.join(",")],
-    queryFn: () => listPdvCompatibleProducts(organizationId, foundProductIds),
+  const compatibleModelsQuery = useQuery({
+    queryKey: ["products", "device-compatible-models", "pdv", organizationId, foundProductIds.join(",")],
+    queryFn: () => listCompatibleModelsForProducts(organizationId, foundProductIds),
+    enabled: Boolean(organizationId && canSell && foundProductIds.length),
+    staleTime: 30_000,
+  });
+  const modelsByProduct = useMemo(() => {
+    const result = new Map<string, CompatibleDeviceModel[]>();
+    for (const model of compatibleModelsQuery.data || []) {
+      if (!model.product_id) continue;
+      const previous = result.get(model.product_id) || [];
+      previous.push(model);
+      result.set(model.product_id, previous);
+    }
+    return result;
+  }, [compatibleModelsQuery.data]);
+
+  const relatedQuery = useQuery({
+    queryKey: ["pdv", "related-products", organizationId, debouncedSearch, foundProductIds.join(",")],
+    queryFn: () => listPdvRelatedProducts(organizationId, foundProductIds),
     enabled: Boolean(organizationId && canSell && debouncedSearch.trim().length >= 2
       && !productsQuery.isPending && foundProductIds.length),
     staleTime: 30_000,
   });
-  const compatibleByProduct = useMemo(() => {
-    const grouped = new Map<string, PdvCompatibleProduct[]>();
-    for (const item of compatibleQuery.data || []) {
+  const relatedByProduct = useMemo(() => {
+    const grouped = new Map<string, PdvRelatedProduct[]>();
+    for (const item of relatedQuery.data || []) {
       const linked = grouped.get(item.source_product_id) || [];
       if (!linked.some(candidate => candidate.product_id === item.product_id)) linked.push(item);
       grouped.set(item.source_product_id, linked);
     }
     return grouped;
-  }, [compatibleQuery.data]);
+  }, [relatedQuery.data]);
 
   const customersQuery = useQuery({
     queryKey: queryKeys.pdv.customers(organizationId || "none", debouncedCustomerSearch),
@@ -736,6 +758,7 @@ export function PdvSaleWorkspace({
             <Barcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary" />
             <input
               ref={searchInputRef}
+              aria-busy={productsQuery.isFetching || undefined}
               value={search}
               onChange={event => setSearch(event.target.value)}
               onKeyDown={event => {
@@ -747,7 +770,7 @@ export function PdvSaleWorkspace({
               placeholder="Leia o código ou digite nome / SKU"
               className={cn(INPUT, "h-[48px] w-full border-primary/20 pl-10 pr-12 text-sm font-bold focus:border-primary")}
             />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 bg-white px-1.5 py-0.5 text-xs font-black text-[#7a8aa0]">F2</span>
+            {productsQuery.isFetching ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span> : <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 bg-white px-1.5 py-0.5 text-xs font-black text-[#7a8aa0]">F2</span>}
           </div>
           <p className="mt-1.5 text-xs leading-4 text-muted-foreground">O leitor continua pronto mesmo depois de mexer no carrinho. Código exato + Enter adiciona direto.</p>
         </AdminSearchPanel>
@@ -760,7 +783,7 @@ export function PdvSaleWorkspace({
         </div>
 
         <Section title="Produtos encontrados" flush>
-          {productsQuery.isPending ? <LoadingState text="Buscando produtos..." /> : products.length === 0 ? (
+          {productsQuery.isFetching ? <div className="min-h-32" aria-busy="true"/> : products.length === 0 ? (
             <EmptyState
               icon={Search}
               title={search ? "Nenhum produto encontrado" : "Nenhum produto disponível"}
@@ -770,7 +793,11 @@ export function PdvSaleWorkspace({
             {products.map(product => {
               const available = availableQuantity(product);
               const noStock = available <= 0;
-              const compatibleProducts = compatibleByProduct.get(product.product_id) || [];
+              const relatedProducts = relatedByProduct.get(product.product_id) || [];
+              const compatibleModels = modelsByProduct.get(product.product_id) || [];
+              const relationFromAnotherResult = (relatedQuery.data || []).find(item => item.product_id === product.product_id);
+              const identifiedType = relationFromAnotherResult?.relation_type
+                || (relatedProducts.some(item => item.relation_type === "variation") ? "parent" : null);
               return <div key={product.product_id} className="min-w-0">
                 <button
                 type="button"
@@ -781,6 +808,9 @@ export function PdvSaleWorkspace({
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-black text-foreground">{product.name}</p>
                   <p className="mt-0.5 truncate text-xs font-semibold text-[#7a8aa0]">{product.sku || "Sem SKU"}{product.barcode ? " · " + product.barcode : ""}</p>
+                  {identifiedType && <span className="mt-1 inline-flex rounded-md border border-primary/20 bg-primary/5 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    {productRelationLabel(identifiedType)}
+                  </span>}
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-black text-foreground">{product.price == null ? "Sem preço" : formatCurrency(product.price)}</p>
@@ -790,32 +820,24 @@ export function PdvSaleWorkspace({
                 </div>
                 <Plus size={15} className="shrink-0 text-primary" />
               </button>
-              {compatibleProducts.length > 0 && <div className="space-y-1 border-t border-border/50 bg-muted/30 px-3 py-2.5 sm:pl-10">
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                  Alternativas compatíveis · {compatibleProducts.length}
-                </p>
-                {compatibleProducts.map(alternative => {
-                  const alternativeStock = availableQuantity(alternative);
-                  return <button type="button" key={alternative.product_id}
-                    onClick={() => addProduct(alternative)}
-                    aria-label={"Adicionar produto compatível " + alternative.name}
-                    className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-card px-2.5 py-2 text-left transition-colors hover:border-primary/30 hover:bg-primary/5">
-                    <ProductAdminThumb mediaId={alternative.cover_media_id} name={alternative.name}/>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-foreground">{alternative.name}</p>
-                      <p className="truncate text-[11px] text-muted-foreground">{alternative.sku || alternative.barcode || "Sem código"} · Compatível</p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-xs font-black text-foreground">
-                        {alternative.price == null ? "Sem preço" : formatCurrency(alternative.price)}
-                      </p>
-                      <p className={cn("text-[11px] font-semibold", alternativeStock <= 0 ? "text-red-600" : "text-emerald-700 dark:text-emerald-300")}>
-                        {formatNumber(alternativeStock)} {alternative.unit || "un"} em estoque
-                      </p>
-                    </div>
-                    <Plus size={14} className="shrink-0 text-primary" aria-hidden="true"/>
-                  </button>;
-                })}
+              {compatibleModels.length > 0 && <div className="min-w-0 border-t border-border/50 bg-muted/10 px-3 py-2">
+                <CompatibleDeviceModelsList models={compatibleModels} compact />
+              </div>}
+              {relatedProducts.length > 0 && <div className="min-w-0 border-t border-border/50 bg-muted/20 p-3">
+                <CompatibleProductCarousel
+                  title="Produtos relacionados"
+                  sourceName={product.name}
+                  products={relatedProducts.map(alternative => ({
+                    id: alternative.product_id, name: alternative.name, sku: alternative.sku,
+                    barcode: alternative.barcode, coverMediaId: alternative.cover_media_id,
+                    price: alternative.price, stock: availableQuantity(alternative), unit: alternative.unit,
+                    relationType: alternative.relation_type, matchedCode: alternative.matched_code,
+                  }))}
+                  onPick={picked => {
+                    const alternative = relatedProducts.find(item => item.product_id === picked.id);
+                    if (alternative) addProduct(alternative);
+                  }}
+                />
               </div>}
               </div>;
             })}
@@ -976,13 +998,13 @@ export function PdvSaleWorkspace({
       title="Pagamento"
       minimizedDescription={`${selectedCustomer?.name || buyerName.trim() || "Sem cliente"} · ${formatCurrency(total)}`}
       className="!max-w-6xl"
-      footer={<div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="alert" className="min-w-0 text-sm font-semibold text-amber-700">
+      footer={<div className="flex w-full flex-wrap items-center justify-end gap-3">
+        <div role="alert" className="mr-auto min-w-0 text-sm font-semibold text-amber-700">
           {checkoutAttempted && checkoutInvalidReason
             && checkoutInvalidReason !== "payment_amount" && checkoutInvalidReason !== "cash_amount"
             ? checkoutInvalidReason : ""}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <AdminButton variant="secondary" onClick={closeCheckout} disabled={finalizeMutation.isPending}><ArrowLeft size={16} /> Voltar</AdminButton>
           <AdminButton onClick={tryFinalizeSale}
             loading={finalizeMutation.isPending}
@@ -1019,10 +1041,10 @@ export function PdvSaleWorkspace({
                   placeholder="Nome, CPF/CNPJ ou telefone"
                   className={cn(INPUT, "pl-9 pr-10")}
                 />
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 px-1.5 py-0.5 text-[10px] font-black text-[#7a8aa0]">F3</span>
+                {customersQuery.isFetching?<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>:<span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 px-1.5 py-0.5 text-[10px] font-black text-[#7a8aa0]">F3</span>}
               </div>
               <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-border">
-                {customersQuery.isPending ? <p className="p-3 text-sm text-muted-foreground">Buscando clientes...</p> : (customersQuery.data || []).length === 0 ? <p className="p-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</p> : (customersQuery.data || []).map(customer => <button
+                {customersQuery.isFetching ? null : (customersQuery.data || []).length === 0 ? <p className="p-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</p> : (customersQuery.data || []).map(customer => <button
                   key={customer.id}
                   type="button"
                   onClick={() => {

@@ -23,16 +23,56 @@ export type OrderCompletionFinanceOptions = {
   payment_methods: OrderCompletionPaymentMethod[];
 };
 
+export type OrderWarrantyPartner = { id: string; name: string; document: string | null };
+
+export async function listOrderWarrantyPartners(organizationId:string):Promise<OrderWarrantyPartner[]> {
+  const {data,error}=await supabase.from("entities")
+    .select("id,name,document,roles:entity_roles!inner(role,is_active)")
+    .eq("organization_id",organizationId)
+    .eq("is_active",true)
+    .eq("roles.role","partner")
+    .eq("roles.is_active",true)
+    .order("name");
+  if(error)throw error;
+  return (data||[]).map(row=>({id:String(row.id),name:String(row.name),document:row.document||null}));
+}
+
 export type OrderCompletionFinancePayload = {
+  warranty?: {option_id:string; amount:number};
   installments: Array<{ installment_number: number; due_date: string; amount: number }>;
-  payments: Array<{
+  // A conclusão da OS apenas informa recebimentos. Nunca realiza baixas financeiras.
+  payments: [];
+  reported_receipts: Array<{
     installment_number: number;
     principal_amount: number;
     payment_method_id: string;
     financial_account_id: string;
-    occurred_at?: string | null;
+    occurred_at: string | null;
+  }>;
+  payment_plan: Array<{ payment_method_id: string; amount: number }>;
+  partner_receivable?: { entity_id: string; amount: number; due_date: string; notes?: string };
+  payment_preferences: Array<{
+    installment_number: number;
+    payment_method_id: string;
+    financial_account_id: string;
   }>;
 };
+
+// Valida o modo de cobrança diretamente no banco ao abrir a conclusão.
+// Evita usar o serviço/tipo de atendimento em cache após alteração nas configurações.
+export async function getOrderCompletionChargeCustomer(organizationId:string, serviceOrderId:string):Promise<boolean> {
+  const {data,error}=await supabase.from("service_orders")
+    .select("id,service_type_id,service_type:service_types(id,charge_customer)")
+    .eq("organization_id",organizationId)
+    .eq("id",serviceOrderId)
+    .single();
+  if(error)throw error;
+  if(!data)throw new Error("Ordem de Serviço não encontrada para confirmar a cobrança.");
+  const item=data as {service_type_id:string|null;service_type:{charge_customer?:boolean}|null};
+  if(item.service_type_id && (!item.service_type || typeof item.service_type.charge_customer!=="boolean"))
+    throw new Error("Não foi possível consultar a cobrança do tipo de atendimento.");
+  return item.service_type?.charge_customer!==false;
+}
 
 export async function getOrderCompletionFinanceOptions(organizationId: string): Promise<OrderCompletionFinanceOptions> {
   const { data, error } = await supabase.rpc("get_order_completion_finance_options", {

@@ -1,7 +1,11 @@
+import { hasPendingEquipment } from "../domain/order-provisional-equipment";
+import { OrderInvoiceImportNotice } from "./OrderInvoiceImportNotice";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useRef, useState } from "react";
+import { AdminSubnav } from "@/shared/ui/admin/AdminSubnav";
 import {
   Camera,
+  ChevronDown,
   CheckCircle,
   Download,
   File,
@@ -12,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { PrintTemplate } from "@/features/documents/domain/print-template";
+import { isLegacyRejectedQuoteReturn, isOrderTerminalSignatureEligible } from "../domain/order-terminal-document-visibility";
 import { cn } from "@/shared/domain/formatters";
 import { AdminSectionEmpty,
   AdminCard,
@@ -23,13 +28,18 @@ import { AdminSectionEmpty,
   BtnSecondary,
 } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect } from "@/shared/ui/admin/AdminFormControls";
-import { LoadingSpinner, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { OrderDocumentsSkeleton } from "./OrdersSkeletons";
 import { downloadRemoteFile } from "@/shared/application/download-file";
 import { PdfPreviewDialog } from "@/shared/ui/admin/PdfPreviewDialog";
 import { PdfInlineViewer } from "@/shared/ui/admin/PdfInlineViewer";
+import { useCrmMediaRotation, rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
-import { OrderImageThumb, type OrderImage } from "./OrderImages";
+import { OrderImageThumb, downloadOrderImage, ORDER_IMAGE_DOWNLOAD_OPTIONS, type OrderImage, type OrderImageDownloadFormat } from "./OrderImages";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { OrderChecklistDocumentsSection } from "./OrderChecklistDocumentsSection";
+import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
+import { closeMobileOrderChecklistSession, type MobileOrderChecklistSession } from "@/features/checklists/infrastructure/order-mobile-checklist.gateway";
 import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/OrderChecklistMobileBridge";
 import { OrderSignatureRequestsSection } from "./OrderSignatureRequestsSection";
 import type { useOrderSituationDocuments } from "../application/useOrderSituationDocuments";
@@ -72,6 +82,7 @@ function AttachmentCard({
   const type = situationDocumentType(document);
   const name = media?.file_name || "Arquivo anexado";
   const isImage = Boolean(media?.mime_type?.startsWith("image/"));
+  const rotation = useCrmMediaRotation(isImage ? document.media_id : null);
   const isPdf = media?.mime_type === "application/pdf" || /\.pdf$/i.test(name);
   const classification = type?.name || (document.situation_id ? "Imagem da situação" : "Sem tipo");
 
@@ -82,10 +93,16 @@ function AttachmentCard({
     else window.open(url, "_blank", "noopener,noreferrer");
   };
 
-  const downloadAttachment = async () => {
+  const downloadAttachment = async (format: OrderImageDownloadFormat = "original") => {
     if (!url || downloading) return;
     setDownloading(true);
-    try { await downloadRemoteFile(url, name); }
+    try {
+      if (isImage) {
+        await downloadOrderImage({ key: document.id, mediaId: document.media_id, url, name }, format, 0, rotation.degrees);
+      } else {
+        await downloadRemoteFile(url, name);
+      }
+    }
     catch (downloadError) { notifyAdmin(systemErrorMessage(downloadError, "Não foi possível baixar o arquivo."), "error"); }
     finally { setDownloading(false); }
   };
@@ -105,12 +122,13 @@ function AttachmentCard({
           onClick={openAttachment}
           disabled={loading || !url}
           className="relative block h-40 w-full overflow-hidden bg-[#eef2f7] text-left disabled:cursor-not-allowed"
+          style={{ containerType: "size" }}
           aria-label={`Visualizar ${name}`}
         >
           {loading ? (
             <span className="flex h-full w-full items-center justify-center"><LoadingSpinner size="sm" /></span>
           ) : url ? (
-            <img src={url} alt={name} className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]" />
+            <img src={url} alt={name} style={rotatedThumbnailStyle(rotation.degrees)} className="object-cover" />
           ) : (
             <span className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-[#7c899c]"><ImageIcon size={22} />{error ? "Imagem indisponível" : "Sem preview"}</span>
           )}
@@ -132,10 +150,28 @@ function AttachmentCard({
         <div className="min-w-0">
           <p className="truncate text-xs font-black text-[#0d1b2e]" title={name}>{name}</p>
           <p className="mt-1 truncate text-[10px] font-bold uppercase tracking-wide text-[#0057e7]">{classification}</p>
+          <p className="mt-2 text-xs text-muted-foreground">Anexado por: {(Array.isArray(document.uploaded_by_profile) ? document.uploaded_by_profile[0] : document.uploaded_by_profile)?.full_name || "Usuário não identificado"}</p>
+          <p className="text-xs text-muted-foreground">{new Date(document.created_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>
         </div>
         <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-[#0d1b2e]/7 pt-2">
-          {url ? <button type="button" onClick={() => void downloadAttachment()} disabled={downloading} aria-label={`Baixar ${name}`} title="Baixar" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#0057e7] disabled:opacity-50">{downloading ? <LoadingSpinner size="sm" /> : <Download size={12} className="shrink-0" />}<span className="hidden sm:inline">Baixar</span></button> : <span />}
-          {canRemove && <button type="button" disabled={removing} onClick={() => onRemove(document)} aria-label={`Remover ${name}`} title="Remover" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-red-600 disabled:opacity-50"><X size={12} className="shrink-0" /><span className="hidden sm:inline">Remover</span></button>}
+          {url ? isImage ? (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <button type="button" disabled={downloading} aria-label={`Baixar ${name}`} title="Escolher formato de download" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#0057e7] disabled:opacity-50">
+                  {downloading ? <LoadingSpinner size="sm" /> : <Download size={12} className="shrink-0" />}
+                  <span className="hidden sm:inline">Baixar</span><ChevronDown size={12} className="shrink-0" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="admin-crm z-[230] min-w-52">
+                {ORDER_IMAGE_DOWNLOAD_OPTIONS.map(([format, label]) => (
+                  <DropdownMenuItem key={format} disabled={downloading} onSelect={() => void downloadAttachment(format)} className="cursor-pointer gap-2">
+                    <Download size={14} className="shrink-0" />{label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : <button type="button" onClick={() => void downloadAttachment()} disabled={downloading} aria-label={`Baixar ${name}`} title="Baixar" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-[#0057e7] disabled:opacity-50">{downloading ? <LoadingSpinner size="sm" /> : <Download size={12} className="shrink-0" />}<span className="hidden sm:inline">Baixar</span></button> : <span />}
+          {canRemove && media?.bucket_id !== "logistics-evidence" && <button type="button" disabled={removing} onClick={() => onRemove(document)} aria-label={`Remover ${name}`} title="Remover" className="inline-flex min-w-0 items-center gap-1 text-[10px] font-bold text-red-600 disabled:opacity-50"><X size={12} className="shrink-0" /><span className="hidden sm:inline">Remover</span></button>}
         </div>
       </div>
     </AdminCard>
@@ -297,6 +333,7 @@ export function OrderDocumentsPage({
   solutionImages,
   signatureTemplates,
   signatureContext,
+  onSignatureDraft,
   hasPermission,
   onClose,
   onView,
@@ -309,19 +346,22 @@ export function OrderDocumentsPage({
   solutionImages: OrderImage[];
   signatureTemplates: PrintTemplate[];
   signatureContext: SignatureContext;
+  onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
   hasPermission: PermissionCheck;
   onClose: () => void;
   onView: (image: OrderImage) => void;
   readOnly?: boolean;
 }) {
+  const mobileSessionOwner=useScopedMobileSessionOwner<MobileOrderChecklistSession>(`${open}:${order?.organization_id||""}:${order?.id||""}:documents`,closeMobileOrderChecklistSession);
   const [activeTab, setActiveTab] = useState<DocumentsTab>("attachments");
   const [newAttachmentOpen, setNewAttachmentOpen] = useState(false);
   const [signatureSendRequestNonce, setSignatureSendRequestNonce] = useState(0);
   const [message, setMessage] = useState<{ text: string; type: "success" | "error" } | null>(null);
   const [browserBottomInset, setBrowserBottomInset] = useState(0);
-  const canViewSignatures = hasPermission("documents.signatures.view");
-  const canSendSignature = !readOnly && hasPermission("documents.signatures.send");
-  const hasOnlineSignatureTemplate = signatureTemplates.some(template => template.is_active !== false && template.allow_online_signature === true);
+  const pendingEquipment = Boolean(order && hasPendingEquipment(order));
+  const canViewSignatures = hasPermission("documents.signatures.view") && !pendingEquipment;
+  const canSendSignature = !readOnly && hasPermission("documents.signatures.send") && !pendingEquipment;
+  const hasOnlineSignatureTemplate = signatureTemplates.some(template => template.is_active !== false && template.allow_online_signature === true && isOrderTerminalSignatureEligible(template.document_type,order));
 
   useEffect(() => {
     if (!open) { setBrowserBottomInset(0); return; }
@@ -343,8 +383,8 @@ export function OrderDocumentsPage({
   }, [open]);
 
   useEffect(() => {
-    if (!canViewSignatures && activeTab === "signatures") setActiveTab("attachments");
-  }, [canViewSignatures, activeTab]);
+    if ((!canViewSignatures && activeTab === "signatures") || (pendingEquipment && (activeTab === "checklist" || activeTab === "solution"))) setActiveTab("attachments");
+  }, [canViewSignatures, pendingEquipment, activeTab]);
 
   if (!open) return null;
 
@@ -365,21 +405,23 @@ export function OrderDocumentsPage({
   return (
     <>
       <AdminPage open onClose={onClose} smoothMotion={false} breadcrumb={`Ordens de Serviço > ${order.os_number || "OS"} > Documentos`} title="Documentos" subtitle="Arquivos, imagens e assinaturas da ordem de serviço" maxW="max-w-4xl">
-        <div className="border-b border-border px-5 pt-2">
-          <nav className="flex items-center gap-6 overflow-x-auto" aria-label="Seções de documentos">
-            <button type="button" onClick={() => setActiveTab("attachments")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "attachments" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Anexos</button>
-            {canViewSignatures && <button type="button" onClick={() => setActiveTab("signatures")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "signatures" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Assinaturas</button>}
-            <button type="button" onClick={() => setActiveTab("checklist")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "checklist" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Checklist</button>
-            <button type="button" onClick={() => setActiveTab("situations")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "situations" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Situações</button>
-            <button type="button" onClick={() => setActiveTab("solution")} className={cn("shrink-0 border-b-2 px-1 py-3 text-xs font-black transition-colors", activeTab === "solution" ? "border-[#0057e7] text-[#0057e7]" : "border-transparent text-[#5a6a82] hover:text-[#0d1b2e]")}>Solução</button>
-          </nav>
+        <div className="px-5 pt-2">
+          <AdminSubnav ariaLabel="Seções de documentos" value={activeTab} onSelect={setActiveTab} items={[
+            { id: "attachments" as const, label: "Anexos" },
+            ...(canViewSignatures ? [{ id: "signatures" as const, label: "Assinaturas" }] : []),
+            ...(!pendingEquipment ? [{ id: "checklist" as const, label: "Checklist" }] : []),
+            { id: "situations" as const, label: "Situações" },
+            ...(!pendingEquipment ? [{ id: "solution" as const, label: "Solução" }] : []),
+          ]} />
         </div>
 
         <div className="min-w-0 max-w-full space-y-4 overflow-hidden p-5">
           {message && <div className={cn("flex min-w-0 items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs", message.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700")}><span className="flex min-w-0 items-center gap-2"><span className="shrink-0">{message.type === "success" ? <CheckCircle size={14} /> : <FileText size={14} />}</span><span className="min-w-0 break-words">{message.text}</span></span><button type="button" onClick={() => setMessage(null)} className="shrink-0"><X size={13} /></button></div>}
 
+          {activeTab === "attachments" && order.organization_id && <OrderInvoiceImportNotice organizationId={order.organization_id} orderId={order.id} />}
+
           {activeTab !== "solution" && activeTab !== "checklist" && activeTab !== "signatures" && controller.loading ? (
-            <LoadingState text="Carregando documentos..." />
+            <OrderDocumentsSkeleton />
           ) : activeTab === "situations" ? (
             controller.flowSituations.length === 0 ? (
               <p className="py-8 text-center text-sm text-[#5a6a82]">Este tipo de atendimento não possui situações configuradas.</p>
@@ -401,7 +443,7 @@ export function OrderDocumentsPage({
                 </AdminCard>
               );
             })
-          ) : activeTab === "solution" ? (
+          ) : activeTab === "solution" && !pendingEquipment ? (
             <div className="min-w-0 max-w-full space-y-4 overflow-hidden">
               {solutionImages.length === 0 ? (
                 <AdminSectionEmpty>Nenhuma imagem da solução registrada nesta OS.</AdminSectionEmpty>
@@ -411,9 +453,9 @@ export function OrderDocumentsPage({
                 </div>
               )}
             </div>
-          ) : activeTab === "checklist" ? (
+          ) : activeTab === "checklist" && !pendingEquipment ? (
             <OrderChecklistDocumentsSection orderId={order.id} onView={onView} />
-          ) : activeTab === "signatures" ? (
+          ) : activeTab === "signatures" && canViewSignatures ? (
             <OrderSignatureRequestsSection
               order={order}
               templates={signatureTemplates}
@@ -421,6 +463,7 @@ export function OrderDocumentsPage({
               partRequests={signatureContext.partRequests}
               history={signatureContext.history}
               printedBy={signatureContext.printedBy}
+              onSignatureDraft={onSignatureDraft}
               hasPermission={hasPermission}
               sendRequestNonce={signatureSendRequestNonce}
               onSendRequestHandled={() => setSignatureSendRequestNonce(0)}
@@ -439,10 +482,10 @@ export function OrderDocumentsPage({
         <div aria-hidden="true" className="h-[5.5rem] md:hidden" />
         <AdminStickyToolbar className="fixed inset-x-0 z-[70] block px-3 pt-3 md:sticky md:bottom-0 md:z-auto md:px-5 md:py-4" style={{ bottom: browserBottomInset ? `${browserBottomInset}px` : 0, paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom, 0px))" }}>
           <div className="mx-auto flex w-full max-w-6xl items-center gap-2">
-            {!readOnly && (controller.canUploadAttachment || hasPermission("orders.checklists.manage")) && <div className="order-last ml-auto hidden md:block"><OrderChecklistMobileBridge orderId={order.id} osNumber={order.os_number} scope="documents" /></div>}
+            {!readOnly && !pendingEquipment && (controller.canUploadAttachment || hasPermission("orders.checklists.manage")) && <div className="order-last ml-auto hidden md:block"><OrderChecklistMobileBridge sessionOwner={mobileSessionOwner} orderId={order.id} osNumber={order.os_number} scope="documents" /></div>}
             <BtnSecondary onClick={onClose} className="w-auto shrink-0">Voltar</BtnSecondary>
             {activeTab === "attachments" && !readOnly && controller.canUploadAttachment && <BtnPrimary onClick={() => setNewAttachmentOpen(true)} className="ml-auto md:ml-0">Novo</BtnPrimary>}
-            {activeTab === "signatures" && canSendSignature && <BtnPrimary disabled={!hasOnlineSignatureTemplate} onClick={() => setSignatureSendRequestNonce(current => current + 1)} className="ml-auto md:ml-0">Enviar</BtnPrimary>}
+            {activeTab === "signatures" && canSendSignature && <BtnPrimary disabled={!hasOnlineSignatureTemplate} onClick={() => setSignatureSendRequestNonce(current => current + 1)} className="ml-auto md:ml-0">{isLegacyRejectedQuoteReturn(order) ? "Termo complementar" : "Enviar"}</BtnPrimary>}
           </div>
         </AdminStickyToolbar>
       </AdminPage>

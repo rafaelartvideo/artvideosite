@@ -1,8 +1,9 @@
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, CircleAlert, ExternalLink, RefreshCw, Server, ShieldCheck, Wrench } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminCard, AdminCardContent, PageHeader } from "@/shared/ui/admin/AdminLayout";
-import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { checkUnionWhatsAppEngine, type UnionWhatsAppEngineStatus } from "../infrastructure/union-whatsapp-engine.repository";
 
@@ -54,7 +55,7 @@ export function UnionWhatsAppEnginePage({onBack}:{onBack:()=>void}) {
       <div><p className="font-semibold">Uma atualização aqui afeta todas as empresas conectadas à mesma instância.</p>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">O painel das empresas parceiras não pode modificar o motor. Não faça upgrades em produção sem cópia de segurança, testes de compatibilidade e plano de retorno.</p></div>
     </div>
-    {checking&&!status?<LoadingState text="Verificando motor WhatsApp"/>:null}
+    {checking&&!status?<AdminWorkspaceSkeleton variant="details" rows={2} columns={3} />:null}
     {failure&&<p role="alert" className="text-sm text-destructive">{failure}</p>}
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <Info title="Versão instalada (VPS)" value={bridge?.version||"Não identificada"}
@@ -104,7 +105,6 @@ export function UnionWhatsAppEnginePage({onBack}:{onBack:()=>void}) {
           <p><strong className="text-foreground">Atualização remota:</strong> bloqueada até existir executor privilegiado com autorização, backup íntegro e rollback testados.</p>
           <p><strong className="text-foreground">Instâncias das parceiras:</strong> não recebem acesso a comandos de Docker ou da VPS.</p>
           <p><strong className="text-foreground">Arquivo Docker:</strong> {bridge?.image||"Não identificado"}.</p>
-          <p><strong className="text-foreground">SAC Digital:</strong> integração independente, não participa dessa atualização.</p>
         </div>
       </AdminCardContent>
     </AdminCard>

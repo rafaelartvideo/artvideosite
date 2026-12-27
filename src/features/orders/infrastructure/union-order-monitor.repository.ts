@@ -5,6 +5,7 @@ export type UnionOrderMonitorListInput = {
   organizationId?: string;
   serviceTypeId?: string;
   statusId?: string;
+  statusIds?: string[];
   situationId?: string;
   page: number;
   pageSize: number;
@@ -53,11 +54,11 @@ export type UnionOrderMonitorOptions = {
 };
 
 export async function listUnionMonitoredOrders(input: UnionOrderMonitorListInput): Promise<UnionOrderMonitorPage> {
-  const { data, error } = await supabase.rpc("list_union_monitored_orders_v2", {
+  const { data, error } = await supabase.rpc("list_union_monitored_orders_v3", {
     p_search: input.search?.trim() || null,
     p_organization_id: input.organizationId || null,
     p_service_type_id: input.serviceTypeId || null,
-    p_status_id: input.statusId || null,
+    p_status_ids: input.statusIds ?? (input.statusId ? [input.statusId] : []),
     p_situation_id: input.situationId || null,
     p_page: input.page,
     p_page_size: input.pageSize,

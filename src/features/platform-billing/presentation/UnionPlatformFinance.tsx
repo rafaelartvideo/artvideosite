@@ -1,10 +1,13 @@
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Banknote, CalendarDays, CheckCircle2, CreditCard, Plus, TrendingUp } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { formatCurrency, formatDateOnly } from "@/shared/domain/formatters";
+import { formatCurrency, formatDateOnly, formatDateTime } from "@/shared/domain/formatters";
 import {
   AdminButton,
   AdminCard,
@@ -14,7 +17,7 @@ import {
   PageHeader,
 } from "@/shared/ui/admin/AdminLayout";
 import { FCurrencyInput, FInput, FSelect, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { LoadingState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { SubscriptionConfiguration } from "./SubscriptionConfiguration";
 import { UnionSubscriptionUsageOverview } from "./UnionSubscriptionUsageOverview";
 import {
@@ -256,7 +259,7 @@ export function UnionPlatformFinance() {
       actions={canManage && (section === "subscriptions" || section === "plans") ? <AdminButton onClick={section === "plans" ? openNewPlan : openNewSubscription}><Plus size={15} /> {section === "plans" ? "Novo plano" : "Nova assinatura"}</AdminButton> : undefined}
     />
 
-    {query.isPending ? <LoadingState text="Carregando financeiro da Union..." /> : query.isError || !data ? (
+    {query.isPending ? <AdminWorkspaceSkeleton variant="cards" rows={6} /> : query.isError || !data ? (
       <AdminCard className="flex min-h-[260px] flex-col items-center justify-center gap-3 p-6 text-center">
         <AlertTriangle size={28} className="text-red-500" />
         <div>
@@ -281,29 +284,22 @@ export function UnionPlatformFinance() {
         </div>)}
       </div>
 
-      <div className="border-b border-border">
-        <div className="flex min-w-0 gap-5 overflow-x-auto">
-          {[
-            { id: "subscriptions" as const, label: "Assinaturas" },
-            { id: "usage" as const, label: "Consumo" },
-            { id: "charges" as const, label: "Cobranças" },
-            { id: "plans" as const, label: "Planos" },
-            { id: "configuration" as const, label: "Configuração" },
-          ].map(item => <button
-            key={item.id}
-            type="button"
-            onClick={() => setSection(item.id)}
-            className={`shrink-0 border-b-2 px-1 pb-3 pt-1 text-xs font-bold transition-colors ${section === item.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}
-          >{item.label}</button>)}
-        </div>
-      </div>
+      <AdminSubsectionTabs value={section}
+        items={[
+          { id: "subscriptions" as const, label: "Assinaturas", Icon: CreditCard },
+          { id: "usage" as const, label: "Consumo", Icon: TrendingUp },
+          { id: "charges" as const, label: "Cobranças", Icon: Banknote },
+          { id: "plans" as const, label: "Planos", Icon: CalendarDays },
+          { id: "configuration" as const, label: "Configuração" },
+        ]}
+        onChange={setSection} ariaLabel="Subseções do financeiro Union" />
 
       {section === "subscriptions" && <AdminCard square>
         <AdminCardHeader>
           <div><h3 className="text-xs font-black uppercase tracking-[0.12em] text-foreground">Assinaturas</h3><p className="mt-1 text-xs text-muted-foreground">Plano e cobrança atual de cada empresa parceira.</p></div>
           {canManage && <AdminButton size="sm" onClick={openNewSubscription}><Plus size={14} /> Nova assinatura</AdminButton>}
         </AdminCardHeader>
-        {data.subscriptions.length ? <div className="overflow-x-auto">
+        {data.subscriptions.length ? <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[960px]">
             <thead><tr><th className="text-left">Empresa</th><th className="text-left">Plano</th><th className="text-left">Situação</th><th className="text-left">Valor</th><th className="text-left">Próximo vencimento</th><th className="text-right">Ações</th></tr></thead>
             <tbody>{data.subscriptions.map(subscription => <tr key={subscription.id}>
@@ -327,7 +323,7 @@ export function UnionPlatformFinance() {
         <AdminCardHeader>
           <div><h3 className="text-xs font-black uppercase tracking-[0.12em] text-foreground">Cobranças</h3><p className="mt-1 text-xs text-muted-foreground">Contas a receber das assinaturas da Union World.</p></div>
         </AdminCardHeader>
-        {data.charges.length ? <div className="overflow-x-auto">
+        {data.charges.length ? <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[980px]">
             <thead><tr><th className="text-left">Empresa</th><th className="text-left">Plano</th><th className="text-left">Vencimento</th><th className="text-left">Valor</th><th className="text-left">Situação</th><th className="text-left">Pagamento</th><th className="text-right">Ações</th></tr></thead>
             <tbody>{data.charges.map(charge => <tr key={charge.id}>
@@ -336,7 +332,7 @@ export function UnionPlatformFinance() {
               <td className="text-sm text-muted-foreground">{formatDateOnly(charge.due_date, "—")}</td>
               <td className="font-bold text-foreground">{formatCurrency(charge.amount)}</td>
               <td><StatusBadge status={chargeStatusLabel(charge.status)} /></td>
-              <td className="text-sm text-muted-foreground">{charge.paid_at ? formatDateOnly(charge.paid_at, "—") : "—"}</td>
+              <td className="text-sm text-muted-foreground">{charge.paid_at ? formatDateTime(charge.paid_at) : "—"}</td>
               <td><div className="flex justify-end">
                 {canManage && charge.status !== "paid" && charge.status !== "cancelled" && <AdminButton size="sm" onClick={() => openPayment(charge)}>Registrar pagamento</AdminButton>}
               </div></td>
@@ -352,7 +348,7 @@ export function UnionPlatformFinance() {
           <div><h3 className="text-xs font-black uppercase tracking-[0.12em] text-foreground">Planos</h3><p className="mt-1 text-xs text-muted-foreground">Planos comerciais disponíveis para as empresas parceiras.</p></div>
           {canManage && <AdminButton size="sm" onClick={openNewPlan}><Plus size={14} /> Novo plano</AdminButton>}
         </AdminCardHeader>
-        {data.plans.length ? <div className="overflow-x-auto">
+        {data.plans.length ? <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[760px]">
             <thead><tr><th className="text-left">Plano</th><th className="text-left">Valor</th><th className="text-left">Ciclo</th><th className="text-left">Situação</th><th className="text-right">Ações</th></tr></thead>
             <tbody>{data.plans.map(plan => <tr key={plan.id}>

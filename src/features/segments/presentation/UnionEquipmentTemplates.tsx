@@ -1,6 +1,10 @@
+import {EquipmentTechnicalCatalog} from "@/features/equipment/presentation/EquipmentTechnicalCatalog";
+import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
+
+import { FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import {
   loadUnionCatalogTemplates, saveUnionCatalogTemplate,
@@ -9,7 +13,7 @@ import {
 
 type Kind = "technical" | "checklist";
 type TemplateForm = {
-  field_key: string; label: string; required: boolean;
+  field_key: string; label: string; required: boolean; is_identifier: boolean;
   stage_code: string; title: string; description: string;
   response_type: CatalogChecklistTemplate["response_type"];
   allow_na: boolean; is_required: boolean;
@@ -18,7 +22,7 @@ type TemplateForm = {
   sort_order: number; is_active: boolean;
 };
 const EMPTY_FORM: TemplateForm = {
-  field_key: "", label: "", required: false,
+  field_key: "", label: "", required: false, is_identifier: false,
   stage_code: "entrada", title: "", description: "",
   response_type: "conformity", allow_na: false, is_required: true,
   photo_requirement: "none", observation_requirement: "none",
@@ -70,7 +74,7 @@ export function UnionEquipmentTemplates({
     try {
       const payload: Record<string, string | number | boolean | null> = kind === "technical"
         ? { field_key: form.field_key.trim(), label: form.label.trim(),
-            field_type: "text", required: form.required,
+            field_type: "text", required: form.required, is_identifier: form.is_identifier,
             is_active: form.is_active, sort_order: form.sort_order }
         : { stage_code: form.stage_code.trim(), title: form.title.trim(),
             description: form.description.trim(), response_type: form.response_type,
@@ -98,7 +102,7 @@ export function UnionEquipmentTemplates({
     {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
     {!editing && <>
       {canManage && <div className="flex justify-end"><BtnPrimary onClick={startNew}>Novo</BtnPrimary></div>}
-      {loading ? <LoadingState text="Carregando modelos..." /> : rows.length === 0 ? <p className="p-4 text-sm text-muted-foreground">Nenhum template cadastrado.</p> : <div className="overflow-x-auto border border-border"><table className="w-full min-w-[440px] text-sm">
+      {loading ? <AdminWorkspaceSkeleton columns={6} rows={5} /> : rows.length === 0 ? <p className="p-4 text-sm text-muted-foreground">Nenhum template cadastrado.</p> : <div className="overflow-x-auto border border-border"><TopTableScrollbar /><table className="w-full min-w-[440px] text-sm">
         <thead className="bg-muted/70 text-muted-foreground"><tr><th className="p-3 text-left">Nome</th><th className="p-3 text-left">Identificador</th><th className="p-3 text-left">Situação</th><th className="p-3 text-right">Ações</th></tr></thead>
         <tbody className="divide-y divide-border">{rows.map(item => <tr key={item.id} className="hover:bg-muted/50"><td className="p-3 font-semibold text-foreground">{"label" in item ? item.label : item.title}</td><td className="p-3 text-muted-foreground">{"field_key" in item ? item.field_key : item.stage_code}</td><td className="p-3">{item.is_active ? "Ativo" : "Inativo"}</td><td className="p-3 text-right">{canManage && <BtnSecondary onClick={() => startEdit(item)}>Editar</BtnSecondary>}</td></tr>)}</tbody>
       </table></div>}
@@ -116,6 +120,7 @@ export function UnionEquipmentTemplates({
         <label className="flex items-center gap-2 pt-5 text-sm text-[#30445f]">
           <input type="checkbox" checked={form.required} onChange={e => setForm(x => ({ ...x,required:e.target.checked }))}/>Obrigatório
         </label>
+        <FToggle label="Identificador único" checked={Boolean(form.is_identifier)} onChange={is_identifier=>setForm(x=>({...x,is_identifier}))}/>
       </div> : <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className={labelClass}>Etapa (código)
           <input className={fieldClass} value={form.stage_code}
@@ -166,5 +171,6 @@ export function UnionEquipmentTemplates({
         </label>
       </div>
     </div></AdminDialog>}
+  <EquipmentTechnicalCatalog key={equipmentId} scope={{officialEquipmentId:equipmentId}} canManage={canManage}/>
   </section>;
 }

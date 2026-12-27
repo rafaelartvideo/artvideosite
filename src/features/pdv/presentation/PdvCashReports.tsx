@@ -1,3 +1,6 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
+import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -55,7 +58,7 @@ export function PdvCashReports({
   const organizationId = activeOrganizationId || "";
   const organizationName = activeOrganization?.organization_name || "Empresa";
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 5));
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: "success" | "error" } | null>(null);
 
@@ -120,7 +123,7 @@ export function PdvCashReports({
           message="Abra o primeiro caixa no PDV para iniciar o histórico de turnos."
         />
       ) : <>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto"><TopTableScrollbar />
           <table className="min-w-[900px]">
             <thead>
               <tr>
@@ -136,9 +139,9 @@ export function PdvCashReports({
             </thead>
             <tbody>
               {sessions.map(session => <tr key={session.id}>
-                <td className="text-sm text-[#34445b]">{formatDateTime(session.opened_at)}</td>
+                <td className="text-sm text-[#34445b]"><TableDateTime value={formatDateTime(session.opened_at)} /></td>
                 <td className="text-sm font-bold text-[#0d1b2e]">{session.opened_by_name || "—"}</td>
-                <td className="text-sm text-[#5a6a82]">{formatDateTime(session.closed_at)}</td>
+                <td className="text-sm text-[#5a6a82]"><TableDateTime value={formatDateTime(session.closed_at)} /></td>
                 <td>
                   <p className="text-sm font-black text-[#0d1b2e]">{session.sales_count}</p>
                   <p className="mt-0.5 text-xs text-[#7a8aa0]">{formatCurrency(session.sales_total)}</p>
@@ -185,6 +188,10 @@ export function PdvCashReports({
 
     <AdminDialog
       open={Boolean(selectedSessionId)}
+      preparing={Boolean(selectedSessionId) && reportQuery.isPending}
+      preparingText="Preparando relatório de caixa..."
+      preparingError={selectedSessionId && reportQuery.isError ? systemErrorMessage(reportQuery.error, "Não foi possível carregar o relatório de caixa.") : null}
+      onRetryPreparing={() => { void reportQuery.refetch(); }}
       onClose={() => setSelectedSessionId(null)}
       title={report ? (report.session.status === "open" ? "Caixa atual" : "Fechamento de caixa") : "Relatório de caixa"}
       description={report ? report.session.account_name + " · aberto em " + formatDateTime(report.session.opened_at) : "Carregando turno..."}

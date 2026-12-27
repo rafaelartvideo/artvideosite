@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Eye, EyeOff, LoaderCircle, XCircle } from "lucide-react";
-import { isArtVideoOrganizationId } from "@/lib/organization-identity";
 import { listActiveRoles } from "@/features/roles/infrastructure/roles.repository";
-import { checkEmployeeUsernameAvailability, listObservedUniqSubscribers } from "../infrastructure/user-access.repository";
+import { checkEmployeeUsernameAvailability } from "../infrastructure/user-access.repository";
 import { invalidAllowedIps } from "../domain/ip-access";
 import { authEmailForUsername, isValidUsername, normalizeUsername, usernameFromAuthEmail } from "@/features/auth/domain/username";
 import { FInput, FSelect, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
@@ -19,7 +18,6 @@ export type EmployeeAccessFormState = {
   email: string;
   password: string;
   role_id: string;
-  uniq_subscriber_id: string;
   restrict_by_ip: boolean;
   allowed_ips: string;
 };
@@ -31,7 +29,6 @@ export const emptyEmployeeAccessForm = (): EmployeeAccessFormState => ({
   email: "",
   password: "",
   role_id: "",
-  uniq_subscriber_id: "",
   restrict_by_ip: false,
   allowed_ips: "",
 });
@@ -39,9 +36,8 @@ export const emptyEmployeeAccessForm = (): EmployeeAccessFormState => ({
 type RoleOption = { id: string; name: string };
 type Availability = "idle" | "checking" | "available" | "unavailable" | "error";
 const rolesCache = new Map<string, RoleOption[]>();
-let uniqCache: Array<{ subscriber_id: string | number; call_count?: number }> | null = null;
 
-export function UserAccessSection({ organizationId, value, onChange, existingAccess, disabled = false, loading = false, embedded = false }: {
+export function UserAccessSection({ organizationId, value, onChange, existingAccess, disabled = false, loading = false, embedded = false, fixedRoleLabel }: {
   organizationId: string | null;
   value: EmployeeAccessFormState;
   onChange: (value: EmployeeAccessFormState) => void;
@@ -50,25 +46,14 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
   disabled?: boolean;
   loading?: boolean;
   embedded?: boolean;
+  fixedRoleLabel?: string;
 }) {
   const [roles, setRoles] = useState<RoleOption[]>(organizationId ? rolesCache.get(organizationId) || [] : []);
-  const [uniq, setUniq] = useState(uniqCache || []);
   const [showPassword, setShowPassword] = useState(false);
   const [availability, setAvailability] = useState<Availability>("idle");
   const initialUsername = useRef("");
-  const [isArtVideo, setIsArtVideo] = useState(false);
   const username = normalizeUsername(value.username || ((value.email === PENDING_USERNAME_AUTH_EMAIL || value.email === LEGACY_PENDING_USERNAME_AUTH_EMAIL) ? "" : usernameFromAuthEmail(value.email)));
   const valid = isValidUsername(username);
-
-  useEffect(() => {
-    let cancelled = false;
-    void isArtVideoOrganizationId(organizationId).then(result => {
-      if (!cancelled) setIsArtVideo(result);
-    }).catch(() => {
-      if (!cancelled) setIsArtVideo(false);
-    });
-    return () => { cancelled = true; };
-  }, [organizationId]);
 
   useEffect(() => {
     if (existingAccess && username && !initialUsername.current) initialUsername.current = username;
@@ -77,7 +62,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
 
   useEffect(() => {
     let cancelled = false;
-    if (!organizationId) return;
+    if (!organizationId || fixedRoleLabel) return;
     const cached = rolesCache.get(organizationId);
     if (cached) setRoles(cached);
     else void listActiveRoles(organizationId).then(({ data }) => {
@@ -86,16 +71,8 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
       rolesCache.set(organizationId, next);
       setRoles(next);
     });
-    if (isArtVideo) {
-      if (uniqCache) setUniq(uniqCache);
-      else void listObservedUniqSubscribers().then(({ data }) => {
-        if (cancelled) return;
-        uniqCache = (data || []) as typeof uniq;
-        setUniq(uniqCache);
-      });
-    } else setUniq([]);
     return () => { cancelled = true; };
-  }, [organizationId, isArtVideo]);
+  }, [organizationId,fixedRoleLabel]);
 
   useEffect(() => {
     if (!organizationId || !value.enabled || !username || !valid) return setAvailability("idle");
@@ -110,11 +87,6 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
   }, [existingAccess, organizationId, username, valid, value.enabled]);
 
   const roleOptions = useMemo(() => [{ value: "", label: "Selecionar função..." }, ...roles.map(item => ({ value: item.id, label: item.name }))], [roles]);
-  const uniqOptions = useMemo(() => {
-    const options = [{ value: "", label: "Sem vínculo com a Uniq" }, ...uniq.map(item => ({ value: String(item.subscriber_id), label: `Usuário Uniq • ${String(item.subscriber_id)}${item.call_count == null ? "" : ` (${item.call_count} chamadas)`}` }))];
-    if (value.uniq_subscriber_id && !options.some(item => item.value === value.uniq_subscriber_id)) options.push({ value: value.uniq_subscriber_id, label: `Usuário Uniq • ${value.uniq_subscriber_id}` });
-    return options;
-  }, [uniq, value.uniq_subscriber_id]);
 
   const feedback = !username
     ? <span className="text-[#6b7c93]">Use 3 a 32 caracteres: letras, números, ponto, hífen ou sublinhado.</span>
@@ -126,7 +98,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
 
   const content = <div className="space-y-4" aria-busy={loading}>
     <p className="text-xs leading-relaxed text-[#5a6a82]">O funcionário pode existir sem login. O usuário de acesso é global e único em todo o sistema.</p>
-    <FToggle label="Permitir acesso ao sistema" description={existingAccess ? "Desativar bloqueia o login sem excluir o funcionário." : "Ative para criar o usuário de acesso deste funcionário."} checked={value.enabled} disabled={disabled || loading} onChange={enabled => onChange({ ...value, enabled, email: enabled && !username ? PENDING_USERNAME_AUTH_EMAIL : value.email })} />
+    <FToggle label="Permitir acesso ao sistema" description={existingAccess ? "Desativar bloqueia o login sem excluir o funcionário." : "Ative para criar o usuário de acesso deste funcionário."} checked={value.enabled} disabled={disabled || loading || Boolean(fixedRoleLabel)} onChange={enabled => onChange({ ...value, enabled, email: enabled && !username ? PENDING_USERNAME_AUTH_EMAIL : value.email })} />
     {(value.enabled || existingAccess) && <div className="grid gap-4 sm:grid-cols-2">
       <div className="min-w-0">
         <FInput label="Usuário" required={value.enabled} disabled={disabled || loading} autoComplete="username" spellCheck={false} maxLength={32} placeholder="ex.: rafael.lima" value={username} onChange={(event: any) => {
@@ -139,8 +111,7 @@ export function UserAccessSection({ organizationId, value, onChange, existingAcc
         <FInput label={existingAccess ? "Nova senha" : "Senha"} required={value.enabled && !existingAccess} disabled={disabled || loading || !value.enabled} type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={8} placeholder={existingAccess ? "Deixe em branco para manter" : "Mínimo de 8 caracteres"} value={value.password} onChange={(event: any) => onChange({ ...value, password: event.target.value })} className="pr-11" />
         {value.enabled && !disabled && <button type="button" onClick={() => setShowPassword(current => !current)} className={cn("absolute right-3 top-[35px] rounded p-1 text-[#5a6a82] hover:text-[#0057e7]")} aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} title={showPassword ? "Ocultar senha" : "Mostrar senha"}>{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button>}
       </div>
-      <FSelect label="Função" required={value.enabled} disabled={disabled || loading || !value.enabled} value={value.role_id} onChange={(event: any) => onChange({ ...value, role_id: event.target.value })} options={roleOptions} />
-      {isArtVideo && <FSelect label="Usuário / ramal Uniq" disabled={disabled || loading} value={value.uniq_subscriber_id} onChange={(event: any) => onChange({ ...value, uniq_subscriber_id: event.target.value })} options={uniqOptions} />}
+      {fixedRoleLabel?<FInput label="Função" value={fixedRoleLabel} required disabled/>:<FSelect label="Função" required={value.enabled} disabled={disabled || loading || !value.enabled} value={value.role_id} onChange={(event: any) => onChange({ ...value, role_id: event.target.value })} options={roleOptions} />}
       <div className="space-y-3 rounded-lg border border-[#0d1b2e]/10 bg-[#f8fafc] p-3 sm:col-span-2">
         <FToggle
           label="Restringir acesso por IP"

@@ -25,14 +25,18 @@ export type OrderSituationDocument = {
   media_id: string;
   attachment_type_id?: string | null;
   created_at: string;
+  uploaded_by?: string | null;
+  uploaded_by_profile?: {full_name?: string | null} | {full_name?: string | null}[] | null;
   media?: {
     id: string;
     file_name?: string | null;
     mime_type?: string | null;
+    bucket_id?: string | null;
   } | {
     id: string;
     file_name?: string | null;
     mime_type?: string | null;
+    bucket_id?: string | null;
   }[] | null;
   attachment_type?: AttachmentType | AttachmentType[] | null;
 };

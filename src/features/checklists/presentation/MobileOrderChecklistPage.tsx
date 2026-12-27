@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { useLocation } from "react-router";
+import { isTerminalMobileSessionError, startVisibleMobileRefresh } from "@/features/device-capture/infrastructure/mobile-session-refresh";
+import { MobilePendingFiles } from "@/features/device-capture/presentation/MobilePendingFiles";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   Camera,
@@ -16,10 +20,12 @@ import {
   RotateCcw,
   Save,
   Smartphone,
+  Video,
 } from "lucide-react";
 import {
   completeMobileOrderChecklistStage,
   getMobileOrderChecklist,
+  getMobileOrderChecklistStatus,
   pairMobileOrderChecklistCode,
   reopenMobileOrderChecklistStage,
   saveMobileOrderChecklistItem,
@@ -32,7 +38,7 @@ import { MobileOrderDocumentsSection } from "./MobileOrderDocumentsSection";
 
 const STORAGE_KEY = "unionworld:mobile-order-checklist";
 
-type Pairing = { id: string; token: string };
+type Pairing = { id: string; token: string; mode?: string };
 type Notice = { type: "success" | "error"; text: string };
 
 function pairingCodeDigits(value: string) {
@@ -50,7 +56,7 @@ function loadStoredPairing(): Pairing | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.id || !parsed?.token) return null;
-    return { id: String(parsed.id), token: String(parsed.token) };
+    return { id: String(parsed.id), token: String(parsed.token), mode: typeof parsed.mode==="string"?parsed.mode:undefined };
   } catch {
     return null;
   }
@@ -90,6 +96,7 @@ function MobileChecklistItemCard({
   disabled,
   onRefresh,
   onNotice,
+  onUnconfirmedFiles,
 }: {
   pairing: Pairing;
   item: MobileChecklistItem;
@@ -97,6 +104,7 @@ function MobileChecklistItemCard({
   disabled: boolean;
   onRefresh: () => Promise<void>;
   onNotice: (notice: Notice) => void;
+  onUnconfirmedFiles: (files:File[])=>void;
 }) {
   const [responseCode, setResponseCode] = useState(item.response_code || "");
   const [responseText, setResponseText] = useState(item.response_text || "");
@@ -141,12 +149,15 @@ function MobileChecklistItemCard({
 
   const uploadPhoto = async (file: File) => {
     setUploading(true);
+    let uploaded=false;
     try {
       await uploadMobileOrderChecklistPhoto(pairing.id, pairing.token, item.id, file);
+      uploaded=true;
       await onRefresh();
-      onNotice({ type: "success", text: "Foto adicionada ao checklist." });
+      onNotice({ type: "success", text: file.type.startsWith("video/") ? "Vídeo adicionado ao checklist." : "Foto adicionada ao checklist." });
     } catch (error) {
-      onNotice({ type: "error", text: error instanceof Error ? error.message : "Não foi possível adicionar a foto." });
+      if(!uploaded)onUnconfirmedFiles([file]);
+      onNotice({ type: "error", text: uploaded?"Foto enviada, mas não foi possível atualizar o checklist.":error instanceof Error ? error.message : "Não foi possível adicionar a foto." });
     } finally {
       setUploading(false);
     }
@@ -246,7 +257,7 @@ function MobileChecklistItemCard({
         <div className="flex items-center gap-2">
           {item.media_count > 0 && (
             <span className="rounded-lg bg-[#eef3f9] px-2.5 py-2 text-[11px] font-bold text-[#52647c]">
-              {item.media_count} foto{item.media_count === 1 ? "" : "s"}
+              {item.media_count} anexo{item.media_count === 1 ? "" : "s"}
             </span>
           )}
           {!disabled && item.photo_requirement_snapshot !== "none" && (
@@ -258,6 +269,24 @@ function MobileChecklistItemCard({
                 accept="image/*"
                 capture="environment"
                 className="sr-only"
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void uploadPhoto(file);
+                }}
+              />
+            </label>
+          )}
+          {!disabled && item.photo_requirement_snapshot !== "none" && (
+            <label className={`inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-[#cbd5e1] bg-white px-3 text-xs font-black text-[#334155] ${uploading ? "pointer-events-none opacity-60" : ""}`}>
+              <Video size={15} />
+              Vídeo
+              <input
+                type="file"
+                accept="video/mp4,video/quicktime,video/webm"
+                capture="environment"
+                className="sr-only"
+                data-testid="mobile-checklist-video-input"
                 onChange={event => {
                   const file = event.target.files?.[0];
                   event.currentTarget.value = "";
@@ -289,17 +318,22 @@ export function MobileOrderChecklistPage() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const queryPairing = params.get("session") && params.get("token")
-    ? { id: String(params.get("session")), token: String(params.get("token")) }
+    ? { id: String(params.get("session")), token: String(params.get("token")), mode: params.get("mode")||undefined }
     : null;
 
   const [pairing, setPairing] = useState<Pairing | null>(() => queryPairing || loadStoredPairing());
   const [activeMobileTab, setActiveMobileTab] = useState<"attachments" | "checklist" | "situations">(
-    ["documents", "payment-proof"].includes(params.get("mode") || "") ? "attachments" : "checklist",
+    ["documents", "payment-proof","terminal-return","terminal-disposal"].includes(params.get("mode") || "") ? "attachments" : "checklist",
   );
   const [pairingCode, setPairingCode] = useState("");
   const [state, setState] = useState<"checking" | "connect" | "ready" | "expired">("checking");
+  const [reconnecting,setReconnecting] = useState(false);
   const [data, setData] = useState<MobileOrderChecklistData | null>(null);
+  const accessMode=data?.mobile_flow||pairing?.mode||params.get("mode");
+  const accessTitle=accessMode==="payment-proof"?"Evidências de conclusão":accessMode==="terminal-return"?"Evidência de devolução":accessMode==="terminal-disposal"?"Evidência de descarte":accessMode==="documents"?"Documentos":null;
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [unconfirmedFiles,setUnconfirmedFiles]=useState<File[]>([]);
+  const keepUnconfirmedFiles=(files:File[])=>setUnconfirmedFiles(current=>[...current,...files.filter(file=>!current.includes(file))]);
   const [pairBusy, setPairBusy] = useState(false);
   const [stageBusy, setStageBusy] = useState(false);
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
@@ -317,26 +351,32 @@ export function MobileOrderChecklistPage() {
     try {
       const next = await getMobileOrderChecklist(target.id, target.token);
       setData(next);
-      if (next.mobile_flow === "payment-proof") setActiveMobileTab("attachments");
+      if (next.mobile_flow === "payment-proof" || next.mobile_flow==="terminal-return" || next.mobile_flow==="terminal-disposal") setActiveMobileTab("attachments");
       else if (!next.documents) setActiveMobileTab("checklist");
       else if (!next.can_manage_checklist) setActiveMobileTab(current => current === "checklist" ? "attachments" : current);
       setState("ready");
-      storePairing(target);
+      setReconnecting(false);
+      storePairing({...target,mode:next.mobile_flow||target.mode});
       if (window.location.search) {
         window.history.replaceState(window.history.state, "", "/checklist-mobile");
       }
     } catch (error) {
-      storePairing(null);
-      setPairing(null);
-      setData(null);
-      setState("expired");
-      setNotice({ type: "error", text: error instanceof Error ? error.message : "A conexão expirou ou foi encerrada." });
+      if (isTerminalMobileSessionError(error)) {
+        storePairing(null);
+        setState("expired");
+        setNotice({ type: "error", text: error instanceof Error ? error.message : "A conexão expirou ou foi encerrada." });
+      } else {
+        setReconnecting(true);
+        setNotice({type:"error",text:"Conexão temporariamente indisponível. Tentando reconectar."});
+      }
     }
   };
 
   useEffect(() => {
-    void load(pairing);
-  }, []);
+    if (state !== "checking") return;
+    if (!pairing) { void load(null); return; }
+    return startVisibleMobileRefresh(async () => { await load(pairing); }, 5000);
+  }, [pairing?.id, pairing?.token, state]);
 
   useEffect(() => {
     if (!pairing || state !== "ready") return;
@@ -347,26 +387,23 @@ export function MobileOrderChecklistPage() {
   }, [pairing?.id, state]);
 
   useEffect(() => {
-    if (!pairing || state !== "ready" || !data?.expires_at) return;
-    const expiresAtMs = Date.parse(data.expires_at);
-    if (!Number.isFinite(expiresAtMs)) return;
-    const remaining = expiresAtMs - Date.now();
-    if (remaining <= 0) {
-      storePairing(null);
-      setPairing(null);
-      setData(null);
-      setState("expired");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      storePairing(null);
-      setPairing(null);
-      setData(null);
-      setState("expired");
-      setNotice({ type: "error", text: "A conexão expirou. Conecte novamente para continuar." });
-    }, remaining + 250);
-    return () => window.clearTimeout(timer);
-  }, [pairing?.id, state, data?.expires_at]);
+    if (!pairing || state !== "ready") return;
+    return startVisibleMobileRefresh(async isCancelled => {
+      try {
+        const status = await getMobileOrderChecklistStatus(pairing.id, pairing.token);
+        if (isCancelled()) return;
+        if (status.expires_at) setData(current => current ? { ...current, expires_at: String(status.expires_at) } : current);
+        setReconnecting(false);
+      } catch (error) {
+        if (isCancelled()) return;
+        if (isTerminalMobileSessionError(error)) {
+          storePairing(null);
+          setState("expired");
+          setNotice({type:"error",text:error instanceof Error?error.message:"A conexão expirou."});
+        } else setReconnecting(true);
+      }
+    });
+  }, [pairing?.id, pairing?.token, state]);
 
   const checklist = data?.checklist || null;
   const progress = checklistProgress(checklist);
@@ -397,11 +434,12 @@ export function MobileOrderChecklistPage() {
     setNotice(null);
     try {
       const result = await pairMobileOrderChecklistCode(pairingCode);
-      const next = { id: result.id, token: result.token };
-      if (result.mode === "payment-proof") setActiveMobileTab("attachments");
+      const next = { id: result.id, token: result.token, mode: result.mode };
+      if (result.mode === "payment-proof" || result.mode==="terminal-return" || result.mode==="terminal-disposal") setActiveMobileTab("attachments");
       setPairing(next);
       activePairingRef.current = next;
-      await load(next);
+      setState("checking");
+      // The foreground retry effect loads this pairing.
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Código inválido ou expirado." });
     } finally {
@@ -463,10 +501,7 @@ export function MobileOrderChecklistPage() {
   if (state === "checking") {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[#f4f7fb] px-4">
-        <div className="text-center">
-          <Loader2 className="mx-auto h-9 w-9 animate-spin text-[#0057e7]" />
-          <p className="mt-3 text-sm font-bold text-[#5a6a82]">Abrindo checklist...</p>
-        </div>
+        <LoadingState text={reconnecting?"Reconectando à OS...":accessTitle?`Preparando ${accessTitle.toLocaleLowerCase("pt-BR")}...`:"Preparando acesso à OS..."} delayMs={0}/>
       </div>
     );
   }
@@ -476,15 +511,16 @@ export function MobileOrderChecklistPage() {
       <div className="min-h-dvh bg-[#f4f7fb]">
         <header className="bg-[#0d1b2e] px-4 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white shadow-lg">
           <div className="mx-auto flex max-w-lg items-center gap-3">
-            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0057e7]"><ClipboardCheck size={22} /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0057e7]">{accessTitle&&accessTitle!=="Documentos"?<Camera size={22}/>:<Smartphone size={22}/>}</span>
             <div>
-              <h1 className="text-base font-black">Checklist da OS</h1>
+              <h1 className="text-base font-black">{accessTitle || "Conexão com a OS"}</h1>
               <p className="mt-0.5 text-xs text-white/65">Conexão temporária Union World</p>
             </div>
           </div>
         </header>
 
         <main className="mx-auto max-w-lg space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
           {notice && (
             <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
               {notice.text}
@@ -515,7 +551,7 @@ export function MobileOrderChecklistPage() {
                 disabled={pairingCodeDigits(pairingCode).length !== 8 || pairBusy}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0057e7] px-4 text-sm font-black text-white disabled:opacity-50"
               >
-                {pairBusy ? <Loader2 size={17} className="animate-spin" /> : <Smartphone size={17} />}
+                {pairBusy ? <LoadingSpinner size="sm"/> : <Smartphone size={17} />}
                 Conectar
               </button>
             </div>
@@ -544,7 +580,7 @@ export function MobileOrderChecklistPage() {
       <header className="sticky top-0 z-30 bg-[#0d1b2e] px-4 pb-4 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white shadow-lg">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-white/55">{activeMobileTab === "checklist" ? "Checklist" : "Documentos"}</p>
+            <p className="text-[10px] font-black uppercase tracking-[0.14em] text-white/55">{(accessTitle&&accessMode!=="documents"?accessTitle:null) || (activeMobileTab === "checklist" ? "Checklist" : "Documentos")}</p>
             <h1 className="truncate text-lg font-black">OS {data?.order.os_number || ""}</h1>
           </div>
           <button
@@ -559,13 +595,15 @@ export function MobileOrderChecklistPage() {
       </header>
 
       <main className="mx-auto max-w-lg space-y-4 p-4">
+        {reconnecting&&<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-semibold text-amber-800">Reconectando à OS...</p>}
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
         {notice && (
           <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
             {notice.text}
           </div>
         )}
 
-        {data?.documents && data.mobile_flow !== "payment-proof" && (
+        {data?.documents && data.mobile_flow !== "payment-proof" && !data.documents.terminal_evidence && (
           <nav aria-label="Seções de documentos" className={`grid gap-2 ${data.can_manage_checklist ? "grid-cols-3" : "grid-cols-2"}`}>
             {([
               ["attachments", "Anexos"],
@@ -588,10 +626,11 @@ export function MobileOrderChecklistPage() {
           <MobileOrderDocumentsSection
             section={activeMobileTab}
             documents={data.documents}
-            paymentProofOnly={data.mobile_flow === "payment-proof"}
+            paymentProofOnly={data.mobile_flow === "payment-proof" || Boolean(data.documents.terminal_evidence)}
             pairing={pairing}
             onRefresh={refresh}
             onNotice={setNotice}
+             onUnconfirmedFiles={keepUnconfirmedFiles}
           />
         ) : (
           <>
@@ -679,6 +718,7 @@ export function MobileOrderChecklistPage() {
                       disabled={!editable}
                       onRefresh={refresh}
                       onNotice={setNotice}
+             onUnconfirmedFiles={keepUnconfirmedFiles}
                     />
                   ))}
 

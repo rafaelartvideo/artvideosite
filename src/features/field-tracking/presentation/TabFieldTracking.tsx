@@ -1,8 +1,15 @@
+import {LogisticsTileLayer} from "./LogisticsTileLayer";
 import { STATUS_TONE_CLASSES, STATUS_TONE_HEX } from "@/shared/domain/status-tone";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
+  ChevronLeft,
+  Truck,
+  Trash2,
+  Route,
+  ChartNoAxesCombined,
+  ExternalLink,
   CarFront,
   Copy,
   Crosshair,
@@ -20,16 +27,29 @@ import {
   CircleMarker,
   MapContainer,
   Popup,
-  TileLayer,
+  Polyline,
   useMap,
 } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
+import { JourneyMapResize } from "./JourneyMapSupport";
+import { LiveVehicleMarker } from "./LiveVehicleMarker";
+import { useLogisticsRealtime } from "./useLogisticsRealtime";
+import { FleetWorkspace } from "./FleetWorkspace";
+import { LogisticsDashboard } from "./LogisticsPilotWorkspace";
+import {listFleet} from "../infrastructure/logistics.repository";
+import {listJobs} from "../infrastructure/logistics-jobs.repository";
+import {logisticsMetrics} from "../infrastructure/logistics-pilot.repository";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { cn } from "@/shared/domain/formatters";
-import { AdminButton, AdminCard, AdminDialog, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, AdminModalMenu, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { LiveJourneysPanel } from "./LiveJourneysPanel";
+import { TrackingDiagnostics, TrackingSettingsForm } from "./TrackingSettingsViews";
+import { AppNotificationsView } from "./AppNotificationsView";
+import { listLiveJourneys } from "../infrastructure/tracking-live.repository";
+import { AdminSubsectionTabs, type AdminSubsectionItem } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminSelect, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
-import { LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { LifecycleStatusBadge, Toast } from "@/shared/ui/admin/AdminFeedback";
 import {
   fieldTrackingStatus,
   fieldTrackingStatusLabel,
@@ -37,7 +57,11 @@ import {
   type FieldTrackingUnit,
   type FieldTrackingUnitType,
 } from "../domain/field-tracking";
+import { currentSpeedKmh, summarizeFieldTrip } from "../domain/field-trip.mjs";
 import {
+  listRecentFieldTrackingPoints,
+  isMyLogisticsDriver,
+  deleteFieldTrackingUnit,
   createTraccarFieldTrackingUnit,
   getTraccarForwardIntegration,
   listFieldTrackingUnits,
@@ -81,7 +105,7 @@ const IDENTIFIER_OPTIONS = [
 const STATUS_OPTIONS = [
   { value: "", label: "Todos os status" },
   { value: "online", label: "Ao vivo" },
-  { value: "stationary", label: "Parados" },
+  { value: "stationary", label: "Sinal atrasado" },
   { value: "lost", label: "Sem sinal" },
   { value: "paused", label: "Pausados" },
   { value: "unknown", label: "Sem posição" },
@@ -120,7 +144,7 @@ function formatLastSeen(value?: string | null, now = Date.now()) {
 
 function formatStatusTime(status: FieldTrackingStatus, value?: string | null, now = Date.now()) {
   const elapsed = formatLastSeen(value, now);
-  if (status === "stationary") return `Parado ${elapsed}`;
+  if (status === "stationary") return `Último sinal ${elapsed}`;
   return elapsed;
 }
 
@@ -133,23 +157,29 @@ function MapViewport({
 }) {
   const map = useMap();
 
+  const selected = selectedId ? units.find(unit => unit.id === selectedId) : null;
+  const selectedLat = selected?.latitude ?? null;
+  const selectedLon = selected?.longitude ?? null;
+  const membership = units.filter(unit=>unit.latitude!=null&&unit.longitude!=null).map(unit=>unit.id).sort().join(",");
+  const pointsKey = JSON.stringify(units.filter(unit => unit.latitude != null && unit.longitude != null).map(unit => [Number(unit.latitude), Number(unit.longitude)]));
+  const lastFit=useRef("");
+  const lastSelected=useRef<string|null>(null);
   useEffect(() => {
-    const selected = selectedId ? units.find(unit => unit.id === selectedId) : null;
-    if (selected?.latitude != null && selected.longitude != null) {
-      map.flyTo([selected.latitude, selected.longitude], Math.max(map.getZoom(), 15), { duration: 0.65 });
+    if (selectedLat != null && selectedLon != null) {
+      const p:[number,number]=[Number(selectedLat),Number(selectedLon)];
+      if(lastSelected.current!==selectedId)map.flyTo(p,Math.max(map.getZoom(),15),{duration:.65});
+      else if(!map.getBounds().pad(-.22).contains(p))map.panTo(p,{animate:true,duration:.65});
+      lastSelected.current=selectedId;
       return;
     }
-
-    const points = units
-      .filter(unit => unit.latitude != null && unit.longitude != null)
-      .map(unit => [Number(unit.latitude), Number(unit.longitude)] as [number, number]);
-
-    if (points.length === 1) {
-      map.setView(points[0], 14);
-    } else if (points.length > 1) {
-      map.fitBounds(points, { padding: [44, 44], maxZoom: 15 });
-    }
-  }, [map, selectedId, units]);
+    lastSelected.current=null;
+    // Do not reset the user's zoom and pan on each incoming GPS update.
+    if(lastFit.current===membership)return;
+    lastFit.current=membership;
+    const points = JSON.parse(pointsKey) as [number, number][];
+    if (points.length === 1) map.setView(points[0], 14);
+    else if (points.length > 1) map.fitBounds(points, { padding: [44, 44], maxZoom: 15 });
+  }, [map, selectedId, selectedLat, selectedLon, membership, pointsKey]);
 
   return null;
 }
@@ -174,23 +204,45 @@ function Metric({
   </AdminCard>;
 }
 
-export function TabFieldTracking() {
+type Workspace = "map" | "operations" | "fleet" | "metrics";
+const WORKSPACES: AdminSubsectionItem<Workspace>[] = [
+  {id:"map",label:"Mapa",Icon:MapPinned},
+  {id:"operations",label:"Operações",Icon:Route},
+  {id:"fleet",label:"Frota",Icon:Truck},
+  {id:"metrics",label:"Indicadores",Icon:ChartNoAxesCombined},
+];
+export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const { user, employee, activeOrganizationId, hasPermission, hasModule } = useAuth();
   const queryClient = useQueryClient();
-  const locationRequired = hasModule("field_tracking")
+  const driver = useQuery({ queryKey: ["my-logistics-driver", activeOrganizationId, user?.id], queryFn: () => isMyLogisticsDriver(activeOrganizationId!), enabled: Boolean(activeOrganizationId && user?.id && hasModule("field_tracking")), refetchInterval: 30_000, retry: false });
+  const generalTrackingAllowed = driver.data === false && !driver.isError;
+  const locationRequired = generalTrackingAllowed && hasModule("field_tracking")
     && employee?.is_active !== false
     && employee?.field_tracking_prompt_on_login === true;
   const canView = hasPermission("field_tracking.view");
-  const canShare = hasPermission("field_tracking.share") || locationRequired;
+  const canShare = generalTrackingAllowed && (hasPermission("field_tracking.share") || locationRequired);
   const canManage = hasPermission("field_tracking.manage");
   const [now, setNow] = useState(Date.now());
+  const [workspace,setWorkspace] = useState<Workspace>("map");
+  const [metricsSince]=useState(()=>new Date(Date.now()-30*86400000).toISOString());
+  useEffect(() => { setWorkspace("map"); }, [activeOrganizationId, canView, canManage]);
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [detailOpen,setDetailOpen] = useState(false);
+  const [settingsOpen,setSettingsOpen] = useState(false);
+  const [settingsView,setSettingsView] = useState<"menu"|"gps"|"diagnostics"|"notices">("menu");
+  const selectTracker = (id:string) => { if(id!==selectedId)setHistoryOpen(false);setSelectedId(id);setDetailOpen(true); };
+  const [historyHours, setHistoryHours] = useState<1 | 6 | 24>(6);
+  useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setDeleteUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
+  useEffect(()=>{if(workspace!=="map"){setDetailOpen(false);setHistoryOpen(false);}},[workspace]);
   const [trackingEnabled, setTrackingEnabledState] = useState(false);
   const [trackingBusy, setTrackingBusy] = useState(false);
   const [trackerDialogOpen, setTrackerDialogOpen] = useState(false);
   const [trackerSaving, setTrackerSaving] = useState(false);
+  const [deleteUnit, setDeleteUnit] = useState<FieldTrackingUnit | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [identifierResetUnit, setIdentifierResetUnit] = useState<FieldTrackingUnit | null>(null);
   const [traccarSetup, setTraccarSetup] = useState<TraccarDeviceSetup | null>(null);
   const [serverDialogOpen, setServerDialogOpen] = useState(false);
@@ -219,30 +271,64 @@ export function TabFieldTracking() {
     queryKey: ["field-tracking-units", activeOrganizationId],
     enabled: Boolean(activeOrganizationId && canView),
     queryFn: () => listFieldTrackingUnits(activeOrganizationId!),
+    staleTime:30000,gcTime:30*60_000,
+  });
+
+  // Uma consulta traz todos os motoristas em jornada; o intervalo cobre quem ficou sem sinal.
+  const liveQuery = useQuery({
+    queryKey: ["logistics-live-journeys", activeOrganizationId],
+    enabled: Boolean(activeOrganizationId && canView && canManage && (workspace === "map" || settingsOpen)),
+    queryFn: () => listLiveJourneys(activeOrganizationId!),
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    retry: false,
   });
 
   useEffect(() => {
     if (!activeOrganizationId || !canView) return;
-    return subscribeFieldTracking(activeOrganizationId, () => {
-      void queryClient.invalidateQueries({ queryKey: ["field-tracking-units", activeOrganizationId] });
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeFieldTracking(activeOrganizationId, () => {
+      if (pending !== undefined) return;
+      pending = setTimeout(() => {
+        pending = undefined;
+        void queryClient.invalidateQueries({ queryKey: ["field-tracking-units", activeOrganizationId] });
+        void queryClient.invalidateQueries({ queryKey: ["logistics-live-journeys", activeOrganizationId] });
+      }, 1500);
     });
+    return () => { if (pending !== undefined) clearTimeout(pending); unsubscribe(); };
   }, [activeOrganizationId, canView, queryClient]);
 
+  useEffect(()=>{if(!activeOrganizationId||!canView||!canManage||!unitsQuery.isSuccess)return;const org=activeOrganizationId;void queryClient.prefetchQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-metrics",org,metricsSince],queryFn:()=>logisticsMetrics(org,metricsSince),staleTime:60000,gcTime:30*60_000,retry:false});},[activeOrganizationId,canView,canManage,queryClient,unitsQuery.isSuccess,metricsSince]);
+  const mapFleet=useQuery({queryKey:["logistics-fleet",activeOrganizationId],queryFn:()=>listFleet(activeOrganizationId!),enabled:workspace==="map"&&Boolean(activeOrganizationId&&canView&&canManage),staleTime:60000,gcTime:30*60_000,retry:false});
+  useLogisticsRealtime(workspace==="map"&&canView&&canManage?activeOrganizationId??"":"",false);
+  const vehicleByTracker=useMemo(()=>new Map((mapFleet.data?.activeShifts??[]).filter(s=>!s.start_pending&&!s.ended_at).map(s=>{const vehicle=mapFleet.data?.vehicles.find(v=>v.id===s.vehicle_id);const driver=mapFleet.data?.drivers.find(d=>d.id===s.driver_id);const employee=mapFleet.data?.employees.find(e=>e.id===driver?.employee_id);return [s.tracker_id,{vehicle,driverName:employee?.full_name} ] as const;})),[mapFleet.data]);
   const units = unitsQuery.data || [];
   const enriched = useMemo(
     () => units.map(unit => ({ ...unit, trackingStatus: fieldTrackingStatus(unit, now) })),
     [units, now],
   );
   const visibleUnits = enriched.filter(unit => {
-    if (typeFilter && unit.unit_type !== typeFilter) return false;
+    if (typeFilter && (vehicleByTracker.has(unit.id)?"vehicle":unit.unit_type) !== typeFilter) return false;
     if (statusFilter && unit.trackingStatus !== statusFilter) return false;
     return true;
   });
   const mappedUnits = visibleUnits.filter(unit => unit.latitude != null && unit.longitude != null);
   const online = enriched.filter(unit => unit.trackingStatus === "online").length;
   const lost = enriched.filter(unit => unit.trackingStatus === "lost").length;
-  const technicians = enriched.filter(unit => unit.unit_type === "technician").length;
-  const vehicles = enriched.filter(unit => unit.unit_type === "vehicle").length;
+  const technicians = enriched.filter(unit => unit.unit_type === "technician"&&!vehicleByTracker.has(unit.id)).length;
+  const vehicles = enriched.filter(unit => unit.unit_type === "vehicle"||vehicleByTracker.has(unit.id)).length;
+  const selectedUnit = visibleUnits.find(unit => unit.id === selectedId && unit.organization_id === activeOrganizationId);
+  const historyQuery = useQuery({
+    queryKey: ["field-trip-history", activeOrganizationId, selectedUnit?.id, historyHours],
+    enabled: Boolean(workspace === "map" && canView && activeOrganizationId && selectedUnit && historyOpen),
+    queryFn: () => listRecentFieldTrackingPoints(activeOrganizationId!, selectedUnit!.id, historyHours),
+    staleTime: 60000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+  const trip = useMemo(() => historyQuery.data ? summarizeFieldTrip(historyQuery.data.points) : null, [historyQuery.data]);
+  const moving = enriched.filter(unit => (unit.unit_type === "vehicle" || vehicleByTracker.has(unit.id)) && (currentSpeedKmh(unit, now) ?? 0) >= 3).length;
 
   const enableTracking = () => {
     if (!activeOrganizationId || !user?.id || !canShare) return;
@@ -366,6 +452,22 @@ export function TabFieldTracking() {
     }
   };
 
+  const confirmDeleteTracker = async () => {
+    if (!deleteUnit || deleting || !canManage || deleteUnit.organization_id !== activeOrganizationId) return;
+    const unit = deleteUnit;
+    setDeleting(true);
+    try {
+      await deleteFieldTrackingUnit(unit.organization_id, unit.id);
+      if (selectedId === unit.id) { setSelectedId(null); setDetailOpen(false); setHistoryOpen(false); }
+      setDeleteUnit(null);
+      setToast({ msg: "Rastreador excluído.", type: "success" });
+      await queryClient.invalidateQueries({ queryKey: ["field-tracking-units", unit.organization_id] });
+      await queryClient.invalidateQueries({ queryKey: ["logistics-fleet", unit.organization_id] });
+    } catch (error) {
+      setToast({ msg: systemErrorMessage(error), type: "error" });
+    } finally { setDeleting(false); }
+  };
+
   const openServerConfig = async () => {
     if (!activeOrganizationId || !canManage) return;
     setServerDialogOpen(true);
@@ -412,54 +514,25 @@ export function TabFieldTracking() {
     ? `<entry key='forward.type'>json</entry>\n<entry key='forward.url'>${TRACCAR_INGEST_URL}</entry>\n<entry key='forward.header'>Authorization: Bearer ${serverToken}</entry>\n<entry key='forward.retry.enable'>true</entry>`
     : "";
 
-  return <div className="min-w-0 space-y-4">
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
     <PageHeader
+      className={canView&&canManage?"shrink-0 border-b-0 !gap-2 pb-0":"shrink-0 !gap-2 !pb-3"}
       title={<span className="flex min-w-0 flex-wrap items-center gap-2.5">
-        <span>Mapa de Campo</span>
-        {canShare && <span className={cn(
-          "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[9px] font-black uppercase tracking-wide",
-          trackingEnabled
-            ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-300"
-            : "border-border bg-muted text-muted-foreground",
-        )}>
-          <span className={cn(
-            "h-2 w-2 rounded-full",
-            trackingEnabled ? "animate-pulse bg-emerald-500" : "bg-slate-400",
-          )} aria-hidden="true" />
-          {trackingEnabled ? "Ativado" : "Desativado"}
-        </span>}
+        <AdminIconButton ariaLabel="Voltar" onClick={onBack} className="!size-9 !shrink-0"><ChevronLeft size={20}/></AdminIconButton><span>Mapa de Campo</span>
+        {canShare&&workspace==="map"&&<span title="Compartilhamento de localização neste dispositivo"><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></span>}
       </span>}
-      subtitle="Rastreamento em tempo real por Traccar Client, Traccar Server e dispositivos vinculados."
-      actions={(canShare || canManage) ? <div className="flex flex-wrap justify-end gap-2">
-        <AdminButton variant="secondary" onClick={() => setManualDialogOpen(true)}>
-          <BookOpen size={15} /> Manual
-        </AdminButton>
-        {canManage && <AdminButton variant="secondary" onClick={() => void openServerConfig()}>
-          <Settings2 size={15} /> Traccar Server
-        </AdminButton>}
-        {canManage && <AdminButton variant="primary" onClick={openNewTracker}>
-          <Plus size={15} /> Novo rastreador
-        </AdminButton>}
-        {canShare && <AdminButton
-          variant={trackingEnabled ? "secondary" : "primary"}
-          loading={trackingBusy}
-          loadingText={trackingEnabled ? "Pausando..." : "Ativando..."}
-          disabled={locationRequired && trackingEnabled}
-          onClick={() => trackingEnabled ? void disableTracking() : enableTracking()}
-        >
-          {trackingEnabled ? <WifiOff size={15} /> : <Navigation size={15} />}
-          {locationRequired && trackingEnabled
-            ? "Localização obrigatória"
-            : trackingEnabled
-              ? "Pausar teste"
-              : "Teste pelo navegador"}
-        </AdminButton>}
-      </div> : undefined}
+      subtitle="Acompanhe rastreadores, veículos, coletas e entregas."
+      actions={<>
+        {canShare&&employee?.id&&hasPermission("field_tracking.share")&&<AdminButton variant="secondary" onClick={()=>window.location.assign("/admin/motorista")}><ExternalLink size={16}/> Painel do motorista</AdminButton>}
+        {workspace==="map"&&(canShare||canManage)&&<AdminButton variant="secondary" onClick={()=>{setSettingsView("menu");setSettingsOpen(true);}}><Settings2 size={16}/> Configurações</AdminButton>}
+        {workspace==="map"&&canManage&&<AdminButton onClick={openNewTracker}><Plus size={16}/> Novo rastreador</AdminButton>}
+      </>}
     />
-
-    {!canView ? (
+    {canView&&canManage&&<div className="shrink-0"><AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/></div>}
+    <div className={workspace==="map"?"contents":"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
+    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId} since={metricsSince}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations"/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
         <h2 className="mt-3 text-base font-black text-foreground">Rastreamento do dispositivo</h2>
@@ -467,17 +540,51 @@ export function TabFieldTracking() {
           Seu perfil pode compartilhar a própria localização, mas não possui permissão para visualizar o mapa e a posição dos demais rastreadores.
         </p>
       </AdminCard>
-    ) : unitsQuery.isPending ? <LoadingState text="Carregando mapa de campo..." /> : (
+    ) : unitsQuery.isPending ? <div className="min-h-24" aria-busy="true"/> : (
       <>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {unitsQuery.isError&&<div role="alert" className="flex items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">Não foi possível consultar os rastreadores.<AdminButton variant="secondary" onClick={()=>void unitsQuery.refetch()}>Tentar novamente</AdminButton></div>}
+        <div className="grid shrink-0 auto-cols-[minmax(145px,1fr)] grid-flow-col gap-2 overflow-x-auto lg:auto-cols-auto lg:grid-flow-row lg:grid-cols-5 lg:gap-3">
           <Metric label="Ao vivo" value={online} icon={Wifi} />
           <Metric label="Sem sinal" value={lost} icon={WifiOff} />
           <Metric label="Técnicos" value={technicians} icon={UserRound} />
+          <Metric label="Veículos em movimento" value={moving} icon={Navigation} />
           <Metric label="Veículos" value={vehicles} icon={CarFront} />
         </div>
 
-        <AdminCard className="relative isolate z-0 overflow-hidden p-0">
-          <div className="relative z-20 flex flex-col gap-3 border-b border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+        {selectedUnit && <AdminDialog open={detailOpen} onClose={()=>setDetailOpen(false)} title="Detalhes do rastreador" className="max-w-xl" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setDetailOpen(false)}>Fechar</AdminButton></div>}>
+          <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-black text-foreground">{selectedUnit.name}</p>
+              <p className="text-xs text-muted-foreground">Velocidade atual: {currentSpeedKmh(selectedUnit, now) == null ? "Não disponível" : currentSpeedKmh(selectedUnit, now) + " km/h"}</p>
+            </div>
+            <AdminButton variant="secondary" onClick={() => setHistoryOpen(value => !value)}>
+              {historyOpen ? "Ocultar percurso" : "Consultar percurso"}
+            </AdminButton>
+          </div>
+          {historyOpen && <div className="space-y-3 border-t border-border pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <AdminSelect value={String(historyHours)} onValueChange={value => setHistoryHours(Number(value) as 1 | 6 | 24)}
+                options={[{ value: "1", label: "Última hora" }, { value: "6", label: "Últimas 6 horas" }, { value: "24", label: "Últimas 24 horas" }]}
+                ariaLabel="Período do percurso" />
+              <AdminButton variant="secondary" loading={historyQuery.isFetching} onClick={() => void historyQuery.refetch()}>Atualizar</AdminButton>
+            </div>
+            {historyQuery.isPending ? <p className="text-xs text-muted-foreground">Consultando percurso...</p> :
+              historyQuery.isError ? <p role="alert" className="text-sm text-red-600">Não foi possível consultar o percurso. Tente atualizar.</p> :
+              trip && historyQuery.data && <>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  <div><p className="text-xs text-muted-foreground">Distância GPS estimada</p><strong className="text-xl text-foreground">{trip.segments.length ? trip.distanceKm.toLocaleString("pt-BR", { maximumFractionDigits: 2, minimumFractionDigits: 2 }) + " km" : "—"}</strong></div>
+                  <div><p className="text-xs text-muted-foreground">Pontos recebidos</p><strong className="text-xl text-foreground">{historyQuery.data.points.length}</strong></div>
+                  <div><p className="text-xs text-muted-foreground">Lacunas / pontos rejeitados</p><strong className="text-xl text-foreground">{trip.gaps + trip.rejected}</strong></div>
+                </div>
+                <p className="text-xs text-muted-foreground">Percurso observado, não odômetro. Trechos sem sinal e saltos são ignorados. A distância pode estar incompleta. {historyQuery.data.limited ? "Limite de 1.000 pontos atingido: reduza o período para consultar um trecho mais completo." : ""}</p>
+                {!trip.segments.length && <p className="text-xs text-muted-foreground">Não há deslocamento mensurável com os pontos disponíveis.</p>}
+              </>}
+          </div>}
+          </div>
+        </AdminDialog>}
+        <AdminCard className="relative isolate z-0 flex min-h-0 flex-1 flex-col overflow-hidden p-0">
+          <div className="relative z-20 flex shrink-0 flex-col gap-2 border-b border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-black text-foreground">Posições em tempo real</p>
             <div className="grid w-full min-w-0 gap-2 sm:w-auto sm:grid-cols-[220px_180px]">
               <div className="min-w-0">
@@ -501,46 +608,36 @@ export function TabFieldTracking() {
             </div>
           </div>
 
-          <div className="relative z-0 grid min-h-[560px] lg:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="field-tracking-map-shell relative isolate z-0 min-h-[420px] overflow-hidden border-b border-border lg:border-b-0 lg:border-r">
+          <div className="relative z-0 grid min-h-0 flex-1 grid-rows-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-1">
+            <div className="field-tracking-map-shell relative isolate z-0 min-h-0 min-w-0 overflow-hidden border-b border-border lg:border-b-0 lg:border-r">
               <MapContainer
                 center={BRAZIL_CENTER}
                 zoom={4}
                 scrollWheelZoom
-                className="field-tracking-map relative z-0 h-full min-h-[560px] w-full bg-muted"
+                className="field-tracking-map relative z-0 h-full w-full bg-muted"
               >
-                <TileLayer
-                  attribution='&copy; OpenStreetMap contributors'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
+                <JourneyMapResize/>
+                <LogisticsTileLayer org={activeOrganizationId??""}/>
                 <MapViewport units={mappedUnits} selectedId={selectedId} />
+                {historyOpen && selectedUnit && !historyQuery.isError && trip && <Polyline positions={trip.segments as [number, number][][]} pathOptions={{ color: "#059669", weight: 4, opacity: 0.95, dashArray: "8 10" }} />}
                 {mappedUnits.map(unit => {
                   const status = unit.trackingStatus;
                   const color = statusColor(status);
                   const point: [number, number] = [Number(unit.latitude), Number(unit.longitude)];
-                  return <Fragment key={unit.id}>
-                    {status === "online" && <CircleMarker
-                      center={point}
-                      radius={15}
-                      pathOptions={{ color, fillColor: color, fillOpacity: 0.10, weight: 2, className: "field-tracking-map-pulse" }}
-                    />}
-                    <CircleMarker
-                      center={point}
-                      radius={8}
-                      eventHandlers={{ click: () => setSelectedId(unit.id) }}
-                      pathOptions={{ color: "#fff", fillColor: color, fillOpacity: 1, weight: 3 }}
-                    >
-                      <Popup>
+                  const assignment=vehicleByTracker.get(unit.id);
+                  const isVehicle=unit.unit_type==="vehicle"||Boolean(assignment);
+                  const live=status==="online"&&Boolean(unit.last_recorded_at&&now-Date.parse(unit.last_recorded_at)<120000);
+                  const popup=<Popup>
                         <div className="min-w-[170px]">
-                          <strong>{unit.name}</strong>
+                          <strong>{assignment?.driverName??unit.name}</strong>{assignment?.vehicle&&<div>{assignment.vehicle.name} · {assignment.vehicle.plate}</div>}
                           <div>{status === "stationary" ? formatStatusTime(status, unit.last_seen_at, now) : `${fieldTrackingStatusLabel(status)} · ${formatLastSeen(unit.last_seen_at, now)}`}</div>
                           <div>{unit.tracking_provider === "traccar_client" ? "Traccar Client" : unit.tracking_provider === "traccar_server" ? "Traccar Server" : "Navegador"}</div>
+                          {currentSpeedKmh(unit, now) != null && <div>Velocidade: {currentSpeedKmh(unit, now)} km/h</div>}
                           {unit.battery_level != null && <div>Bateria: {Math.round(Number(unit.battery_level))}%{unit.charging ? " · carregando" : ""}</div>}
                           {unit.accuracy_m != null && <div>Precisão: ~{Math.round(Number(unit.accuracy_m))} m</div>}
                         </div>
-                      </Popup>
-                    </CircleMarker>
-                  </Fragment>;
+                      </Popup>;
+                  return isVehicle?<LiveVehicleMarker key={unit.id} position={point} heading={unit.heading} recordedAt={unit.last_recorded_at} live={live} moving={(currentSpeedKmh(unit,now)??0)>=3} color={assignment?.vehicle?.color_hex} eventHandlers={{click:()=>setSelectedId(unit.id)}}>{popup}</LiveVehicleMarker>:<CircleMarker key={unit.id} center={point} radius={8} eventHandlers={{click:()=>setSelectedId(unit.id)}} pathOptions={{color:"#fff",fillColor:color,fillOpacity:1,weight:3}}>{popup}</CircleMarker>;
                 })}
               </MapContainer>
 
@@ -553,7 +650,8 @@ export function TabFieldTracking() {
               </div>}
             </div>
 
-            <aside className="relative z-10 max-h-[560px] overflow-y-auto bg-card">
+            <aside className="relative z-10 min-h-0 min-w-0 overflow-y-auto overscroll-contain bg-card">
+              {canManage && <LiveJourneysPanel data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt} selectedId={selectedId} onSelect={selectTracker} />}
               <div className="sticky top-0 z-10 border-b border-border bg-card px-4 py-3">
                 <p className="text-xs font-black uppercase tracking-[0.1em] text-muted-foreground">
                   Rastreadores ({visibleUnits.length})
@@ -561,7 +659,7 @@ export function TabFieldTracking() {
               </div>
               <div className="divide-y divide-border">
                 {visibleUnits.map(unit => {
-                  const Icon = unitIcon(unit.unit_type);
+                  const Icon = unitIcon(vehicleByTracker.has(unit.id)?"vehicle":unit.unit_type);
                   const status = unit.trackingStatus;
                   return <div
                     key={unit.id}
@@ -572,7 +670,7 @@ export function TabFieldTracking() {
                   >
                     <button
                       type="button"
-                      onClick={() => setSelectedId(unit.id)}
+                      onClick={() => selectTracker(unit.id)}
                       className="flex min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
                     >
                       <span className="relative mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground">
@@ -583,9 +681,9 @@ export function TabFieldTracking() {
                         />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-black text-foreground">{unit.name}</span>
+                        <span className="block truncate text-xs font-black text-foreground">{vehicleByTracker.get(unit.id)?.driverName??unit.name}</span>
                         <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
-                          {unit.identifier_value
+                          {vehicleByTracker.get(unit.id)?.vehicle?`${vehicleByTracker.get(unit.id)?.vehicle?.name} · ${vehicleByTracker.get(unit.id)?.vehicle?.plate}`:unit.identifier_value
                             ? `${unit.identifier_type === "plate" ? "Placa" : unit.identifier_type === "imei" ? "IMEI" : unit.identifier_type === "serial" ? "Série" : "ID"}: ${unit.identifier_value}`
                             : unit.device_label || (unit.unit_type === "vehicle" ? "Veículo" : unit.unit_type === "device" ? "Dispositivo" : "Técnico")}
                         </span>
@@ -594,6 +692,7 @@ export function TabFieldTracking() {
                             {fieldTrackingStatusLabel(status)}
                           </span>
                           <span className="text-[9px] font-semibold text-muted-foreground">{status === "stationary" ? formatStatusTime(status, unit.last_seen_at, now) : formatLastSeen(unit.last_seen_at, now)}</span>
+                          {currentSpeedKmh(unit, now) != null && <span className="text-[9px] font-semibold text-muted-foreground">{currentSpeedKmh(unit, now)} km/h</span>}
                           {unit.battery_level != null && <span className="text-[9px] font-semibold text-muted-foreground">{Math.round(Number(unit.battery_level))}% bateria</span>}
                         </span>
                       </span>
@@ -608,6 +707,9 @@ export function TabFieldTracking() {
                     >
                       <Smartphone size={15} />
                     </button>}
+                    {canManage && <div className="flex shrink-0 items-center px-2">
+                      <AdminIconButton variant="quaternary" ariaLabel="Excluir rastreador" title="Excluir rastreador" onClick={() => setDeleteUnit(unit)}><Trash2 size={15} /></AdminIconButton>
+                    </div>}
                   </div>;
                 })}
                 {visibleUnits.length === 0 && <div className="p-6 text-center text-xs font-semibold text-muted-foreground">
@@ -618,7 +720,7 @@ export function TabFieldTracking() {
           </div>
 
           <div
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 text-[11px] font-semibold text-muted-foreground md:py-2"
+            className="flex shrink-0 items-center gap-x-4 gap-y-2 overflow-x-auto whitespace-nowrap border-t border-border px-4 py-2 text-[11px] font-semibold text-muted-foreground"
             aria-label="Legenda das posições do mapa de campo"
           >
             <span className="font-bold text-foreground">Legenda:</span>
@@ -628,17 +730,34 @@ export function TabFieldTracking() {
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-sm bg-[#f59e0b]" aria-hidden="true" />
-              Parado
+              Sinal atrasado
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-3 w-3 rounded-sm bg-[#dc2626]" aria-hidden="true" />
               Sem sinal há mais de 15 min
             </span>
+            {historyOpen && selectedUnit && <span className="inline-flex items-center gap-1.5"><span className="h-1 w-4 rounded bg-[#0131CD]" aria-hidden="true" />Percurso observado</span>}
           </div>
         </AdminCard>
 
       </>
     )}
+    </div>
+
+    <AdminDialog open={Boolean(deleteUnit)} onClose={()=>{if(!deleting)setDeleteUnit(null);}} title="Excluir rastreador" className="max-w-sm" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={deleting} onClick={()=>setDeleteUnit(null)}>Cancelar</AdminButton><AdminButton loading={deleting} onClick={()=>void confirmDeleteTracker()}>Excluir</AdminButton></div>}>
+      <p className="text-sm">Excluir <strong>{deleteUnit?.name}</strong> do mapa de campo? O dispositivo deixará de transmitir ao CRM. O histórico das jornadas será preservado.</p>
+    </AdminDialog>
+
+    <AdminModalMenu viewKey={settingsView} onBack={settingsView==="menu"?undefined:()=>setSettingsView("menu")} open={settingsOpen} onClose={()=>setSettingsOpen(false)} title={settingsView==="gps"?"GPS do aplicativo":settingsView==="diagnostics"?"Diagnóstico dos aparelhos":settingsView==="notices"?"Notificações do aplicativo":"Configurações do Mapa de Campo"} className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
+      {settingsView==="gps"&&activeOrganizationId?<TrackingSettingsForm key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="diagnostics"?<TrackingDiagnostics data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt}/>:settingsView==="notices"&&activeOrganizationId?<AppNotificationsView key={activeOrganizationId} org={activeOrganizationId}/>:<div className="divide-y divide-border">
+        {canManage&&<div className="flex items-center justify-between gap-3 py-3 first:pt-0"><div><strong className="text-sm">GPS do aplicativo</strong><p className="text-xs text-muted-foreground">Intervalos, precisão, histórico e alertas.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("gps")}>Configurar</AdminButton></div>}
+        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Diagnóstico dos aparelhos</strong><p className="text-xs text-muted-foreground">Permissões e GPS de quem está em jornada.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("diagnostics")}>Ver</AdminButton></div>}
+        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Notificações do aplicativo</strong><p className="text-xs text-muted-foreground">Aviso aos motoristas, aparelhos e envios.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("notices")}>Abrir</AdminButton></div>}
+        {canShare&&<div className="space-y-3 py-3 first:pt-0"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Localização deste dispositivo</strong><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></div><p className="text-sm text-muted-foreground">Compartilhe a localização pelo navegador enquanto estiver em uso.</p><AdminButton variant={trackingEnabled?"secondary":"primary"} loading={trackingBusy} disabled={locationRequired&&trackingEnabled} onClick={()=>trackingEnabled?void disableTracking():enableTracking()}>{trackingEnabled?<WifiOff size={16}/>:<Navigation size={16}/>} {locationRequired&&trackingEnabled?"Localização obrigatória":trackingEnabled?"Pausar compartilhamento":"Ativar compartilhamento"}</AdminButton></div>}
+        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Traccar Server</strong><p className="text-xs text-muted-foreground">Integração de rastreadores externos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);void openServerConfig();}}>Configurar</AdminButton></div>}
+        <div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Manual do rastreamento</strong><p className="text-xs text-muted-foreground">Como vincular e configurar dispositivos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);setManualDialogOpen(true);}}><BookOpen size={16}/> Abrir</AdminButton></div>
+      </div>}
+    </AdminModalMenu>
 
     <AdminDialog
       open={manualDialogOpen}

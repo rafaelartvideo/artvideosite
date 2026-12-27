@@ -1,9 +1,16 @@
-import { Link2, MapPin, Phone } from "lucide-react";
+import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
+import { CalendarClock, Link2, MapPin, Phone } from "lucide-react";
 import { useState } from "react";
-import { CompanyWhatsAppAction } from "@/features/sac-digital/presentation/CompanyWhatsAppAction";
+import { useQuery } from "@tanstack/react-query";
+import { readRegistrationPhoto, listCustomerPhotoUrls } from "../infrastructure/registration-photo.repository";
+import { WhatsAppContactAction } from "@/features/whatsapp-channels/presentation/WhatsAppContactAction";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { CustomerAccessInviteSection } from "@/features/customers/presentation/CustomerAccessInviteSection";
 import { RegistrationRequestsSection } from "./RegistrationRequestsSection";
+import { CustomerJourney } from "@/features/customers/presentation/CustomerJourney";
+import { CustomerCommercialSummary } from "@/features/customers/presentation/CustomerCommercialSummary";
+import { CustomerRelationshipSection } from "@/features/customers/presentation/CustomerRelationshipSection";
+import { CustomerRegistrationActions, CustomerRegistrationAvatar } from "@/features/customers/presentation/CustomerRegistrationCard";
 import { registrationAddressPayload, registrationAddressesFromRecord } from "../domain/registration-form";
 import { syncRegistrationAddresses } from "../infrastructure/registrations.repository";
 import { normalizeSharedMapUrl } from "@/lib/address";
@@ -11,7 +18,7 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { getAddressMapUrl } from "@/lib/address";
 import { useAuth } from "@/lib/auth";
-import { AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { formatCnpj, formatCpf, formatDateOnly, formatDateTime, formatPhone } from "@/shared/domain/formatters";
 import { usernameFromAuthEmail } from "@/features/auth/domain/username";
@@ -20,10 +27,12 @@ import type { Registration, RegistrationRole, SupplierInventoryItem } from "../i
 import type { EmployeeAccessFormState } from "@/features/access/presentation/UserAccessSection";
 import { SupplierItemsTable } from "./SupplierItemsTable";
 import { RegistrationDetailsToolbar } from "./RegistrationDetailsToolbar";
+import { TeamDailyNotesButton } from "@/features/whatsapp-channels/presentation/AttendanceDailyNotes";
 import { EmployeeAgendaSection } from "./EmployeeAgendaDialog";
 import { RegistrationLoginHistory } from "./RegistrationLoginHistory";
+import { PbxConnectionHistory } from "@/features/telephony/presentation/PbxConnectionHistory";
 
-const roleLabels: Record<RegistrationRole, string> = { customer: "Cliente", employee: "Funcionário", supplier: "Fornecedor" };
+const roleLabels: Record<RegistrationRole, string> = { customer: "Cliente", employee: "Funcionário", supplier: "Fornecedor", partner: "Parceiro" };
 
 function detailValue(label: string, value: string) {
   return <div key={label} className="min-w-0">
@@ -65,12 +74,15 @@ type RegistrationDetailsProps = {
   onOpenOrder?: (id: string, customerId?: string) => void;
   onAddressLinked?: () => void;
   onOpenPermissions: () => void;
+  onOpenAccessHours?: () => void;
 };
 
-export function RegistrationDetails({ selected, preview = false, supplierItems, accessForm, accessExisting, accessLoading, permissionUserId, canViewAccess, canViewPermissionOverrides, canEdit, onClose, onEdit, onOpenContacts, onOpenRecords, onOpenOrder, onAddressLinked, onOpenPermissions }: RegistrationDetailsProps) {
-  const { activeOrganizationId, activeOrganization, hasPermission } = useAuth();
+export function RegistrationDetails({ selected, preview = false, supplierItems, accessForm, accessExisting, accessLoading, permissionUserId, canViewAccess, canViewPermissionOverrides, canEdit, onClose, onEdit, onOpenContacts, onOpenRecords, onOpenOrder, onAddressLinked, onOpenPermissions, onOpenAccessHours }: RegistrationDetailsProps) {
+  const { activeOrganizationId, activeOrganization, hasPermission, user } = useAuth();
   const platformUsersOnly = activeOrganization?.is_platform_operator === true;
   const roles = activeRegistrationRoles(selected);
+  const isCustomer=roles.includes("customer")&&!platformUsersOnly;
+  const photo=useQuery({queryKey:["registration-photo",selected.organization_id,selected.id,user?.id,isCustomer],queryFn:async()=>isCustomer?(await listCustomerPhotoUrls(selected.organization_id,[selected.id]))[selected.id]||null:readRegistrationPhoto(selected.organization_id,selected.id),enabled:!preview&&activeOrganizationId===selected.organization_id&&!!user?.id,staleTime:10*60_000,retry:false});
   const employeeRecord = selected.legacy_employee;
   const accessActive = employeeRecord?.is_active !== false && accessForm.enabled !== false;
   const accessUsername = accessForm.username || usernameFromAuthEmail(accessForm.email) || "—";
@@ -88,9 +100,9 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
   const digits=String(selected.phone || selected.whatsapp || "").replace(/\D/g,"");
   const dialPhone=(digits.length===10||digits.length===11)?"55"+digits:digits;
   const whatsappAction=whatsapp ? <div className="flex items-center gap-2">
-    <CompanyWhatsAppAction phone={whatsapp} name={selected.name} organizationId={activeOrganizationId}
+    <WhatsAppContactAction phone={whatsapp} name={selected.name} organizationId={activeOrganizationId} entityId={selected.id}
       className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#25D366]/35 bg-card px-3 text-xs font-bold text-[#17834a] hover:bg-[#25D366]/10"
-      title="Abrir atendimento pelo WhatsApp"><WhatsAppBrandIcon size={16}/> WhatsApp</CompanyWhatsAppAction>
+      title="Abrir atendimento pelo WhatsApp"><WhatsAppBrandIcon size={16}/> WhatsApp</WhatsAppContactAction>
     {dialPhone&&<a href={`tel:+${dialPhone}`} aria-label="Ligar para o cliente"
       className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-bold text-primary hover:bg-muted"><Phone size={15}/> Ligar</a>}
   </div> : undefined;
@@ -128,6 +140,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
           canViewRecords={Boolean(activeOrganizationId && canViewRecords)}
           canViewPermissions={canOpenPermissions}
           agendaAction={!preview && roles.includes("employee") && canEdit ? <EmployeeAgendaSection organizationId={activeOrganizationId} employeeId={selected.legacy_employee_id} canManage /> : undefined}
+          notesAction={!preview && roles.includes("employee") && activeOrganizationId===selected.organization_id && (permissionUserId||selected.legacy_employee?.profile_id||selected.employee_details?.[0]?.profile_id) ? <TeamDailyNotesButton organizationId={selected.organization_id} operatorId={permissionUserId||selected.legacy_employee?.profile_id||selected.employee_details?.[0]?.profile_id} operatorName={selected.name}/> : undefined}
           onOpenContacts={onOpenContacts}
           onOpenRecords={onOpenRecords}
           onOpenPermissions={onOpenPermissions}
@@ -135,7 +148,13 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
       </div>
 
       <div className="grid items-start gap-5">
-        <Section title="Dados Pessoais" actions={whatsappAction}><div className="grid gap-4 sm:grid-cols-2">
+        {!preview&&isCustomer&&activeOrganizationId===selected.organization_id?<Section title="Visão geral do cliente">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3"><CustomerRegistrationAvatar name={selected.name} photoUrl={photo.data||undefined}/><div className="min-w-0"><p className="break-words text-sm font-bold">{selected.name}</p><p className="text-xs text-muted-foreground">{selected.is_active?"Cadastro ativo":"Cadastro inativo"} · Cliente desde {formatDateOnly(selected.created_at.slice(0,10),"—")}</p></div></div>
+            <CustomerRegistrationActions item={selected}/>
+          </div>
+        </Section>:photo.data&&<Section title="Foto do cadastro"><img src={photo.data} alt="Foto do cadastro" className="size-24 rounded-full border border-border object-cover"/></Section>}
+        <Section title="Dados Pessoais" actions={isCustomer&&!preview?undefined:whatsappAction}><div className="grid gap-4 sm:grid-cols-2">
           {selected.person_type === "PF" && detailValue("Nome completo", selected.name || "—")}
           {detailValue(selected.person_type === "PJ" ? "CNPJ" : "CPF", selected.document ? (selected.person_type === "PJ" ? formatCnpj(selected.document) : formatCpf(selected.document)) : "—")}
           {detailValue("Telefone", formatPhone(selected.phone) || "—")}
@@ -187,12 +206,21 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
         {!preview && roles.includes("customer") && <>
           {activeOrganization?.is_artvideo_tenant === true && selected.person_type==="PF"&&selected.legacy_customer_id&&<CustomerAccessInviteSection
             customerId={selected.legacy_customer_id} whatsapp={selected.whatsapp} canManage={canEdit}/>}
+          {activeOrganizationId === selected.organization_id && <CustomerCommercialSummary key={selected.organization_id+":"+selected.id} organizationId={selected.organization_id} entityId={selected.id}/>}
+          {activeOrganizationId === selected.organization_id && <CustomerRelationshipSection key={selected.organization_id+":"+selected.id+":"+user?.id} organizationId={selected.organization_id} entityId={selected.id} canEdit={canEdit}/>}
+          {activeOrganizationId === selected.organization_id && <CustomerRecordings organizationId={selected.organization_id} customerId={selected.legacy_customer_id}/>}
+          {activeOrganizationId === selected.organization_id && <CustomerJourney key={selected.organization_id+":"+selected.id} organizationId={selected.organization_id} entityId={selected.id} customerId={selected.legacy_customer_id || null} createdAt={selected.created_at} onOpenOrder={onOpenOrder}/>}
           <RegistrationRequestsSection key={selected.id} entityId={selected.id}
             customerId={selected.legacy_customer_id} organizationId={selected.organization_id}
             onOpenOrder={onOpenOrder}/>
         </>}
 
-        {!preview && roles.includes("employee") && canViewAccess && <Section title="Acesso ao sistema">
+        {!preview && roles.includes("employee") && canViewAccess && <Section
+          title="Acesso e Permissões"
+          actions={onOpenAccessHours ? <AdminButton variant="secondary" size="sm" onClick={onOpenAccessHours}>
+            <CalendarClock size={16} /> Horários de acesso
+          </AdminButton> : undefined}
+        >
           <div aria-busy={accessLoading}>
             {accessLoading ? <LoadingState text="Carregando acesso ao sistema..." /> : <div className="grid gap-4 sm:grid-cols-2">
               {detailValue("Status", accessExisting ? (accessActive ? "Ativo" : "Inativo") : "Sem login")}
@@ -201,6 +229,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
               {detailValue("Restrição por IP", accessForm.restrict_by_ip ? "Ativada" : "Desativada")}
               {accessForm.restrict_by_ip && <div className="sm:col-span-2">{detailValue("IPs permitidos", accessForm.allowed_ips.split("\n").filter(Boolean).join(", ") || "—")}</div>}
               {accessExisting && <RegistrationLoginHistory organizationId={activeOrganizationId} userId={permissionUserId} />}
+              {activeOrganizationId===selected.organization_id && user?.id && selected.legacy_employee_id && <div className="sm:col-span-2 border-t border-border pt-4"><PbxConnectionHistory organizationId={selected.organization_id} viewerId={user.id} employeeId={selected.legacy_employee_id}/></div>}
             </div>}
           </div>
         </Section>}
@@ -210,7 +239,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
     </div>
 
     <AdminStickyToolbar className="flex-wrap justify-end gap-2">
-      <BtnSecondary onClick={onClose}>Fechar</BtnSecondary>
+      <BtnSecondary onClick={onClose}>Voltar</BtnSecondary>
       {canEdit && !preview && <BtnPrimary onClick={onEdit}>Editar</BtnPrimary>}
     </AdminStickyToolbar>
   </AdminPage>;

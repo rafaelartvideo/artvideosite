@@ -45,12 +45,15 @@ export function useAdminNotifications(
   const notificationsQuery = useQuery({
     queryKey,
     enabled,
-    queryFn: () => loadAdminNotifications(normalizedOrganizationId!, 50),
+    queryFn: () => loadAdminNotifications(normalizedOrganizationId!, 50, normalizedUserId!),
     // O canal Realtime entrega novidades imediatamente. A verificação
     // periódica é só contingência para eventos perdidos/reconexão.
     // Não consulte novamente a cada troca de módulo ou foco da janela.
     staleTime: 60_000,
-    refetchInterval: 60_000,
+    // No Realtime, a reconciliação completa é contingência: em primeiro plano
+    // basta uma verificação a cada 2 minutos. Eventos INSERT continuam imediatos.
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -59,38 +62,91 @@ export function useAdminNotifications(
     setLiveQueue([]);
     if (!normalizedOrganizationId || !normalizedUserId) return;
 
-    return subscribeToAdminNotifications(normalizedOrganizationId, normalizedUserId, {
-      onNotification: notification => {
-        queryClient.setQueryData<AdminNotificationsBootstrap>(
-          queryKey,
-          current => ({
-            items: [
-              notification,
-              ...(current?.items || []).filter(item => item.id !== notification.id),
-            ].slice(0, 50),
-            unreadCount: (current?.unreadCount || 0) + 1,
-          }),
+    let disposed = false;
+    const refreshController = new AbortController();
+    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let refreshInFlight = false;
+    let stateRefreshPending = false;
+    let reconcileAfter = 0;
+    let lastErrorLogAt = 0;
+    const pendingIds = new Set<number>();
+
+    // Um evento Realtime nao prova que o usuario pode RECEBER o alerta.
+    // Consulta a caixa com as permissoes do servidor antes de exibir popup
+    // e consolida bursts de INSERT em uma unica consulta.
+    const flushNotifications = async () => {
+      refreshTimer = null;
+      if (disposed || refreshInFlight || (pendingIds.size === 0 && !stateRefreshPending)) return;
+      // Back off all Realtime bursts after a failed request. Do not replay
+      // invalidations immediately, which would start another expensive RPC.
+      if (Date.now() < reconcileAfter) {
+        refreshTimer = setTimeout(() => void flushNotifications(), reconcileAfter - Date.now());
+        return;
+      }
+      const received = new Set(pendingIds);
+      pendingIds.clear();
+      const receivedStateChange = stateRefreshPending;
+      stateRefreshPending = false;
+      refreshInFlight = true;
+      try {
+        const snapshot = await loadAdminNotifications(normalizedOrganizationId, 50, normalizedUserId, true, refreshController.signal);
+        if (disposed) return;
+        reconcileAfter = 0;
+        queryClient.setQueryData<AdminNotificationsBootstrap>(queryKey, snapshot);
+        snapshot.items.filter(item =>
+          received.has(item.id) && item.delivery_allowed === true && !item.read_at,
+        ).reverse().forEach(enqueueLiveNotification);
+      } catch (error) {
+        if (disposed) return;
+        received.forEach(id => pendingIds.add(id));
+        stateRefreshPending ||= receivedStateChange;
+        reconcileAfter = Date.now() + 30_000;
+        // One diagnostic per minute, never one per notification.
+        if (Date.now() - lastErrorLogAt >= 60_000) {
+          console.warn("[notifications] Inbox unavailable; scheduling a delayed reconciliation", error);
+          lastErrorLogAt = Date.now();
+        }
+      } finally {
+        refreshInFlight = false;
+      }
+      if (!disposed && (pendingIds.size > 0 || stateRefreshPending) && refreshTimer === null) {
+        refreshTimer = setTimeout(
+          () => void flushNotifications(),
+          Math.max(1_000, reconcileAfter - Date.now()),
         );
-        void queryClient.invalidateQueries({ queryKey: ["admin-home", "activity", normalizedOrganizationId] });
-        enqueueLiveNotification(notification);
+      }
+    };
+
+    const unsubscribe = subscribeToAdminNotifications(normalizedOrganizationId, normalizedUserId, {
+      onNotification: notification => {
+        // The home page uses the same React Query key. Flush once instead of
+        // invalidating it separately for every inserted notification.
+        if (pendingIds.size < 200) pendingIds.add(notification.id);
+        if (!refreshInFlight && refreshTimer === null) refreshTimer = setTimeout(() => void flushNotifications(), 1_000);
       },
       onStateChange: () => {
-        void queryClient.invalidateQueries({ queryKey });
-        void queryClient.invalidateQueries({ queryKey: ["admin-home", "activity", normalizedOrganizationId] });
+        stateRefreshPending = true;
+        if (!refreshInFlight && refreshTimer === null) refreshTimer = setTimeout(() => void flushNotifications(), 1_000);
       },
     });
+    return () => {
+      disposed = true;
+      refreshController.abort();
+      if (refreshTimer !== null) clearTimeout(refreshTimer);
+      unsubscribe();
+    };
   }, [normalizedOrganizationId, normalizedUserId, queryClient]);
 
   // The realtime INSERT can be missed if the page was closed, switched tabs,
   // the websocket reconnected, or the database cron fired during a reload.
   // Recover pending reminders from the actual server inbox on initial load,
-  // focus and 60-second polling; dismissed/read notifications are not replayed.
+  // reconnection and 2-minute fallback; dismissed/read notifications are not replayed.
   useEffect(() => {
     if (!enabled) return;
     const since = Date.now() - 24 * 60 * 60_000;
     const recentReminders = (notificationsQuery.data?.items || [])
       .filter(item => isWorkReminder(item)
-        && !item.read_at && new Date(item.created_at).getTime() >= since)
+        && item.delivery_allowed === true && !item.read_at && new Date(item.created_at).getTime() >= since)
       .slice(0, 15);
     if (recentReminders.length === 0) return;
     setLiveQueue(current => {
@@ -117,7 +173,7 @@ export function useAdminNotifications(
         items: (current?.items || []).map(item =>
           item.id === notification.id ? { ...item, read_at: readAt } : item,
         ),
-        unreadCount: Math.max(0, (current?.unreadCount || 0) - 1),
+        unreadCount: Math.max(0, (current?.unreadCount || 0) - (notification.delivery_allowed === false ? 0 : 1)),
       }),
     );
 
@@ -160,7 +216,7 @@ export function useAdminNotifications(
         const item = (current?.items || []).find(entry => entry.id === notification.id);
         return {
           items: (current?.items || []).filter(entry => entry.id !== notification.id),
-          unreadCount: Math.max(0, (current?.unreadCount || 0) - (item && !item.read_at ? 1 : 0)),
+          unreadCount: Math.max(0, (current?.unreadCount || 0) - (item && item.delivery_allowed !== false && !item.read_at ? 1 : 0)),
         };
       },
     );

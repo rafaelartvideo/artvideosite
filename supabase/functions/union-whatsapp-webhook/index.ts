@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import { contactCardsFromMessage, encodeContactCards, hasContactMessage } from "../_shared/whatsapp-contact-card.mjs";
 
 // Public WuzAPI webhook. Per-channel HMAC-SHA256 signatures are preferred;
 // existing high-entropy session-token digests are a temporary compatibility
@@ -126,45 +127,10 @@ Deno.serve(async request => {
     // It NEVER inserts a conversation or stores a test message.
     if (payload.type === "UnionProbe") return json({ ok: true, probe: "authenticated" });
     const eventType = str(get(payload, "type", "Type", "event"), 60);
-    if(eventType==="Presence" || eventType==="events.Presence") {
-      const jid=str(get(payload,"from","From"),160);
-      const state=str(get(payload,"state","State"),30).toLowerCase();
-      if(!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(jid) ||
-        !["online","offline"].includes(state))
-        return json({ok:true,ignored:"unrecognized_presence"});
-      const {error:presenceError}=await admin.from("union_whatsapp_conversations")
-        .update({contact_presence:state,contact_presence_at:new Date().toISOString()})
-        .eq("organization_id",channel.organization_id)
-        .eq("channel_id",channelId).eq("account_phone",accountPhone).eq("chat_jid",jid);
-      if(presenceError)throw presenceError;
-      return json({ok:true});
-    }
-    if(["ChatPresence","events.ChatPresence"].includes(eventType)){
-      // Evento transitório do WuzAPI/Whatsmeow. Não cria contatos nem
-      // altera mensagens; em ausência de eventos, não simular digitação.
-      const detail=obj(get(payload,"event","Event"));
-      const compact=obj(get(payload,"data","Data"));
-      const entry=Object.keys(compact).length?compact:detail;
-      const info=obj(get(entry,"Chat","chat"));
-      const rawChat=get(entry,"Chat","chat","ChatJID","chatJid","From","from");
-      const chatJid=typeof rawChat==="string"?str(rawChat,160):
-        str(get(info,"User","user"),30)+"@"+str(get(info,"Server","server"),40);
-      const state=str(get(entry,"State","state") ?? get(payload,"state","State"),32).toLowerCase();
-      const media=str(get(entry,"Media","media"),30).toLowerCase();
-      if(!/^[0-9]{5,20}@(s\.whatsapp\.net|lid)$/.test(chatJid) ||
-        !["composing","paused"].includes(state))
-        return json({ok:true,ignored:"invalid_chat_presence"});
-      const presence=state==="paused"?"paused":
-        media==="audio"?"recording":"composing";
-      // Segundos depois a interface desconsidera o sinal, mesmo se o
-      // evento paused for perdido por desconexão.
-      const {error:typingError}=await admin.from("union_whatsapp_conversations")
-        .update({contact_presence:presence,contact_presence_at:new Date().toISOString()})
-        .eq("organization_id",channel.organization_id).eq("channel_id",channelId)
-        .eq("account_phone",accountPhone).eq("chat_jid",chatJid);
-      if(typingError)throw typingError;
-      return json({ok:true});
-    }
+    // Presence / typing are intentionally disabled. Ignore existing webhook
+    // events without database writes until each VPS bridge is reconfigured.
+    if(["Presence","events.Presence","ChatPresence","events.ChatPresence"].includes(eventType))
+      return json({ok:true,ignored:"presence_disabled"});
     if (["ReadReceipt","events.ReadReceipt","Receipt","events.Receipt"].includes(eventType)) {
       // WuzAPI serializes receipts as { type:"ReadReceipt", state:"Delivered"
       // | "Read" | "ReadSelf", event:{ MessageIDs, Chat, Sender, Type } }.
@@ -213,7 +179,11 @@ Deno.serve(async request => {
         .eq("organization_id",channel.organization_id).eq("channel_id",channelId).eq("account_phone",accountPhone)
         .eq("conversation_id",receiptThread.id)
         .eq("direction","outgoing").in("provider_message_id",uniqueIds);
-      if(state==="delivered") query=query.neq("delivery_status","read");
+      // Apply only forward transitions in the UPDATE itself. Replayed receipts
+      // must not write unchanged rows, and legacy NULL statuses can advance.
+      query=query.or(state==="read"
+        ? "delivery_status.is.null,delivery_status.in.(sent,delivered)"
+        : "delivery_status.is.null,delivery_status.in.(sent)");
       const {error:receiptError}=await query;
       if(receiptError) throw receiptError;
       return json({ok:true});
@@ -249,17 +219,64 @@ Deno.serve(async request => {
       : message.videoMessage || message.VideoMessage ? "video"
       : message.audioMessage || message.AudioMessage ? "audio"
       : message.documentMessage || message.DocumentMessage ? "file"
-      : message.locationMessage || message.LocationMessage ? "location"
-      : message.contactMessage || message.ContactMessage ? "contact" : "text";
+      : message.locationMessage || message.LocationMessage || message.liveLocationMessage || message.LiveLocationMessage ? "location"
+      : hasContactMessage(message) ? "contact" : "text";
     const extended = obj(get(message, "extendedTextMessage", "ExtendedTextMessage"));
     const media = obj(get(message, "imageMessage", "ImageMessage", "videoMessage", "VideoMessage", "audioMessage", "AudioMessage", "documentMessage", "DocumentMessage", "stickerMessage", "StickerMessage"));
     const body = str(get(message, "conversation", "Conversation") ?? get(extended, "text", "Text") ?? get(media, "caption", "Caption"), 4000);
+    // WhatsApp locations are coordinates, not downloadable media. Preserve the
+    // position plus optional human labels without adding a DB column or a fetch.
+    // The geo:lat,lng text contract is rendered only for message_type="location".
+    const locationPayload=obj(get(message,"locationMessage","LocationMessage","liveLocationMessage","LiveLocationMessage"));
+    const locationCoordinate=(value:unknown):number =>
+      typeof value==="number" ? value :
+      typeof value==="string" && value.trim()!=="" ? Number(value) : Number.NaN;
+    const latitude=locationCoordinate(get(locationPayload,"degreesLatitude","DegreesLatitude","latitude","Latitude"));
+    const longitude=locationCoordinate(get(locationPayload,"degreesLongitude","DegreesLongitude","longitude","Longitude"));
+    const validLocation=Number.isFinite(latitude)&&Number.isFinite(longitude)&&
+      Math.abs(latitude)<=90&&Math.abs(longitude)<=180;
+    const locationName=str(get(locationPayload,"name","Name"),140).replaceAll(String.fromCharCode(13)," ").replaceAll(String.fromCharCode(10)," ").trim();
+    const locationAddress=str(get(locationPayload,"address","Address"),240).replaceAll(String.fromCharCode(13)," ").replaceAll(String.fromCharCode(10)," ").trim();
+    // Um ou vários contatos (vCard): o corpo guarda os cartões para a tela desenhar nome, telefones e ações.
+    const contactCards = typeHint === "contact" ? contactCardsFromMessage(message) : [];
+    const contactBody = contactCards.length ? encodeContactCards(contactCards) : body;
+    const locationBody=validLocation ? "geo:"+latitude+","+longitude+"\n"+locationName+"\n"+locationAddress : body;
+    // Whatsmeow quote metadata is carried inside ExtendedTextMessage or the
+    // corresponding media caption. Never use arbitrary quoted URLs or JIDs.
+    const context=obj(get(extended,"contextInfo","ContextInfo") ??
+      get(media,"contextInfo","ContextInfo") ?? get(message,"contextInfo","ContextInfo"));
+    const quoteId=str(get(context,"stanzaID","stanzaId","StanzaID","StanzaId"),180);
+    const quotedPayload=obj(get(context,"quotedMessage","QuotedMessage"));
+    const quotedExtended=obj(get(quotedPayload,"extendedTextMessage","ExtendedTextMessage"));
+    const quotedMedia=obj(get(quotedPayload,"imageMessage","ImageMessage","videoMessage","VideoMessage",
+      "audioMessage","AudioMessage","documentMessage","DocumentMessage","stickerMessage","StickerMessage"));
+    const quotedType=quotedPayload.imageMessage||quotedPayload.ImageMessage?"image":
+      quotedPayload.audioMessage||quotedPayload.AudioMessage?"audio":
+      quotedPayload.videoMessage||quotedPayload.VideoMessage?"video":
+      quotedPayload.documentMessage||quotedPayload.DocumentMessage?"file":
+      quotedPayload.stickerMessage||quotedPayload.StickerMessage?"sticker":"text";
+    const quotedPreview=str(get(quotedPayload,"conversation","Conversation") ??
+      get(quotedExtended,"text","Text") ??
+      get(quotedMedia,"caption","Caption"),400).trim();
     // Codigos de autenticacao enviados pela ponte da Union nao sao atendimentos.
     // A mensagem exata e reconhecida SOMENTE quando foi enviada por nossa conta.
     // Nunca criar conversa, registrar o OTP ou expo-lo aos operadores.
     if (isFromMe && typeHint === "text" &&
         /^Artvideo: seu codigo de acesso e [0-9]{6}\. Valido por 30 minutos\. Nao compartilhe\.$/.test(body)) {
       return json({ok:true,ignored:"customer_auth_otp"});
+    }
+    // Notificações automáticas (ex.: senha do Union Senhas) são enviadas pela ponte com um Id reservado em
+    // union_whatsapp_system_notifications ANTES do envio. O eco dessa mensagem NUNCA vira conversa, mensagem,
+    // protocolo ou fila: criar a conversa abriria protocolo histórico e a mensagem exigiria protocolo.
+    // A busca é restrita à empresa e ao canal do webhook autenticado.
+    if (isFromMe && /^[A-Za-z0-9_-]{4,180}$/.test(providerMessageId)) {
+      const {data:systemNotification,error:systemNotificationError}=await admin
+        .from("union_whatsapp_system_notifications").select("id")
+        .eq("organization_id",channel.organization_id).eq("channel_id",channelId)
+        .or("provider_message_id.eq."+providerMessageId+",confirmed_provider_message_id.eq."+providerMessageId)
+        .limit(1).maybeSingle();
+      if(systemNotificationError)throw systemNotificationError;
+      if(systemNotification)return json({ok:true,ignored:"system_notification"});
     }
     // WuzAPI can emit a sent/echo envelope without an actual message body.
     // These blank "text" events previously created a phantom contact and
@@ -275,18 +292,55 @@ Deno.serve(async request => {
     const originalName=str(get(media,"fileName","FileName","filename"),180)
       .replace(/[^\p{L}\p{N}._() -]/gu,"").trim().slice(0,160);
     const fileLength=Number(get(media,"fileLength","FileLength","fileSize","FileSize") || 0);
-    const fileUrl=str(get(media,"URL","Url","url"),2000);
+    const providerUrl=str(get(media,"URL","Url","url"),2000);
+    const directPath=str(get(media,"directPath","DirectPath"),1800);
+    // Whatsmeow commonly supplies DirectPath but no URL for stickers.
+    // Use only a CDN-relative WhatsApp media path from an authenticated webhook.
+    // This is an internal descriptor, NEVER a browser-accessible media link.
+    const validDirectPath=/^\/(?:o[0-9]+\/)?v\//.test(directPath) &&
+      !directPath.startsWith("//") && !/[\\#\u0000-\u001f]/.test(directPath) &&
+      !directPath.includes("://") && directPath.length<=1800;
+    const fileUrl=validDirectPath ? "https://mmg.whatsapp.net"+directPath : providerUrl;
     const mediaKey=str(get(media,"mediaKey","MediaKey"),512);
     const fileHash=str(get(media,"fileSHA256","FileSHA256"),512);
     const fileEncHash=str(get(media,"fileEncSHA256","FileEncSHA256"),512);
+    // Videos commonly exceed the old 5 MiB limit. The private Storage bucket
+    // allows 25 MiB; retain encrypted provider descriptors for videos up to
+    // 20 MiB and download lazily when an operator opens them.
+    const maxMediaBytes=typeHint==="video" || typeHint==="file" ? 20*1048576 : 5*1048576;
     let validMedia=false;
     try {
       const addr=new URL(fileUrl);
       validMedia=mediaKind && addr.protocol==="https:" &&
         (addr.hostname==="whatsapp.net" || addr.hostname.endsWith(".whatsapp.net") ||
           addr.hostname==="fbcdn.net" || addr.hostname.endsWith(".fbcdn.net")) &&
-        fileLength>0 && fileLength<=5242880 && Boolean(mediaKey && fileHash && mime);
+        !addr.username && !addr.password && !addr.port && !addr.hash &&
+        Number.isSafeInteger(fileLength) && fileLength>0 && fileLength<=maxMediaBytes && Boolean(mediaKey && fileHash && mime);
     } catch { /* A media thumbnail alone is not a decryptable attachment. */ }
+    if(typeHint==="video" && !validMedia) {
+      // Record only diagnostic flags; never log a JID, media key or CDN URL.
+      console.warn("union-whatsapp-webhook video_descriptor_rejected", {
+        has_url:Boolean(providerUrl || validDirectPath),
+        has_key:Boolean(mediaKey),has_sha:Boolean(fileHash),has_mime:Boolean(mime),
+        size_known:fileLength>0,oversize:fileLength>maxMediaBytes,
+      });
+    }
+    if(typeHint==="file" && !validMedia) {
+      // Metadata only: no file names, phones, URLs or cryptographic keys in logs.
+      // Allows diagnosing missing WhatsApp descriptors without downloading media.
+      console.warn("union-whatsapp-webhook document_descriptor_rejected", {
+        has_url:Boolean(providerUrl || validDirectPath),
+        has_key:Boolean(mediaKey),has_sha:Boolean(fileHash),has_mime:Boolean(mime),
+        size_known:fileLength>0,oversize:fileLength>maxMediaBytes,
+      });
+    }
+    if(typeHint==="sticker" && !validMedia) {
+      // Log presence flags only: never log media URLs, keys, hashes or JIDs.
+      console.warn("union-whatsapp-webhook sticker_media_descriptor_missing", {
+        direct_path:validDirectPath, url:Boolean(providerUrl), size:fileLength>0,
+        media_key:Boolean(mediaKey), sha256:Boolean(fileHash), mime:Boolean(mime),
+      });
+    }
     // PushName on IsFromMe events identifies OUR OWN WhatsApp account,
     // not the recipient. Never assign it to the conversation contact.
     const name = isFromMe ? "" : str(get(info, "PushName", "pushName") || "", 160).trim();
@@ -326,7 +380,7 @@ Deno.serve(async request => {
     // bridge. We never guess numbers from a public profile or an @lid value.
     const possibleJids=[chatJid,...(phoneJid && phoneJid!==chatJid?[phoneJid]:[])];
     const {data:storedNames,error:contactError}=await admin.from("union_whatsapp_contacts")
-      .select("chat_jid,display_name,device_name,imported_name,profile_name,wuzapi_verified_saved")
+      .select("chat_jid,contact_phone,display_name,device_name,imported_name,profile_name,wuzapi_verified_saved")
       .eq("organization_id",org).eq("channel_id",channelId).eq("account_phone",accountPhone)
       .in("chat_jid",possibleJids);
     if(contactError)throw contactError;
@@ -350,7 +404,35 @@ Deno.serve(async request => {
       .select("id").eq("channel_id",channelId).eq("account_phone",accountPhone)
       .eq("provider_message_id",providerMessageId).maybeSingle();
     if(messageLookupError)throw messageLookupError;
-    if(existingMessage)return json({ok:true,ignored:"already_synced"});
+    if(existingMessage) {
+      // Um webhook anterior pode ter gravado a mensagem e falhado ao salvar
+      // a mídia (por exemplo, constraint antiga sem 'sticker'). Quando o
+      // WuzAPI reenviar o MESMO evento assinado, repare somente o descritor.
+      // Não abra protocolo, altere a fila ou incremente não lidas.
+      if(validMedia && mediaKind && !isFromMe) {
+        const {data:knownRef,error:knownRefError}=await admin.from("union_whatsapp_inbound_media_refs")
+          .select("message_id").eq("message_id",existingMessage.id)
+          .eq("organization_id",org).eq("channel_id",channelId).maybeSingle();
+        if(knownRefError)throw knownRefError;
+        if(!knownRef) {
+          const {error:refRepairError}=await admin.from("union_whatsapp_inbound_media_refs")
+            .upsert({
+              message_id:existingMessage.id,organization_id:org,channel_id:channelId,
+              mime_type:mime,file_url:fileUrl,media_key:mediaKey,
+              file_sha256:fileHash,file_enc_sha256:fileEncHash||null,
+              file_length:fileLength,media_type:typeHint,file_name:originalName||null,
+            },{onConflict:"message_id"});
+          if(refRepairError)throw refRepairError;
+          const {error:availabilityError}=await admin.from("union_whatsapp_messages")
+            .update({media_available:true,media_mime:mime})
+            .eq("id",existingMessage.id).eq("organization_id",org)
+            .eq("channel_id",channelId).eq("account_phone",accountPhone);
+          if(availabilityError)throw availabilityError;
+          return json({ok:true,repaired:"media_reference"});
+        }
+      }
+      return json({ok:true,ignored:"already_synced"});
+    }
 
     // Prefer the existing thread for an EXACT, provider-verified phone.
     // PN and LID can be two identities for the same WhatsApp user.
@@ -427,16 +509,35 @@ Deno.serve(async request => {
       }
     }
 
+    let replyMetadata:Record<string,unknown>={};
+    if(quoteId && /^[a-zA-Z0-9_-]{4,180}$/.test(quoteId) && quoteId!==providerMessageId){
+      // A quoted message is looked up only within this exact company, channel,
+      // WhatsApp account and conversation. Do not cross-link other tenants.
+      const {data:original,error:quotedError}=await admin.from("union_whatsapp_messages")
+        .select("direction,message_type,body_text")
+        .eq("organization_id",org).eq("channel_id",channelId).eq("account_phone",accountPhone)
+        .eq("conversation_id",thread.id).eq("provider_message_id",quoteId).maybeSingle();
+      if(quotedError)throw quotedError;
+      const resolvedType=String(original?.message_type||quotedType);
+      const fallbackLabel=({image:"Imagem",audio:"Áudio",video:"Vídeo",file:"Documento",sticker:"Figurinha",location:"Localização"} as Record<string,string>)[resolvedType] || "Mensagem";
+      replyMetadata={
+        reply_to_provider_message_id:quoteId,
+        reply_to_text:resolvedType==="location" ? fallbackLabel : String(original?.body_text||quotedPreview||fallbackLabel).slice(0,400),
+        reply_to_message_type:resolvedType,
+        reply_to_direction:original?.direction||null,
+      };
+    }
     const { data: inserted, error: messageError } = await admin.from("union_whatsapp_messages")
       .upsert({
         organization_id: org, channel_id: channelId, account_phone:accountPhone, conversation_id: thread.id,
         provider_message_id: providerMessageId, direction: isFromMe ? "outgoing" : "incoming",
-        message_type: typeHint, body_text: body, sender_name: name || null, sent_at: timestamp,
+        message_type: typeHint, body_text: typeHint==="location" ? locationBody : typeHint==="contact" ? contactBody : body, sender_name: name || null, sent_at: timestamp,
         delivery_status: isFromMe ? "sent" : null,
         origin:isFromMe?"whatsapp_device":"whatsapp_contact",
         media_name:mediaKind ? (originalName || null) : null,
         media_mime:mediaKind ? (mime || null) : null,
         media_available:validMedia,
+        ...replyMetadata,
       }, { onConflict: "channel_id,account_phone,provider_message_id", ignoreDuplicates: true })
       .select("id").maybeSingle();
     if (messageError) throw messageError;
@@ -456,6 +557,34 @@ Deno.serve(async request => {
       }
     }
     if (inserted) {
+      // Uma mensagem recebida cria automaticamente o contato na agenda da
+      // empresa/conta correta. Nunca importar participantes de grupos, mensagens
+      // próprias ou eventos duplicados. PN/LID só são relacionados quando o
+      // próprio WhatsApp confirmou o alias; nomes manuais nunca são substituídos.
+      if (!isFromMe) {
+        const contactJid=savedContact?.chat_jid || phoneJid || chatJid;
+        const known=storedNames?.find(item=>item.chat_jid===contactJid);
+        if (!known) {
+          const {error:contactInsertError}=await admin.from("union_whatsapp_contacts")
+            .upsert({
+              organization_id:org,channel_id:channelId,account_phone:accountPhone,
+              chat_jid:contactJid,contact_phone:phone||null,
+              profile_name:name||null,updated_at:new Date().toISOString(),
+            },{onConflict:"channel_id,account_phone,chat_jid",ignoreDuplicates:true});
+          if(contactInsertError)throw contactInsertError;
+        } else {
+          const patch:Record<string,unknown>={};
+          if(name && name!==known.profile_name)patch.profile_name=name;
+          if(phone && !known.contact_phone)patch.contact_phone=phone;
+          if(Object.keys(patch).length){
+            patch.updated_at=new Date().toISOString();
+            const {error:contactUpdateError}=await admin.from("union_whatsapp_contacts")
+              .update(patch).eq("organization_id",org).eq("channel_id",channelId)
+              .eq("account_phone",accountPhone).eq("chat_jid",contactJid);
+            if(contactUpdateError)throw contactUpdateError;
+          }
+        }
+      }
       // Do not let delayed historical events replace the latest preview.
       const later = !thread.last_message_at || new Date(timestamp) >= new Date(thread.last_message_at);
       const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };

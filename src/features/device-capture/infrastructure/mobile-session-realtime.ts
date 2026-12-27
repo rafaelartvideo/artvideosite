@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { createPresencePublisher } from "@/lib/realtime-presence";
 
 export type MobileSessionRealtimeRow = {
   id: string;
@@ -7,6 +8,8 @@ export type MobileSessionRealtimeRow = {
   connected_at?: string | null;
   last_seen_at?: string | null;
   order_updated_at?: string | null;
+  product_photo_count?: number | null;
+  product_has_cover?: boolean | null;
   equipment_type_id?: string | null;
 };
 
@@ -16,6 +19,7 @@ export function subscribeMobileSessionRealtime({
   onMobilePresenceChange,
   onSessionChange,
   onEventInsert,
+  onPhotoRemovalRequested,
   onReady,
 }: {
   sessionId: string;
@@ -23,9 +27,11 @@ export function subscribeMobileSessionRealtime({
   onMobilePresenceChange?: (connected: boolean) => void;
   onSessionChange?: (row: MobileSessionRealtimeRow) => void;
   onEventInsert?: () => void;
+  onPhotoRemovalRequested?: () => void;
   onReady?: () => void;
 }) {
-  const presenceKey = presenceRole
+  // The desktop only observes mobile presence; publishing its own state is unnecessary.
+  const presenceKey = presenceRole === "mobile"
     ? `${presenceRole}:${typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`
     : undefined;
   let channel = supabase.channel(
@@ -59,26 +65,44 @@ export function subscribeMobileSessionRealtime({
     );
   }
 
+  if (onPhotoRemovalRequested) {
+    channel = channel.on("postgres_changes", {
+      event: "UPDATE", schema: "public", table: "device_capture_events",
+      filter: `session_id=eq.${sessionId}`,
+    }, payload => {
+      if (payload.new?.quote_remove_requested === true) onPhotoRemovalRequested();
+    });
+  }
+
   if (onMobilePresenceChange) {
+    let previousConnected: boolean | undefined;
     const syncPresence = () => {
       const state = channel.presenceState() as Record<string, Array<{ role?: string }>>;
       const mobileConnected = Object.values(state)
         .flat()
         .some(presence => presence?.role === "mobile");
-      onMobilePresenceChange(mobileConnected);
+      if (previousConnected !== mobileConnected) {
+        previousConnected = mobileConnected;
+        onMobilePresenceChange(mobileConnected);
+      }
     };
     channel = channel.on("presence", { event: "sync" }, syncPresence);
   }
 
+  const publisher = presenceRole === "mobile"
+    ? createPresencePublisher<"mobile">(role => channel.track({ role, connected_at: new Date().toISOString() }))
+    : null;
+  publisher?.update("mobile");
+  let disposed = false;
   channel.subscribe(status => {
-    if (status !== "SUBSCRIBED") return;
-    if (presenceRole) {
-      void channel.track({ role: presenceRole, connected_at: new Date().toISOString() });
-    }
-    onReady?.();
+    if (disposed) return;
+    publisher?.setReady(status === "SUBSCRIBED");
+    if (status === "SUBSCRIBED") onReady?.();
   });
 
   return () => {
+    disposed = true;
+    publisher?.dispose();
     void supabase.removeChannel(channel);
   };
 }

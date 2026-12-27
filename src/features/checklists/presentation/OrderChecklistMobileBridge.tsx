@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Clock3, Hash, Loader2, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { CheckCircle2, Clock3, Hash, RefreshCw, Smartphone, Wifi, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { useScopedMobileSessionOwner, type ScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
+import { AdminUseMobileButton } from "@/shared/ui/admin/AdminUseMobileButton";
 import {
   subscribeMobileSessionRealtime,
   type MobileSessionRealtimeRow,
 } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   closeMobileOrderChecklistSession,
+  pollMobileOrderChecklistSession,
   createMobileOrderChecklistSession,
   type MobileOrderChecklistSession,
 } from "../infrastructure/order-mobile-checklist.gateway";
@@ -26,29 +30,39 @@ export function OrderChecklistMobileBridge({
   disabled = false,
   scope = "checklist",
   onDocumentsUpdated,
+  sessionOwner,
 }: {
   orderId: string;
   osNumber?: string | null;
   disabled?: boolean;
-  scope?: "checklist" | "documents" | "payment-proof";
+  scope?: "checklist" | "documents" | "payment-proof" | "terminal-return" | "terminal-disposal";
   onDocumentsUpdated?: () => void;
+  sessionOwner?: ScopedMobileSessionOwner<MobileOrderChecklistSession>;
 }) {
   const { activeOrganizationId } = useAuth();
+  const evidenceScope=scope==="payment-proof"||scope==="terminal-return"||scope==="terminal-disposal";
+  const terminalEvidence=scope==="terminal-return"||scope==="terminal-disposal";
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [session, setSession] = useState<MobileOrderChecklistSession | null>(null);
+  const localOwner=useScopedMobileSessionOwner<MobileOrderChecklistSession>(`${activeOrganizationId||""}:${orderId}:${scope}`,closeMobileOrderChecklistSession);
+  const owner=sessionOwner||localOwner;
+  const session=useSyncExternalStore(owner.subscribe,owner.getSession,owner.getSession);
+  const setSession=owner.setSession;
+  const sessionRef=owner.sessionRef;
   const [creating, setCreating] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [connected, setConnected] = useState(false);
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState("");
   const [savedChanges, setSavedChanges] = useState(0);
-  const sessionRef = useRef<MobileOrderChecklistSession | null>(null);
   const lastChecklistUpdateRef = useRef("");
+  const errorRef = useRef("");
 
-  sessionRef.current = session;
+  errorRef.current = error;
 
   const startSession = useCallback(async () => {
-    if (!activeOrganizationId || disabled || creating || !orderId) return;
+    if (!activeOrganizationId || disabled || creating || !orderId || owner.creating || owner.disposed) return;
+    owner.creating=true;
     setCreating(true);
     setError("");
     setExpired(false);
@@ -61,15 +75,17 @@ export function OrderChecklistMobileBridge({
         await closeMobileOrderChecklistSession(sessionRef.current.id).catch(() => undefined);
       }
       const next = await createMobileOrderChecklistSession(activeOrganizationId, orderId, scope);
-      sessionRef.current = next;
+      if(owner.disposed){await closeMobileOrderChecklistSession(next.id).catch(()=>undefined);return;}
+      setExpired(false);
       setSession(next);
     } catch (nextError) {
       setSession(null);
-      setError(nextError instanceof Error ? nextError.message : "Não foi possível iniciar o checklist pelo celular.");
+      setError(nextError instanceof Error ? nextError.message : evidenceScope?"Não foi possível iniciar a conexão de evidências pelo celular.":"Não foi possível iniciar a conexão pelo celular.");
     } finally {
+      owner.creating=false;
       setCreating(false);
     }
-  }, [activeOrganizationId, creating, disabled, orderId, scope]);
+  }, [activeOrganizationId, creating, disabled, orderId, scope, evidenceScope, owner]);
 
   const openBridge = () => {
     setOpen(true);
@@ -78,13 +94,23 @@ export function OrderChecklistMobileBridge({
 
   const endSession = async () => {
     const current = sessionRef.current;
-    if (current) await closeMobileOrderChecklistSession(current.id).catch(() => undefined);
-    sessionRef.current = null;
-    setSession(null);
-    setConnected(false);
-    setExpired(false);
-    setSavedChanges(0);
-    lastChecklistUpdateRef.current = "";
+    if (!current || ending) return;
+    setEnding(true);
+    setError("");
+    try {
+      await closeMobileOrderChecklistSession(current.id);
+      sessionRef.current = null;
+      setSession(null);
+      setConnected(false);
+      setExpired(false);
+      setSavedChanges(0);
+      lastChecklistUpdateRef.current = "";
+    } catch (closeError) {
+      setOpen(true);
+      setError(closeError instanceof Error ? closeError.message : "Não foi possível encerrar a conexão.");
+    } finally {
+      setEnding(false);
+    }
   };
 
   useEffect(() => {
@@ -96,9 +122,9 @@ export function OrderChecklistMobileBridge({
       if (lastChecklistUpdateRef.current) setSavedChanges(current => current + 1);
       else setSavedChanges(1);
       lastChecklistUpdateRef.current = updatedAt;
-      if (scope === "payment-proof") {
+      if (scope === "payment-proof" || terminalEvidence) {
         void Promise.resolve().then(() => onDocumentsUpdated?.()).catch(error => {
-          setError(error instanceof Error ? error.message : "Não foi possível confirmar o comprovante recebido.");
+          setError(error instanceof Error ? error.message : "Não foi possível atualizar as evidências recebidas.");
         });
       }
       void Promise.all([
@@ -116,6 +142,9 @@ export function OrderChecklistMobileBridge({
       const status = String(row.status || "active");
       const expiresAt = row.expires_at ? Date.parse(row.expires_at) : NaN;
       const isExpired = status !== "active" || (Number.isFinite(expiresAt) && expiresAt <= Date.now());
+      if (row.expires_at && row.expires_at !== sessionRef.current?.expiresAt && sessionRef.current?.id === session.id) {
+        setSession({ ...sessionRef.current, expiresAt: row.expires_at });
+      }
       if (isExpired) {
         setExpired(true);
         setConnected(false);
@@ -125,34 +154,61 @@ export function OrderChecklistMobileBridge({
       applyUpdatedAt(String(row.order_updated_at || ""));
     };
 
+    let busy = false;
+    const refresh = async () => {
+      if (busy || cancelled || document.visibilityState !== "visible") return;
+      busy = true;
+      try {
+        const result = await pollMobileOrderChecklistSession(session.id);
+        if (cancelled) return;
+        applySessionRow({ id: session.id, status: result.status, expires_at: result.expires_at, order_updated_at: result.checklist_updated_at });
+        if (result.status === "active") {
+          setConnected(Boolean(result.connected));
+          if (result.connected && !errorRef.current) setOpen(false);
+        }
+      } catch {
+        // A temporary network failure must not revoke a valid session.
+      } finally { busy = false; }
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onVisible);
+    const heartbeat = window.setInterval(onVisible, 15000);
+    void refresh();
     const unsubscribe = subscribeMobileSessionRealtime({
       sessionId: session.id,
       presenceRole: "desktop",
       onMobilePresenceChange: value => {
-        if (!cancelled) setConnected(value);
+        if (!cancelled) {
+          setConnected(value);
+          if (value && !errorRef.current) setOpen(false);
+        }
       },
       onSessionChange: applySessionRow,
+      onReady: () => void refresh(),
     });
 
     const expiresAtMs = Date.parse(session.expiresAt);
     const expiryTimer = Number.isFinite(expiresAtMs)
       ? window.setTimeout(() => {
           if (!cancelled) {
-            setExpired(true);
-            setConnected(false);
+            void refresh();
           }
         }, Math.max(0, expiresAtMs - Date.now()) + 250)
       : null;
 
     return () => {
       cancelled = true;
+      window.clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onVisible);
       if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       unsubscribe();
     };
-  }, [session?.id, expired, orderId, queryClient, scope, onDocumentsUpdated]);
+  }, [session?.id, expired, orderId, queryClient, scope, terminalEvidence, onDocumentsUpdated, owner]);
 
   const checklistUrl = session
-    ? `${window.location.origin}/checklist-mobile?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}${scope === "payment-proof" ? "&mode=payment-proof" : scope === "documents" ? "&mode=documents" : ""}`
+    ? `${window.location.origin}/checklist-mobile?session=${encodeURIComponent(session.id)}&token=${encodeURIComponent(session.token)}${scope === "payment-proof" ? "&mode=payment-proof" : scope === "documents" ? "&mode=documents" : terminalEvidence ? "&mode="+scope : ""}`
     : "";
   const expiryLabel = session?.expiresAt
     ? new Date(session.expiresAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
@@ -160,26 +216,19 @@ export function OrderChecklistMobileBridge({
 
   return (
     <>
-      <AdminButton
-        variant={connected ? "primary" : "secondary"}
-        size="sm"
+      <AdminUseMobileButton
+        connected={connected}
+        showOnMobile={scope === "payment-proof" || terminalEvidence}
         disabled={disabled || !activeOrganizationId}
         onClick={openBridge}
-        className={scope === "payment-proof"
-          ? connected ? "inline-flex bg-emerald-600 text-white hover:bg-emerald-700" : "inline-flex border-primary/25 bg-card text-primary hover:bg-primary/5"
-          : connected ? "hidden md:inline-flex bg-emerald-600 text-white hover:bg-emerald-700" : "hidden md:inline-flex border-primary/25 text-primary hover:bg-primary/5"}
-        title={scope === "payment-proof" ? "Anexar comprovante de pagamento pelo celular" : scope === "documents" ? "Adicionar anexos, preencher checklist e fotografar situações da OS" : "Fazer o checklist desta OS pelo celular"}
-      >
-        <Smartphone size={14} />
-        <span>{connected ? "Celular conectado" : "Usar celular"}</span>
-        {connected && <span className="h-2 w-2 rounded-full bg-white" />}
-      </AdminButton>
+        title={terminalEvidence?"Registrar evidência pelo celular":scope === "payment-proof" ? "Registrar comprovante e evidência de entrega pelo celular" : scope === "documents" ? "Adicionar anexos, preencher checklist e fotografar situações da OS" : "Fazer o checklist desta OS pelo celular"}
+      />
 
       <AdminDialog
         open={open}
         onClose={() => setOpen(false)}
-        title={`${scope === "payment-proof" ? "Comprovante de pagamento" : scope === "documents" ? "Documentos" : "Checklist"} da OS ${osNumber ? `#${osNumber}` : ""} pelo celular`}
-        description={scope === "payment-proof" ? "Escaneie o QR ou informe o código na página de captura. Envie a foto ou PDF do comprovante com vinculação automática à OS."
+        title={`${terminalEvidence?(scope==="terminal-return"?"Evidência de devolução":"Evidência de descarte"):scope === "payment-proof" ? "Evidências da conclusão" : scope === "documents" ? "Documentos" : "Checklist"} da OS ${osNumber ? `#${osNumber}` : ""} pelo celular`}
+        description={terminalEvidence?"Escaneie o QR ou informe o código para tirar foto ou enviar a evidência desta OS.":scope === "payment-proof" ? "Escaneie o QR ou informe o código na página de captura. Envie comprovante de pagamento e evidência de entrega pelo mesmo acesso, com classificação automática na OS."
           : scope === "documents"
           ? "Escaneie o QR Code para acessar os documentos da OS pelo celular, sem precisar fazer login."
           : "Escaneie o QR no celular. A conexão é temporária e abre somente o checklist desta OS, sem exigir login no celular."}
@@ -187,10 +236,7 @@ export function OrderChecklistMobileBridge({
       >
         <div className="space-y-4">
           {creating && (
-            <div className="flex min-h-64 flex-col items-center justify-center text-center">
-              <Loader2 className="h-8 w-8 animate-spin text-[#0057e7]" />
-              <p className="mt-3 text-sm font-bold text-[#5a6a82]">Gerando conexão segura...</p>
-            </div>
+            <div className="flex min-h-64 items-center justify-center"><LoadingState text={evidenceScope?"Preparando conexão de evidências...":"Gerando conexão segura..."} delayMs={0}/></div>
           )}
 
           {!creating && error && (
@@ -205,15 +251,15 @@ export function OrderChecklistMobileBridge({
                 <QRCodeSVG value={checklistUrl} size={220} level="M" marginSize={2} />
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#0057e7]/20 bg-[#eef5ff] px-3 py-2">
-                <p className="flex shrink-0 items-center gap-1.5 text-[9px] font-black uppercase tracking-wider text-[#0057e7]">
-                  <Hash size={12} /> Código
-                </p>
-                <p className="font-mono text-xl font-black tracking-[0.14em] text-[#0d1b2e] sm:text-2xl">
-                  {formatPairingCode(session.pairingCode)}
-                </p>
+                            <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#0057e7]/20 bg-[#eef5ff] px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-1 text-[9px] font-black uppercase tracking-wider text-[#0057e7]"><Hash size={12} /> Código</p>
+                  <p className="whitespace-nowrap font-mono text-base font-black tracking-[0.07em] text-[#0d1b2e] sm:text-xl">{formatPairingCode(session.pairingCode)}</p>
+                </div>
+                <AdminButton variant="secondary" size="sm" className="shrink-0 !px-2 sm:!px-3"
+                  disabled={ending} loading={ending} loadingText="Encerrando..."
+                  onClick={() => void endSession()}><WifiOff size={14} /> <span className="sm:hidden">Encerrar</span><span className="hidden sm:inline">Encerrar conexão</span></AdminButton>
               </div>
-
               <div className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${connected ? "border-emerald-200 bg-emerald-50" : "border-[#0057e7]/20 bg-[#eef5ff]"}`}>
                 <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${connected ? "bg-emerald-600 text-white" : "bg-[#0057e7] text-white"}`}>
                   {connected ? <Wifi size={17} /> : <Smartphone size={17} />}
@@ -223,7 +269,7 @@ export function OrderChecklistMobileBridge({
                     {connected ? "Celular conectado" : "Aguardando o celular"}
                   </p>
                   <p className="mt-0.5 text-xs text-[#5a6a82]">
-                    {connected ? "Os registros enviados pelo celular aparecem automaticamente na OS." : scope === "payment-proof" ? "O comprovante aparece automaticamente na conclusão da OS." : scope === "documents" ? "O QR abre anexos, checklist e fotos das situações desta OS." : "O QR abre diretamente o checklist desta OS."}
+                    {connected ? "Os registros enviados pelo celular aparecem automaticamente na OS." : (scope === "payment-proof" || terminalEvidence) ? "As evidências aparecem automaticamente na conclusão da OS." : scope === "documents" ? "O QR abre anexos, checklist e fotos das situações desta OS." : "O QR abre diretamente o checklist desta OS."}
                   </p>
                 </div>
               </div>
@@ -243,7 +289,7 @@ export function OrderChecklistMobileBridge({
 
               {savedChanges > 0 && (
                 <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-bold text-emerald-700">
-                  <CheckCircle2 size={15} /> {scope === "documents" ? "Documentos atualizados pelo celular." : "Checklist atualizado pelo celular."}
+                  <CheckCircle2 size={15} /> {evidenceScope?"Evidências atualizadas pelo celular.":scope==="documents"?"Documentos atualizados pelo celular.":"Checklist atualizado pelo celular."}
                 </div>
               )}
 
@@ -251,11 +297,6 @@ export function OrderChecklistMobileBridge({
                 O token expira automaticamente e permite acesso somente aos recursos autorizados desta OS.
               </p>
 
-              <div className="flex justify-end">
-                <AdminButton variant="secondary" onClick={() => void endSession()}>
-                  <WifiOff size={14} /> Encerrar conexão
-                </AdminButton>
-              </div>
             </>
           )}
 
@@ -266,7 +307,7 @@ export function OrderChecklistMobileBridge({
               </div>
               <div>
                 <p className="text-base font-black text-[#0d1b2e]">A conexão expirou</p>
-                <p className="mt-1 text-sm text-[#5a6a82]">{scope === "documents" ? "Gere outra conexão para continuar os documentos pelo celular." : "Gere outra conexão para continuar o checklist pelo celular."}</p>
+                <p className="mt-1 text-sm text-[#5a6a82]">{evidenceScope?"Gere outra conexão para continuar enviando evidências.":scope === "documents" ? "Gere outra conexão para continuar os documentos pelo celular." : "Gere outra conexão para continuar o checklist pelo celular."}</p>
               </div>
               <AdminButton onClick={() => void startSession()}>
                 <RefreshCw size={14} /> Gerar nova conexão

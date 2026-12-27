@@ -11,6 +11,7 @@ export const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
   home: "/admin",
   dashboard: "/admin/dashboard",
   crm: "/admin/crm",
+  applications: "/admin/aplicativos",
   announcements: "/admin/announcements",
   management: "/admin/management",
   quotes: "/admin/quotes",
@@ -23,15 +24,18 @@ export const ADMIN_TAB_PATHS: Record<AdminTab, string> = {
   customers: "/admin/customers",
   inventory: "/admin/inventory",
   finance: "/admin/finance",
+  fiscal: "/admin/fiscal",
   nfse: "/admin/nfse",
   documents: "/admin/operation/documents",
+  printCenter: "/admin/tools/print-center",
   partnerCompanies: "/admin/partner-companies",
   serviceProviders: "/admin/service-providers",
-  audit: "/admin/audit",
+  audit: "/admin/operation/audit",
   site: "/admin/site",
   services: "/admin/site/services",
   categories: "/admin/site/categories",
   products: "/admin/products",
+  sales: "/admin/sales",
   pdv: "/admin/pdv",
   brands: "/admin/site/brands",
   operation: "/admin/operation",
@@ -59,6 +63,8 @@ const LEGACY_EMPLOYEES_PATH = "/admin/operation/employees";
 const LEGACY_PRODUCTS_PATH = "/admin/site/products";
 const LEGACY_ROOT_PRODUCTS_PATH = "/admin/products";
 const LEGACY_SETTINGS_PATH = "/admin/settings";
+const LEGACY_PRINT_CENTER_PATH = "/admin/print-center";
+const LEGACY_AUDIT_PATH = "/admin/audit";
 
 const ROUTES_BY_SPECIFICITY = (Object.entries(ADMIN_TAB_PATHS) as Array<[AdminTab, string]>)
   .sort((left, right) => right[1].length - left[1].length);
@@ -77,6 +83,14 @@ function decodeRouteSegment(segment: string) {
 }
 
 export function resolveAdminRoute(pathname: string): AdminRouteParts {
+  if (pathname === LEGACY_PRINT_CENTER_PATH || matchPath({ path: `${LEGACY_PRINT_CENTER_PATH}/*`, end: false }, pathname)) {
+    return { tab: "printCenter", resourceId: null, subpage: null };
+  }
+  if (pathname === LEGACY_AUDIT_PATH || matchPath({ path: `${LEGACY_AUDIT_PATH}/*`, end: false }, pathname)) {
+    const remainder = pathname.slice(LEGACY_AUDIT_PATH.length).replace(/^\/+/, "");
+    const segments = remainder ? remainder.split("/").map(decodeRouteSegment) : [];
+    return { tab: "audit", resourceId: segments[0] || null, subpage: segments[1] || null };
+  }
   if (pathname === LEGACY_SETTINGS_PATH || matchPath({ path: `${LEGACY_SETTINGS_PATH}/*`, end: false }, pathname)) {
     const remainder = pathname.slice(LEGACY_SETTINGS_PATH.length).replace(/^\/+/, "");
     const segments = remainder ? remainder.split("/").map(decodeRouteSegment) : [];
@@ -114,6 +128,7 @@ export function resolveAdminTab(pathname: string): AdminTab {
 
 export function parentAdminTab(tab: AdminTab): AdminTab | null {
   if (["services", "categories", "brands", "siteSettings", "siteDelivery", "sitePayments", "siteStoreOrders", "siteRequests", "contact"].includes(tab)) return "site";
-  if (["documents", "equipment", "checklists", "generalServices", "serviceTypes", "situations", "orderStatuses", "roles", "settings", "terms"].includes(tab)) return "operation";
+  if (["audit", "documents", "equipment", "checklists", "generalServices", "serviceTypes", "situations", "orderStatuses", "roles", "settings", "terms"].includes(tab)) return "operation";
+  if (tab === "printCenter") return "tools";
   return null;
 }

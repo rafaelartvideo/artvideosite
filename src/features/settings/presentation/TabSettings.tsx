@@ -1,11 +1,13 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
 import { CircleHelp } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useCompanySettingsQuery, useSaveCompanySettingsMutation } from "./useCompanySettingsQuery";
-import { AdminSegmentedControl, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader, Section } from "@/shared/ui/admin/AdminLayout";
-import { FInput, FPhoneInput } from "@/shared/ui/admin/AdminFormControls";
-import { LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { AdminSegmentedControl, BtnPrimary, OperationPageHeader, Section } from "@/shared/ui/admin/AdminLayout";
+import { AddressFields } from "@/shared/ui/address/AddressFields";
+import { FInput, FPhoneInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { Toast } from "@/shared/ui/admin/AdminFeedback";
 import { ImageUpload } from "@/shared/ui/admin/AdminMedia";
 import { formatCnpj, formatCpf, formatPhone, isValidBrazilianPhone, isValidCnpj, isValidCpf, isValidEmail, normalizeDigits } from "@/shared/domain/formatters";
 import { formatZipCode } from "@/lib/address";
@@ -29,6 +31,7 @@ type CompanyForm = {
   company_logo_media_id: string;
   company_menu_logo_media_id: string;
   require_payment_proof_on_completion: boolean;
+  require_delivery_evidence_on_completion: boolean;
 };
 
 const EMPTY_COMPANY: CompanyForm = {
@@ -37,6 +40,7 @@ const EMPTY_COMPANY: CompanyForm = {
   company_neighborhood: "", company_city: "", company_state: "", company_logo_media_id: "",
   company_menu_logo_media_id: "",
   require_payment_proof_on_completion: false,
+  require_delivery_evidence_on_completion: false,
 };
 const COMPANY_KEYS = Object.keys(EMPTY_COMPANY) as Array<keyof CompanyForm>;
 const settingText = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : "";
@@ -72,6 +76,7 @@ export function TabSettings({ onBack, identityOnly = false }: {
     setForm({
       ...loaded,
       require_payment_proof_on_completion: query.data.require_payment_proof_on_completion === true,
+      require_delivery_evidence_on_completion: query.data.require_delivery_evidence_on_completion === true,
       company_cnpj: detectedDocumentType === "CPF" ? formatCpf(loaded.company_cnpj) : formatCnpj(loaded.company_cnpj),
       company_phone: formatPhone(loaded.company_phone),
       company_zip_code: formatZipCode(loaded.company_zip_code),
@@ -127,6 +132,7 @@ export function TabSettings({ onBack, identityOnly = false }: {
             company_logo_media_id: form.company_logo_media_id,
             company_menu_logo_media_id: form.company_menu_logo_media_id,
             require_payment_proof_on_completion: form.require_payment_proof_on_completion,
+            require_delivery_evidence_on_completion: form.require_delivery_evidence_on_completion,
           }
         : form;
       await saveSettings.mutateAsync({
@@ -142,11 +148,12 @@ export function TabSettings({ onBack, identityOnly = false }: {
   };
 
   if (!canView) return null;
-  if (query.isPending) return <LoadingState />;
 
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
-    <PageHeader
+    <OperationPageHeader
+      onBack={onBack}
+      actions={canUpdate && <BtnPrimary onClick={save} disabled={query.isPending} loading={saveSettings.isPending} loadingText="Salvando...">Salvar</BtnPrimary>}
       title={<span className="inline-flex items-center gap-2">
         Dados da empresa
         {isPartnerOrganization && !identityOnly && <span className="relative inline-flex">
@@ -167,7 +174,7 @@ export function TabSettings({ onBack, identityOnly = false }: {
         options={[{ value: "data", label: "Dados" }, { value: "branding", label: "Identidade visual" }]}
         onChange={setSection} className="max-w-md grid-cols-2" />
     </div>}
-      <div className="min-w-0 space-y-5 p-4 sm:p-5">
+      {query.isPending ? <div className="rounded-lg border border-border"><OperationPreparing text="Preparando dados da empresa..." /></div> : <div className="min-w-0 space-y-5 p-4 sm:p-5">
         {!identityOnly && section === "data" && <>
         <Section title="Identificação"><div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
           <div className="min-w-0 w-full space-y-2">
@@ -187,23 +194,25 @@ export function TabSettings({ onBack, identityOnly = false }: {
           <div className="min-w-0 w-full"><FPhoneInput label="Telefone" error={fieldErrors.company_phone} value={form.company_phone} disabled={!canEditContacts || busy} onChange={(event: any) => update("company_phone", event.target.value)} /></div>
           <div className="min-w-0 w-full"><FInput label="E-mail" type="email" autoComplete="email" error={fieldErrors.company_email} value={form.company_email} disabled={!canEditContacts || busy} onChange={(event: any) => update("company_email", event.target.value.trimStart())} /></div>
         </div></Section>
-        <Section title="Endereço"><div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="min-w-0 w-full"><FInput label="CEP" inputMode="numeric" maxLength={9} placeholder="00000-000" error={fieldErrors.company_zip_code} value={form.company_zip_code} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_zip_code", formatZipCode(event.target.value))} /></div>
-          <div className="min-w-0 w-full"><FInput label="Rua / Logradouro" value={form.company_street} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_street", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Número" inputMode="numeric" value={form.company_number} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_number", event.target.value.replace(/[^0-9A-Za-z/-]/g, ""))} /></div>
-          <div className="min-w-0 w-full"><FInput label="Complemento" value={form.company_complement} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_complement", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Bairro" value={form.company_neighborhood} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_neighborhood", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Cidade" value={form.company_city} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_city", event.target.value)} /></div>
-          <div className="min-w-0 w-full"><FInput label="Estado / UF" maxLength={2} value={form.company_state} disabled={!canEditOfficialData || busy} onChange={(event: any) => update("company_state", event.target.value.replace(/[^A-Za-z]/g, "").toUpperCase().slice(0, 2))} /></div>
-        </div></Section>
+        <Section title="Endereço">
+          <AddressFields inputClassName={INPUT} lookupInitialZip={false} disabled={!canEditOfficialData || busy}
+            errors={{zip_code:fieldErrors.company_zip_code}}
+            value={{zip_code:form.company_zip_code,number:form.company_number,state:form.company_state,city:form.company_city,neighborhood:form.company_neighborhood,street:form.company_street,complement:form.company_complement}}
+            onChange={address=>{
+              update("company_zip_code",address.zip_code);update("company_number",address.number.replace(/[^0-9A-Za-z/-]/g,""));
+              update("company_state",address.state);update("company_city",address.city);
+              update("company_neighborhood",address.neighborhood);update("company_street",address.street);
+              update("company_complement",address.complement);
+            }}/>
+        </Section>
 
         </>}
         {(identityOnly || section === "branding") && <Section title="Identidade visual"><p className="mb-3 text-xs text-muted-foreground">As logos são opcionais. Para deixar os documentos ou o menu sem logo, remova a imagem e clique em Salvar.</p><div className="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">
-          <ImageUpload photoActions bucket="public-assets" imagePreset="logo-image" organizationId={activeOrganizationId} currentMediaId={form.company_logo_media_id} onUpload={(mediaId) => update("company_logo_media_id", mediaId)} onRemove={() => update("company_logo_media_id", "")} canUpload={canEditBranding && !busy} label="Logo utilizada nos documentos" />
-          <ImageUpload photoActions bucket="public-assets" imagePreset="logo-image" organizationId={activeOrganizationId} currentMediaId={form.company_menu_logo_media_id} onUpload={(mediaId) => update("company_menu_logo_media_id", mediaId)} onRemove={() => update("company_menu_logo_media_id", "")} canUpload={canEditBranding && !busy} label="Logo do menu" />
+          <ImageUpload photoActions bucket="public-assets" organizationId={activeOrganizationId} currentMediaId={form.company_logo_media_id} onUpload={(mediaId) => update("company_logo_media_id", mediaId)} onRemove={() => update("company_logo_media_id", "")} canUpload={canEditBranding && !busy} label="Logo utilizada nos documentos" />
+          <ImageUpload photoActions bucket="public-assets" organizationId={activeOrganizationId} currentMediaId={form.company_menu_logo_media_id} onUpload={(mediaId) => update("company_menu_logo_media_id", mediaId)} onRemove={() => update("company_menu_logo_media_id", "")} canUpload={canEditBranding && !busy} label="Logo do menu" />
         </div></Section>}
-      </div>
-      {!identityOnly && section === "data" && activeOrganization?.is_owner && !activeOrganization.is_platform_operator && activeOrganizationId && <CompanySegmentsSettings organizationId={activeOrganizationId} />}
-      <AdminStickyToolbar><BtnSecondary onClick={onBack} disabled={busy}>Voltar</BtnSecondary>{canUpdate && <BtnPrimary onClick={save} loading={saveSettings.isPending} loadingText="Salvando...">Salvar</BtnPrimary>}</AdminStickyToolbar>
+      </div>}
+      {!query.isPending && !identityOnly && section === "data" && activeOrganization?.is_owner && !activeOrganization.is_platform_operator && activeOrganizationId && <CompanySegmentsSettings organizationId={activeOrganizationId} />}
+      
   </div>;
 }

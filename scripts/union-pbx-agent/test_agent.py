@@ -15,6 +15,34 @@ agent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
 
 class AgentSafetyTests(unittest.TestCase):
+    def setUp(self):
+        runtime=tempfile.TemporaryDirectory()
+        self.addCleanup(runtime.cleanup)
+        state=patch.object(agent,'STATE_DIR',Path(runtime.name))
+        state.start();self.addCleanup(state.stop)
+
+    def test_atomic_config_replacement_preserves_existing_owner(self):
+        import os
+        with tempfile.TemporaryDirectory() as folder:
+            target=Path(folder)/'asterisk.conf';target.write_bytes(b'; original\n')
+            original_stat=Path.stat
+            def stat(path,*args,**kwargs):
+                result=original_stat(path,*args,**kwargs)
+                if Path(path)==target:
+                    values=list(result);values[4]=4242
+                    return os.stat_result(values)
+                return result
+            with patch.object(Path,'stat',new=stat),patch.object(agent.os,'chown',create=True) as chown:
+                agent.write_atomic(target,b'; updated\n',0o600,17)
+                self.assertEqual(chown.call_args.args[1:],(4242,17))
+            self.assertEqual(target.read_bytes(),b'; updated\n')
+
+    def test_missing_availability_module_does_not_advertise_unsupported_commands(self):
+        with patch.dict('sys.modules', {'queue_availability': None}):
+            protocol, processor = agent.availability_capability()
+            self.assertEqual(protocol, 1)
+            self.assertIsNone(processor)
+
     def test_web_rtc_template_is_restricted(self):
         endpoint = "uw-" + "a" * 32
         text = agent.sip_conf(endpoint, 302, "safePassword_" + "b" * 35)
@@ -58,7 +86,8 @@ class AgentSafetyTests(unittest.TestCase):
                 "password":"securePassword_"+"b"*40,
             }
             (root/"extensions"/(extension_id+".json")).write_text(json.dumps(state))
-            with patch.object(agent,"STATE_DIR",root):
+            with patch.object(agent,"STATE_DIR",root),patch.object(agent,"QUEUE_TEST_FILE",root/"absent-queue-routes.conf"),\
+                 patch.object(agent,"DIALPLAN_MANAGED",root/'managed.conf'):
                 output,numbers=agent.render_internal_routes()
                 self.assertEqual(numbers,[301,302])
                 content=output.decode()
@@ -134,14 +163,78 @@ class AgentSafetyTests(unittest.TestCase):
                 self.assertEqual(numbers,{850})
                 self.assertEqual(names,[agent.queue_identity(active["id"])])
                 self.assertIn("strategy=ringall",config)
+                self.assertIn("timeout=120\n",config)
+                self.assertIn("timeoutpriority=app\n",config)
+                self.assertIn("retry=1\n",config)
+                for strategy in ("linear","rrmemory"):
+                    rotated,_,_,_=agent.render_queue_configs([{**active,"strategy":strategy}])
+                    self.assertIn(b"timeout=20\n",rotated)
+                    self.assertIn(b"timeoutpriority=app\n",rotated)
                 self.assertIn("ringinuse=no",config)
                 self.assertIn("member => PJSIP/union-301,0,Ramal 301",config)
                 self.assertIn("member => PJSIP/uw-"+"a"*32+",0,Ramal 302",config)
-                self.assertIn("exten => 850,1,Answer()",routes)
-                self.assertIn("Queue("+names[0]+",,,,120)",routes)
+                self.assertIn("exten => 850,1,NoOp(Aguardando atendimento)",routes)
+                self.assertNotIn("Answer()",routes)
+                self.assertIn("Queue("+names[0]+",r,,,120)",routes)
                 self.assertNotIn("union-fvx",config+routes)
                 self.assertNotIn("_X.",config+routes)
                 self.assertNotIn("union-entrada",config+routes)
+                reception={"welcome":"union/welcome","wait":"union/wait","periodic":"union/wait","timeout":"union/timeout","interval":30}
+                with patch.object(agent,"queue_reception",return_value=reception):
+                    music_conf,music_routes,_,_=agent.render_queue_configs([active])
+                    self.assertIn(b"periodic-announce=union/wait\n",music_conf)
+                    self.assertNotIn(b"random-periodic-announce",music_conf)
+                    self.assertNotIn(b"Set(UW_Q_",music_routes)
+                    self.assertIn(b"periodic-announce=union/wait\nperiodic-announce-frequency=30\n",music_conf)
+                    self.assertIn(b"periodic-announce-frequency=30\n",music_conf)
+                    self.assertIn(b"ringinuse=no\n",music_conf)
+                    self.assertIn(b"joinempty=yes\n",music_conf)
+                    self.assertIn(b"leavewhenempty=no\n",music_conf)
+                    self.assertIn(b"Answer()",music_routes)
+                    marker=b"Set(CDR(userfield)=uw:queue)"
+                    self.assertEqual(music_routes.count(marker),1)
+                    self.assertLess(music_routes.index(marker),music_routes.index(b"Answer()"))
+                    self.assertLess(music_routes.index(b"Playback(union/welcome)"),music_routes.index(b"Queue("))
+                    self.assertLess(music_routes.index(b"Playback(union/wait)"),music_routes.index(b"Queue("))
+                    self.assertIn(b'GotoIf($["${UW_FLOW_GREETED}"="1"]?queue_wait)',music_routes)
+                    self.assertIn(b"Playback(union/welcome)\n same => n(queue_wait),Playback(union/wait)",music_routes)
+                    self.assertIn(("Queue("+names[0]+",,,,120)").encode(),music_routes)
+                    self.assertIn(b'"${QUEUESTATUS}"="TIMEOUT"',music_routes)
+                    self.assertIn(b"Playback(union/timeout)",music_routes)
+                with patch.object(agent,"queue_reception",return_value={}):
+                    _,music_only,_,_=agent.render_queue_configs([active])
+                    self.assertIn(b"Answer()",music_only)
+                    self.assertIn(("Queue("+names[0]+",,,,120)").encode(),music_only)
+                    self.assertNotIn(b"Playback(",music_only)
+                unlimited={**active,"max_wait_seconds":0}
+                agent.validate_queue_job(unlimited,organization_id)
+                unlimited_conf,unlimited_route,_,_=agent.render_queue_configs([unlimited])
+                self.assertIn(b"timeout=0\n",unlimited_conf)
+                self.assertIn(b"timeoutpriority=app\n",unlimited_conf)
+                for strategy in ("linear","rrmemory"):
+                    rotated,_,_,_=agent.render_queue_configs([{**unlimited,"strategy":strategy}])
+                    self.assertIn(b"timeout=20\n",rotated)
+                self.assertIn(("Queue("+names[0]+",r,,,)").encode(),unlimited_route)
+                with patch.object(agent,"queue_reception",return_value=reception):
+                    _,unlimited_music,_,_=agent.render_queue_configs([unlimited])
+                    self.assertIn(("Queue("+names[0]+",,,,)").encode(),unlimited_music)
+                    self.assertIn(b"Playback(union/timeout)",unlimited_music)
+                    self.assertNotIn(b"Set(UW_Q_",unlimited_music)
+                with patch.object(agent,"queue_reception",return_value={**reception,"busy":"union/busy"}):
+                    busy_conf,busy_routes,_,_=agent.render_queue_configs([active])
+                    self.assertIn(b"periodic-announce=union/wait\n",busy_conf)
+                    self.assertIn(("QUEUE_MEMBER("+names[0]+",ready)} > 0]?queue_available").encode(),busy_routes)
+                    self.assertIn(("QUEUE_MEMBER("+names[0]+",logged)} = 0]?queue_available").encode(),busy_routes)
+                    self.assertIn(b"Playback(union/busy)",busy_routes)
+                    self.assertIn(b"Playback(union/busy)\n same => n,Goto(queue_ready)\n same => n(queue_available),Playback(union/wait)",busy_routes)
+                    self.assertIn(b"n(queue_ready),Set(UW_FLOW_GREETED=0)",busy_routes)
+                second={**active,"id":str(uuid.uuid4()),"test_extension":851}
+                transfer={**reception,"timeout_action":"queue","timeout_target_id":second["id"],"transfer":"union/transfer"}
+                with patch.object(agent,"queue_reception",side_effect=lambda q: transfer if q["id"]==active["id"] else reception):
+                    _,transfer_routes,_,_=agent.render_queue_configs([active,second])
+                    self.assertIn(("Set(UW_Q_"+uuid.UUID(active["id"]).hex+"=1)").encode(),transfer_routes)
+                    self.assertIn(("Goto("+agent.QUEUE_TEST_CONTEXT+",851,1)").encode(),transfer_routes)
+                    self.assertNotIn(("Set(UW_Q_"+uuid.UUID(second["id"]).hex+"=1)").encode(),transfer_routes)
                 off={**active,"enabled":False}
                 conf2,dial2,names2,numbers2=agent.render_queue_configs([off])
                 self.assertEqual(names2,[])
@@ -161,6 +254,9 @@ class AgentSafetyTests(unittest.TestCase):
             ({**payload,"test_extension":301},org),
             ({**payload,"test_extension":900},org),
             ({**payload,"strategy":"system"},org),
+            ({**payload,"max_wait_seconds":-1},org),
+            ({**payload,"max_wait_seconds":29},org),
+            ({**payload,"max_wait_seconds":301},org),
             ({**payload,"members":[member,member]},org),
             ({**payload,"members":[{**member,"endpoint_name":"PJSIP/FVX"}]},org),
             ({**payload,"members":[{**member,"desired_enabled":False}]},org),
