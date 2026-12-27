@@ -184,6 +184,9 @@ export async function prepareImageForUpload(
   if (!preparation) {
     preparation = optimizeImageForUpload(file, preset);
     byPreset.set(preset, preparation);
+    // Uma falha passageira não pode ficar em cache: tentar de novo com o mesmo arquivo refaz a preparação.
+    const cache = byPreset;
+    void preparation.catch(() => cache.delete(preset));
   }
   const prepared = await preparation;
   if (prepared !== file) {
