@@ -16,6 +16,7 @@ test("custos de retorno têm permissão, trilha e não mexem no caixa", () => {
   const sql = read("supabase/migrations/20261227220100_return_operational_costs.sql");
   assert.ok(sql.includes("ENABLE ROW LEVEL SECURITY"));
   assert.ok(sql.includes("finance.receivables.edit"));
+  assert.ok(sql.includes("private.can_access_finance("), "respeita o módulo Financeiro desligado");
   assert.ok(sql.includes("service_order_return_cost_audit"));
   assert.ok(!/financial_(entries|settlements|movements)/.test(sql));
   assert.ok(read("src/features/orders/presentation/OrderDetailsPage.tsx").includes("<OrderReturnFinancialSummary order={detail}"));
@@ -24,5 +25,6 @@ test("custos de retorno têm permissão, trilha e não mexem no caixa", () => {
 test("cobertura de retorno não conta como desconto no painel", () => {
   const sql = read("supabase/migrations/20261227220200_dashboard_coverage_is_not_discount.sql");
   assert.ok(sql.includes("IN ('covered','courtesy')"));
-  assert.ok(sql.includes("THEN 0 ELSE service_order.discount_amount END"));
+  assert.ok(sql.includes("coverage_type.charge_customer = false"), "cobertura do fabricante também não é desconto");
+  assert.ok(sql.includes("ELSE service_order.discount_amount END"));
 });

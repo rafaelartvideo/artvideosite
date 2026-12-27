@@ -1,5 +1,6 @@
 -- Custo operacional por ciclo R1/R2: não gera baixa ou despesa no caixa.
--- Somente gestores com permissão de Financeiro visualizam as margens.
+-- Somente gestores com permissão de Financeiro visualizam as margens, e com o módulo
+-- Financeiro habilitado (mesma regra das demais tabelas financeiras: can_access_finance).
 BEGIN;
 CREATE TABLE IF NOT EXISTS public.service_order_return_costs (
   organization_id uuid NOT NULL REFERENCES public.organizations(id),
@@ -27,14 +28,12 @@ ALTER TABLE public.service_order_return_cost_audit ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS service_order_return_costs_read_v1 ON public.service_order_return_costs;
 CREATE POLICY service_order_return_costs_read_v1 ON public.service_order_return_costs
 FOR SELECT TO authenticated USING (
-  private.is_organization_member(organization_id)
-  AND private.has_effective_organization_permission(organization_id,'finance.receivables.view')
+  private.can_access_finance(organization_id,'finance.receivables.view')
 );
 DROP POLICY IF EXISTS service_order_return_cost_audit_read_v1 ON public.service_order_return_cost_audit;
 CREATE POLICY service_order_return_cost_audit_read_v1 ON public.service_order_return_cost_audit
 FOR SELECT TO authenticated USING (
-  private.is_organization_member(organization_id)
-  AND private.has_effective_organization_permission(organization_id,'finance.receivables.view')
+  private.can_access_finance(organization_id,'finance.receivables.view')
 );
 REVOKE ALL ON public.service_order_return_costs FROM PUBLIC,anon,authenticated;
 REVOKE ALL ON public.service_order_return_cost_audit FROM PUBLIC,anon,authenticated;
@@ -52,9 +51,8 @@ DECLARE v_order public.service_orders%rowtype;
         v_actor uuid:=auth.uid();
 BEGIN
   IF v_actor IS NULL
-      OR NOT private.is_organization_member(p_organization_id)
       OR NOT private.has_effective_organization_permission(p_organization_id,'orders.edit')
-      OR NOT private.has_effective_organization_permission(p_organization_id,'finance.receivables.edit')
+      OR NOT private.can_access_finance(p_organization_id,'finance.receivables.edit')
   THEN RAISE EXCEPTION 'Sem permissão para registrar custos do retorno.' USING errcode='42501'; END IF;
   IF p_labor_cost IS NULL OR p_labor_cost<0 OR p_labor_cost>999999999999.99
      OR p_other_cost IS NULL OR p_other_cost<0 OR p_other_cost>999999999999.99
@@ -105,8 +103,7 @@ DECLARE v_root_id uuid;
         v_result jsonb;
 BEGIN
   IF auth.uid() IS NULL
-      OR NOT private.is_organization_member(p_organization_id)
-      OR NOT private.has_effective_organization_permission(p_organization_id,'finance.receivables.view')
+      OR NOT private.can_access_finance(p_organization_id,'finance.receivables.view')
   THEN RAISE EXCEPTION 'Sem permissão para ver custos dos retornos.' USING errcode='42501'; END IF;
   SELECT coalesce(return_root_id,id) INTO v_root_id FROM public.service_orders
     WHERE id=p_service_order_id AND organization_id=p_organization_id;

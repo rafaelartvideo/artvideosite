@@ -1,4 +1,5 @@
--- Painel: cobertura de retorno em garantia ou cortesia não conta como desconto comercial.
+-- Painel: cobertura (retorno em garantia, cortesia ou atendimento sem cobrança ao cliente,
+-- como a garantia do fabricante) não conta como desconto comercial.
 -- Definição vigente em produção em 27/12/2026 com essa única mudança. Somente leitura de dados.
 -- Rollback: recriar a função trocando o CASE de 'discount_amount' por service_order.discount_amount.
 CREATE OR REPLACE FUNCTION public.load_admin_dashboard_overview_v3(p_organization_id uuid, p_period_days integer, p_orders boolean, p_registrations boolean, p_inventory boolean, p_inventory_costs boolean, p_agenda boolean, p_quotes boolean, p_order_before_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_order_before_id uuid DEFAULT NULL::uuid, p_registration_before_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_registration_before_id uuid DEFAULT NULL::uuid, p_page_size integer DEFAULT 60)
@@ -22,9 +23,17 @@ AS $function$
           'completed_at', service_order.completed_at,
           'solved_at', service_order.solved_at,
           'final_total', service_order.final_total,
-          'discount_amount', CASE WHEN service_order.return_root_id IS NOT NULL
-            AND service_order.return_classification IN ('covered','courtesy')
-            THEN 0 ELSE service_order.discount_amount END,
+          'discount_amount', CASE
+            WHEN service_order.discount_amount IS NULL THEN NULL
+            WHEN service_order.return_root_id IS NOT NULL
+              AND service_order.return_classification IN ('covered','courtesy') THEN 0
+            WHEN EXISTS (
+              SELECT 1 FROM public.service_types coverage_type
+              WHERE coverage_type.id = service_order.service_type_id
+                AND coverage_type.organization_id = p_organization_id
+                AND coverage_type.charge_customer = false
+            ) THEN 0
+            ELSE service_order.discount_amount END,
           'order_status', case when status.id is null then null else jsonb_build_object('name', status.name, 'color', status.color) end,
           'situation', case when situation.id is null then null else jsonb_build_object('name', situation.name, 'color', situation.color) end,
           'customer', case when customer.id is null then null else jsonb_build_object('full_name', customer.full_name) end,
