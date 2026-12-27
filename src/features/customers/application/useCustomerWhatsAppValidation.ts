@@ -10,6 +10,7 @@ import {
 } from "../domain/whatsapp-validation.mjs";
 import {
   cancelWhatsAppValidationCode,
+  notifyWhatsAppValidationChanged,
   onWhatsAppValidationChanged,
   sendWhatsAppValidationCode,
   verifyWhatsAppValidationCode,
@@ -137,6 +138,7 @@ export function useCustomerWhatsAppValidation({ organizationId, active, customer
       if (reply.proof) pendingProofs.put(organizationId, challenge.phone, reply.proof);
       reset();
       await state.refetch();
+      notifyWhatsAppValidationChanged();
       return;
     }
     setCode("");

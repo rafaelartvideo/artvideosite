@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { CalendarClock, CheckCircle2, ClipboardList, Flag, UserRound, Users } from "lucide-react";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
@@ -40,7 +41,7 @@ export function WorkItemReadonlyDetails({ item, employees }: { item: WorkItem; e
     {customer && <div className="rounded-lg border border-border p-3">
       <p className="mb-2 flex items-center gap-2 text-xs font-bold text-primary"><UserRound size={15} /> Cliente vinculado</p>
       <div className="text-sm font-semibold">{customer.trade_name || customer.full_name}</div>
-      {(document || phone) && <p className="mt-1 break-words text-xs text-muted-foreground">{[document, phone ? formatPhone(phone) : ""].filter(Boolean).join(" · ")}</p>}
+      {(document || phone) && <p className="mt-1 break-words text-xs text-muted-foreground">{[document, phone ? formatPhone(phone) : ""].filter(Boolean).join(" · ")}<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} /></p>}
     </div>}
     <div className="space-y-2">
       <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{item.kind === "commitment" ? "Compromisso" : "Tarefa"}</p>

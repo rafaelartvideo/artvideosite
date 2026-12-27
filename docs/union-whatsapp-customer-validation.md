@@ -34,6 +34,15 @@ naquela OS; a dispensa fica só na memória do formulário, presa ao cliente e a
 
 Peças: `useUnvalidatedWhatsAppGate` e `UnvalidatedWhatsAppPrompt` (`src/features/customers`).
 
+## Onde a situação aparece
+O campo de WhatsApp (cadastro, edição e leitura) mostra "Validado". As telas que só exibem o número usam
+`WhatsAppValidatedMark`: listas de clientes, parceiros e segmentos; Cadastros; detalhes, conclusão,
+assinatura, saída e busca de cliente da OS; Pedidos de clientes; orçamentos do site; Agenda; PDV; Vendas;
+itens de trabalho; painéis do PABX e do WhatsApp. A consulta é feita em lote por
+`customer_whatsapp_validated_numbers_v1`, que só responde sobre os números que a tela já mostra.
+
+Não aparece na edição de OS pelo celular (link com token, sem usuário) nem no portal do cliente.
+
 ## Limites
 Código de 4 dígitos, 5 minutos, 5 tentativas por código, reenvio após 60 s; por número 5 envios/h e
 10/24 h e 10 erros/h e 20/24 h; por usuário 20 envios/h e 30 erros/h; por empresa 100 envios/h.

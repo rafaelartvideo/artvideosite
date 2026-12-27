@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useId, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardList, ContactRound, Cpu, Link2, LoaderCircle, Plus, UserRound } from "lucide-react";
@@ -95,11 +96,11 @@ function LineField({ label, value }: { label: string; value?: string | number | 
   </div>;
 }
 
-function ColumnField({ label, value }: { label: string; value?: string | number | null }) {
+function ColumnField({ label, value, extra }: { label: string; value?: string | number | null; extra?: React.ReactNode }) {
   if (value === null || value === undefined || String(value).trim() === "") return null;
   return <div className="min-w-0">
     <div className="mb-0.5 text-[10px] font-semibold text-muted-foreground">{label}</div>
-    <div className="break-words text-xs leading-5 text-foreground">{value}</div>
+    <div className="break-words text-xs leading-5 text-foreground">{value}</div>{extra}
   </div>;
 }
 
@@ -290,8 +291,9 @@ export function UnionWhatsAppCrmMenu({
                 <ColumnField label={customer.customer_type === "PJ" || customer.cnpj ? "CNPJ" : "CPF"}
                   value={formatCrmDocument(customer.cnpj || customer.document)}/>
                 <ColumnField label="E-mail" value={customer.email || "Não informado"}/>
-                <ColumnField label="Telefone" value={customer.phone ? formatWhatsAppPhone(customer.phone) : customer.whatsapp ? formatWhatsAppPhone(customer.whatsapp) : "Não informado"}/>
-                {customer.whatsapp && customer.whatsapp !== customer.phone && <ColumnField label="WhatsApp" value={formatWhatsAppPhone(customer.whatsapp)}/>}
+                <ColumnField label="Telefone" value={customer.phone ? formatWhatsAppPhone(customer.phone) : customer.whatsapp ? formatWhatsAppPhone(customer.whatsapp) : "Não informado"}
+                  extra={!customer.phone || customer.whatsapp === customer.phone ? <WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} className="mt-0.5" organizationId={organizationId} /> : null}/>
+                {customer.whatsapp && customer.whatsapp !== customer.phone && <ColumnField label="WhatsApp" value={formatWhatsAppPhone(customer.whatsapp)} extra={<WhatsAppValidatedMark customerRef={customer.id} whatsapp={customer.whatsapp} className="mt-0.5" organizationId={organizationId} />}/>}
                 <ColumnField label="Nome fantasia" value={customer.trade_name}/>
                 <ColumnField label="Razão social" value={customer.legal_name}/>
                 <ColumnField label="Inscrição estadual" value={customer.state_registration}/>

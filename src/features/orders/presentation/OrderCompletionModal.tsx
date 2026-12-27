@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useEffect, useMemo, useState } from "react";
@@ -104,10 +105,10 @@ function CustomerQuickActions({ customer, orderId, organizationId }: { customer:
   </>;
 }
 
-function InfoItem({ label, value }: { label: string; value: string }) {
+function InfoItem({ label, value, extra }: { label: string; value: string; extra?: React.ReactNode }) {
   return <div className="min-w-0">
     <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-    <p className="mt-1 break-words text-sm font-semibold text-foreground">{value || "—"}</p>
+    <p className="mt-1 break-words text-sm font-semibold text-foreground">{value || "—"}{extra}</p>
   </div>;
 }
 
@@ -356,7 +357,7 @@ export function OrderCompletionModal({
               <InfoItem label="Nome" value={customerName(customer)} />
               <InfoItem label={isCompany ? "CNPJ" : "CPF"} value={customerDocument(customer)} />
               <InfoItem label="Telefone" value={formatPhone(customer?.phone) || "—"} />
-              <InfoItem label="WhatsApp" value={formatPhone(customer?.whatsapp) || "—"} />
+              <InfoItem label="WhatsApp" value={formatPhone(customer?.whatsapp) || "—"} extra={<WhatsAppValidatedMark customerRef={customer?.id || detail.customer_id} whatsapp={customer?.whatsapp} organizationId={detail.organization_id} />} />
             </div>
 
             <button
