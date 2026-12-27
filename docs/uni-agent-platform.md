@@ -59,7 +59,7 @@ Scripts em `supabase/scripts/uni/`. Nada disso roda sozinho: nenhum workflow apl
 7. `90_verify.sql` (somente leitura). Desligar: `80_pause.sql`.
 8. Opcional e desligado por padrão: `UNI_SEMANTIC_SEARCH_ENABLED=true` e `UNI_PERSISTENT_INDEX_ENABLED=true`.
 
-A equipe da plataforma que opera a Artvideo leva as próprias permissões; ela pode ver o Uni, mas o consumo exige ser membro ativo da Artvideo.
+A função exige vínculo ativo com a empresa em todas as chamadas: a equipe da plataforma que não for membro da Artvideo pode ver o botão, mas recebe 403. Comandos exatos, homologação e limites: [uni-activation-runbook.md](uni-activation-runbook.md).
 
 ## Homologação pendente
 
