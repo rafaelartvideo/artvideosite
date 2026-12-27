@@ -1,0 +1,273 @@
+// Ferramentas do CRM. Regras:
+// - leitura sempre pelo cliente do próprio usuário (RLS), com a empresa filtrada de novo;
+// - cada ferramenta exige a mesma permissão da tela correspondente;
+// - nenhuma ferramenta altera dados: as de "propor" criam uma pendência para o funcionário confirmar.
+import type { ToolSpec } from "./uni-provider.ts";
+import { redact } from "./uni-redact.ts";
+
+export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>};
+export type ToolOutcome={data:unknown;label:string;action?:ProposedAction};
+export type ProposedAction={id:string;kind:string;summary:string;payload:Record<string,unknown>;status:string;expires_at:string};
+type Tool=ToolSpec&{status:string;allowed:(p:Set<unknown>)=>boolean;run:(context:ToolContext,args:any)=>Promise<ToolOutcome>};
+
+const has=(p:Set<unknown>,...keys:string[])=>keys.every(key=>p.has(key));
+const any=(p:Set<unknown>,...keys:string[])=>keys.some(key=>p.has(key));
+const text=(value:unknown,max:number)=>redact(value,max).trim();
+// Texto de busca seguro para os filtros do PostgREST: sem curingas, vírgulas ou parênteses.
+export const searchTerm=(value:unknown)=>String(value??"").normalize("NFKC").replace(/[^\p{L}\p{N} ._/-]/gu," ").replace(/\s+/g," ").trim().slice(0,60);
+const schema=(properties:Record<string,unknown>,required:string[]=[])=>({type:"object",properties,required,additionalProperties:false});
+const str=(description:string)=>({type:"string",description});
+async function rows(query:PromiseLike<{data:any;error:any}>){
+ const {data,error}=await query;
+ if(error)throw new Error("tool_query_failed");
+ return Array.isArray(data)?data:[];
+}
+const ORDER_COLUMNS="id,os_number,created_at,completed_at,cancelled_at,is_solved,cannot_be_solved,closure_outcome,model,customer_notes,diagnosis,solution,return_reason,return_root_id,customer_id,order_status:order_statuses(name),situation:os_situations(name),equipment_type:equipment_types(name),equipment_brand:equipment_brands(name),equipment_model:equipment_models(name)";
+const canReadOrders=(p:Set<unknown>)=>has(p,"orders.view","orders.details.view");
+
+function orderView(order:any,p:Set<unknown>){
+ const equipment=p.has("orders.section.equipment");
+ return {
+  numero:order.os_number,
+  aberta_em:order.created_at?.slice(0,10),
+  concluida_em:order.completed_at?.slice(0,10)||null,
+  cancelada:Boolean(order.cancelled_at),
+  status:order.order_status?.name||null,
+  situacao:order.situation?.name||null,
+  equipamento:equipment?text(order.equipment_type?.name,80):undefined,
+  marca:equipment?text(order.equipment_brand?.name,80):undefined,
+  modelo:equipment?text(order.equipment_model?.name||order.model,120):undefined,
+  sintoma:p.has("orders.section.problem")?text(order.return_reason||order.customer_notes,500):undefined,
+  diagnostico:p.has("orders.solve")?text(order.diagnosis,600):undefined,
+  solucao:p.has("orders.solve")?text(order.solution,600):undefined,
+ };
+}
+export async function findOrder(context:ToolContext,number:unknown){
+ const term=searchTerm(number).replace(/^os\s*/i,"");
+ if(!term)return null;
+ const [order]=await rows(context.userClient.from("service_orders").select(ORDER_COLUMNS)
+  .eq("organization_id",context.organizationId).eq("os_number",term).limit(1));
+ return order||null;
+}
+export async function insertAction(context:ToolContext,kind:"order_history_note"|"knowledge_draft",orderId:string,summary:string,payload:Record<string,unknown>):Promise<ProposedAction>{
+ const {data,error}=await context.db.from("uni_actions").insert({organization_id:context.organizationId,user_id:context.userId,thread_id:context.threadId,order_id:orderId,kind,summary:summary.slice(0,300),payload})
+  .select("id,kind,summary,payload,status,expires_at").single();
+ if(error||!data)throw new Error("tool_query_failed");
+ return data;
+}
+const pending=(action:ProposedAction,label:string):ToolOutcome=>({label,action,data:{situacao:"aguardando_confirmacao",aviso:"Nada foi gravado. O funcionário precisa confirmar no cartão exibido."}});
+
+const TOOLS:Tool[]=[
+ {
+  name:"buscar_ordens_servico",status:"Consultando ordens de serviço",
+  description:"Procura ordens de serviço da empresa por número, modelo, sintoma ou nome do cliente.",
+  parameters:schema({termo:str("Número da OS, modelo, trecho do sintoma ou nome do cliente"),somente_abertas:{type:"boolean"}},["termo"]),
+  allowed:canReadOrders,
+  async run(context,args){
+   const term=searchTerm(args?.termo);
+   if(!term)return {label:"Busca de OS sem termo",data:{ordens:[]}};
+   const p=context.permissions;
+   const base=()=>{
+    let query=context.userClient.from("service_orders").select(ORDER_COLUMNS).eq("organization_id",context.organizationId);
+    if(args?.somente_abertas===true)query=query.is("completed_at",null).is("cancelled_at",null);
+    return query;
+   };
+   const filters=[`os_number.eq.${term.replace(/[. ]/g,"")}`];
+   if(p.has("orders.section.equipment"))filters.push(`model.ilike.*${term}*`);
+   if(p.has("orders.section.problem"))filters.push(`customer_notes.ilike.*${term}*`);
+   if(p.has("customers.view")){
+    const customers=await rows(context.userClient.from("customers").select("id").eq("organization_id",context.organizationId).ilike("full_name",`%${term}%`).limit(20));
+    if(customers.length)filters.push(`customer_id.in.(${customers.map((c:any)=>c.id).join(",")})`);
+   }
+   const found=await rows(base().or(filters.join(",")).order("created_at",{ascending:false}).limit(8));
+   return {label:`Ordens de serviço: ${term}`,data:{ordens:found.map((o:any)=>orderView(o,p)),limite:8}};
+  },
+ },
+ {
+  name:"detalhar_ordem_servico",status:"Lendo a ordem de serviço",
+  description:"Detalhes de uma OS: equipamento, sintoma, diagnóstico, itens, histórico e retornos, conforme o acesso do funcionário.",
+  parameters:schema({numero:str("Número da OS")},["numero"]),
+  allowed:canReadOrders,
+  async run(context,args){
+   const order=await findOrder(context,args?.numero);
+   if(!order)return {label:"OS não encontrada",data:{erro:"OS não encontrada ou sem acesso."}};
+   const p=context.permissions,result:Record<string,unknown>=orderView(order,p);
+   const org=context.organizationId;
+   const [items,notes,media,related,customer]=await Promise.all([
+    p.has("orders.section.parts")?rows(context.userClient.from("service_order_items").select("title_snapshot,item_type,quantity").eq("organization_id",org).eq("service_order_id",order.id).limit(30)):null,
+    p.has("orders.section.history")?rows(context.userClient.from("service_order_history_notes").select("content,created_at").eq("organization_id",org).eq("service_order_id",order.id).order("created_at",{ascending:false}).limit(8)):null,
+    rows(context.userClient.from("service_order_media").select("id").eq("organization_id",org).eq("service_order_id",order.id).limit(60)),
+    rows(context.userClient.from("service_orders").select("os_number,created_at").eq("organization_id",org).eq("return_root_id",order.return_root_id||order.id).limit(10)),
+    p.has("customers.view")&&order.customer_id?rows(context.userClient.from("customers").select("full_name").eq("organization_id",org).eq("id",order.customer_id).limit(1)):null,
+   ]);
+   if(customer)result.cliente=text(customer[0]?.full_name,120);
+   if(items)result.itens=items.map((i:any)=>({nome:text(i.title_snapshot,120),tipo:i.item_type,quantidade:i.quantity}));
+   if(notes)result.historico=notes.map((n:any)=>({data:n.created_at?.slice(0,10),nota:text(n.content,400)}));
+   result.anexos=media.length;
+   result.retornos=related.map((r:any)=>r.os_number);
+   return {label:`OS ${order.os_number}`,data:result};
+  },
+ },
+ {
+  name:"historico_reparos",status:"Procurando reparos anteriores",
+  description:"Reparos já solucionados na empresa para a mesma marca ou modelo, com diagnóstico e solução. Sem dados de clientes.",
+  parameters:schema({marca:str("Marca"),modelo:str("Modelo ou chassi")},["modelo"]),
+  allowed:p=>canReadOrders(p)&&has(p,"orders.solve","orders.section.equipment"),
+  async run(context,args){
+   const model=searchTerm(args?.modelo),brand=searchTerm(args?.marca);
+   if(!model)return {label:"Histórico sem modelo",data:{reparos:[]}};
+   const org=context.organizationId;
+   const [brands,models]=await Promise.all([
+    brand?rows(context.userClient.from("equipment_brands").select("id").eq("organization_id",org).ilike("name",brand).limit(5)):[],
+    rows(context.userClient.from("equipment_models").select("id").eq("organization_id",org).ilike("name",`%${model}%`).limit(20)),
+   ]);
+   const filters=[`model.ilike.*${model}*`];
+   if(models.length)filters.push(`equipment_model_id.in.(${models.map((m:any)=>m.id).join(",")})`);
+   let query=context.userClient.from("service_orders").select(ORDER_COLUMNS).eq("organization_id",org).eq("is_solved",true).is("cancelled_at",null).or(filters.join(","));
+   if(brands.length)query=query.in("equipment_brand_id",brands.map((b:any)=>b.id));
+   const found=await rows(query.order("completed_at",{ascending:false}).limit(6));
+   return {label:`Reparos anteriores: ${[brand,model].filter(Boolean).join(" ")}`,data:{reparos:found.map((o:any)=>orderView(o,context.permissions)),observacao:"Reparo semelhante não confirma a causa deste equipamento."}};
+  },
+ },
+ {
+  name:"consultar_estoque",status:"Consultando o estoque",
+  description:"Itens e peças do estoque por nome ou SKU, com quantidade e localização.",
+  parameters:schema({termo:str("Nome ou SKU da peça")},["termo"]),
+  allowed:p=>p.has("inventory.view"),
+  async run(context,args){
+   const term=searchTerm(args?.termo),p=context.permissions;
+   if(!term)return {label:"Estoque sem termo",data:{itens:[]}};
+   const columns=["name","sku","unit","quantity","min_quantity","storage_shelf","storage_level","storage_compartment"];
+   if(p.has("inventory.table.sale_price"))columns.push("sale_price");
+   if(p.has("inventory.costs.view"))columns.push("purchase_price","average_cost");
+   const found=await rows(context.userClient.from("inventory_items").select(columns.join(",")).eq("organization_id",context.organizationId).eq("is_active",true).is("archived_at",null)
+    .or(`name.ilike.*${term}*,sku.ilike.*${term}*`).order("name").limit(10));
+   return {label:`Estoque: ${term}`,data:{itens:found,limite:10}};
+  },
+ },
+ {
+  name:"consultar_produtos",status:"Pesquisando produtos",
+  description:"Catálogo de produtos da empresa por nome, SKU, modelo ou código do fabricante.",
+  parameters:schema({termo:str("Nome, SKU, modelo ou código")},["termo"]),
+  allowed:p=>p.has("products.view"),
+  async run(context,args){
+   const term=searchTerm(args?.termo);
+   if(!term)return {label:"Produtos sem termo",data:{produtos:[]}};
+   const columns=["name","sku","model","manufacturer_code","is_active"];
+   if(context.permissions.has("products.table.price"))columns.push("price");
+   const found=await rows(context.userClient.from("products").select(columns.join(",")).eq("organization_id",context.organizationId)
+    .or(`name.ilike.*${term}*,sku.ilike.*${term}*,model.ilike.*${term}*,manufacturer_code.ilike.*${term}*`).order("name").limit(10));
+   return {label:`Produtos: ${term}`,data:{produtos:found,limite:10}};
+  },
+ },
+ {
+  name:"consultar_clientes",status:"Consultando clientes",
+  description:"Localiza clientes pelo nome. Retorna nome, tipo e ordens recentes. Telefone, documento, e-mail e endereço não são fornecidos.",
+  parameters:schema({nome:str("Nome ou parte do nome")},["nome"]),
+  allowed:p=>p.has("customers.view"),
+  async run(context,args){
+   const term=searchTerm(args?.nome);
+   if(term.length<3)return {label:"Clientes sem termo",data:{erro:"Informe ao menos três letras do nome."}};
+   const found=await rows(context.userClient.from("customers").select("id,full_name,customer_type,created_at").eq("organization_id",context.organizationId).ilike("full_name",`%${term}%`).order("full_name").limit(5));
+   const result=await Promise.all(found.map(async(c:any)=>({
+    nome:text(c.full_name,120),tipo:c.customer_type,cadastrado_em:c.created_at?.slice(0,10),
+    ordens:canReadOrders(context.permissions)?(await rows(context.userClient.from("service_orders").select("os_number,created_at,completed_at").eq("organization_id",context.organizationId).eq("customer_id",c.id).order("created_at",{ascending:false}).limit(5)))
+     .map((o:any)=>({numero:o.os_number,aberta_em:o.created_at?.slice(0,10),concluida:Boolean(o.completed_at)})):undefined,
+   })));
+   return {label:`Clientes: ${term}`,data:{clientes:result,contato:"Para telefone ou endereço, abra o cadastro no CRM."}};
+  },
+ },
+ {
+  name:"consultar_financeiro",status:"Consultando o financeiro",
+  description:"Parcelas em aberto a receber ou a pagar, vencidas e a vencer.",
+  parameters:schema({tipo:{type:"string",enum:["receber","pagar"]},dias:{type:"integer",minimum:0,maximum:90,description:"Horizonte em dias a partir de hoje"}},["tipo"]),
+  allowed:p=>any(p,"finance.receivables.view","finance.payables.view"),
+  async run(context,args){
+   const payable=args?.tipo==="pagar";
+   if(!context.permissions.has(payable?"finance.payables.view":"finance.receivables.view"))return {label:"Financeiro sem acesso",data:{erro:"Sem permissão para este tipo de lançamento."}};
+   const days=Number.isInteger(args?.dias)?Math.min(90,Math.max(0,args.dias)):30;
+   const today=new Date(Date.now()-3*3600_000).toISOString().slice(0,10);
+   const limit=new Date(Date.parse(today+"T00:00:00Z")+days*86_400_000).toISOString().slice(0,10);
+   const found=await rows(context.userClient.from("financial_installments")
+    .select("due_date,original_amount,installment_number,total_installments,entry:financial_entries!inner(description,entry_type,cancelled_at,reversed_at,rejected_at)")
+    .eq("organization_id",context.organizationId).is("settled_at",null).lte("due_date",limit)
+    .eq("entry.entry_type",payable?"payable":"receivable").is("entry.cancelled_at",null).is("entry.reversed_at",null).is("entry.rejected_at",null)
+    .order("due_date").limit(500));
+   const sum=(list:any[])=>Math.round(list.reduce((total,row)=>total+Number(row.original_amount||0),0)*100)/100;
+   const overdue=found.filter((row:any)=>row.due_date<today),next=found.filter((row:any)=>row.due_date>=today);
+   return {label:`Financeiro: a ${payable?"pagar":"receber"} em ${days} dias`,data:{
+    moeda:"BRL",hoje:today,ate:limit,
+    vencidas:{quantidade:overdue.length,total:sum(overdue)},a_vencer:{quantidade:next.length,total:sum(next)},
+    primeiras:found.slice(0,10).map((row:any)=>({vencimento:row.due_date,valor:Number(row.original_amount),parcela:`${row.installment_number}/${row.total_installments}`,descricao:text(row.entry?.description,100)})),
+    incompleto:found.length===500,
+    observacao:"Valores originais das parcelas sem baixa. Baixas parciais não são descontadas.",
+   }};
+  },
+ },
+ {
+  name:"consultar_logistica",status:"Consultando a logística",
+  description:"Coletas e entregas em andamento ou previstas: situação, tipo, OS e janela de horário. Sem endereço ou contato.",
+  parameters:schema({numero_os:str("Filtrar pelo número da OS (opcional)")}),
+  allowed:p=>any(p,"field_tracking.view","field_tracking.jobs.view"),
+  async run(context,args){
+   const number=searchTerm(args?.numero_os);
+   let query=context.userClient.from("logistics_jobs").select("kind,status,order_number,window_start,window_end,assigned_at,finished_at").eq("organization_id",context.organizationId);
+   query=number?query.eq("order_number",number):query.is("finished_at",null);
+   const found=await rows(query.order("created_at",{ascending:false}).limit(15));
+   return {label:number?`Logística da OS ${number}`:"Logística em andamento",data:{deslocamentos:found,limite:15}};
+  },
+ },
+ {
+  name:"buscar_base_tecnica",status:"Pesquisando a base técnica",
+  description:"Pesquisa manuais, boletins, procedimentos e reparos validados aprovados. Cite o título do que usar.",
+  parameters:schema({consulta:str("Equipamento, modelo, sintoma ou procedimento")},["consulta"]),
+  allowed:p=>p.has("uni.use"),
+  async run(context,args){
+   const query=text(args?.consulta,400);
+   const found=query?await context.findKnowledge(query):[];
+   return {label:`Base técnica: ${searchTerm(query)||"consulta"}`,data:{registros:found.map((k:any)=>({titulo:text(k.title,180),conteudo:text(k.body,1200),tipo:k.source_kind,origem:k.scope==="union"?"Base Union":"Base da empresa"}))},
+    // As fontes encontradas entram nas referências da resposta.
+    ...(found.length?{knowledge:found}:{})} as ToolOutcome;
+  },
+ },
+ {
+  name:"propor_nota_os",status:"Preparando a ação",
+  description:"Prepara uma nota para o histórico de uma OS. Só é gravada depois que o funcionário confirmar. Use apenas quando ele pedir o registro.",
+  parameters:schema({numero:str("Número da OS"),texto:str("Texto exato da nota, sem dados pessoais")},["numero","texto"]),
+  allowed:p=>canReadOrders(p)&&has(p,"orders.history.create"),
+  async run(context,args){
+   const order=await findOrder(context,args?.numero),note=text(args?.texto,1500);
+   if(!order||!note)return {label:"Nota não preparada",data:{erro:"OS não encontrada ou texto vazio."}};
+   const action=await insertAction(context,"order_history_note",order.id,`Registrar nota no histórico da OS ${order.os_number}`,{os_number:order.os_number,content:note});
+   return pending(action,`Ação preparada para a OS ${order.os_number}`);
+  },
+ },
+ {
+  name:"propor_memoria_tecnica",status:"Preparando a ação",
+  description:"Prepara o rascunho de memória técnica de um reparo concluído. Use somente com testes, causa e solução confirmados pelo técnico.",
+  parameters:schema({numero:str("Número da OS"),categoria:str("Equipamento"),marca:str("Marca"),modelo:str("Modelo ou chassi"),componente:str("Componente"),sintomas:str("Sintomas"),testes:str("Testes e resultados"),causa:str("Causa confirmada"),solucao:str("Solução aplicada")},["numero","categoria","marca","modelo","sintomas","testes","causa","solucao"]),
+  allowed:p=>canReadOrders(p)&&has(p,"uni.knowledge.manage"),
+  async run(context,args){
+   const order=await findOrder(context,args?.numero);
+   const fields={category:text(args?.categoria,100),brand:text(args?.marca,100),model:text(args?.modelo,120),component:text(args?.componente,120),symptoms:text(args?.sintomas,1200),tests:text(args?.testes,1600),cause:text(args?.causa,1200),solution:text(args?.solucao,1600)};
+   if(!order)return {label:"Memória não preparada",data:{erro:"OS não encontrada."}};
+   if(order.is_solved!==true||!order.completed_at||order.cancelled_at||order.closure_outcome||order.cannot_be_solved===true)return {label:"Memória não preparada",data:{erro:"Somente reparos concluídos e solucionados geram memória técnica."}};
+   if(Object.entries(fields).some(([key,value])=>key!=="component"&&!value))return {label:"Memória não preparada",data:{erro:"Faltam campos obrigatórios. Pergunte ao técnico."}};
+   const action=await insertAction(context,"knowledge_draft",order.id,`Enviar o reparo da OS ${order.os_number} para revisão na base técnica`,{os_number:order.os_number,...fields});
+   return pending(action,`Ação preparada para a OS ${order.os_number}`);
+  },
+ },
+];
+export function availableTools(permissions:Set<unknown>):ToolSpec[]{
+ return TOOLS.filter(tool=>tool.allowed(permissions)).map(({name,description,parameters})=>({name,description,parameters}));
+}
+export const toolStatus=(name:string)=>TOOLS.find(tool=>tool.name===name)?.status||"Consultando o CRM";
+export async function runTool(context:ToolContext,name:string,rawArgs:string):Promise<ToolOutcome&{knowledge?:any[]}>{
+ const tool=TOOLS.find(item=>item.name===name);
+ // A permissão é conferida de novo na execução: o modelo não escolhe o que pode chamar.
+ if(!tool||!tool.allowed(context.permissions))return {label:"Consulta não autorizada",data:{erro:"Ferramenta indisponível para este perfil."}};
+ let args:unknown;
+ try{args=JSON.parse(rawArgs);}catch{return {label:"Consulta inválida",data:{erro:"Argumentos inválidos."}};}
+ try{return await tool.run(context,args);}
+ catch{return {label:"Consulta indisponível",data:{erro:"Não foi possível consultar o CRM agora. Não presuma o resultado."}};}
+}

@@ -1,4 +1,5 @@
 import { handleUniIndex, persistentIndexEnabled } from "./uni-semantic.ts";
+import { auditUni } from "./uni-storage.ts";
 // Platform administration is independent of the tenant chat license.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export async function handleUniPlatform({body,organizationId,userId,db,userClient,respond}:{body:any;organizationId:string;userId:string;db:any;userClient:any;respond:(value:unknown,status?:number)=>Response}){
@@ -49,7 +50,9 @@ export async function handleUniPlatform({body,organizationId,userId,db,userClien
   const budget=body.monthly_budget_usd,daily=body.daily_request_limit,minute=body.per_minute_limit;
   if(typeof budget!=="number"||!Number.isFinite(budget)||budget<0||budget>500||!Number.isInteger(Math.round(budget*100))||!Number.isInteger(daily)||daily<1||daily>500||!Number.isInteger(minute)||minute<1||minute>30||typeof body.allow_advanced!=="boolean"||typeof body.allow_web_search!=="boolean")return respond({error:"Limites comerciais inválidos."},400);
   const {error}=await db.from("uni_agent_entitlements").upsert({organization_id:target,monthly_budget_usd:Math.round(budget*100)/100,daily_request_limit:daily,per_minute_limit:minute,allow_advanced:body.allow_advanced,allow_web_search:body.allow_web_search,updated_by:userId,updated_at:new Date().toISOString()},{onConflict:"organization_id"});
-  return error?respond({error:"Não foi possível salvar o licenciamento."},503):respond({success:true});
+  if(error)return respond({error:"Não foi possível salvar o licenciamento."},503);
+  await auditUni(db,target,userId,"license_changed",null,{monthly_budget_usd:Math.round(budget*100)/100,daily_request_limit:daily,per_minute_limit:minute,allow_advanced:body.allow_advanced,allow_web_search:body.allow_web_search});
+  return respond({success:true});
  }
  return respond({error:"Ação inválida."},400);
 }

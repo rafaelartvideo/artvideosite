@@ -11,8 +11,8 @@ create table public.permissions(id uuid primary key default gen_random_uuid(),ke
 create table public.service_orders(id uuid primary key,organization_id uuid not null references public.organizations(id));
 grant usage on schema public to service_role,authenticated,anon;
 grant select on public.organizations,public.organization_modules,public.system_modules,public.organization_members to service_role;
-\ir ../../docs/uni/sql/01-agent-foundation.candidate.sql
-\ir ../../docs/uni/sql/02-conversations-knowledge.candidate.sql
+\ir ../migrations/20261227230000_uni_agent_foundation.sql
+\ir ../migrations/20261227230100_uni_conversations_knowledge.sql
 insert into public.organizations(id,status) values ('00000000-0000-4000-8000-000000000001','active'),('00000000-0000-4000-8000-000000000002','active');
 insert into public.organization_members values ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011','active'),('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000022','active');
 insert into public.organization_modules values ('00000000-0000-4000-8000-000000000001','uni',true,'{"monthly_budget_usd":500}'),('00000000-0000-4000-8000-000000000002','uni',true,'{}');
@@ -139,6 +139,46 @@ reset role;
 set role authenticated;
 do $$begin
  begin perform public.uni_knowledge_vector_search('00000000-0000-4000-8000-000000000001',array_fill(0::real,array[256]),true);raise exception 'unexpected vector access';exception when insufficient_privilege then null;end;
+end$$;
+reset role;
+-- Preço com cache, contadores separados da transcrição, ações, retenção e reservas sem confirmação.
+update public.uni_agent_entitlements set monthly_budget_usd=100,per_minute_limit=30 where organization_id='00000000-0000-4000-8000-000000000001';
+set role service_role;
+do $$
+declare org uuid:='00000000-0000-4000-8000-000000000001'; usr uuid:='00000000-0000-4000-8000-000000000011';
+ rid uuid; chosen text; provider text; total numeric; result jsonb; thread uuid; used integer;
+begin
+ select reservation_id into rid from public.uni_agent_reserve(org,usr,false,false);
+ total:=public.uni_agent_finalize(rid,1000,100,0,0,600,200);
+ -- 200 tokens comuns a US$1, 600 em cache a US$0,05, 200 gravados a US$1,25 e 100 de saída a US$5.
+ if total<>0.00098 then raise exception 'cached price mismatch %',total; end if;
+ begin perform public.uni_agent_finalize(rid,1,1); raise exception 'double finalize'; exception when others then if sqlerrm not like '%Reserva inválida%' then raise; end if; end;
+ select reservation_id,model_id,provider_id into rid,chosen,provider from public.uni_agent_reserve(org,usr,false,false,'transcribe');
+ if chosen<>'gpt-4o-mini-transcribe' or provider<>'openai' then raise exception 'wrong transcription model %',chosen; end if;
+ total:=public.uni_agent_finalize(rid,1000,100);
+ if total<>0.0035 then raise exception 'transcription price mismatch %',total; end if;
+ select count(*) into used from public.uni_agent_usage where organization_id=org and purpose<>'transcribe' and status<>'failed';
+ update public.uni_agent_entitlements set daily_request_limit=used+1 where organization_id=org;
+ select reservation_id into rid from public.uni_agent_reserve(org,usr,false,false);
+ begin perform public.uni_agent_reserve(org,usr,false,false); raise exception 'daily limit ignored'; exception when others then if sqlerrm not like '%Limite diário%' then raise; end if; end;
+ perform public.uni_agent_reserve(org,usr,false,false,'transcribe');
+ insert into public.uni_threads(organization_id,user_id,permission_scope,title,updated_at) values (org,usr,'uni.use','Antiga',now()-interval '200 days') returning id into thread;
+ insert into public.uni_turns(thread_id,organization_id,user_id,request_id,question,answer,model) values (thread,org,usr,gen_random_uuid(),'p','r','m');
+ insert into public.uni_actions(organization_id,user_id,thread_id,kind,summary,payload,expires_at) values (org,usr,thread,'order_history_note','Nota','{}',now()-interval '1 minute');
+ update public.uni_agent_usage set created_at=now()-interval '30 hours' where id=rid;
+ result:=public.uni_maintenance();
+ if (result->>'expired_actions')::integer<>1 or (result->>'unconfirmed_reservations')::integer<>1 or (result->>'purged_threads')::integer<>1 then raise exception 'maintenance mismatch %',result; end if;
+ if exists(select 1 from public.uni_turns where thread_id=thread) then raise exception 'retention kept turns'; end if;
+ if not exists(select 1 from public.uni_actions where status='expired' and thread_id is null) then raise exception 'action audit trail lost'; end if;
+ if not exists(select 1 from public.uni_agent_usage where id=rid and status='unconfirmed' and cost_usd=reserved_usd) then raise exception 'stale reservation not charged'; end if;
+end$$;
+reset role;
+set role authenticated;
+do $$declare t text;begin
+ foreach t in array array['uni_preferences','uni_settings','uni_actions','uni_audit','uni_model_prices','uni_agent_usage','uni_turns'] loop
+  begin execute format('select 1 from public.%I limit 1',t); raise exception 'unexpected access to %',t; exception when insufficient_privilege then null; end;
+ end loop;
+ begin perform public.uni_maintenance(); raise exception 'unexpected maintenance'; exception when insufficient_privilege then null; end;
 end$$;
 reset role;
 select 'Uni SQL fixture passed' as result;

@@ -2,14 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
+import {functionModule,functionModuleUrl} from "./uni-function-modules.mjs";
 const read=p=>readFileSync(p,"utf8");
-const storage=await transformWithEsbuild(read("supabase/functions/union-ai-text/uni-storage.ts"),"uni-storage.ts",{loader:"ts"});
-const storageUrl="data:text/javascript;base64,"+Buffer.from(storage.code).toString("base64");
-const semantic=await transformWithEsbuild(read("supabase/functions/union-ai-text/uni-semantic.ts"),"uni-semantic.ts",{loader:"ts"});
-const semanticUrl="data:text/javascript;base64,"+Buffer.from(semantic.code).toString("base64");
-const source=read("supabase/functions/union-ai-text/uni-chat.ts").replace('"./uni-storage.ts"',()=>JSON.stringify(storageUrl)).replace('"./uni-semantic.ts"',()=>JSON.stringify(semanticUrl));
-const compiled=await transformWithEsbuild(source,"uni-chat.ts",{loader:"ts"});
-const {handleUniChat}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+const {handleUniChat}=await functionModule("uni-chat.ts");
+const storageUrl=await functionModuleUrl("uni-storage.ts");
+const semanticUrl=await functionModuleUrl("uni-semantic.ts");
 const org="0ab78b69-3448-4e1f-93b5-3893031d57b0",order="ac6eff78-851f-498e-8420-f9dbf4949f58";
 function fixture({permissions=["uni.use","orders.view","orders.details.view","orders.section.equipment","orders.section.problem","orders.solve"],licensed=true,orderVisible=true,quota=true,technicianVisible=true}={}){
  const calls=[];
@@ -62,7 +59,7 @@ test("chat contabiliza tokens no modelo reservado e não repassa dados de client
  }finally{globalThis.fetch=originalFetch;if(originalDeno===undefined)delete globalThis.Deno;else globalThis.Deno=originalDeno;}
 });
 test("interface e SQL preservam isolamento e não habilitam agentes automaticamente",async()=>{
- const sql=read("docs/uni/sql/01-agent-foundation.candidate.sql");
+ const sql=read("supabase/migrations/20261227230000_uni_agent_foundation.sql");
  const edge=read("supabase/functions/union-ai-text/index.ts");
  const admin=read("src/app/Admin.tsx");
  const panel=read("src/features/union-ai/presentation/UniChatPanel.tsx");
@@ -104,13 +101,13 @@ test("histórico usa empresa, usuário, contexto e escopo de permissões; conhec
  assert.deepEqual(filters,[["organization_id",org],["user_id","user"],["permission_scope","permission"],["technician_context",true],["guided",false],["order_id",order]]);
  await findUniKnowledge(db,org,"Samsung backlight",false);
  assert.deepEqual(filters.at(-1),["uni_knowledge_search",{p_org:org,p_query:"samsung OR backlight",p_private:false}]);
- const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ const sql=read("supabase/migrations/20261227230100_uni_conversations_knowledge.sql");
  assert.ok(sql.includes("k.status='approved'"));
  assert.ok(sql.includes("k.organization_id=p_org"));
  assert.ok(sql.includes("on delete cascade"));
 });
 test("a gestão de créditos fica em tabela separada e a interface administrativa compila",async()=>{
- const sql=read("docs/uni/sql/01-agent-foundation.candidate.sql");
+ const sql=read("supabase/migrations/20261227230000_uni_agent_foundation.sql");
  assert.ok(sql.includes("revoke all on public.uni_agent_entitlements from public,anon,authenticated"));
  assert.ok(sql.includes("join public.uni_agent_entitlements ent"));
  const platform=read("supabase/functions/union-ai-text/uni-platform.ts");
@@ -124,7 +121,6 @@ test("a gestão de créditos fica em tabela separada e a interface administrativ
 });
 
 test("memória da OS só registra reparo confirmado e privado como rascunho",async()=>{
- const {handleUniChat}=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
  const calls=[];
  const valid={id:order,is_solved:true,completed_at:"2026-12-16",cancelled_at:null,closure_outcome:null,cannot_be_solved:false};
  const input={action:"uni_repair_draft",order_id:order,category:"TV",brand:"Samsung",model:"ABC",component:"Placa",symptoms:"Sem imagem",tests:"Teste confirmado",cause:"Defeito identificado",solution:"Componente substituído",confirm_validated:true,confirm_no_personal_data:true};
@@ -158,11 +154,11 @@ test("diagnóstico guiado exige OS, histórico privado e não permite pesquisa p
  scopedThreads(db,{organizationId:org,userId:"user",orderId:order,technicianContext:true,permissionScope:"permission",guided:true});
  assert.ok(filters.some(([k,v])=>k==="guided"&&v===true));
  assert.ok(filters.some(([k,v])=>k==="order_id"&&v===order));
- const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ const sql=read("supabase/migrations/20261227230100_uni_conversations_knowledge.sql");
  assert.match(sql,/guided boolean not null default false/);
  assert.match(sql,/order_id is not null or \(technician_context=false and guided=false\)/);
  const source=read("supabase/functions/union-ai-text/uni-chat.ts");
- assert.ok(source.includes("guided?12:3"));
+ assert.ok(source.includes("guided?12:6"));
  assert.ok(source.includes("somente uma próxima verificação segura"));
 });
 test("formulário guiado diferencia observação de hipótese e recusa resultados inválidos",async()=>{
@@ -205,9 +201,9 @@ test("embeddings usam lote limitado, sem URLs, e contabilizam tokens retornados"
 test("busca paga é posterior à reserva e não mistura pesquisa pública com base privada",()=>{
  const code=read("supabase/functions/union-ai-text/uni-chat.ts");
  assert.ok(code.indexOf('db.rpc("uni_agent_reserve"')<code.indexOf('await semanticRerank('));
- assert.ok(code.includes('persistent&&!research&&Deno.env.get("UNI_SEMANTIC_SEARCH_ENABLED")==="true"'));
+ assert.ok(code.includes('persistent&&!research&&embeddingKey&&env("UNI_SEMANTIC_SEARCH_ENABLED")==="true"'));
  assert.ok(code.includes("p_embedding_tokens:embeddingTokens"));
- const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ const sql=read("supabase/migrations/20261227230100_uni_conversations_knowledge.sql");
  const candidates=sql.slice(sql.indexOf("create or replace function public.uni_knowledge_semantic_candidates"));
  assert.ok(candidates.includes("k.status='approved'"));assert.ok(candidates.includes("k.organization_id=p_org"));assert.ok(candidates.includes("limit 12"));
 });
@@ -274,7 +270,7 @@ test("vetores persistentes são normalizados e indexação só envia o texto aut
  }finally{globalThis.fetch=oldFetch;if(oldDeno===undefined)delete globalThis.Deno;else globalThis.Deno=oldDeno;}
 });
 test("índice persistente permanece desativado por padrão e usa escopo autorizado",()=>{
- const sql=read("docs/uni/sql/02-conversations-knowledge.candidate.sql");
+ const sql=read("supabase/migrations/20261227230100_uni_conversations_knowledge.sql");
  assert.ok(sql.includes("uni_knowledge_index_claim"));assert.ok(sql.includes("for update"));
  assert.ok(sql.includes("index_fingerprint=public.uni_knowledge_fingerprint"));
  assert.ok(sql.includes("k.organization_id=p_org"));assert.ok(sql.includes("uni_knowledge_invalidate_index"));

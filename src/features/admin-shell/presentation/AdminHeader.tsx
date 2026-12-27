@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import {
   ArrowLeft,
   Bell,
+  Bot,
   ChevronDown,
   CircleHelp,
   CreditCard,
@@ -57,6 +58,8 @@ type AdminHeaderProps = {
   roleName: string;
   canViewPlanUsage: boolean;
   canQuickPrint?: boolean;
+  /** Presente só quando o Uni está contratado e o usuário pode utilizá-lo. */
+  onOpenUni?: () => void;
   onOrganizationChange: (organizationId: string) => void | Promise<void>;
   onSignOut: () => void | Promise<void>;
   onToggleSidebar: () => void;
@@ -247,6 +250,7 @@ export function AdminHeader({
   roleName,
   canViewPlanUsage,
   canQuickPrint,
+  onOpenUni,
   onOrganizationChange,
   onSignOut,
   onToggleSidebar,
@@ -539,6 +543,7 @@ export function AdminHeader({
 
             <span id="internal-chat-desktop" className="inline-flex shrink-0" />
             <span id="pbx-connection-desktop" className="inline-flex shrink-0" />
+            {onOpenUni && <HeaderAction label="Uni — Assistente técnico" onClick={()=>{setOpenMenu(null);onOpenUni();}}><Bot size={17}/></HeaderAction>}
             {canQuickPrint && activeOrganizationId && <HeaderAction label="Impressão rápida" active={quickPrintOrg===activeOrganizationId} onClick={()=>{setOpenMenu(null);setQuickPrintOrg(activeOrganizationId);}}><Printer size={17}/></HeaderAction>}
             <div className="relative">
               <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
@@ -616,6 +621,7 @@ export function AdminHeader({
           <div className="flex shrink-0 items-center gap-0">
             <span id="internal-chat-mobile" className="inline-flex shrink-0" />
             <span id="pbx-connection-mobile" className="inline-flex shrink-0" />
+            {onOpenUni && <HeaderAction label="Uni — Assistente técnico" onClick={()=>{setOpenMenu(null);onOpenUni();}}><Bot size={16}/></HeaderAction>}
             {canQuickPrint && activeOrganizationId && <HeaderAction label="Impressão rápida" active={quickPrintOrg===activeOrganizationId} onClick={()=>{setOpenMenu(null);setQuickPrintOrg(activeOrganizationId);}}><Printer size={16}/></HeaderAction>}
             <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
               <Bell size={16} />

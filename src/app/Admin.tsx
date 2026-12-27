@@ -70,6 +70,7 @@ const SiteRequestsPage = lazy(() => import("@/features/settings/presentation/Sit
 const TabTerms = lazy(() => import("@/features/terms/presentation/TabTerms").then(({ TabTerms }) => ({ default: TabTerms })));
 const QueueIntegrationToolPage = lazy(() => import("@/features/queue-integration/presentation/QueueIntegrationToolPage").then(({ QueueIntegrationToolPage }) => ({ default: QueueIntegrationToolPage })));
 const MarketplaceToolPage = lazy(() => import("@/features/marketplace/presentation/MarketplaceToolPage").then(({ MarketplaceToolPage }) => ({ default: MarketplaceToolPage })));
+const UniDrawer = lazy(() => import("@/features/union-ai/presentation/UniDrawer").then(({ UniDrawer }) => ({ default: UniDrawer })));
 const UniToolPage = lazy(() => import("@/features/union-ai/presentation/UniToolPage").then(({ UniToolPage }) => ({ default: UniToolPage })));
 const UnionAiToolPage = lazy(() => import("@/features/union-ai/presentation/UnionAiToolPage").then(({ UnionAiToolPage }) => ({ default: UnionAiToolPage })));
 const UnionPbxToolPage = lazy(() => import("@/features/telephony/presentation/UnionPbxToolPage").then(({ UnionPbxToolPage }) => ({ default: UnionPbxToolPage })));
@@ -157,6 +158,8 @@ export function AdminDashboard({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [page, setPage] = useState<AdminPageState>(null);
   const [pbxModalSection,setPbxModalSection] = useState<UnionPbxSection|null>(null);
+  const [uniOpen,setUniOpen] = useState(false);
+  useEffect(()=>setUniOpen(false),[activeOrganizationId,location.pathname]);
   const contentRef = useRef<HTMLDivElement>(null);
   // Guarda a posição da lista de OS enquanto uma OS ocupa a mesma rota.
   const ordersListScrollRef = useRef<number | null>(null);
@@ -604,6 +607,7 @@ export function AdminDashboard({
       roleName={roleName}
       canViewPlanUsage={!isPlatformOperatorOrganization && hasPermission("settings.details.view")}
       canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.quick_print.use"))}
+      onOpenUni={canAccessUniTool && !(activeTab === "tools" && route.resourceId === "uni") ? () => setUniOpen(true) : undefined}
       onOrganizationChange={handleOrganizationChange}
       onSignOut={() => signOut()}
       onToggleSidebar={() => setSidebarOpen(current => !current)}
@@ -775,6 +779,9 @@ export function AdminDashboard({
       <TermsAcceptanceGate initialPending={pendingTerms} />
       <CompanySegmentsOnboardingGate hasPendingTerms={pendingTerms.length > 0} />
       </UnionWhatsAppActivityProvider>
+      {uniOpen && canAccessUniTool && activeOrganizationId && <Suspense fallback={null}><UniDrawer organizationId={activeOrganizationId} onClose={() => setUniOpen(false)}
+        screen={{ tab: activeTab === "tools" && route.resourceId ? route.resourceId : activeTab, resource_id: route.resourceId }}
+        orderId={activeTab === "orders" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(route.resourceId || "") && hasPermission("orders.view") && hasPermission("orders.details.view") ? route.resourceId || undefined : undefined} /></Suspense>}
     </AdminLayout>
     </AdminPageContext.Provider>;
 }

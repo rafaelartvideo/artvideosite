@@ -1,66 +1,69 @@
-# Uni — agente técnico oficial da Union World
+# Uni — agente da Union World
 
-## Distribuição e licenciamento
+Estado em 27/12/2026: **implementado na branch `feat/uni-agent-catalog`, ainda não publicado**. Nenhuma migration aplicada em produção, função não publicada, módulo desligado. A integração com o provedor de IA foi testada apenas com respostas simuladas.
 
-O Uni é um produto independente da Union World, integrado à infraestrutura Union IA. Chave `uni`, permissão `uni.use`. A Union define créditos e recursos contratados; cada empresa autoriza os seus funcionários. Nenhuma empresa é ativada automaticamente.
+## O que o Uni faz
 
-A licença comercial fica em `uni_agent_entitlements`, separada de `organization_modules.settings`. Somente a administração Union, com associação direta, perfil ativo, `platform.management.manage` e `organizations.modules.manage`, pode alterar esses limites pelo endpoint autenticado. O módulo precisa ser habilitado também no catálogo e na empresa. Gestores podem consultar o consumo e administrar sua própria base técnica conforme permissões.
+- Conversa real pela Edge Function `union-ai-text` (OpenAI Responses API, `store:false`), com resposta em fluxo, interrupção, histórico, busca, renomear e excluir. Sem chave no servidor, responde com erro; não existe resposta de demonstração.
+- Acesso pelo botão no cabeçalho do CRM (janela sobre a tela atual), pela página Ferramentas > Uni, pelos detalhes da OS e pelo Painel do Técnico. Envia apenas qual tela e registro estão abertos.
+- Mascote 3D em WebGL com os estados disponível, pensando, analisando imagem, pesquisando, consultando o CRM, ouvindo, falando, erro e indisponível; reage a mouse e toque; recolhível; pausa fora da tela; respeita movimento reduzido; tem substituto sem WebGL.
+- Até 3 imagens por pergunta (câmera, galeria ou fotos da OS), reduzidas a 1600 px sem EXIF, com consentimento explícito antes do primeiro envio. Vídeos não são analisados.
+- Diagnóstico guiado por OS, base técnica com rascunho/aprovado/arquivado, memória de reparo concluído e pesquisa pública de manuais sob confirmação.
+- Voz: ditado local quando o navegador suporta; caso contrário grava até 60 s e transcreve no servidor. Leitura em voz alta pelo sintetizador do navegador, com boca acompanhando as palavras. Não há conversa contínua por voz.
 
-## Código desenvolvido na branch
+## Ferramentas do CRM
 
-- Página Ferramentas > Uni com conversas, histórico por usuário/empresa/OS, exclusão de conversa, câmera e galeria. Imagens são reduzidas a 1600px e reencodadas sem EXIF; não são arquivadas pelo agente.
-- Entrada contextual em detalhes de OS e Painel do Técnico. Os campos de OS comum passam por RLS e permissões; no painel restrito é usada a RPC de OS atribuída. Não há análise paga automática na abertura.
-- Chat com Terra e Sol, fonte de conhecimento recuperada e contexto autorizado. Sem alteração automática de OS. Respostas separam hipóteses e testes confirmados.
-- Mascote 3D procedural WebGL com movimento em estados de análise, escuta e fala, pausa em aba oculta, suporte a movimento reduzido e fallback.
-- Ditado local e leitura por voz local do navegador. Não inicia transmissão de áudio a um serviço de reconhecimento remoto. Depende de suporte e idioma instalado no dispositivo; não equivale a sessão de voz contínua.
-- Pesquisa pública de manuais sob confirmação explícita e licença; não envia contexto da OS, imagem, histórico ou base privada ao pedido com ferramenta web. Limite de uma chamada de pesquisa; fontes com links HTTPS.
-- Histórico persistente por empresa, funcionário, OS e escopo de permissão. Histórico do componente não é usado como fonte confiável para conversas persistentes. Anexos não são armazenados. Exclui a conversa e seus turnos por cascata.
-- Base global curada pela Union e base privada curada por gestor autorizado. Categoria, marca, modelo/chassi, componente, fonte e status. Rascunhos não entram na recuperação; busca textual PostgreSQL por termos relevantes, com prioridade para marca/modelo exatos (normalização de pontuação no modelo) e categoria autorizados da OS; ainda não usa embeddings. Não há transferência de reparos privados para a base global.
-- Cadastro e aprovação explícita de conhecimento técnico; nenhum aprendizado de hipóteses não confirmadas. Em OS solucionadas e concluídas, gestor autorizado pode registrar sintomas, testes comprovados, causa e solução em rascunho privado vinculado à OS, com bloqueio de duplicatas ativas. Não há importação automática de dados de clientes nem cobrança pela gravação. A aprovação permanece na base técnica.
-- Relatório de gastos por empresa e usuário, pesquisas e reservas não conciliadas. Configuração comercial na ficha da empresa parceira.
-- Testes de aplicação com provedor simulado, testes estáticos, compilação dos componentes e fixture PostgreSQL isolado incorporados ao check de PR.
+Leitura sempre pelo cliente do próprio funcionário (RLS), com a empresa filtrada de novo e a mesma permissão da tela correspondente: ordens de serviço (busca e detalhes), reparos anteriores, estoque, produtos, clientes (sem telefone, documento, e-mail ou endereço), financeiro (parcelas em aberto), logística e base técnica. Não há SQL livre. O PABX não tem ferramenta. No Painel do Técnico não há ferramentas de consulta geral.
 
-## Cobrança
+Escrita: o modelo só **prepara** nota no histórico da OS ou rascunho de memória técnica. A gravação acontece quando o funcionário confirma no cartão, com nova verificação de permissão. O Uni não altera diagnóstico, solução nem status.
 
-Preços Standard confirmados em 16/12/2026: Terra US$1/5, Sol US$2/10 por milhão de tokens entrada/saída. Pesquisa web: US$0,01 por chamada mais tokens. Reserva inicial conservadora de US$0,10/0,20 (Terra/Sol) e adicional de US$0,40 para pesquisa. O valor reservado não é cobrança final; utiliza-se o consumo retornado pelo provedor. Falhas com faturamento incerto permanecem reservadas. A reserva é uma proteção conservadora, não garantia absoluta de teto em cada chamada.
+## Dados, privacidade e isolamento
 
-## SQL ainda candidato — não executar em produção
+- Tabelas `uni_*` com RLS e sem acesso para `anon` ou `authenticated`; só a Edge Function acessa, sempre filtrando empresa e usuário.
+- E-mail, telefone e documento são mascarados antes do envio ao provedor. O nome do cliente vai ao provedor quando o funcionário tem acesso a cadastros. Fotos vão como foram tiradas: o consentimento pede que não mostrem documentos ou rostos.
+- Retenção de conversas por empresa (7 a 730 dias, padrão 180), exclusão do próprio histórico, trilha em `uni_audit` e limpeza diária `uni_maintenance()` (agendada por `pg_cron` quando disponível).
+- Mudança de permissão do funcionário esconde conversas do escopo anterior.
 
-`docs/uni/sql/01-agent-foundation.candidate.sql`: catálogo, permissões, licenças, cotas, ledger e funções de relatório.
-`docs/uni/sql/02-conversations-knowledge.candidate.sql`: conversas e conhecimento técnico, RLS, grants restritos ao serviço, recuperação textual.
-`supabase/tests/uni-agent-fixture.sql`: fixture descartável para o CI; não utiliza credenciais de produção.
+## Licença, consumo e custos
 
-Os SQLs devem ser promovidos a migrações oficiais após ensaio em banco isolado e conferência das dependências reais. O módulo fica inativo por padrão; a branch não altera produção.
+A licença fica em `uni_agent_entitlements` (orçamento mensal em US$, limite diário e por minuto, modo avançado, pesquisa web). Só a administração Union altera. Preços e reserva ficam em `uni_model_prices`; o consumo gravado usa os tokens devolvidos pelo provedor.
 
-## Critérios antes do merge e liberação
+| Uso | Modelo inicial | Entrada / saída por milhão de tokens | Reserva por chamada |
+|---|---|---|---|
+| Padrão | gpt-6.1-terra | US$ 1 / 5 | US$ 0,10 |
+| Avançado | gpt-6.2-sol | US$ 2 / 10 | US$ 0,20 |
+| Transcrição | gpt-4o-mini-transcribe | US$ 3 / 5 | US$ 0,02 |
+| Pesquisa web | — | US$ 0,01 por chamada + tokens | +US$ 0,40 |
+| Busca semântica | text-embedding-3-small | US$ 0,02 (entrada) | dentro da reserva |
 
-1. Aprovar todos os checks da revisão final, executar migrações em homologação, confirmar escopos e concorrência, testar revogação e exclusão de dados, validar reservas e conciliação com o provedor.
-2. Validar os modelos habilitados na chave, uso real, câmera, fotos, fala, estados e responsividade em desktop/celular. Revisar a UI com técnicos e definir a versão visual final do mascote.
-3. Definir retenção e exclusão administrativa de históricos, política de privacidade e autorização das imagens. Implementar conciliação operacional das reservas, auditoria de alteração de licença e relatórios comerciais finais.
-4. Popular a base global com documentação autorizada e revisar um conjunto representativo de reparos reais. Avaliar respostas por marca/modelo/categoria. Validar o novo registro estruturado a partir de OS concluídas, decidir se haverá sugestão automática de rascunhos com revisão humana, implementar pesquisa semântica e diagnóstico guiado mais estruturado.
-5. Confirmar preço comercial, margem, assinatura e créditos; não ativar o módulo por inclusão automática em planos. O conhecimento de todos os modelos não é garantido.
-6. Somente depois de aprovação, preparar merge e publicação em etapas; manter a Artvideo como primeiro piloto.
+Conferir os preços em https://developers.openai.com/api/docs/pricing antes de ativar. A reserva é proteção, não teto absoluto: uma pergunta que consulta o CRM faz até 4 rodadas no modelo e pode custar mais que o reservado. Falha com faturamento incerto fica reservada e, após 24 h, é contabilizada pelo valor reservado como não confirmada.
 
-Referências: https://developers.openai.com/api/docs/pricing e https://developers.openai.com/api/docs/guides/tools-web-search.
+## Onde está o código
 
-## Atualização da branch
+- Servidor: `supabase/functions/union-ai-text/uni-*.ts`. `uni-provider.ts` é a única fronteira com o provedor: trocar de provedor é escrever outro adaptador e atualizar `uni_model_prices`.
+- Banco: `supabase/migrations/20261227230000_uni_agent_foundation.sql` e `20261227230100_uni_conversations_knowledge.sql` (só criam objetos).
+- Tela: `src/features/union-ai/`.
+- Testes: `npm run test:uni` (provedor e banco simulados) e `supabase/tests/uni-agent-fixture.sql` (PostgreSQL descartável, no check de PR).
 
-A branch foi sincronizada com a main de 17/12/2026 sem publicar o Uni. O histórico geral também passa a considerar as permissões Uni atuais na chave de escopo, invalidando conversas de escopos revogados. A nova memória é manual e revisada, não treinamento automático do modelo. A aprovação dos testes do commit anterior não substitui o CI dos novos commits.
+## Ativação (depende de autorização; ordem banco → função → site)
 
-## Diagnóstico guiado
+1. Aplicar as duas migrations. Atenção: o histórico de migrations de produção diverge dos arquivos; um `supabase db push` comum pode levar trabalho de outras frentes. Aplicar somente estes dois arquivos.
+2. Publicar a função `union-ai-text`.
+3. Confirmar o segredo `OPENAI_API_KEY` no Supabase, com acesso aos modelos da tabela.
+4. Mesclar o PR para publicar o site.
+5. Ativar o módulo `uni` no catálogo (`system_modules.is_active`), habilitar na empresa piloto, cadastrar a licença e conceder `uni.use` (e as demais `uni.*`) aos cargos. A licença de empresa parceira é configurada na ficha dela; se a própria organização operadora não aparecer nessa ficha, o primeiro registro de módulo e licença é feito por SQL.
+6. Opcional: `UNI_SEMANTIC_SEARCH_ENABLED=true` e `UNI_PERSISTENT_INDEX_ENABLED=true`, desligados por padrão.
 
-Nas OS e no Painel do Técnico há uma entrada separada para diagnóstico guiado. A conversa tem seu próprio histórico, segregado do chat livre pelo campo `guided` e pelas permissões efetivas. O técnico inicia a análise, registra verificação, resultado observado/não observado/inconclusivo/não realizado e evidências; a IA reavalia hipóteses e propõe apenas o próximo passo seguro. Há resumo explícito sob demanda. Cada consulta usa o ledger existente; nenhuma chamada automática na abertura. O agente recebe até 12 turnos anteriores, com truncamento de texto; não tem acesso ilimitado ao histórico. Não altera a OS, não confirma medições autonomamente. Esta entrega usa o histórico de turnos, não um motor de regras de diagnóstico nem tabelas de medições estruturadas. Validar o fluxo no CI e em homologação antes de liberar.
+## Homologação pendente
 
-## Recuperação semântica híbrida
+- Conversa real, imagem, ferramentas, voz e cancelamento com a chave do provedor, conferindo o consumo com o painel do provedor.
+- Uso autenticado no CRM: permissões por cargo, duas empresas, celular, câmera e microfone em aparelhos reais.
+- Qualidade das respostas por marca e categoria, avaliada por técnicos.
+- Base técnica ainda vazia: cadastrar documentação autorizada e validar reparos.
+- Política de privacidade para o envio de dados e fotos ao provedor; preço comercial e créditos. Não há cobrança nem integração de pagamento.
 
-A primeira implementação neural usa `text-embedding-3-small`, 256 dimensões e similaridade cosseno para reclassificar até 12 candidatos aprovados, com preferência por marca/modelo exatos e filtro de relevância. A seleção preliminar usa texto, equipamento e registros recentes. Não é ainda um índice vetorial de toda a base, portanto pode perder casos fora dos 12 candidatos. O fallback textual continua disponível; nenhuma semelhança confirma compatibilidade de peças. Ativação opcional exclusivamente pelo servidor (`UNI_SEMANTIC_SEARCH_ENABLED=true`), desativada por padrão. Não usa a ferramenta web, não envia histórico, imagens ou URLs para o endpoint de embeddings. As consultas e os trechos técnicos autorizados são minimizados antes do envio. O custo de embeddings (US$ 0,02/milhão de tokens, preço consultado 17/12/2026) é registrado no mesmo ledger e incluído na reserva existente; uma rejeição posterior do chat não descarta o custo conhecido. Falhas de faturamento incerto permanecem reservadas. Nenhum índice pago é construído em segundo plano. Testes simulados verificam o lote, ordenação, escopo e custo; SQL ainda candidato, sem aplicação em produção. Documentação: https://developers.openai.com/api/docs/guides/embeddings.
+## Limites conhecidos
 
-## Evolução do mascote e experiência de bancada
-
-O Uni agora possui um personagem procedural tridimensional articulado em WebGL: cabeça, visor, olhos, boca, antena, braços, núcleo e pés. Materiais com iluminação especular e emissão, acompanhamento de ponteiro sem câmera, poses para análise de imagem, pesquisa, escuta, fala, erro e indisponibilidade. O modo compacto libera espaço de leitura; animação limitada a aproximadamente 30 FPS, suspensão fora da tela e aba oculta, respeito a movimento reduzido e fallback. A fala local usa animação aproximada de boca, não sincronização fonética. Ainda requer revisão visual em navegador e mobile; não há GLB externo nem versão artística aprovada.
-
-Conversas longas agora carregam 25 turnos por página, com cursor revalidado no mesmo usuário, empresa e conversa, preservando a posição de leitura. Há cópia de resposta, tentativa de recuperação da disponibilidade e interrupção de voz ao trocar de contexto. A recuperação considera sintomas autorizados, motivo de retorno e modelo livre, além de marca e categoria; fontes recuperadas são identificadas por origem e tipo quando disponível. Isso não torna o Uni capaz de observar a bancada sem uma foto selecionada ou o técnico fornecer dados.
-
-## Vetores persistentes e indexação explícita
-
-A base técnica possui um vetor normalizado de 256 dimensões por registro aprovado, com fingerprint de versão e conteúdo, invalidação ao arquivar/alterar e estados não indexado/pendente/pronto/falhou. Indexação manual na base técnica privada ou global, com confirmação e reserva transacional antes do provedor; global exige licença e orçamento da própria organização Union. Não aceita conteúdo nem escopo global escolhido livremente pelo cliente. Falhas ambíguas mantêm a reserva e o registro pendente para conciliação; nenhuma indexação automática em massa. A busca, quando habilitada, compara um vetor da consulta com todos os registros indexados autorizados por similaridade exata e combina os resultados com a busca textual. É uma varredura exata PostgreSQL de vetores normalizados, não um índice ANN/HNSW; opção deliberada para a primeira homologação sem dependência de extensão. Ainda não há fragmentação de documentos longos. `UNI_PERSISTENT_INDEX_ENABLED=true` habilita a indexação; a recuperação depende também de `UNI_SEMANTIC_SEARCH_ENABLED=true`. Ambos ficam desligados por padrão. Testes de banco descartável e provedor simulado, sem custo real; conciliação operacional e benchmark em base grande ainda necessários.
+- Busca semântica é varredura exata de vetores (sem `pgvector`/HNSW) e sem fragmentação de documentos longos.
+- Interromper a resposta para a tela e as próximas rodadas; o que o provedor já processou é cobrado.
+- Vídeos, PABX e anexos que não sejam fotos ficam fora desta entrega.

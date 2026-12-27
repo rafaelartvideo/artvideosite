@@ -1,4 +1,5 @@
--- Candidate, after 01. No live deployment or automatic data import.
+-- Uni: conversas, base técnica, vetores, preferências, ações confirmadas, auditoria e retenção.
+-- Aditiva. Sem acesso direto do cliente às tabelas: a Edge Function reautoriza cada operação.
 begin;
 create table public.uni_threads (
  id uuid primary key default gen_random_uuid(),
@@ -25,6 +26,8 @@ create table public.uni_turns (
  answer text not null check(char_length(answer)<=16000),
  model text not null,
  sources jsonb not null default '[]'::jsonb check(jsonb_typeof(sources)='array'),
+ -- O que o agente consultou no CRM para responder (rótulos, sem o conteúdo).
+ consulted jsonb not null default '[]'::jsonb check(jsonb_typeof(consulted)='array'),
  created_at timestamptz not null default now(),
  foreign key(thread_id,organization_id,user_id) references public.uni_threads(id,organization_id,user_id) on delete cascade
 );
@@ -153,8 +156,7 @@ begin
  fingerprint:=public.uni_knowledge_fingerprint(entry.category,entry.brand,entry.model,entry.component,entry.title,entry.body);
  if entry.index_state='pending' then raise exception 'Indexação pendente de conciliação'; end if;
  if entry.index_state='ready' and entry.index_fingerprint=fingerprint then raise exception 'Conhecimento já indexado'; end if;
- select r.reservation_id into rid from public.uni_agent_reserve(p_org,p_user,false,false) r;
- update public.uni_agent_usage set purpose='index' where id=rid;
+ select r.reservation_id into rid from public.uni_agent_reserve(p_org,p_user,false,false,'index') r;
  update public.uni_knowledge set index_state='pending',index_reservation_id=rid,index_fingerprint=fingerprint,index_vector=null,indexed_at=null where id=p_entry;
  return query select rid,concat_ws(E'\n',entry.category,entry.brand,entry.model,entry.component,entry.title,entry.body);
 end $$;
@@ -201,4 +203,84 @@ language sql stable security invoker set search_path='' as $$
 $$;
 revoke all on function public.uni_knowledge_fingerprint(text,text,text,text,text,text),public.uni_knowledge_index_claim(uuid,uuid,uuid,boolean),public.uni_knowledge_index_finish(uuid,uuid,real[],integer,boolean),public.uni_knowledge_vector_search(uuid,real[],boolean,jsonb) from public,anon,authenticated;
 grant execute on function public.uni_knowledge_fingerprint(text,text,text,text,text,text),public.uni_knowledge_index_claim(uuid,uuid,uuid,boolean),public.uni_knowledge_index_finish(uuid,uuid,real[],integer,boolean),public.uni_knowledge_vector_search(uuid,real[],boolean,jsonb) to service_role;
+
+-- Preferências que o próprio funcionário grava. Nada aqui é inferido pelo agente.
+create table public.uni_preferences(
+ organization_id uuid not null references public.organizations(id),
+ user_id uuid not null,
+ notes text not null default '' check(char_length(notes)<=500),
+ auto_speak boolean not null default false,
+ image_consent_at timestamptz,
+ updated_at timestamptz not null default now(),
+ primary key(organization_id,user_id)
+);
+create table public.uni_settings(
+ organization_id uuid primary key references public.organizations(id),
+ history_retention_days integer not null default 180 check(history_retention_days between 7 and 730),
+ updated_by uuid not null,
+ updated_at timestamptz not null default now()
+);
+-- Alterações no CRM: o agente só propõe; a execução exige confirmação do funcionário.
+create table public.uni_actions(
+ id uuid primary key default gen_random_uuid(),
+ organization_id uuid not null references public.organizations(id),
+ user_id uuid not null,
+ thread_id uuid references public.uni_threads(id) on delete set null,
+ order_id uuid references public.service_orders(id) on delete set null,
+ kind text not null check(kind in ('order_history_note','knowledge_draft')),
+ summary text not null check(char_length(summary) between 1 and 300),
+ payload jsonb not null check(jsonb_typeof(payload)='object'),
+ status text not null default 'pending' check(status in ('pending','executing','executed','cancelled','failed','expired')),
+ result jsonb,
+ created_at timestamptz not null default now(),
+ expires_at timestamptz not null default now()+interval '30 minutes',
+ decided_at timestamptz
+);
+create index uni_actions_owner_idx on public.uni_actions(organization_id,user_id,created_at desc);
+create table public.uni_audit(
+ id uuid primary key default gen_random_uuid(),
+ organization_id uuid not null references public.organizations(id),
+ actor_id uuid,
+ event text not null check(char_length(event) between 1 and 60),
+ entity_id uuid,
+ metadata jsonb not null default '{}'::jsonb check(jsonb_typeof(metadata)='object'),
+ created_at timestamptz not null default now()
+);
+create index uni_audit_org_idx on public.uni_audit(organization_id,created_at desc);
+alter table public.uni_preferences enable row level security;
+alter table public.uni_settings enable row level security;
+alter table public.uni_actions enable row level security;
+alter table public.uni_audit enable row level security;
+revoke all on public.uni_preferences,public.uni_settings,public.uni_actions,public.uni_audit from public,anon,authenticated;
+grant select,insert,update,delete on public.uni_preferences to service_role;
+grant select,insert,update on public.uni_settings,public.uni_actions to service_role;
+grant select,insert on public.uni_audit to service_role;
+grant delete on public.uni_actions,public.uni_audit to service_role;
+
+-- Expira ações, encerra reservas sem confirmação do provedor (contadas como gasto) e aplica a retenção.
+create or replace function public.uni_maintenance()
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare expired integer; unconfirmed integer; purged integer;
+begin
+ update public.uni_actions set status='expired',decided_at=now() where status='pending' and expires_at<now();
+ get diagnostics expired=row_count;
+ update public.uni_agent_usage set status='unconfirmed',cost_usd=reserved_usd,completed_at=now()
+  where status='reserved' and created_at<now()-interval '24 hours';
+ get diagnostics unconfirmed=row_count;
+ update public.uni_knowledge k set index_state='failed' from public.uni_agent_usage u
+  where k.index_state='pending' and u.id=k.index_reservation_id and u.status='unconfirmed';
+ delete from public.uni_threads t where t.updated_at < now()-make_interval(days=>coalesce(
+  (select s.history_retention_days from public.uni_settings s where s.organization_id=t.organization_id),180));
+ get diagnostics purged=row_count;
+ delete from public.uni_actions where created_at<now()-interval '730 days';
+ delete from public.uni_audit where created_at<now()-interval '730 days';
+ return jsonb_build_object('expired_actions',expired,'unconfirmed_reservations',unconfirmed,'purged_threads',purged);
+end $$;
+revoke all on function public.uni_maintenance() from public,anon,authenticated;
+grant execute on function public.uni_maintenance() to service_role;
+do $$begin
+ if exists(select 1 from pg_extension where extname='pg_cron') then
+  perform cron.schedule('uni-maintenance','17 6 * * *','select public.uni_maintenance();');
+ end if;
+end$$;
 commit;
