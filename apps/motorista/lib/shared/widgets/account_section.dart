@@ -75,34 +75,45 @@ class OrganizationSwitcher extends StatelessWidget {
   }
 }
 
-/// Conta, empresa, aparência, versão/atualização e saída: iguais em todos os módulos.
-class AccountSettings extends StatelessWidget {
-  const AccountSettings({super.key});
+/// Quem está conectado e em qual empresa, com a troca quando há mais de uma.
+class AccountCard extends StatelessWidget {
+  const AccountCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final session = AppScope.of(context).session;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) => Card(
+        child: ListTile(
+          leading: OrganizationAvatar(
+            organizationId: session.access?.organizationId ?? '',
+            name: session.organizationName,
+            size: 44,
+          ),
+          title: Text(session.employeeName, style: const TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(session.organizationName),
+          trailing: const OrganizationSwitcher(),
+        ),
+      ),
+    );
+  }
+}
+
+/// Aparência, notificações e versão/atualização: preferências do aparelho.
+class AppPreferencesSection extends StatelessWidget {
+  const AppPreferencesSection({super.key});
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return ListenableBuilder(
-      listenable: Listenable.merge([app.session, app.prefs, app.updates]),
+      listenable: Listenable.merge([app.prefs, app.updates]),
       builder: (context, _) {
-        final session = app.session;
         final updates = app.updates;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Card(
-              child: ListTile(
-                leading: OrganizationAvatar(
-                  organizationId: session.access?.organizationId ?? '',
-                  name: session.organizationName,
-                  size: 44,
-                ),
-                title: Text(session.employeeName, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(session.organizationName),
-                trailing: const OrganizationSwitcher(),
-              ),
-            ),
-            const SizedBox(height: 12),
             SectionCard(
               title: 'Aparência',
               child: SegmentedButton<ThemeMode>(
@@ -117,10 +128,10 @@ class AccountSettings extends StatelessWidget {
               ),
             ),
             if (app.push case final push? when push.available) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: UwSpace.md),
               NotificationPreferences(push: push),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: UwSpace.md),
             Card(
               child: ListTile(
                 leading: Badge(isLabelVisible: updates.hasUpdate, child: const Icon(Icons.info_outline_rounded)),
@@ -134,19 +145,41 @@ class AccountSettings extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AboutPage())),
               ),
             ),
-            const SizedBox(height: 16),
-            ActionButton(
-              style: ActionStyle.outlined,
-              buttonStyle: OutlinedButton.styleFrom(foregroundColor: context.uw.danger),
-              onPressed: () => confirmLogout(context),
-              icon: Icons.logout_rounded,
-              label: 'Sair da conta',
-            ),
           ],
         );
       },
     );
   }
+}
+
+class LogoutButton extends StatelessWidget {
+  const LogoutButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => ActionButton(
+    style: ActionStyle.outlined,
+    buttonStyle: OutlinedButton.styleFrom(foregroundColor: context.uw.danger),
+    onPressed: () => confirmLogout(context),
+    icon: Icons.logout_rounded,
+    label: 'Sair da conta',
+  );
+}
+
+/// Conta, preferências e saída: usada por quem abre os ajustes fora de um módulo.
+class AccountSettings extends StatelessWidget {
+  const AccountSettings({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      AccountCard(),
+      SizedBox(height: UwSpace.md),
+      AppPreferencesSection(),
+      SizedBox(height: UwSpace.lg),
+      LogoutButton(),
+    ],
+  );
 }
 
 /// Pede confirmação (avisando o que se perde) e encerra a sessão central.

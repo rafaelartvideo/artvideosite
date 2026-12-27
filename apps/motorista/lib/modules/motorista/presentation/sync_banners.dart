@@ -30,7 +30,7 @@ class SyncBanners extends StatelessWidget {
         InfoBanner(
           icon: Icons.error_outline_rounded,
           color: context.uw.danger,
-          text: '${c.failedOps.length} registro(s) recusado(s) pelo servidor. Veja em Ajustes.',
+          text: '${c.failedOps.length} registro(s) recusado(s) pelo servidor. Veja em Ajustes (engrenagem).',
         ),
     ];
     if (children.isEmpty) return const SizedBox.shrink();
