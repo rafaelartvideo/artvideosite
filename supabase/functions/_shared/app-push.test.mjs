@@ -68,6 +68,6 @@ test('função e migration: agendador autenticado, tabelas fechadas e envio só 
   assert.ok(sql.includes('grant execute on function public.app_push_claim_v1(integer) to service_role'));
   assert.ok(!/\bdrop\s+table\b|\btruncate\b/i.test(sql.replace(/^\s*--.*$/gm, '')), 'migration aditiva');
   // Cada categoria tem o canal Android criado pelo aplicativo.
-  const kotlin = readFileSync('apps/motorista/android/app/src/main/kotlin/br/com/unionworld/motorista_union/NotificationChannels.kt', 'utf8');
+  const kotlin = readFileSync('apps/motorista/android/app/src/main/kotlin/br/com/unionworld/app/NotificationChannels.kt', 'utf8');
   for (const id of Object.values(PUSH_CHANNELS)) assert.ok(kotlin.includes(`"${id}"`), id);
 });

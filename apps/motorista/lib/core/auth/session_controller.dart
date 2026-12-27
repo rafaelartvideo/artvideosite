@@ -56,6 +56,9 @@ class SessionController extends ChangeNotifier implements MessageSource {
 
   /// Último passo com a sessão ainda válida (ex.: desregistrar o aparelho das notificações).
   Future<void> Function()? beforeLogout;
+
+  /// Uma conta entrou (login ou sessão salva).
+  VoidCallback? onEnter;
   String? Function()? switchBlocker;
   String? Function()? logoutWarning;
 
@@ -106,6 +109,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
     final uid = backend.userId;
     if (uid == null) return;
     _lastUid = uid;
+    onEnter?.call();
     phase = SessionPhase.loading;
     notifyListeners();
     _recheck?.cancel();
@@ -185,7 +189,15 @@ class SessionController extends ChangeNotifier implements MessageSource {
     _debounce?.cancel();
     _unlisten?.call();
     _unlisten = null;
-    if (!tornDown) await _runTeardown();
+    if (!tornDown) {
+      await _runTeardown();
+      // Sessão recusada ou expirada: o aparelho também deixa de receber avisos da conta.
+      try {
+        await beforeLogout?.call();
+      } catch (_) {
+        // nunca impede a saída
+      }
+    }
     if (uid != null) {
       await local.deletePrefix('access_$uid');
       await prefs.forgetUser(uid);

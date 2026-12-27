@@ -82,7 +82,8 @@ Future<void> bootstrap() async {
       labelsDirectory: Directory('${support.path}/labels'),
       notifier: NativeNotifier(),
       appVersion: '${info.version}+${info.buildNumber}',
-      pushActive: () => push.available,
+      // Só quando o servidor conhece este aparelho; senão o aviso local continua valendo.
+      pushActive: () => push.registered,
     ),
   );
 
@@ -97,6 +98,7 @@ Future<void> bootstrap() async {
     connectivity: online,
   );
   session.beforeLogout = push.signOut;
+  session.onEnter = push.resume;
   // Nenhuma assinatura em tempo real sobrevive à saída da conta.
   session.addListener(() {
     if (session.phase == SessionPhase.signedOut) realtime.closeAll();

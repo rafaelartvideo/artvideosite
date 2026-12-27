@@ -5,72 +5,75 @@ import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
-import 'package:motorista_union/shared/widgets/widgets.dart';
 import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 
-class SettingsTab extends StatelessWidget {
-  const SettingsTab({super.key, required this.controller});
+Future<void> openSettings(BuildContext context, MotoristaController controller) => Navigator.of(context).push(
+  MaterialPageRoute<void>(builder: (_) => SettingsPage(controller: controller)),
+);
+
+/// Ajustes do aparelho: permissões, envio dos registros, aparência, notificações e versão.
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key, required this.controller});
   final MotoristaController controller;
 
   @override
-  Widget build(BuildContext context) => MessageListener(
-    source: controller,
-    child: ListenableBuilder(
-      listenable: Listenable.merge([controller, controller.engine]),
-      builder: (context, _) {
-        final c = controller;
-        final report = c.permissionReport;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          children: [
-            Text('Ajustes', style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 12),
-            SectionCard(
-              title: 'Permissões',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    report.complete ? 'Tudo configurado.' : report.guidance.first,
-                    style: TextStyle(color: context.uw.muted, fontSize: 13),
-                  ),
-                  const SizedBox(height: 8),
-                  ActionButton(
-                    style: ActionStyle.outlined,
-                    label: 'Permissões do aplicativo',
-                    icon: Icons.chevron_right_rounded,
-                    onPressed: () => openPermissions(context, c),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            SectionCard(
-              title: 'Envio de registros',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    c.lastSyncAt == null ? 'Ainda não sincronizado.' : 'Última atualização: ${formatDateTime(c.lastSyncAt)}',
-                    style: TextStyle(color: context.uw.muted, fontSize: 13),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(c.pendingCount == 0 ? 'Nada pendente de envio.' : '${c.pendingCount} aguardando envio.'),
-                  for (final op in c.failedOps) _FailedOp(controller: c, op: op),
-                  if (c.pendingCount > 0 && c.online)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: OutlinedButton(onPressed: c.drainOutbox, child: const Text('Enviar agora')),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Ajustes')),
+    body: SafeArea(
+      top: false,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([controller, controller.engine]),
+        builder: (context, _) {
+          final c = controller;
+          final report = c.permissionReport;
+          final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
+          return ListView(
+            padding: const EdgeInsets.all(UwSpace.lg),
+            children: [
+              SectionCard(
+                title: 'Permissões',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(report.complete ? 'Tudo configurado.' : report.guidance.first, style: muted),
+                    const SizedBox(height: UwSpace.sm),
+                    ActionButton(
+                      style: ActionStyle.outlined,
+                      label: 'Permissões do aplicativo',
+                      icon: Icons.chevron_right_rounded,
+                      onPressed: () => openPermissions(context, c),
                     ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            const AccountSettings(),
-          ],
-        );
-      },
+              const SizedBox(height: UwSpace.md),
+              SectionCard(
+                title: 'Envio de registros',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      c.lastSyncAt == null ? 'Ainda não sincronizado.' : 'Última atualização: ${formatDateTime(c.lastSyncAt)}',
+                      style: muted,
+                    ),
+                    const SizedBox(height: UwSpace.xs),
+                    Text(c.pendingCount == 0 ? 'Nada pendente de envio.' : '${c.pendingCount} aguardando envio.'),
+                    for (final op in c.failedOps) _FailedOp(controller: c, op: op),
+                    if (c.pendingCount > 0 && c.online)
+                      Padding(
+                        padding: const EdgeInsets.only(top: UwSpace.sm),
+                        child: OutlinedButton(onPressed: c.drainOutbox, child: const Text('Enviar agora')),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: UwSpace.md),
+              const AppPreferencesSection(),
+            ],
+          );
+        },
+      ),
     ),
   );
 }

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'package:motorista_union/shared/theme/theme.dart';
+
 enum ActionStyle { filled, outlined, text }
 
 /// Botão de ação padrão: texto e, à direita dele, o ícone. Durante [loading] o ícone vira um
@@ -14,6 +16,7 @@ class ActionButton extends StatelessWidget {
     this.loadingLabel,
     this.style = ActionStyle.filled,
     this.buttonStyle,
+    this.tone,
   });
 
   final String label;
@@ -23,6 +26,9 @@ class ActionButton extends StatelessWidget {
   final String? loadingLabel;
   final ActionStyle style;
   final ButtonStyle? buttonStyle;
+
+  /// Cor de preenchimento com significado (entrega verde, coleta azul).
+  final Color? tone;
 
   @override
   Widget build(BuildContext context) {
@@ -46,7 +52,13 @@ class ActionButton extends StatelessWidget {
     );
     final tap = loading ? null : onPressed;
     return switch (style) {
-      ActionStyle.filled => FilledButton(onPressed: tap, style: buttonStyle, child: child),
+      ActionStyle.filled => FilledButton(
+        onPressed: tap,
+        style: tone == null
+            ? buttonStyle
+            : FilledButton.styleFrom(backgroundColor: tone, foregroundColor: context.scheme.onPrimary),
+        child: child,
+      ),
       ActionStyle.outlined => OutlinedButton(onPressed: tap, style: buttonStyle, child: child),
       ActionStyle.text => TextButton(onPressed: tap, style: buttonStyle, child: child),
     };

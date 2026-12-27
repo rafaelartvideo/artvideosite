@@ -50,7 +50,13 @@ void main() {
       final blocked = stop('d', kind: 'delivery', released: false);
       expect(stepFor(blocked, journeyStarted: true), StopStep.notReleased);
       expect(canStartDisplacement(blocked, journeyStarted: true), isFalse);
-      expect(blocked.statusLabel, 'Aguardando liberação');
+      expect(blocked.statusText(journeyStarted: true), 'Aguardando liberação');
+    });
+
+    test('jornada iniciada nunca mostra "Aguardando início"', () {
+      expect(stop('d', kind: 'delivery').statusText(journeyStarted: false), 'Aguardando início');
+      expect(stop('d', kind: 'delivery').statusText(journeyStarted: true), 'Aguardando entrega');
+      expect(stop('c').statusText(journeyStarted: true), 'Aguardando coleta');
     });
 
     test('coleta nunca depende de liberação', () {

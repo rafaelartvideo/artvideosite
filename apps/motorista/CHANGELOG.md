@@ -3,6 +3,26 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.8.0
+
+- Avisos do aplicativo ligados ao novo serviço de notificações.
+- Quando a sessão expira, o aparelho deixa de receber os avisos daquela conta.
+- Cada equipamento tem o próprio botão de confirmar coleta (azul) ou entrega (verde); não há mais confirmação em grupo.
+- Ocorrências registradas por equipamento.
+- Menu inferior flutuante com Jornada, Mapa, Histórico e Perfil; Ajustes foi para a engrenagem no topo.
+- Nova aba Mapa com a sua posição e as paradas; a navegação continua no Google Maps.
+- Histórico com filtros por período e situação, equipamentos, evidências e despesas.
+- Fotos e vídeos pela câmera ou anexados da galeria e dos arquivos.
+- Despesas com total, máscara de valor, comprovante e histórico.
+- Campos, botões e janelas com o mesmo padrão visual.
+- A situação do equipamento não mostra mais "Aguardando início" com a jornada em andamento.
+- Jornadas de vários dias mostram a data de término e a duração em dias.
+
+## 1.7.0
+
+- Novo identificador definitivo do aplicativo Union World. Quem tem a versão anterior precisa instalar o aplicativo novo: antes de remover o antigo, encerre a jornada e confira que não há nada aguardando envio.
+- Depois de instalar, entre com o mesmo usuário e senha e autorize as permissões novamente.
+
 ## 1.6.0
 
 - Fotos e vídeos de cada parada: equipamento, etiqueta, coleta, entrega e comprovante, em tela cheia.

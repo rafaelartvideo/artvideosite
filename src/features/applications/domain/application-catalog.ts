@@ -36,6 +36,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
       { title: "Realizar uma jornada", text: "Abra a jornada atribuída, inicie o percurso e siga as paradas de coleta e entrega. Confirme diretamente a coleta ou entrega com a evidência solicitada. A coleta aguarda o recebimento na assistência." },
       { title: "Encerrar e sincronizar", text: "Ao concluir ou cancelar a jornada, confira que o rastreamento foi encerrado e que as evidências foram sincronizadas. Se estiver sem internet, reconecte para enviar as pendências." },
       { title: "Atualizar o aplicativo", text: "Baixe a versão oficial mais recente e instale por cima da anterior. Não desinstale uma versão oficial para atualizar; aguarde o envio de evidências pendentes antes de iniciar a atualização." },
+      { title: "Trocar da versão 1.6.0 ou anterior", text: "A versão 1.7.0 usa um identificador novo e instala como outro aplicativo. Antes de remover o antigo, encerre a jornada, fique conectado à internet e confira em Configurações que não há nada aguardando envio. Depois desinstale o antigo, instale o novo, entre novamente e autorize as permissões." },
     ],
     videos: [],
   },
