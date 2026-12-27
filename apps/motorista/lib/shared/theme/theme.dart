@@ -3,6 +3,19 @@ import 'package:material_ui/material_ui.dart';
 /// Identidade visual do Union World: azul institucional, base escura azulada e cantos suaves.
 const brandBlue = Color(0xFF0131CD);
 
+/// Escala de espaçamento do aplicativo.
+abstract final class UwSpace {
+  static const xs = 4.0;
+  static const sm = 8.0;
+  static const md = 12.0;
+  static const lg = 16.0;
+  static const xl = 24.0;
+}
+
+/// Altura padrão de campos e botões e o arredondamento usado em todo o aplicativo.
+const uwControlHeight = 52.0;
+const uwRadius = 12.0;
+
 class UwColors extends ThemeExtension<UwColors> {
   const UwColors({
     required this.success,
@@ -58,14 +71,21 @@ ThemeData buildTheme(Brightness brightness) {
     surfaceContainerHighest: muted,
     outlineVariant: dark ? const Color(0xFF243049) : const Color(0xFFDDE3EE),
     error: dark ? const Color(0xFFFF8A8A) : const Color(0xFFC62828),
+    // Modais, menus e folhas usam a mesma cor dos cartões (sem o cinza gerado pela paleta).
+    surfaceContainerLowest: surface,
+    surfaceContainerLow: surface,
+    surfaceContainer: surface,
+    surfaceContainerHigh: surface,
   );
-  const radius = BorderRadius.all(Radius.circular(12));
+  const radius = BorderRadius.all(Radius.circular(uwRadius));
+  final outline = OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: scheme.outlineVariant));
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: background,
-    visualDensity: VisualDensity.compact,
+    visualDensity: VisualDensity.standard,
+    canvasColor: surface,
     extensions: [
       UwColors(
         success: dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
@@ -96,28 +116,56 @@ ThemeData buildTheme(Brightness brightness) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: muted,
-      border: const OutlineInputBorder(borderRadius: radius, borderSide: BorderSide.none),
+      border: outline,
+      enabledBorder: outline,
       focusedBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: scheme.primary, width: 1.5)),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: UwSpace.lg, vertical: 14),
+      constraints: const BoxConstraints(minHeight: uwControlHeight),
+      hintStyle: TextStyle(color: dark ? const Color(0xFF93A0B8) : const Color(0xFF5B6475)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(46),
+        minimumSize: const Size.fromHeight(uwControlHeight),
         shape: const RoundedRectangleBorder(borderRadius: radius),
         textStyle: const TextStyle(fontWeight: FontWeight.w700),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(44),
+        minimumSize: const Size.fromHeight(uwControlHeight),
         shape: const RoundedRectangleBorder(borderRadius: radius),
         side: BorderSide(color: scheme.outlineVariant),
       ),
     ),
-    navigationBarTheme: NavigationBarThemeData(
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48), shape: const RoundedRectangleBorder(borderRadius: radius)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: surface,
-      indicatorColor: scheme.primary.withValues(alpha: 0.16),
-      labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+      modalBackgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      dragHandleColor: scheme.outlineVariant,
+      elevation: 0,
+      modalElevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(16)),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: radius, side: BorderSide(color: scheme.outlineVariant)),
     ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),

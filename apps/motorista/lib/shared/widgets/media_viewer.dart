@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
@@ -5,18 +7,24 @@ import 'package:video_player/video_player.dart';
 class MediaItem {
   const MediaItem.image(ImageProvider this.image, {this.title = '', this.quarterTurns = 0})
     : isVideo = false,
-      url = null;
+      url = null,
+      file = null;
 
   /// Vídeo, com o endereço pedido só quando a página aparece.
-  const MediaItem.video({this.title = '', this.url}) : image = null, quarterTurns = 0, isVideo = true;
+  const MediaItem.video({this.title = '', this.url}) : image = null, quarterTurns = 0, isVideo = true, file = null;
+
+  /// Vídeo guardado no aparelho (antes do envio).
+  const MediaItem.localVideo(File this.file, {this.title = ''}) : image = null, url = null, quarterTurns = 0, isVideo = true;
 
   /// Imagem cujo endereço é pedido só quando a página aparece.
   const MediaItem.remoteImage({required Future<String?> Function() this.url, this.title = '', this.quarterTurns = 0})
     : image = null,
-      isVideo = false;
+      isVideo = false,
+      file = null;
 
   final ImageProvider? image;
   final Future<String?> Function()? url;
+  final File? file;
   final String title;
   final bool isVideo;
 
@@ -153,6 +161,8 @@ class _MediaViewerState extends State<MediaViewer> {
   Widget _page(MediaItem item, {required bool current}) {
     final url = item.url;
     if (item.isVideo) {
+      final file = item.file;
+      if (file != null) return _Video(key: ValueKey(item), file: file, active: current);
       if (url == null) {
         return const _Message(icon: Icons.videocam_outlined, text: 'Vídeo gravado. A reprodução não está disponível aqui.');
       }
@@ -221,8 +231,9 @@ class _RemoteState extends State<_Remote> {
 }
 
 class _Video extends StatefulWidget {
-  const _Video({required this.url, required this.active});
-  final String url;
+  const _Video({super.key, this.url, this.file, required this.active});
+  final String? url;
+  final File? file;
 
   /// Só a página visível toca; ao deslizar, o vídeo pausa.
   final bool active;
@@ -232,7 +243,9 @@ class _Video extends StatefulWidget {
 }
 
 class _VideoState extends State<_Video> {
-  late final VideoPlayerController _video = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+  late final VideoPlayerController _video = widget.file != null
+      ? VideoPlayerController.file(widget.file!)
+      : VideoPlayerController.networkUrl(Uri.parse(widget.url!));
   bool _failed = false;
 
   @override
