@@ -173,11 +173,14 @@ class FakeBackend implements DriverBackend {
   }
 
   @override
-  Future<Json> history(String org, int page) async => {'rows': <Json>[], 'total': 0};
+  Future<Json> history(String org, int page) async => {'rows': historyRows, 'total': historyRows.length};
+  List<Json> historyRows = [];
+  Json detail = {};
   @override
-  Future<Json> historyDetail(String org, String shift) async => {};
+  Future<Json> historyDetail(String org, String shift) async => detail;
+  List<Json> expenseRows = [];
   @override
-  Future<List<Json>> expenses(String org, String shift) async => [];
+  Future<List<Json>> expenses(String org, String shift) async => expenseRows;
 
   @override
   Future<void> run(PendingOp op) async {

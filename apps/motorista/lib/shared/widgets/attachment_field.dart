@@ -75,12 +75,13 @@ class AttachmentField extends StatelessWidget {
                 style: ActionStyle.outlined,
                 label: 'Anexar',
                 icon: Icons.attach_file_rounded,
-                loading: busy,
-                onPressed: full ? null : onAttach,
+                onPressed: full || busy ? null : onAttach,
               ),
             ),
           ],
         ),
+        // Vale para os dois botões: conferir e copiar o arquivo pode levar um instante.
+        if (busy) const Padding(padding: EdgeInsets.only(top: UwSpace.xs), child: LinearProgressIndicator()),
       ],
     );
   }

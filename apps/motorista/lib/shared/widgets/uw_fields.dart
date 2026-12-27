@@ -83,6 +83,8 @@ class UwTextField extends StatelessWidget {
         prefixIcon: prefixIcon,
         suffixIcon: suffixIcon,
         prefixText: prefixText,
+        // Sem isto o prefixo ("R$") só apareceria com o campo em foco ou preenchido.
+        floatingLabelBehavior: prefixText == null ? null : FloatingLabelBehavior.always,
         counterText: '',
       ),
     ),
