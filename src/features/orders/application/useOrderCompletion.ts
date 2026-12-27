@@ -811,8 +811,16 @@ export function useOrderCompletion({
             String(detail.organization_id), String(detail.id), warrantyOptionId || null,
           );
           setIssuedCertificate(certificate);
-        } catch (certificateFailure) {
-          setCertificateError(formatError(certificateFailure));
+        } catch {
+          // A emissão é idempotente (um certificado por OS): uma única nova tentativa
+          // recupera falha passageira sem emitir em duplicidade.
+          try {
+            setIssuedCertificate(await issueWarrantyCertificate(
+              String(detail.organization_id), String(detail.id), warrantyOptionId || null,
+            ));
+          } catch (retryFailure) {
+            setCertificateError(formatError(retryFailure));
+          }
         } finally { setCertificateBusy(false); }
       }
       void reloadOrders().catch(error => {

@@ -124,9 +124,35 @@ void main() {
     await push.signOut();
     expect(backend.unregistered.length, 1);
     expect(transport.forgotten, isTrue);
+    // O Firebase emite um token novo ao apagar o antigo: ele não volta para a conta que saiu.
+    transport.current = 'token-dois';
+    transport.refresh.add('token-dois');
+    await settle();
+    expect(backend.registered.length, 1);
     user = 'u2';
+    push.resume();
     await push.register();
     expect(backend.registered.length, 2);
+    expect(push.registered, isTrue);
+  });
+
+  test('sessão expirada com o app fechado: o token antigo é invalidado na abertura', () async {
+    await controller().start();
+    transport.forgotten = false;
+    user = null;
+    await controller().start();
+    expect(transport.forgotten, isTrue);
+    transport.forgotten = false;
+    await controller().start();
+    expect(transport.forgotten, isFalse, reason: 'uma vez só');
+  });
+
+  test('registro que falha não conta como registrado (o aviso local continua valendo)', () async {
+    backend.offline = true;
+    final push = controller();
+    await push.start();
+    expect(push.available, isTrue);
+    expect(push.registered, isFalse);
   });
 
   test('sem configuração do Firebase o aplicativo segue sem push', () async {

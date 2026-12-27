@@ -24,6 +24,21 @@ String? videoExtension(String path) {
   return const {'mp4', 'mov', 'webm'}.contains(ext) ? ext : null;
 }
 
+/// Extensão da foto como foi gravada (`jpg` quando não é PNG nem WEBP).
+String photoExtension(String path) {
+  final ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase();
+  return const {'png', 'webp'}.contains(ext) ? ext : 'jpg';
+}
+
+String _photoContentType(String ext) => switch (ext) {
+  'png' => 'image/png',
+  'webp' => 'image/webp',
+  _ => 'image/jpeg',
+};
+
+/// Bucket privado dos comprovantes de despesa.
+const receiptsBucket = 'logistics-expense-receipts';
+
 String _videoContentType(String ext) => switch (ext) {
   'mov' => 'video/quicktime',
   'webm' => 'video/webm',
@@ -50,6 +65,18 @@ abstract class DriverBackend {
   Future<Json> history(String org, int page);
   Future<Json> historyDetail(String org, String shift);
   Future<List<Json>> expenses(String org, String shift);
+
+  /// `false` quando o servidor ainda não guarda comprovantes de despesa.
+  bool get receiptsSupported;
+  Future<String?> signedReceiptUrl(String path);
+
+  /// Ocorrências das operações informadas (da jornada aberta do próprio motorista).
+  Future<List<Json>> incidents(String org, List<String> jobs);
+  Future<void> reportIncident(String org, String job, String category, String description);
+
+  /// Equipamentos, evidências e comprovantes de uma jornada encerrada do próprio motorista;
+  /// `null` quando o servidor ainda não oferece a consulta.
+  Future<Json?> historyExtras(String org, String shift);
   Future<void> run(PendingOp op);
 
   /// Avisa mudanças nas operações/jornada em tempo real; devolve a função que cancela.
@@ -165,16 +192,68 @@ class DriverApi implements DriverBackend {
       asJson(await _rpc('logistics_closed_detail', {'p_org': org, 'p_shift': shift, 'p_driver_only': true}));
 
   @override
-  Future<List<Json>> expenses(String org, String shift) async => rows(
+  bool receiptsSupported = true;
+
+  Future<List<Json>> _expenses(String org, String shift, String columns) async => rows(
     await db
         .from('logistics_expenses')
-        .select('id,category,amount,description,liters,created_at')
+        .select(columns)
         .eq('organization_id', org)
         .eq('shift_id', shift)
         .order('created_at', ascending: false)
         .limit(200)
         .timeout(_timeout),
   );
+
+  @override
+  Future<List<Json>> expenses(String org, String shift) async {
+    const columns = 'id,category,amount,description,liters,created_at';
+    try {
+      final result = await _expenses(org, shift, '$columns,receipt_path');
+      receiptsSupported = true;
+      return result;
+    } on PostgrestException catch (e) {
+      // 42703: coluna inexistente (servidor ainda sem a atualização dos comprovantes).
+      if (e.code != '42703') rethrow;
+      receiptsSupported = false;
+      return _expenses(org, shift, columns);
+    }
+  }
+
+  @override
+  Future<String?> signedReceiptUrl(String path) => signedMediaUrl(receiptsBucket, path);
+
+  @override
+  Future<List<Json>> incidents(String org, List<String> jobs) async => jobs.isEmpty
+      ? const []
+      : rows(
+          await db
+              .from('logistics_incidents')
+              .select('job_id,category,description,created_at,resolved_at,resolution')
+              .eq('organization_id', org)
+              .inFilter('job_id', jobs)
+              .order('created_at', ascending: false)
+              .limit(200)
+              .timeout(_timeout),
+        );
+
+  @override
+  Future<void> reportIncident(String org, String job, String category, String description) async {
+    await db
+        .from('logistics_incidents')
+        .insert({'organization_id': org, 'job_id': job, 'category': category, 'description': description})
+        .timeout(_timeout);
+  }
+
+  @override
+  Future<Json?> historyExtras(String org, String shift) async {
+    try {
+      return asJson(await _rpc('driver_history_extras_v1', {'p_org': org, 'p_shift': shift}));
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+      return null;
+    }
+  }
 
   @override
   VoidCallback listenChanges(String org, String shift, VoidCallback onChange) => realtime.listenMany(
@@ -208,19 +287,26 @@ class DriverApi implements DriverBackend {
           if (video != null) {
             await _uploadVideo(evidencePath(org, op.jobId!, user, op.id, index, ext: video), file, video);
           } else {
-            await _uploadPhoto(evidencePath(org, op.jobId!, user, op.id, index), await file.readAsBytes());
+            final ext = photoExtension(path);
+            await _uploadPhoto(
+              evidencePath(org, op.jobId!, user, op.id, index, ext: ext),
+              await file.readAsBytes(),
+              ext: ext,
+            );
           }
         }
         final payment = op.paymentPath;
         if (payment != null && await File(payment).exists()) {
+          final ext = photoExtension(payment);
           await _uploadPhoto(
-            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment'),
+            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment', ext: ext),
             await File(payment).readAsBytes(),
+            ext: ext,
           );
         }
         await _advance(op, str(op.payload['target']));
       case OpKind.expense:
-        await _rpc('driver_add_expense_v1', {
+        final params = <String, dynamic>{
           'p_org': org,
           'p_shift': op.shiftId,
           'p_op': op.id,
@@ -228,7 +314,32 @@ class DriverApi implements DriverBackend {
           'p_amount': op.payload['amount'],
           'p_description': op.payload['description'],
           'p_liters': op.payload['liters'],
-        });
+        };
+        final receipt = op.receiptPath;
+        if (receipt == null) {
+          await _rpc('driver_add_expense_v1', params);
+        } else {
+          final ext = photoExtension(receipt);
+          // Mesmo nome em qualquer nova tentativa: o reenvio não duplica o arquivo.
+          final target = '$org/${op.shiftId}/$user/expense-${_uuid.v5(Namespace.url.value, op.id)}.$ext';
+          final file = File(receipt);
+          StorageException? refused;
+          if (await file.exists()) {
+            try {
+              await _uploadPhoto(target, await file.readAsBytes(), ext: ext, bucket: receiptsBucket);
+            } on StorageException catch (e) {
+              // Num reenvio com a jornada já encerrada o envio é negado; o servidor ainda
+              // reconhece a despesa gravada.
+              refused = e;
+            }
+          }
+          try {
+            await _rpc('driver_add_expense_v2', {...params, 'p_receipt': target});
+          } on PostgrestException {
+            if (refused != null) throw refused;
+            rethrow;
+          }
+        }
       case OpKind.syncEvidence:
         await db.functions
             .invoke('driver-evidence-sync', body: {'organization_id': org, 'job_id': op.jobId})
@@ -265,11 +376,11 @@ class DriverApi implements DriverBackend {
     }
   }
 
-  Future<void> _uploadPhoto(String path, Uint8List bytes) async {
+  Future<void> _uploadPhoto(String path, Uint8List bytes, {String ext = 'jpg', String bucket = 'logistics-evidence'}) async {
     try {
       await db.storage
-          .from('logistics-evidence')
-          .uploadBinary(path, bytes, fileOptions: const FileOptions(contentType: 'image/jpeg', upsert: false))
+          .from(bucket)
+          .uploadBinary(path, bytes, fileOptions: FileOptions(contentType: _photoContentType(ext), upsert: false))
           .timeout(const Duration(seconds: 90));
     } on StorageException catch (e) {
       final text = e.message.toLowerCase();

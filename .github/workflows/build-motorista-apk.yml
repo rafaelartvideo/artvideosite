@@ -5,18 +5,23 @@ name: Build Union World APK
 #
 # - Pull request / branch: analisa, testa e gera um APK de piloto (assinatura de depuração,
 #   outro applicationId) só como artefato.
-# - main: com a chave de distribuição nos segredos do repositório, gera o APK oficial, confere a
-#   assinatura e publica na release fixa `union-motorista-app` (o CRM e o aplicativo apontam
+# - main: com a chave de distribuição nos segredos do repositório, gera o APK oficial e confere a
+#   assinatura, só como artefato. Mesclar na main NÃO publica.
+# - Publicação: executar manualmente na main com "publicar", depois de autorização do responsável.
+#   Só então o APK vai para a release fixa `union-motorista-app` (o CRM e o aplicativo apontam
 #   para ela).
 #
-# O aplicativo agora se chama Union World (módulo Motorista e futuros módulos), mas a release, o
-# nome do arquivo (UnionMotorista.apk), o applicationId e a chave de assinatura continuam os
-# mesmos do aplicativo já distribuído: quem já o instalou atualiza por cima, sem desinstalar, e
-# os links do CRM seguem válidos. Antes de publicar, o pipeline compara o APK novo com o último
-# publicado (mesmo pacote, mesmo certificado, versionCode maior) e falha se a atualização por
-# cima deixaria de funcionar.
+# O applicationId definitivo é br.com.unionworld.app (aplicativo único, independente dos módulos).
+# A release, o nome do arquivo (UnionMotorista.apk) e a chave de assinatura continuam os mesmos,
+# para os links do CRM seguirem válidos. Antes de publicar, o pipeline compara o APK novo com o
+# último publicado (mesmo certificado e versionCode maior; mesmo pacote) e falha se a atualização
+# por cima deixaria de funcionar. Única exceção: a troca, uma só vez, do identificador antigo
+# (br.com.unionworld.motorista_union) pelo definitivo, que exige instalar o aplicativo de novo.
 #
-# Publicação (main): além do APK, gera o latest.json v2 (versão, build, tamanho, data, novidades,
+# APK de teste: executar manualmente em qualquer branch com "apk_de_teste" gera o APK assinado
+# com a chave oficial só como artefato da execução. Nunca publica na release.
+#
+# Publicação: além do APK, gera o latest.json v2 (versão, build, tamanho, data, novidades,
 # histórico e política de atualização obrigatória) e o texto da release (lido pelo CRM). As
 # novidades vêm de apps/motorista/CHANGELOG.md; a política, de apps/motorista/update-policy.json.
 # Executar manualmente com "somente_politica" altera só a política do latest.json publicado
@@ -24,6 +29,14 @@ name: Build Union World APK
 on:
   workflow_dispatch:
     inputs:
+      publicar:
+        description: 'Publicar o APK oficial na release (só na main, com autorização do responsável)'
+        type: boolean
+        default: false
+      apk_de_teste:
+        description: 'Gerar APK assinado só para teste (artefato; nunca publica)'
+        type: boolean
+        default: false
       somente_politica:
         description: 'Só alterar a política de atualização do latest.json publicado (não compila)'
         type: boolean
@@ -156,17 +169,18 @@ jobs:
             fs.writeFileSync("build-config.json", JSON.stringify({ SUPABASE_URL: `https://${project}.supabase.co`, SUPABASE_ANON_KEY: key }));
           '
 
-      - name: Chave de assinatura (somente main)
+      - name: Chave de assinatura (main ou APK de teste manual)
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.MOTORISTA_KEYSTORE_BASE64 }}
           MOTORISTA_STORE_PASSWORD: ${{ secrets.MOTORISTA_STORE_PASSWORD }}
           MOTORISTA_KEY_ALIAS: ${{ secrets.MOTORISTA_KEY_ALIAS }}
           MOTORISTA_KEY_PASSWORD: ${{ secrets.MOTORISTA_KEY_PASSWORD }}
+          TEST_APK: ${{ github.event_name == 'workflow_dispatch' && inputs.apk_de_teste }}
         run: |
           set -euo pipefail
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$MOTORISTA_STORE_PASSWORD" ] && [ -n "$MOTORISTA_KEY_ALIAS" ] && [ -n "$MOTORISTA_KEY_PASSWORD" ] \
-             && [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+             && { [ "$TEST_APK" = "true" ] || { [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" != "pull_request" ]; }; }; then
             KEYSTORE="$RUNNER_TEMP/motorista-release.jks"
             (umask 077; echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE")
             echo "MOTORISTA_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
@@ -180,7 +194,7 @@ jobs:
       # No APK de piloto usa-se uma configuração fictícia só para compilar o mesmo caminho.
       - name: Configuração do Firebase (notificações push)
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.MOTORISTA_GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.UNION_GOOGLE_SERVICES_JSON }}
           SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
           set -euo pipefail
@@ -188,16 +202,16 @@ jobs:
           if [ "$SIGNED" = "true" ]; then
             if [ -n "$GOOGLE_SERVICES_JSON" ]; then
               printf '%s' "$GOOGLE_SERVICES_JSON" > "$FILE"
-              node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!c.client?.some(x=>x.client_info?.android_client_info?.package_name==="br.com.unionworld.motorista_union")){console.error("google-services.json sem o pacote do aplicativo");process.exit(1)}' "$FILE"
+              node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!c.client?.some(x=>x.client_info?.android_client_info?.package_name==="br.com.unionworld.app")){console.error("google-services.json sem o pacote do aplicativo");process.exit(1)}' "$FILE"
             else
-              echo "::warning::Segredo MOTORISTA_GOOGLE_SERVICES_JSON ausente: APK oficial sem notificações push."
+              echo "::warning::Segredo UNION_GOOGLE_SERVICES_JSON ausente: APK oficial sem notificações push."
             fi
           else
             node -e '
               require("fs").writeFileSync(process.argv[1], JSON.stringify({
                 project_info: { project_number: "000000000000", project_id: "piloto-sem-firebase" },
                 client: [{ client_info: { mobilesdk_app_id: "1:000000000000:android:0000000000000000",
-                  android_client_info: { package_name: "br.com.unionworld.motorista_union.pilot" } },
+                  android_client_info: { package_name: "br.com.unionworld.app.pilot" } },
                   api_key: [{ current_key: "A" + "x".repeat(38) }] }],
                 configuration_version: "1" }));
             ' "$FILE"
@@ -228,6 +242,8 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
           "$BT/apksigner" verify --verbose --print-certs "$APK" | tee "$RUNNER_TEMP/apksigner.txt"
           "$BT/aapt2" dump badging "$APK" | sed -n 1p
+          # Permissões do APK final (inclui as das bibliotecas), para auditoria a cada versão.
+          "$BT/aapt2" dump permissions "$APK"
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
             if grep -qi "Android Debug" "$RUNNER_TEMP/apksigner.txt"; then
               echo "::error::APK oficial assinado com a chave de depuração."; exit 1
@@ -235,7 +251,7 @@ jobs:
             BADGING=$("$BT/aapt2" dump badging "$APK")
             PACKAGE=$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -1)
             LABEL=$(echo "$BADGING" | sed -n "s/^application-label:'\([^']*\)'.*/\1/p" | head -1)
-            if [ "$PACKAGE" != "br.com.unionworld.motorista_union" ]; then
+            if [ "$PACKAGE" != "br.com.unionworld.app" ]; then
               echo "::error::applicationId inesperado ($PACKAGE): quem já instalou não conseguiria atualizar."; exit 1
             fi
             if [ "$LABEL" != "Union World" ]; then
@@ -264,20 +280,27 @@ jobs:
           echo "pacote: $OLD_PKG -> $NEW_PKG | versionCode: $OLD_CODE -> $NEW_CODE"
           echo "certificado anterior: $OLD_CERT"; echo "certificado novo:     $NEW_CERT"
           [ -n "$NEW_CERT" ] && [ -n "$OLD_CERT" ] || { echo "::error::Não foi possível ler o certificado."; exit 1; }
-          [ "$NEW_PKG" = "$OLD_PKG" ] || { echo "::error::Pacote diferente do publicado: a atualização por cima falharia."; exit 1; }
+          if [ "$OLD_PKG" = "br.com.unionworld.motorista_union" ] && [ "$NEW_PKG" = "br.com.unionworld.app" ]; then
+            echo "::warning::Troca única de identificador ($OLD_PKG -> $NEW_PKG): não há atualização por cima; o aplicativo antigo precisa ser removido e o novo instalado."
+          else
+            [ "$NEW_PKG" = "$OLD_PKG" ] || { echo "::error::Pacote diferente do publicado: a atualização por cima falharia."; exit 1; }
+          fi
           [ "$NEW_CERT" = "$OLD_CERT" ] || { echo "::error::Certificado diferente do publicado: o Android recusaria a atualização."; exit 1; }
           [ "$NEW_CODE" -gt "$OLD_CODE" ] || { echo "::error::versionCode ($NEW_CODE) não é maior que o publicado ($OLD_CODE)."; exit 1; }
-          echo "Atualização por cima compatível."
+          echo "Certificado e versionCode compatíveis com a versão publicada."
 
       - name: Empacotar arquivos de distribuição
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
+          TEST_APK: ${{ github.event_name == 'workflow_dispatch' && inputs.apk_de_teste }}
         run: |
           set -euo pipefail
           VERSION="${{ steps.meta.outputs.version }}"
           BUILD="${{ steps.meta.outputs.build }}"
           mkdir -p output
-          if [ "$SIGNED" = "true" ]; then
+          if [ "$SIGNED" = "true" ] && [ "$TEST_APK" = "true" ]; then
+            BASE=UnionWorld-Teste
+          elif [ "$SIGNED" = "true" ]; then
             BASE=UnionMotorista
           else
             BASE=UnionMotorista-Piloto
@@ -314,7 +337,8 @@ jobs:
   publish:
     name: Publicar release do aplicativo
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.signed == 'true'
+    # Publicar substitui o APK de distribuição: só por acionamento manual na main, nunca pelo merge.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publicar && needs.build.outputs.signed == 'true' && !inputs.apk_de_teste
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

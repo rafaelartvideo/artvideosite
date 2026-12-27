@@ -32,7 +32,7 @@ test('o CHANGELOG versionado tem a seção da versão do pubspec', () => {
 test('primeira publicação v2 mantém os campos que clientes antigos leem', () => {
   const m = buildLatest({...base, version: '1.2.0', build: 9, previous: null});
   assert.equal(m.schema, 2);
-  assert.equal(m.package, 'br.com.unionworld.motorista_union');
+  assert.equal(m.package, 'br.com.unionworld.app');
   assert.equal(m.version, '1.2.0');
   assert.equal(m.build, 9);
   assert.equal(m.sha256, sha);
@@ -98,4 +98,14 @@ test('texto da release traz as novidades para o CRM', () => {
   const body = releaseBody({version: '1.2.0', build: 9, changes: ['Um', 'Dois']});
   assert.match(body, /## Versão 1\.2\.0 \(build 9\)/);
   assert.match(body, /- Um\n- Dois/);
+});
+
+test('troca de identificador: versões do pacote antigo saem do histórico e do piso suportado', () => {
+  const old = {...legacy, package: 'br.com.unionworld.motorista_union', build: 32, version: '1.6.0', min_supported_build: 26};
+  const m = buildLatest({...base, version: '1.7.0', build: 40, previous: old});
+  assert.equal(m.package, 'br.com.unionworld.app');
+  assert.deepEqual(m.history.map((h) => h.build), [40]);
+  assert.equal(m.min_supported_build, 0);
+  // O build continua sempre crescente, mesmo na troca.
+  assert.throws(() => buildLatest({...base, version: '1.7.0', build: 32, previous: old}));
 });

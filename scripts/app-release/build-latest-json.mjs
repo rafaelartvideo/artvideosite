@@ -6,7 +6,7 @@
 import {readFileSync, writeFileSync, existsSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
-export const PACKAGE_ID = 'br.com.unionworld.motorista_union';
+export const PACKAGE_ID = 'br.com.unionworld.app';
 export const HISTORY_LIMIT = 20;
 
 export function releaseUrl(repo, tag, file) {
@@ -68,6 +68,10 @@ export function buildLatest({repo, tag, version, build, sha256, size, publishedA
   if (!Number.isInteger(build) || build <= 0) throw new Error('build inválido');
   const prevBuild = Number(previous?.build ?? 0);
   if (prevBuild >= build) throw new Error(`build ${build} não é maior que o publicado (${prevBuild})`);
+  // Depois de uma troca de identificador, as versões antigas não instalam por cima: o histórico e o
+  // piso de versão suportada recomeçam.
+  const samePackage = !previous?.package || previous.package === PACKAGE_ID;
+  const carried = samePackage ? previous : null;
 
   const notes = changes.length ? changes : [`Versão ${version} (build ${build})`];
   const latest = {
@@ -81,7 +85,7 @@ export function buildLatest({repo, tag, version, build, sha256, size, publishedA
   };
 
   const byBuild = new Map();
-  const previousItems = previous ? [previous, ...(Array.isArray(previous.history) ? previous.history : [])] : [];
+  const previousItems = carried ? [carried, ...(Array.isArray(carried.history) ? carried.history : [])] : [];
   for (const raw of previousItems) {
     const entry = toEntry(raw, {repo, tag});
     if (entry && entry.build < build && !byBuild.has(entry.build)) byBuild.set(entry.build, entry);
@@ -91,7 +95,7 @@ export function buildLatest({repo, tag, version, build, sha256, size, publishedA
 
   // Política: o piso de versões suportadas nunca diminui sozinho; "obrigatória" vale só para a
   // versão publicada agora e vem do arquivo versionado (ou do workflow de política manual).
-  const minSupported = Math.max(Number(previous?.min_supported_build ?? 0), Number(policy.min_supported_build ?? 0));
+  const minSupported = Math.max(Number(carried?.min_supported_build ?? 0), Number(policy.min_supported_build ?? 0));
   const mandatory = policy.mandatory === true;
   return {
     schema: 2,

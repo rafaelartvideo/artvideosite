@@ -12,6 +12,7 @@ import { listFleet } from "../infrastructure/logistics.repository";
 import { NavigationLinks } from "./NavigationLinks";
 import { LogisticsJobTools } from "./LogisticsJobTools";
 import {ExpenseFinance,IndividualPerformance} from "./LogisticsFinancePerformance";
+import {ExpenseReceiptButton} from "./ExpenseReceiptButton";
 
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const money=(v:number)=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -41,7 +42,7 @@ export function Expenses({org,shift,allowFinance=true}:{org:string;shift:string;
  <label className="text-xs sm:col-span-2">Descrição<input className={field} required maxLength={500} value={description} onChange={e=>setDescription(e.target.value)}/></label>
  <button disabled={!valid||busy} className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50 sm:col-span-2">Registrar despesa</button></form>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{message&&<p role="status" className="text-sm text-emerald-600">{message}</p>}
- {q.isError?<p role="alert" className="text-sm">Não foi possível consultar despesas.</p>:q.isPending?<p>Carregando...</p>:<><strong>{q.data.length>500?"Primeiras 500 despesas":"Total registrado"}: {money(q.data.slice(0,500).reduce((n,e)=>n+Number(e.amount),0))}</strong>{q.data.slice(0,500).map(e=><div className="flex justify-between gap-2 border-t border-border pt-2 text-sm" key={e.id}><div>{categories[e.category]} · {e.description}<p className="text-xs text-muted-foreground">{date(e.created_at)}</p></div><div className="flex flex-col items-end gap-1"><span>{money(Number(e.amount))}</span>{allowFinance&&<ExpenseFinance org={org} expense={e}/>}</div></div>)}</>}
+ {q.isError?<p role="alert" className="text-sm">Não foi possível consultar despesas.</p>:q.isPending?<p>Carregando...</p>:<><strong>{q.data.length>500?"Primeiras 500 despesas":"Total registrado"}: {money(q.data.slice(0,500).reduce((n,e)=>n+Number(e.amount),0))}</strong>{q.data.slice(0,500).map(e=><div className="flex justify-between gap-2 border-t border-border pt-2 text-sm" key={e.id}><div>{categories[e.category]} · {e.description}<p className="text-xs text-muted-foreground">{date(e.created_at)}</p></div><div className="flex flex-col items-end gap-1"><span>{money(Number(e.amount))}</span><ExpenseReceiptButton path={e.receipt_path}/>{allowFinance&&<ExpenseFinance org={org} expense={e}/>}</div></div>)}</>}
  </AdminCard>;
 }
 export function DriverWorkspace({org,employeeId}:{org:string;employeeId:string}){
