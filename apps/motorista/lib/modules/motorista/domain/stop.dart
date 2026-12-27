@@ -37,6 +37,7 @@ class Stop {
     this.equipment = const Equipment(),
     this.labelPath,
     this.released = true,
+    this.collectPayment = false,
     this.displacementAt,
     this.hasPhoto = false,
     this.arrivedAt,
@@ -63,6 +64,7 @@ class Stop {
     equipment: Equipment.fromJson(asJson(json['equipment'])),
     labelPath: json['label_path'] == null ? null : str(json['label_path']),
     released: json['released'] != false,
+    collectPayment: json['collect_payment'] == true,
     displacementAt: parseDate(json['displacement_at']),
     hasPhoto: json['has_photo'] == true,
     arrivedAt: parseDate(json['arrived_at']),
@@ -85,6 +87,9 @@ class Stop {
   final Equipment equipment;
   final String? labelPath;
   final bool released;
+
+  /// Entrega com pagamento no ato: exige a foto do comprovante.
+  final bool collectPayment;
   final DateTime? displacementAt;
   final bool hasPhoto;
   final DateTime? arrivedAt;
@@ -136,6 +141,7 @@ class Stop {
     equipment: equipment,
     labelPath: labelPath,
     released: released,
+    collectPayment: collectPayment,
     displacementAt: displacementAt ?? this.displacementAt,
     hasPhoto: hasPhoto ?? this.hasPhoto,
     arrivedAt: arrivedAt ?? this.arrivedAt,

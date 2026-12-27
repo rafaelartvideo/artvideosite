@@ -81,7 +81,13 @@ class PendingOp {
   };
 
   /// Fotos locais (confirm) ainda não removidas.
-  List<String> get photoPaths => (payload['photos'] as List? ?? const []).map((e) => '$e').toList();
+  List<String> get photoPaths => [...evidencePaths, ?paymentPath];
+
+  /// Fotos e vídeos de evidência da coleta/entrega.
+  List<String> get evidencePaths => (payload['photos'] as List? ?? const []).map((e) => '$e').toList();
+
+  /// Foto do comprovante de pagamento (entrega com pagamento no ato).
+  String? get paymentPath => payload['payment'] == null ? null : '${payload['payment']}';
 }
 
 /// Próxima operação executável, respeitando a ordem de criação.

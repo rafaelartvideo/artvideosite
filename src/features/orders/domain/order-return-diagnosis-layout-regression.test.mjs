@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("modal fora da garantia possui aviso acessível de alto contraste e exclamação", async () => {
   const dialog = read("src/features/orders/presentation/OrderReturnStartDialog.tsx");
@@ -13,14 +13,14 @@ test("modal fora da garantia possui aviso acessível de alto contraste e exclama
   assert.match(dialog, /bg-amber-50/);
   assert.match(dialog, /text-amber-950/);
   assert.match(dialog, /dark:bg-amber-500\/15 dark:text-amber-100/);
-  assert.match(dialog, /dark:text-slate-200/);
+  assert.match(dialog, /role="alert" className="flex items-start gap-3 rounded-xl[^"]*text-amber-950[^"]*dark:text-amber-100"/);
 });
 
 test("validade da garantia acompanha o título Iniciar retorno em azul primário, sem texto duplicado", async () => {
   const dialog = read("src/features/orders/presentation/OrderReturnStartDialog.tsx");
   const layout = read("src/shared/ui/admin/AdminLayout.tsx");
   assert.ok((await transformWithEsbuild(dialog, "OrderReturnStartDialog.tsx", { loader: "tsx" })).code);
-  assert.match(dialog, /title=\{isReopening \|\| expired \? dialogTitle : <span className="inline-flex flex-wrap items-baseline/);
+  assert.match(dialog, /title=\{isReopening \|\| expired\s*\? <span[\s\S]*?<span>\{dialogTitle\}<\/span>[\s\S]*?: <span className="inline-flex flex-wrap items-baseline[^"]*">\s*<span>\{dialogTitle\}<\/span>/);
   assert.match(dialog, /!loading && eligibility\?\.eligible && eligibility\.warranty_expires_at/);
   assert.match(dialog, /className="text-sm font-semibold text-primary"/);
   assert.match(dialog, /minimizedTitle=\{dialogTitle\}/);
@@ -35,7 +35,7 @@ test("diagnóstico mostra Cliente com ações normais antes da seção completa 
   assert.ok((await transformWithEsbuild(detail, "OrderDetailsPage.tsx", { loader: "tsx" })).code);
   assert.ok((await transformWithEsbuild(content, "OrderDetailsContent.tsx", { loader: "tsx" })).code);
   assert.match(content, /export function OrderEquipmentDetailsSection/);
-  assert.match(content, /<Section title="Equipamento">/);
+  assert.match(content, /<Section title=\{hasPendingEquipment\(detail\)[\s\S]*?: "Equipamento"\}/);
   assert.match(content, /<OrderDeviceUnlockReadOnly/);
   assert.match(content, /<OrderImageDownloadMenu images=\{labelImages\}/);
   assert.match(content, /<OrderImageDownloadMenu images=\{equipmentImages\}/);
@@ -43,26 +43,28 @@ test("diagnóstico mostra Cliente com ações normais antes da seção completa 
   assert.match(content, /export function OrderCustomerDetailsSection/);
   assert.match(content, /hasPermission\("orders\.section\.customer"\)/);
   assert.match(content, /<Section\s+title="Cliente"/);
-  const conditionalStart = detail.indexOf(": returnDiagnosisActive\n");
+  const conditionalStart = detail.indexOf("{returnDiagnosisActive\n");
   const customerPosition = detail.indexOf("<OrderCustomerDetailsSection", conditionalStart);
   const equipmentPosition = detail.indexOf("<OrderEquipmentDetailsSection detail={detail}", conditionalStart);
   const gatePosition = detail.indexOf("<OrderReturnDiagnosisGate", conditionalStart);
   assert.ok(conditionalStart >= 0 && customerPosition > conditionalStart
     && equipmentPosition > customerPosition && gatePosition > equipmentPosition,
     "cliente com ações primeiro, depois equipamento, depois diagnóstico");
-  assert.match(detail, /onSendSignature=\{!monitorView && hasPermission\("documents\.signatures\.send"\)/);
-  assert.match(detail, /onWhatsApp=\{!monitorView && canSendSac/);
+  assert.match(detail, /onSendSignature=\{!pendingEquipment && !monitorView && hasPermission\("documents\.signatures\.send"\)/);
+  assert.match(detail, /onWhatsApp=\{!monitorView && \(canUseWhatsAppModal \|\| canOpenExternalWhatsApp\)/);
+  assert.match(detail, /const canOpenExternalWhatsApp = hasPermission\("sac_digital\.messages\.send"\)/);
+  assert.match(detail, /const canUseWhatsAppModal = !monitorView && Boolean\(detail\?\.organization_id\) && hasPermission\("whatsapp\.inbox\.view"\)/);
   assert.match(content, /aria-label="Enviar documento para assinatura"/);
   assert.match(content, /aria-label="Abrir endereço no mapa"/);
   assert.match(content, /<OrderCallAction\b/);
-  assert.match(content, /aria-label="Enviar WhatsApp pelo SAC Digital"/);
+  assert.match(content, /aria-label="Abrir WhatsApp do cliente"/);
   assert.equal((content.match(/title="Cliente"/g) || []).length, 1,
     "uma única implementação compartilhada de Cliente");
   const skeleton = read("src/features/orders/presentation/OrdersSkeletons.tsx");
   assert.match(skeleton, /returnDiagnosis && <SectionSkeleton lines=\{3\} \/>/);
   assert.match(detail, /!returnDiagnosisActive && canOpenDocumentsPage/);
-  assert.match(detail, /!returnDiagnosisActive && hasPermission\("orders\.section\.parts"\)/);
-  assert.match(detail, /!returnDiagnosisActive && \(detail\.situation as any\)\?\.name/);
+  assert.match(detail, /!isDisposal && !returnDiagnosisActive && canShowPartRequests && hasPermission\("orders\.section\.parts"\) && quoteExecutionAllowed/);
+  assert.match(detail, /!returnDiagnosisActive && !\(detail\.completed_at && detail\.closure_outcome === "rejected_quote_return"\) && \(detail\.situation as any\)\?\.name && <StatusBadge/);
 });
 
 test("classificação do retorno usa toggles exclusivos sem cards e mantém ambas as descrições", async () => {

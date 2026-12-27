@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const read=p=>readFileSync(p,"utf8");
+const read=p=>readFileSync(p,"utf8").replace(/\r\n/g,"\n");
 test("Nova OS omite completamente o campo de situação quando a automação está ativa",()=>{
  const info=read("src/features/orders/presentation/OrderInformationSection.tsx");
  const payload=read("src/features/orders/application/order-form.ts");
@@ -21,10 +21,10 @@ test("endereço exibe somente a obrigatoriedade e valida ao salvar; consulta CEP
  assert.match(loc,/<FInput label="CEP" required/);
 });
 
-test("posse segue o cliente na criação e edição e fica ao lado do problema nos detalhes",()=>{
+test("abertura segue Cliente, Informações, Posse e Equipamento; detalhes mantêm posse ao lado do problema",()=>{
  const editor=read("src/features/orders/presentation/OrderEditorPage.tsx");
- assert.match(editor,/<OrderCustomerSection[^\n]*\/>\s*\{!isDisposal&&serviceLocationSection\}\s*\{equipmentSection\}/);
- assert.equal((editor.match(/&&serviceLocationSection\}/g)||[]).length,1);
+ assert.match(editor,/<OrderCustomerSection[^\n]*\/><\/div>\s*<div \{\.\.\.openingMetrics\.stepProps\("problem"\)\}><OrderInformationSection[^\n]*\s*\{!isDisposal&&<div \{\.\.\.openingMetrics\.stepProps\("logistics"\)\}>\{serviceLocationSection\}<\/div>\}\s*<div \{\.\.\.openingMetrics\.stepProps\("equipment"\)\}>[^\n]*equipmentSection/);
+ assert.equal((editor.match(/\{serviceLocationSection\}/g)||[]).length,1);
  const details=read("src/features/orders/presentation/OrderDetailsContent.tsx");
  assert.match(details,/const showServiceLocation = !isReturnOrder && !isDisposal && hasPermission\("orders\.section\.service_location"\)/);
  assert.match(details,/const showProblem = !isDisposal && Boolean\(reportedProblem\) && hasPermission\("orders\.section\.problem"\)/);
@@ -54,7 +54,7 @@ test("acessórios ficam ao lado da OS externa e agendamento mantém controle com
  assert.match(info,/Possui acessórios\?<\/label>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
  assert.match(info,/Necessita agendamento\?<\/span>[\s\S]*?<AdminSegmentedControl[\s\S]*?className="w-fit grid-cols-2"/);
  assert.equal((info.match(/sm:grid-cols-\[max-content_minmax\(0,1fr\)\]/g)||[]).length,1);
- assert.match(info,/\(showExternalOrder \|\| showAccessories\) && <div className="col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2">/);
+ assert.match(info,/<div className=\{invoiceField \? "col-span-full grid min-w-0 items-start gap-4 sm:grid-cols-2" : "contents"\}>\s*<FSelect label="Prioridade"/);
  assert.match(info,/\{showExternalOrder&&<FInput label="OS Externa"[\s\S]*?\{showAccessories&&<div className="min-w-0 space-y-4">/);
  assert.match(info,/className="w-fit grid-cols-2"\s*\/>\s*<\/div>[\s\S]*?\{hasAccessories && \(/);
  assert.match(info,/\{hasAccessories && \([\s\S]*?<FInput[\s\S]*?label="Acessórios"/);

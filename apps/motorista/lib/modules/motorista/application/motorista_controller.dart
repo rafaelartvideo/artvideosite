@@ -11,6 +11,7 @@ import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
+import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
@@ -50,6 +51,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     required this.sessionExpired,
     this._connectivity,
     this.notifier = const SilentNotifier(),
+    this.pushActive,
     this.appVersion = '',
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -63,6 +65,12 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   final PhotoPort photos;
   final LabelCache labels;
   final NotifierPort notifier;
+
+  /// Com o push ligado, o aviso em segundo plano vem do servidor (evita notificação repetida).
+  final bool Function()? pushActive;
+
+  /// Jornada pedida por uma notificação tocada; a tela inicial abre e limpa.
+  String? linkedShift;
   final String appVersion;
 
   /// Usuário e empresa deste módulo: fixos durante toda a vida do controlador. Trocar de
@@ -151,6 +159,30 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   File? labelFile(Stop stop) => stop.labelPath == null ? null : labels.cached(stop.labelPath!);
 
+  final Map<String, (Future<String?>, DateTime)> _mediaUrls = {};
+
+  /// Fotos e vídeos da parada, lidos só quando o motorista abre a tela.
+  Future<List<JobMedia>> stopMedia(Stop stop) async {
+    final rows = await backend.jobMedia(org, stop.id);
+    return rows.map(JobMedia.fromJson).nonNulls.toList()..sort((a, b) => a.group.index.compareTo(b.group.index));
+  }
+
+  /// URL temporária do arquivo, reaproveitada enquanto vale: rolar a tela ou reabrir a foto
+  /// não pede outra URL nem baixa de novo a imagem que ainda está na memória.
+  Future<String?> mediaUrl(JobMedia media) {
+    final cached = _mediaUrls[media.key];
+    if (cached != null && _clock().difference(cached.$2) < const Duration(minutes: 8)) return cached.$1;
+    final request = backend.signedMediaUrl(media.bucket, media.path);
+    _mediaUrls[media.key] = (request, _clock());
+    // Falha ou arquivo indisponível não fica guardado: a próxima tentativa pede de novo.
+    unawaited(request.then((url) {
+      if (url == null) _mediaUrls.remove(media.key);
+    }, onError: (_) {
+      _mediaUrls.remove(media.key);
+    }));
+    return request;
+  }
+
   // ── Ciclo de vida ─────────────────────────────────────────────────────────────────────
   Future<void> start() async {
     await engine.load(userId);
@@ -186,6 +218,27 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       await refreshPermissions();
       await refresh(light: true);
     });
+  }
+
+  /// Toque numa notificação: atualiza antes de abrir a jornada indicada.
+  Future<void> openLink(Map<String, String> data) async {
+    _showNotice(data);
+    if (loaded) await refresh();
+    if (_disposed) return;
+    linkedShift = data['shift_id'];
+    notifyListeners();
+  }
+
+  /// Notificação recebida com o aplicativo aberto: a tela se atualiza (e anuncia a mudança).
+  void onPush(Map<String, String> data) {
+    _showNotice(data);
+    if (loaded) unawaited(refresh(light: true));
+  }
+
+  void _showNotice(Map<String, String> data) {
+    if (data['event'] != 'notice') return;
+    message = '${data['title'] ?? 'Aviso'}: ${data['body'] ?? ''}';
+    notifyListeners();
   }
 
   void setForeground(bool value) {
@@ -339,7 +392,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     if (_foreground) {
       final first = changes.first;
       message = changes.length == 1 ? '${first.title}: ${first.body}' : '${changes.length} mudanças na sua jornada.';
-    } else {
+    } else if (pushActive?.call() != true) {
       for (final change in changes.take(3)) {
         unawaited(notifier.show(change.title, change.body));
       }
@@ -573,22 +626,27 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   });
 
   /// Confirmação única de coleta/entrega com evidência fotográfica.
-  Future<void> confirmOperations(List<StopConfirmation> items, List<String> photoPaths) => _action(() async {
+  Future<void> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto}) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
     if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
     for (final item in items) {
       if (stepFor(item.stop, journeyStarted: current.started) != StopStep.confirmOperation) {
-        throw StateError('Inicie o deslocamento antes de registrar a operação.');
+        throw StateError('Esta operação não está disponível para confirmação.');
       }
       if (item.recipient.trim().length < 2) {
         throw StateError('Informe quem entregou ou recebeu o equipamento.');
       }
     }
+    bool needsPayment(StopConfirmation item) => !item.stop.isPickup && item.stop.collectPayment;
+    if (paymentPhoto == null && items.any(needsPayment)) {
+      throw StateError('Fotografe o comprovante de pagamento.');
+    }
     final fix = await _requireFix();
     for (final item in items) {
       final id = engine.newId();
       final saved = await _keepPhotos(id, photoPaths);
+      final payment = needsPayment(item) ? await _keepPayment(id, paymentPhoto!) : null;
       await engine.enqueue(
         _op(
           OpKind.confirm,
@@ -600,11 +658,12 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
             'recipient': item.recipient.trim(),
             'notes': item.notes.trim(),
             'photos': saved,
+            'payment': ?payment,
           },
         ),
       );
     }
-    await discardTemporaryPhotos(photoPaths);
+    await discardTemporaryPhotos([...photoPaths, ?paymentPhoto]);
     unawaited(tracking.sendFix());
     notifyListeners();
     unawaited(drainOutbox());
@@ -712,6 +771,14 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       saved.add(target);
     }
     return saved;
+  }
+
+  Future<String> _keepPayment(String opId, String temp) async {
+    final dir = engine.store.photoDir(opId);
+    await dir.create(recursive: true);
+    final target = '${dir.path}${Platform.pathSeparator}payment.jpg';
+    await File(temp).copy(target);
+    return target;
   }
 
   Future<void> discardTemporaryPhotos(List<String> paths) async {

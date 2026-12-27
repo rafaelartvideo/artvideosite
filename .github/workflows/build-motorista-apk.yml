@@ -176,6 +176,33 @@ jobs:
             echo "::notice::Sem chave de distribuição neste contexto: será gerado o APK de piloto (não publicável)."
           fi
 
+      # Push (Firebase): a configuração do aplicativo Android vem do segredo, nunca do repositório.
+      # No APK de piloto usa-se uma configuração fictícia só para compilar o mesmo caminho.
+      - name: Configuração do Firebase (notificações push)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.MOTORISTA_GOOGLE_SERVICES_JSON }}
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          FILE=android/app/google-services.json
+          if [ "$SIGNED" = "true" ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > "$FILE"
+              node -e 'const c=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(!c.client?.some(x=>x.client_info?.android_client_info?.package_name==="br.com.unionworld.motorista_union")){console.error("google-services.json sem o pacote do aplicativo");process.exit(1)}' "$FILE"
+            else
+              echo "::warning::Segredo MOTORISTA_GOOGLE_SERVICES_JSON ausente: APK oficial sem notificações push."
+            fi
+          else
+            node -e '
+              require("fs").writeFileSync(process.argv[1], JSON.stringify({
+                project_info: { project_number: "000000000000", project_id: "piloto-sem-firebase" },
+                client: [{ client_info: { mobilesdk_app_id: "1:000000000000:android:0000000000000000",
+                  android_client_info: { package_name: "br.com.unionworld.motorista_union.pilot" } },
+                  api_key: [{ current_key: "A" + "x".repeat(38) }] }],
+                configuration_version: "1" }));
+            ' "$FILE"
+          fi
+
       - name: Versão
         id: meta
         run: |
@@ -282,6 +309,7 @@ jobs:
         if: always()
         run: |
           if [ -n "${MOTORISTA_KEYSTORE_PATH:-}" ]; then rm -f "$MOTORISTA_KEYSTORE_PATH"; fi
+          rm -f android/app/google-services.json
 
   publish:
     name: Publicar release do aplicativo

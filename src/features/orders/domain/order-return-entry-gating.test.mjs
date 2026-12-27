@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("retorno e reabertura ficam somente nos três pontos e consultam o certificado quando necessário", async () => {
   const table = read("src/features/orders/presentation/OrdersTable.tsx");
@@ -18,7 +18,7 @@ test("retorno e reabertura ficam somente nos três pontos e consultam o certific
   assert.doesNotMatch(footer, /OrderReturnActions|Iniciar retorno|Reabrir OS/);
   assert.doesNotMatch(actions, /OrderReturnActions|Iniciar retorno|Reabrir OS/);
   assert.match(dialog, /check_service_order_return_eligibility_v1/);
-  assert.match(dialog, /reopen_service_order_as_new_v1/);
+  assert.match(dialog, /reopen_service_order_as_new_v2/);
   assert.match(dialog, /Garantia válida até/);
   assert.match(dialog, /Reabrir OS/);
   assert.match(dialog, /mode\?: "return" \| "reopen"/);
@@ -38,9 +38,10 @@ test("diagnóstico obriga definir mesma ou outra peça antes de liberar o atendi
   assert.match(gate, /classify_service_order_return_v2/);
   assert.match(gate, /same_part/);
   assert.match(gate, /different_part/);
-  assert.match(gate, /<CheckCircle2 size=\{17\} \/> Confirmar/);
+  assert.match(gate, /<CheckCircle2 size=\{17\} \/><span className="sr-only md:not-sr-only">Confirmar<\/span>/);
+  assert.match(gate, /disabled=\{!canConfirm\}\s*aria-label="Confirmar classificação"/);
   assert.match(gate, /footerHost && createPortal/);
-  assert.match(gate, /className="h-10 min-w-28 gap-2 px-4"/);
+  assert.match(gate, /className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4"/);
   assert.match(detail, /detail\.return_classification === "analysis"/);
   assert.match(detail, /<OrderReturnDiagnosisGate/);
   assert.match(detail, /setDetailSection\(kind === "different_part" \? "products-services" : "details"\)/);

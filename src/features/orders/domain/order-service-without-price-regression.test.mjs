@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 const section = read("src/features/orders/presentation/OrderProductsServicesSection.tsx");
 const equipment = read("src/features/equipment/presentation/EquipmentAdminPanel.tsx");
 const migration = read("supabase/migrations-archive/20261015094500_accept_services_without_price_in_orders.sql");
@@ -11,7 +11,8 @@ test("serviços sem preço não ficam desabilitados na seleção da OS", () => {
   assert.doesNotMatch(section, /isUnavailable=\{option => option.price == null\}/);
   assert.doesNotMatch(section, /Defina o preço no cadastro do serviço antes de adicioná-lo/);
   assert.match(section, /setServicePrice\(String\(option.price \?\? 0\)\)/);
-  assert.match(section, /option.price_at_completion/);
+  assert.match(section, /\{selectedService\.price_at_completion/);
+  assert.match(read("src/features/orders/infrastructure/order-commercial-items.repository.ts"), /price_at_completion: Boolean\(item\.price_at_completion\)/);
   assert.match(section, /Serviços sem preço podem ser adicionados normalmente/);
 });
 

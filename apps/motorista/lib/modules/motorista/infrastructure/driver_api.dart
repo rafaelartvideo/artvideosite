@@ -14,8 +14,8 @@ const _uuid = Uuid();
 
 /// Nome determinístico da foto: o reenvio da mesma operação grava o mesmo arquivo (sem duplicar).
 /// Vídeos também usam o prefixo `photo-` (regras do banco); o tipo é dado pela extensão.
-String evidencePath(String org, String job, String user, String opId, int index, {String ext = 'jpg'}) =>
-    '$org/$job/$user/photo-${_uuid.v5(Namespace.url.value, '$opId:$index')}.$ext';
+String evidencePath(String org, String job, String user, String opId, int index, {String ext = 'jpg', String kind = 'photo'}) =>
+    '$org/$job/$user/$kind-${_uuid.v5(Namespace.url.value, '$opId:$index')}.$ext';
 
 /// Extensão de vídeo aceita no bucket de evidências, ou `null` se o arquivo é foto.
 String? videoExtension(String path) {
@@ -36,6 +36,10 @@ abstract class DriverBackend {
   Future<bool> isLinkedDriver(String org);
   Future<Json?> snapshot(String org);
   Future<String?> signedLabelUrl(String path);
+
+  /// Fotos e vídeos de uma parada da jornada aberta do próprio motorista.
+  Future<List<Json>> jobMedia(String org, String job);
+  Future<String?> signedMediaUrl(String bucket, String path);
   Future<bool> verifyTracker(String org, String shift, String identifier);
   Future<String> enrollTracker(String org, String shift);
   /// Inicia a jornada com a posição atual; o servidor cria o rastreador do aplicativo.
@@ -83,6 +87,21 @@ class DriverApi implements DriverBackend {
   Future<String?> signedLabelUrl(String path) async {
     try {
       return await db.storage.from('service-images').createSignedUrl(path, 600);
+    } on StorageException {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<Json>> jobMedia(String org, String job) async {
+    final value = await _rpc('driver_job_media_v1', {'p_org': org, 'p_job': job});
+    return [for (final item in value is List ? value : const []) asJson(item)];
+  }
+
+  @override
+  Future<String?> signedMediaUrl(String bucket, String path) async {
+    try {
+      return await db.storage.from(bucket).createSignedUrl(path, 600).timeout(_timeout);
     } on StorageException {
       return null;
     }
@@ -181,7 +200,7 @@ class DriverApi implements DriverBackend {
       case OpKind.arrive:
         await _advance(op, 'arrived');
       case OpKind.confirm:
-        final photos = op.photoPaths;
+        final photos = op.evidencePaths;
         for (final (index, path) in photos.indexed) {
           final file = File(path);
           if (!await file.exists()) continue; // já enviada em uma tentativa anterior
@@ -191,6 +210,13 @@ class DriverApi implements DriverBackend {
           } else {
             await _uploadPhoto(evidencePath(org, op.jobId!, user, op.id, index), await file.readAsBytes());
           }
+        }
+        final payment = op.paymentPath;
+        if (payment != null && await File(payment).exists()) {
+          await _uploadPhoto(
+            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment'),
+            await File(payment).readAsBytes(),
+          );
         }
         await _advance(op, str(op.payload['target']));
       case OpKind.expense:

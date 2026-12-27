@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 test("scroll progressivo compartilhado preserva cache por página e filtros do servidor", async () => {
   const hook = read("src/features/orders/application/useOrderFilters.ts");
   const ui = read("src/shared/ui/admin/AdminProgressiveTable.tsx");
@@ -35,7 +35,8 @@ test("tabela progressiva acompanha o scroll externo e volta ao topo pela esquerd
   assert.match(ui, /findScrollRoot\(node\)/);
   assert.match(ui, /target\.addEventListener\("scroll", update, \{ passive: true \}\)/);
   assert.match(ui, /target\.removeEventListener\("scroll", update\)/);
-  assert.match(ui, /\(root \?\? window\)\.scrollTo\(\{ top: 0, behavior \}\)/);
+  assert.match(ui, /const view = node\.ownerDocument\.defaultView \?\? window;/);
+  assert.match(ui, /\(root \?\? view\)\.scrollTo\(\{ top: 0, behavior \}\)/);
   assert.match(ui, /prefers-reduced-motion/);
   assert.match(ui, /sticky bottom-4 z-20 h-0/);
   assert.ok(ui.indexOf("</AdminCard>") < ui.indexOf("sticky bottom-4"));

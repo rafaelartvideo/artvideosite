@@ -78,6 +78,22 @@ class FakeBackend implements DriverBackend {
 
   @override
   Future<String?> signedLabelUrl(String path) async => null;
+  List<Json> media = [];
+  int mediaUrls = 0;
+  String? mediaUrl;
+  @override
+  Future<List<Json>> jobMedia(String org, String job) async {
+    _net();
+    return media;
+  }
+
+  @override
+  Future<String?> signedMediaUrl(String bucket, String path) async {
+    _net();
+    mediaUrls++;
+    return mediaUrl;
+  }
+
   @override
   Future<bool> verifyTracker(String org, String shift, String identifier) async {
     _net();

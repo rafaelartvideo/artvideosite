@@ -21,7 +21,8 @@ class BootReceiver : BroadcastReceiver() {
         val action = intent.action
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         try {
-            val file = File(context.filesDir, "tracking_intent.json")
+            // Mesma pasta do armazenamento do aplicativo (FileLocalStore em <arquivos>/store).
+            val file = File(context.filesDir, "store/tracking_intent.json")
             if (!file.exists() || !file.readText().contains("\"active\":true")) return
             notify(context)
         } catch (_: Exception) {

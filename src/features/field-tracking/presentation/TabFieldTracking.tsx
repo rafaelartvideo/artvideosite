@@ -45,6 +45,7 @@ import { cn } from "@/shared/domain/formatters";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, AdminModalMenu, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { LiveJourneysPanel } from "./LiveJourneysPanel";
 import { TrackingDiagnostics, TrackingSettingsForm } from "./TrackingSettingsViews";
+import { AppNotificationsView } from "./AppNotificationsView";
 import { listLiveJourneys } from "../infrastructure/tracking-live.repository";
 import { AdminSubsectionTabs, type AdminSubsectionItem } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminSelect, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
@@ -231,7 +232,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [detailOpen,setDetailOpen] = useState(false);
   const [settingsOpen,setSettingsOpen] = useState(false);
-  const [settingsView,setSettingsView] = useState<"menu"|"gps"|"diagnostics">("menu");
+  const [settingsView,setSettingsView] = useState<"menu"|"gps"|"diagnostics"|"notices">("menu");
   const selectTracker = (id:string) => { if(id!==selectedId)setHistoryOpen(false);setSelectedId(id);setDetailOpen(true); };
   const [historyHours, setHistoryHours] = useState<1 | 6 | 24>(6);
   useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setDeleteUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
@@ -747,10 +748,11 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       <p className="text-sm">Excluir <strong>{deleteUnit?.name}</strong> do mapa de campo? O dispositivo deixará de transmitir ao CRM. O histórico das jornadas será preservado.</p>
     </AdminDialog>
 
-    <AdminModalMenu viewKey={settingsView} onBack={settingsView==="menu"?undefined:()=>setSettingsView("menu")} open={settingsOpen} onClose={()=>setSettingsOpen(false)} title={settingsView==="gps"?"GPS do aplicativo":settingsView==="diagnostics"?"Diagnóstico dos aparelhos":"Configurações do Mapa de Campo"} className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
-      {settingsView==="gps"&&activeOrganizationId?<TrackingSettingsForm key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="diagnostics"?<TrackingDiagnostics data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt}/>:<div className="divide-y divide-border">
+    <AdminModalMenu viewKey={settingsView} onBack={settingsView==="menu"?undefined:()=>setSettingsView("menu")} open={settingsOpen} onClose={()=>setSettingsOpen(false)} title={settingsView==="gps"?"GPS do aplicativo":settingsView==="diagnostics"?"Diagnóstico dos aparelhos":settingsView==="notices"?"Notificações do aplicativo":"Configurações do Mapa de Campo"} className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
+      {settingsView==="gps"&&activeOrganizationId?<TrackingSettingsForm key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="diagnostics"?<TrackingDiagnostics data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt}/>:settingsView==="notices"&&activeOrganizationId?<AppNotificationsView key={activeOrganizationId} org={activeOrganizationId}/>:<div className="divide-y divide-border">
         {canManage&&<div className="flex items-center justify-between gap-3 py-3 first:pt-0"><div><strong className="text-sm">GPS do aplicativo</strong><p className="text-xs text-muted-foreground">Intervalos, precisão, histórico e alertas.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("gps")}>Configurar</AdminButton></div>}
         {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Diagnóstico dos aparelhos</strong><p className="text-xs text-muted-foreground">Permissões e GPS de quem está em jornada.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("diagnostics")}>Ver</AdminButton></div>}
+        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Notificações do aplicativo</strong><p className="text-xs text-muted-foreground">Aviso aos motoristas, aparelhos e envios.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("notices")}>Abrir</AdminButton></div>}
         {canShare&&<div className="space-y-3 py-3 first:pt-0"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Localização deste dispositivo</strong><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></div><p className="text-sm text-muted-foreground">Compartilhe a localização pelo navegador enquanto estiver em uso.</p><AdminButton variant={trackingEnabled?"secondary":"primary"} loading={trackingBusy} disabled={locationRequired&&trackingEnabled} onClick={()=>trackingEnabled?void disableTracking():enableTracking()}>{trackingEnabled?<WifiOff size={16}/>:<Navigation size={16}/>} {locationRequired&&trackingEnabled?"Localização obrigatória":trackingEnabled?"Pausar compartilhamento":"Ativar compartilhamento"}</AdminButton></div>}
         {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Traccar Server</strong><p className="text-xs text-muted-foreground">Integração de rastreadores externos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);void openServerConfig();}}>Configurar</AdminButton></div>}
         <div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Manual do rastreamento</strong><p className="text-xs text-muted-foreground">Como vincular e configurar dispositivos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);setManualDialogOpen(true);}}><BookOpen size={16}/> Abrir</AdminButton></div>

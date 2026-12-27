@@ -53,6 +53,9 @@ class SessionController extends ChangeNotifier implements MessageSource {
 
   // Ganchos do gerenciador de módulos.
   Future<void> Function()? teardown;
+
+  /// Último passo com a sessão ainda válida (ex.: desregistrar o aparelho das notificações).
+  Future<void> Function()? beforeLogout;
   String? Function()? switchBlocker;
   String? Function()? logoutWarning;
 
@@ -149,6 +152,11 @@ class SessionController extends ChangeNotifier implements MessageSource {
   /// e a sessão local é apagada mesmo que o servidor não responda.
   Future<void> logout() async {
     await _runTeardown();
+    try {
+      await beforeLogout?.call();
+    } catch (_) {
+      // nunca impede a saída
+    }
     try {
       await backend.logout();
     } catch (_) {

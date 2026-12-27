@@ -125,3 +125,8 @@ verify_jwt = false
 # permissão na empresa. O envio é uma notificação do sistema, sem atendimento nem protocolo.
 [functions.customer-whatsapp-validation]
 verify_jwt = true
+
+# Envio das notificações do aplicativo (FCM). Sem JWT: chamada só pelo agendador do banco, que
+# manda o cabeçalho x-app-push-key conferido por app_push_worker_check_v1.
+[functions.app-push-dispatch]
+verify_jwt = false

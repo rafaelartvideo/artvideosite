@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 import { financeRoute } from "../../finance/domain/finance-foundation.mjs";
 
-const read = path => readFileSync(path, "utf8");
+const read = path => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
 
 test("financeiro abre a aba Perdas e preserva paginação sem baixar todas as propostas", async () => {
   assert.deepEqual(financeRoute("losses", null), { section:"losses", registry:null });
@@ -14,7 +14,7 @@ test("financeiro abre a aba Perdas e preserva paginação sem baixar todas as pr
   assert.ok((await transformWithEsbuild(tab,"TabFinance.tsx",{loader:"tsx"})).code);
   assert.ok((await transformWithEsbuild(losses,"FinanceLossesSection.tsx",{loader:"tsx"})).code);
   assert.match(tab, /hasPermission\("finance\.reports\.view"\)\) sections\.push\("losses"\)/);
-  assert.match(tab, /<FinanceLossesSection onInitialReady=\{markSectionReady\}/);
+  assert.match(tab, /section === "losses" && <FinanceLossesSection \/>/);
   assert.match(labels, /losses: "Perdas"/);
   assert.match(losses, /get_financial_losses_summary_v1/);
   assert.match(losses, /\.range\(\(page-1\)\*pageSize,page\*pageSize-1\)/);
@@ -89,7 +89,7 @@ test("perdas consolida reprovação com encerramento antes de filtrar e mantém 
  assert.match(tabs,/countSize="md"/);
  assert.match(tabs,/id==="accounts"\?undefined/);
  assert.match(tabs,/id==="movements"\?"progress"/);
- assert.match(tabs,/id==="losses"\?"danger"/);
+ assert.match(tabs,/id==="losses"\|\|id==="cancelled"\?"danger"/);
  assert.match(tab,/lossesCount/);
  for(const [name,source] of Object.entries({view,tabs,tab}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
@@ -98,7 +98,7 @@ test("perdas consolida reprovação com encerramento antes de filtrar e mantém 
 test("detalhes das perdas apresentam proposta, autoria e valor renegociado sem modificar estados",async()=>{
   const losses=read("src/features/finance/presentation/FinanceLossesSection.tsx");
   const quote=read("src/features/orders/presentation/OrderQuoteWorkspace.tsx");
-  assert.match(quote,/>Custo adicional<\/th>/);
+  assert.match(quote,/>Preço unitário<\/th>\s*<th[^>]*>Custo adicional<\/th>\s*<th[^>]*>Subtotal<\/th>/);
   assert.match(quote,/formatCurrency\(Number\(item.additional_cost\|\|0\)\)/);
   assert.match(losses,/title=\{<span[\s\S]*?<FinanceServiceOrderLink orderId=\{selected.service_order_id\}/);
   assert.doesNotMatch(losses,/label="Abrir ordem de serviço em nova aba"/);

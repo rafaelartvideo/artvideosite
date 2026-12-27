@@ -11,6 +11,9 @@ import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 
+/// Documento local com a intenção de rastreamento (o receptor de boot do Android lê o mesmo).
+const trackingIntentFile = 'tracking_intent';
+
 /// Motor de localização em segundo plano (SDK oficial do Traccar, Apache 2.0).
 abstract class TrackerPort {
   Future<bool> isTracking();
@@ -136,7 +139,6 @@ class TrackingController extends ChangeNotifier {
   final LocalStore local;
   final SecretStore secrets;
 
-  static const _intentFile = 'tracking_intent';
 
   bool _running = false;
   String _error = '';
@@ -152,7 +154,7 @@ class TrackingController extends ChangeNotifier {
   String _identifierKey(String user, String org, String shift) => 'gps:$user:$org:$shift';
 
   Future<TrackingIntent?> readIntent() async {
-    final data = await local.read(_intentFile);
+    final data = await local.read(trackingIntentFile);
     if (data == null || data['active'] != true) return null;
     final intent = TrackingIntent(
       userId: '${data['user_id'] ?? ''}',
@@ -164,9 +166,9 @@ class TrackingController extends ChangeNotifier {
 
   Future<void> _writeIntent(TrackingIntent? intent) async {
     if (intent == null) {
-      await local.write(_intentFile, {'active': false});
+      await local.write(trackingIntentFile, {'active': false});
     } else {
-      await local.write(_intentFile, {
+      await local.write(trackingIntentFile, {
         'active': true,
         'user_id': intent.userId,
         'organization_id': intent.organizationId,

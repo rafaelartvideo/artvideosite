@@ -15,7 +15,7 @@ import 'package:motorista_union/shared/widgets/widgets.dart';
 const _maxPhotos = 6;
 const _maxVideos = 2;
 
-/// Etapa 2: confirma coleta/entrega dos equipamentos do endereço, com fotos de evidência.
+/// Confirma coleta/entrega dos equipamentos do endereço, com fotos de evidência.
 Future<void> showOperationSheet(BuildContext context, MotoristaController controller, List<Stop> stops) {
   return showModalBottomSheet<void>(
     context: context,
@@ -39,6 +39,7 @@ class _OperationSheetState extends State<_OperationSheet> {
   final _recipient = TextEditingController();
   final _notes = TextEditingController();
   final List<String> _photos = [];
+  String? _payment;
   bool _submitted = false;
   bool _capturing = false;
 
@@ -53,7 +54,7 @@ class _OperationSheetState extends State<_OperationSheet> {
   void dispose() {
     _recipient.dispose();
     _notes.dispose();
-    if (!_submitted) widget.controller.discardTemporaryPhotos(_photos);
+    if (!_submitted) widget.controller.discardTemporaryPhotos([..._photos, ?_payment]);
     super.dispose();
   }
 
@@ -65,6 +66,22 @@ class _OperationSheetState extends State<_OperationSheet> {
     setState(() {
       _capturing = false;
       if (path != null) _photos.add(path);
+    });
+  }
+
+  bool get _needsPayment => widget.stops.any((s) => !s.isPickup && s.collectPayment && _selected.contains(s.id));
+
+  Future<void> _capturePayment() async {
+    if (_capturing) return;
+    setState(() => _capturing = true);
+    final path = await widget.controller.capturePhoto();
+    if (!mounted) return;
+    setState(() {
+      _capturing = false;
+      if (path == null) return;
+      final previous = _payment;
+      if (previous != null) widget.controller.discardTemporaryPhotos([previous]);
+      _payment = path;
     });
   }
 
@@ -97,11 +114,13 @@ class _OperationSheetState extends State<_OperationSheet> {
     if (chosen.isEmpty) return showMessage(context, 'Selecione ao menos um equipamento.');
     if (_photos.isEmpty) return showMessage(context, 'Tire ao menos uma foto ou grave um vídeo de evidência.');
     if (_recipient.text.trim().length < 2) return showMessage(context, 'Informe quem entregou ou recebeu.');
+    if (_needsPayment && _payment == null) return showMessage(context, 'Fotografe o comprovante de pagamento.');
     _submitted = true;
     final navigator = Navigator.of(context);
     await c.confirmOperations(
       [for (final stop in chosen) StopConfirmation(stop, recipient: _recipient.text, notes: _notes.text)],
       List.of(_photos),
+      paymentPhoto: _needsPayment ? _payment : null,
     );
     if (c.message.isEmpty || c.pendingCount > 0) {
       navigator.maybePop();
@@ -239,6 +258,17 @@ class _OperationSheetState extends State<_OperationSheet> {
                   ],
                 ),
               ),
+              if (_needsPayment) ...[
+                const SizedBox(height: 12),
+                const Text('Pagamento na entrega', style: TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                ActionButton(
+                  style: ActionStyle.outlined,
+                  label: _payment == null ? 'Fotografar comprovante de pagamento' : 'Comprovante registrado · trocar',
+                  icon: _payment == null ? Icons.receipt_long_outlined : Icons.check_circle_rounded,
+                  onPressed: _capturing ? null : _capturePayment,
+                ),
+              ],
               const SizedBox(height: 16),
               ListenableBuilder(
                 listenable: widget.controller,

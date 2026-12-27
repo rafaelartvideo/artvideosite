@@ -1,7 +1,7 @@
 # Union World (Android)
 
 Aplicativo corporativo único do Union World, em Flutter, organizado por módulos. Hoje só o módulo **Motorista**
-está disponível: jornadas, paradas por endereço, confirmação em duas etapas com foto, despesas, histórico e
+está disponível: jornadas, paradas por endereço, confirmação única com foto, fotos e vídeos da parada, despesas, histórico e
 rastreamento GPS **somente durante a jornada** (SDK oficial do Traccar, serviço em primeiro plano). Funciona sem
 internet e envia os registros depois, sem duplicar.
 
@@ -26,9 +26,20 @@ Para rodar num aparelho: `flutter run --dart-define-from-file=build-config.json`
   `realtime`, `storage`, `network`, `notifications`, `updates`, `media`, `security`, `config`.
 - `shared/`: tema, widgets, formatadores e utilitários sem regra de negócio.
 - `modules/motorista/`: `domain`, `application`, `infrastructure`, `presentation` e `motorista_module.dart`.
-- Banco: migration `*_driver_app_native.sql`; Edge `driver-evidence-sync`.
+- Banco: migrations `*_driver_app_native.sql`, `*_app_push_notifications.sql` e `*_driver_job_media.sql`;
+  Edge `driver-evidence-sync` e `app-push-dispatch`.
 
 Para criar um novo módulo, siga a nota "Aplicativo Union World" do Obsidian (procedimento passo a passo).
+
+## Notificações (Firebase Cloud Messaging)
+O Firebase é só o transporte; dados, login e arquivos continuam no Supabase. O registro do aparelho fica em
+`core/push`, o envio na Edge `app-push-dispatch` (acionada pelo banco) e cada módulo trata o próprio aviso por
+`PushAwareRuntime`. Um módulo novo avisa um usuário chamando `private.app_notify(...)` no banco.
+
+Sem as duas configurações abaixo o aplicativo funciona normalmente, apenas sem avisos com ele fechado:
+1. `google-services.json` do app Android (pacote `br.com.unionworld.motorista_union`) no segredo de repositório
+   `MOTORISTA_GOOGLE_SERVICES_JSON` (nunca versionar o arquivo).
+2. Chave da conta de serviço no segredo `FCM_SERVICE_ACCOUNT_JSON` das Edge Functions do Supabase.
 
 ## Versão e assinatura
 - `version` no `pubspec.yaml` (nome). O código de versão é o número da execução do workflow.

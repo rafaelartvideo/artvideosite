@@ -2,10 +2,10 @@ import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
 export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;recipient?:string|null;notes?:string|null;previous_kind?:JobKind;kind?:JobKind;previous_address?:string;address?:string;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
-export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;address:string;window_start:string|null;window_end:string|null;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
+export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;collect_payment?:boolean;address:string;window_start:string|null;window_end:string|null;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
 export type ScheduledLogisticsJob = LogisticsJob & {window_start:string;window_end:string};
 export function hasLogisticsSchedule(job:LogisticsJob):job is ScheduledLogisticsJob {return Boolean(job.window_start && job.window_end);}
-const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes";
+const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes,collect_payment";
 const orderHistoryFields=fields+",loaded_at,last_actor,events";
 export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[]> {
   let query=supabase.from("logistics_jobs").select(fields).eq("organization_id",org);
@@ -47,7 +47,7 @@ export async function listJobHistory(org:string,page:number,filter:LogisticsHist
   if(error)throw error;
   return {rows:(data??[]) as LogisticsJob[],total:count??0};
 }
-export async function requestJob(org:string,orderId:string,input:{kind:JobKind;address:string;window_start:string;window_end:string}) {
+export async function requestJob(org:string,orderId:string,input:{kind:JobKind;address:string;window_start:string;window_end:string;collect_payment?:boolean}) {
   const {error}=await supabase.from("logistics_jobs").insert({...input,organization_id:org,order_id:orderId});
   if(error) throw error;
 }

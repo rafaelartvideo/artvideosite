@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
@@ -8,6 +10,7 @@ import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart'
 import 'package:motorista_union/modules/motorista/presentation/expenses.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/operation_sheet.dart';
+import 'package:motorista_union/modules/motorista/presentation/stop_media.dart';
 import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
@@ -17,22 +20,18 @@ import 'package:motorista_union/shared/widgets/widgets.dart';
 
 /// Próxima ação da jornada, mostrada na barra fixa (e omitida no cartão da parada).
 class NextAction {
-  const NextAction({required this.group, required this.move, required this.confirm});
+  const NextAction({required this.group, required this.confirm});
   final String group;
-  final List<Stop> move;
   final List<Stop> confirm;
 }
 
 NextAction? nextActionOf(List<StopGroup> groups, {required bool journeyStarted}) {
   for (final group in groups) {
     final confirm = group.stops.where((s) => stepFor(s, journeyStarted: journeyStarted) == StopStep.confirmOperation).toList();
-    final move = group.stops.where((s) => canStartDisplacement(s, journeyStarted: journeyStarted)).toList();
-    if (confirm.isNotEmpty || move.isNotEmpty) return NextAction(group: group.key, move: move, confirm: confirm);
+    if (confirm.isNotEmpty) return NextAction(group: group.key, confirm: confirm);
   }
   return null;
 }
-
-String moveLabel(List<Stop> stops) => stops.any((s) => !s.isPickup) ? 'Saí para o endereço (carregado)' : 'Saí para o endereço';
 
 String confirmLabel(List<Stop> stops) {
   final pick = stops.where((s) => s.isPickup).length;
@@ -47,6 +46,15 @@ Future<void> _move(MotoristaController c, List<Stop> stops) async {
     await c.startDisplacement(stop);
   }
 }
+
+const journeyRouteName = '/motorista/jornada';
+
+Future<void> openJourney(BuildContext context, MotoristaController controller) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    settings: const RouteSettings(name: journeyRouteName),
+    builder: (_) => JourneyPage(controller: controller),
+  ),
+);
 
 class JourneyPage extends StatelessWidget {
   const JourneyPage({super.key, required this.controller});
@@ -176,21 +184,13 @@ class _ActionBar extends StatelessWidget {
             ? c.startJourney
             : () => openPermissions(context, c),
       );
-    } else if (next != null && next!.confirm.isNotEmpty) {
+    } else if (next != null) {
       button = ActionButton(
         buttonStyle: filled,
         label: confirmLabel(next!.confirm),
         icon: Icons.photo_camera_outlined,
         loading: c.busy,
         onPressed: () => showOperationSheet(context, c, next!.confirm),
-      );
-    } else if (next != null) {
-      button = ActionButton(
-        buttonStyle: filled,
-        label: moveLabel(next!.move),
-        icon: Icons.local_shipping_outlined,
-        loading: c.busy,
-        onPressed: () => _move(c, next!.move),
       );
     } else if (canFinishJourney(journey.activeStops)) {
       button = ActionButton(
@@ -378,16 +378,11 @@ class StopGroupCard extends StatelessWidget {
                 style: ActionStyle.outlined,
                 label: 'Navegar no Google Maps',
                 icon: Icons.navigation_rounded,
-                onPressed: () => openMaps(context, group.address, latitude: point?.latitude, longitude: point?.longitude),
-              ),
-            ],
-            if (!actionInBar && toMove.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              ActionButton(
-                style: ActionStyle.outlined,
-                label: moveLabel(toMove),
-                icon: Icons.local_shipping_outlined,
-                onPressed: c.busy ? null : () => _move(c, toMove),
+                onPressed: () {
+                  // Sem etapa própria: abrir a rota já registra a saída para o endereço.
+                  if (toMove.isNotEmpty) unawaited(_move(c, toMove));
+                  openMaps(context, group.address, latitude: point?.latitude, longitude: point?.longitude);
+                },
               ),
             ],
             if (!actionInBar && toConfirm.isNotEmpty) ...[
@@ -457,6 +452,13 @@ class _StopRow extends StatelessWidget {
             ],
           ),
         ),
+        if (step != StopStep.cancelled)
+          IconButton(
+            tooltip: 'Fotos e vídeos',
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.photo_library_outlined, size: 20),
+            onPressed: () => openStopMedia(context, controller, stop),
+          ),
       ],
     );
   }
