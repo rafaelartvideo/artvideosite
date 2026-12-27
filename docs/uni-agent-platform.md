@@ -23,20 +23,21 @@ Escrita: o modelo só **prepara** nota no histórico da OS ou rascunho de memór
 - E-mail, telefone e documento são mascarados antes do envio ao provedor. O nome do cliente vai ao provedor quando o funcionário tem acesso a cadastros. Fotos vão como foram tiradas: o consentimento pede que não mostrem documentos ou rostos.
 - Retenção de conversas por empresa (7 a 730 dias, padrão 180), exclusão do próprio histórico, trilha em `uni_audit` e limpeza diária `uni_maintenance()` (agendada por `pg_cron` quando disponível).
 - Mudança de permissão do funcionário esconde conversas do escopo anterior.
+- `store:false` não impede os registros de monitoramento de abuso da OpenAI, guardados por até 30 dias. Por padrão, dados da API não treinam modelos.
 
 ## Licença, consumo e custos
 
-A licença fica em `uni_agent_entitlements` (orçamento mensal em US$, limite diário e por minuto, modo avançado, pesquisa web). Só a administração Union altera. Preços e reserva ficam em `uni_model_prices`; o consumo gravado usa os tokens devolvidos pelo provedor.
+A licença fica em `uni_agent_entitlements` (orçamento mensal em US$, limite diário e por minuto, modo avançado, pesquisa web). Só a administração Union altera. Preços e reserva ficam em `uni_model_prices`; o consumo gravado usa os tokens devolvidos pelo provedor (na transcrição, a duração do áudio; sem duração informada, o teto de 60 s).
 
 | Uso | Modelo inicial | Entrada / saída por milhão de tokens | Reserva por chamada |
 |---|---|---|---|
 | Padrão | gpt-6.1-terra | US$ 1 / 5 | US$ 0,10 |
 | Avançado | gpt-6.2-sol | US$ 2 / 10 | US$ 0,20 |
-| Transcrição | gpt-4o-mini-transcribe | US$ 3 / 5 | US$ 0,02 |
+| Transcrição | gpt-transcribe | US$ 0,0045 por minuto de áudio | US$ 0,02 |
 | Pesquisa web | — | US$ 0,01 por chamada + tokens | +US$ 0,40 |
 | Busca semântica | text-embedding-3-small | US$ 0,02 (entrada) | dentro da reserva |
 
-Conferir os preços em https://developers.openai.com/api/docs/pricing antes de ativar. A reserva é proteção, não teto absoluto: uma pergunta que consulta o CRM faz até 4 rodadas no modelo e pode custar mais que o reservado. Falha com faturamento incerto fica reservada e, após 24 h, é contabilizada pelo valor reservado como não confirmada.
+Modelos e preços conferidos na documentação oficial em 27/12/2026; conferir novamente em https://developers.openai.com/api/docs/pricing antes de ativar. Os IDs só são comprovados por uma chamada real com a chave. O limite do Uni não substitui um limite rígido de gasto no projeto da OpenAI, que afeta também a Union IA se a chave for a mesma. A reserva é proteção, não teto absoluto: uma pergunta que consulta o CRM faz até 4 rodadas no modelo e pode custar mais que o reservado. Falha com faturamento incerto fica reservada e, após 24 h, é contabilizada pelo valor reservado como não confirmada.
 
 ## Onde está o código
 
@@ -47,12 +48,18 @@ Conferir os preços em https://developers.openai.com/api/docs/pricing antes de a
 
 ## Ativação (depende de autorização; ordem banco → função → site)
 
-1. Aplicar as duas migrations. Atenção: o histórico de migrations de produção diverge dos arquivos; um `supabase db push` comum pode levar trabalho de outras frentes. Aplicar somente estes dois arquivos.
-2. Publicar a função `union-ai-text`.
-3. Confirmar o segredo `OPENAI_API_KEY` no Supabase, com acesso aos modelos da tabela.
-4. Mesclar o PR para publicar o site.
-5. Ativar o módulo `uni` no catálogo (`system_modules.is_active`), habilitar na empresa piloto, cadastrar a licença e conceder `uni.use` (e as demais `uni.*`) aos cargos. A licença de empresa parceira é configurada na ficha dela; se a própria organização operadora não aparecer nessa ficha, o primeiro registro de módulo e licença é feito por SQL.
-6. Opcional: `UNI_SEMANTIC_SEARCH_ENABLED=true` e `UNI_PERSISTENT_INDEX_ENABLED=true`, desligados por padrão.
+Scripts em `supabase/scripts/uni/`. Nada disso roda sozinho: nenhum workflow aplica migration ou publica função.
+
+1. `00_preflight.sql` (somente leitura).
+2. Aplicar **somente** as duas migrations com `supabase db query --remote=<ref> --file …` e registrá-las com `supabase migration repair --status applied`. Não usar `supabase db push`: o histórico de produção diverge dos arquivos. Aplicar as migrations insere as permissões `uni.*`, e o gatilho de novas permissões as concede aos cargos Gestor da organização operadora; sem efeito enquanto ela não tiver o módulo.
+3. Publicar a função `union-ai-text` e testar a Union IA existente, que usa a mesma função.
+4. Mesclar o PR para publicar o site. Com o módulo inativo, nada do Uni aparece.
+5. `10_enable_artvideo.sql`: ativa o catálogo, habilita só a Artvideo e cadastra os limites do piloto. **Não habilitar o módulo pela tela nem por `insert`/`update` direto**: o gatilho de ativação concederia aos cargos Gestor todas as permissões que faltam, inclusive financeiro e clientes. A tela de licença existe apenas na ficha de empresa parceira, então a Artvideo é configurada por este script.
+6. `20_grant_pilot.sql`: concessão individual às pessoas do piloto (editar uma cópia; e-mails não são versionados).
+7. `90_verify.sql` (somente leitura). Desligar: `80_pause.sql`.
+8. Opcional e desligado por padrão: `UNI_SEMANTIC_SEARCH_ENABLED=true` e `UNI_PERSISTENT_INDEX_ENABLED=true`.
+
+A equipe da plataforma que opera a Artvideo leva as próprias permissões; ela pode ver o Uni, mas o consumo exige ser membro ativo da Artvideo.
 
 ## Homologação pendente
 

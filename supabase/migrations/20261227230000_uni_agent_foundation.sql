@@ -38,6 +38,8 @@ create table public.uni_model_prices(
  output_usd_per_mtok numeric(12,6) not null check(output_usd_per_mtok>=0),
  web_call_usd numeric(12,6) not null default 0 check(web_call_usd>=0),
  embedding_usd_per_mtok numeric(12,6) not null default 0 check(embedding_usd_per_mtok>=0),
+ -- Transcrição cobrada por duração do áudio, não por token.
+ audio_minute_usd numeric(12,6) not null default 0 check(audio_minute_usd>=0),
  reserve_usd numeric(12,6) not null check(reserve_usd>0),
  search_reserve_usd numeric(12,6) not null default 0 check(search_reserve_usd>=0),
  updated_at timestamptz not null default now()
@@ -46,10 +48,10 @@ alter table public.uni_model_prices enable row level security;
 revoke all on public.uni_model_prices from public,anon,authenticated;
 grant select,insert,update on public.uni_model_prices to service_role;
 -- Preços Standard da OpenAI conferidos em dezembro/2026. Revisar quando o provedor alterar a tabela.
-insert into public.uni_model_prices(tier,provider,model,input_usd_per_mtok,cached_input_usd_per_mtok,cache_write_usd_per_mtok,output_usd_per_mtok,web_call_usd,embedding_usd_per_mtok,reserve_usd,search_reserve_usd) values
- ('standard','openai','gpt-6.1-terra',1,0.05,1.25,5,0.01,0.02,0.10,0.40),
- ('advanced','openai','gpt-6.2-sol',2,0.10,2.50,10,0.01,0.02,0.20,0.40),
- ('transcribe','openai','gpt-4o-mini-transcribe',3,3,3,5,0,0,0.02,0);
+insert into public.uni_model_prices(tier,provider,model,input_usd_per_mtok,cached_input_usd_per_mtok,cache_write_usd_per_mtok,output_usd_per_mtok,web_call_usd,embedding_usd_per_mtok,audio_minute_usd,reserve_usd,search_reserve_usd) values
+ ('standard','openai','gpt-6.1-terra',1,0.05,1.25,5,0.01,0.02,0,0.10,0.40),
+ ('advanced','openai','gpt-6.2-sol',2,0.10,2.50,10,0.01,0.02,0,0.20,0.40),
+ ('transcribe','openai','gpt-transcribe',0,0,0,0,0,0,0.0045,0.02,0);
 
 create table public.uni_agent_usage(
  id uuid primary key default gen_random_uuid(),
@@ -69,6 +71,7 @@ create table public.uni_agent_usage(
  output_tokens integer not null default 0 check(output_tokens>=0),
  web_calls integer not null default 0 check(web_calls>=0),
  embedding_tokens integer not null default 0 check(embedding_tokens>=0),
+ audio_seconds integer not null default 0 check(audio_seconds>=0),
  created_at timestamptz not null default now(),
  completed_at timestamptz
 );
@@ -115,13 +118,14 @@ begin
   values(p_org,p_user,price.provider,price.model,to_jsonb(price),p_purpose,amount) returning u.id,u.model,u.provider;
 end $$;
 
-create or replace function public.uni_agent_finalize(p_id uuid,p_input integer,p_output integer,p_web_calls integer default 0,p_embedding_tokens integer default 0,p_cached integer default 0,p_cache_write integer default 0)
+create or replace function public.uni_agent_finalize(p_id uuid,p_input integer,p_output integer,p_web_calls integer default 0,p_embedding_tokens integer default 0,p_cached integer default 0,p_cache_write integer default 0,p_audio_seconds integer default 0)
 returns numeric language plpgsql security invoker set search_path='' as $$
 declare cost numeric; usage_row public.uni_agent_usage%rowtype; plain integer;
 begin
  if current_user<>'service_role' then raise exception 'Acesso restrito'; end if;
  if p_input is null or p_output is null or p_input<0 or p_output<0 or p_web_calls is null or p_web_calls<0 or p_embedding_tokens is null or p_embedding_tokens<0
-  or p_cached is null or p_cached<0 or p_cache_write is null or p_cache_write<0 or p_cached+p_cache_write>p_input then raise exception 'Consumo inválido'; end if;
+  or p_cached is null or p_cached<0 or p_cache_write is null or p_cache_write<0 or p_cached+p_cache_write>p_input
+  or p_audio_seconds is null or p_audio_seconds<0 or p_audio_seconds>3600 then raise exception 'Consumo inválido'; end if;
  select * into usage_row from public.uni_agent_usage where id=p_id and status='reserved' for update;
  if not found then raise exception 'Reserva inválida'; end if;
  plain := p_input-p_cached-p_cache_write;
@@ -130,9 +134,10 @@ begin
   + p_cache_write::numeric*(usage_row.price->>'cache_write_usd_per_mtok')::numeric
   + p_output::numeric*(usage_row.price->>'output_usd_per_mtok')::numeric
   + p_embedding_tokens::numeric*(usage_row.price->>'embedding_usd_per_mtok')::numeric)/1000000
-  + p_web_calls*(usage_row.price->>'web_call_usd')::numeric,8);
+  + p_web_calls*(usage_row.price->>'web_call_usd')::numeric
+  + p_audio_seconds::numeric*(usage_row.price->>'audio_minute_usd')::numeric/60,8);
  update public.uni_agent_usage set status='success',input_tokens=p_input,cached_tokens=p_cached,cache_write_tokens=p_cache_write,
-  output_tokens=p_output,web_calls=p_web_calls,embedding_tokens=p_embedding_tokens,cost_usd=cost,completed_at=now() where id=p_id;
+  output_tokens=p_output,web_calls=p_web_calls,embedding_tokens=p_embedding_tokens,audio_seconds=p_audio_seconds,cost_usd=cost,completed_at=now() where id=p_id;
  return cost;
 end $$;
 
@@ -159,6 +164,6 @@ returns jsonb language sql stable security invoker set search_path='' as $$
   'by_user',(select coalesce(jsonb_agg(to_jsonb(per_user)),'[]'::jsonb) from per_user)) from monthly
 $$;
 
-revoke all on function public.uni_agent_reserve(uuid,uuid,boolean,boolean,text),public.uni_agent_finalize(uuid,integer,integer,integer,integer,integer,integer),public.uni_agent_usage_summary(uuid) from public,anon,authenticated;
-grant execute on function public.uni_agent_reserve(uuid,uuid,boolean,boolean,text),public.uni_agent_finalize(uuid,integer,integer,integer,integer,integer,integer),public.uni_agent_usage_summary(uuid) to service_role;
+revoke all on function public.uni_agent_reserve(uuid,uuid,boolean,boolean,text),public.uni_agent_finalize(uuid,integer,integer,integer,integer,integer,integer,integer),public.uni_agent_usage_summary(uuid) from public,anon,authenticated;
+grant execute on function public.uni_agent_reserve(uuid,uuid,boolean,boolean,text),public.uni_agent_finalize(uuid,integer,integer,integer,integer,integer,integer,integer),public.uni_agent_usage_summary(uuid) to service_role;
 commit;

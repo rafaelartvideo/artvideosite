@@ -7,7 +7,7 @@ export type ModelRequest={model:string;instructions:string;input:any[];tools?:To
 export type ModelResult=
  | {status:"rejected";httpStatus:number}
  | {status:"ok";text:string;calls:ToolCall[];replay:any[];usage:Usage;webCalls:number;citations:{title:string;url:string}[];truncated:boolean};
-export type Transcript={status:"rejected";httpStatus:number}|{status:"ok";text:string;usage:Usage};
+export type Transcript={status:"rejected";httpStatus:number}|{status:"ok";text:string;usage:{input:number;output:number;audioSeconds:number}};
 export interface UniProvider{
  generate(request:ModelRequest):Promise<ModelResult>;
  transcribe(request:{model:string;audio:Uint8Array;mime:string;signal:AbortSignal}):Promise<Transcript>;
@@ -38,6 +38,13 @@ function readUsage(raw:any):Usage{
  let cached=count(raw?.input_tokens_details?.cached_tokens)??0,cacheWrite=count(raw?.input_tokens_details?.cache_write_tokens)??0;
  if(cached+cacheWrite>input){cached=0;cacheWrite=0;}
  return {input,output,cached,cacheWrite};
+}
+// A transcrição é cobrada por duração. Sem duração confirmada, contabiliza o teto do clipe gravado.
+const CLIP_SECONDS=60;
+function readAudioUsage(raw:any){
+ const seconds=Number(raw?.seconds);
+ return {input:count(raw?.input_tokens)??0,output:count(raw?.output_tokens)??0,
+  audioSeconds:raw?.type==="duration"&&Number.isFinite(seconds)&&seconds>0?Math.min(3600,Math.ceil(seconds)):CLIP_SECONDS};
 }
 function parseResponse(result:any):ModelResult{
  const output=Array.isArray(result?.output)?result.output:[];
@@ -102,7 +109,7 @@ export function openAiProvider(key:string):UniProvider{
    const extension=mime.includes("mp4")?"m4a":mime.includes("ogg")?"ogg":mime.includes("wav")?"wav":mime.includes("mpeg")?"mp3":"webm";
    const form=()=>{
     const data=new FormData();
-    data.append("model",model);data.append("language","pt");data.append("response_format","json");
+    data.append("model",model);data.append("languages[]","pt");data.append("response_format","json");
     data.append("file",new Blob([audio as BlobPart],{type:mime}),"pergunta."+extension);
     return data;
    };
@@ -112,14 +119,14 @@ export function openAiProvider(key:string):UniProvider{
     throw new Error("usage_unconfirmed");
    }
    const result=await response.json();
-   return {status:"ok",text:String(result?.text??"").trim(),usage:readUsage(result?.usage)};
+   return {status:"ok",text:String(result?.text??"").trim(),usage:readAudioUsage(result?.usage)};
   },
  };
 }
-const PROVIDERS:Record<string,(key:string)=>UniProvider>={openai:openAiProvider};
+const PROVIDERS:Partial<Record<string,(key:string)=>UniProvider>>={openai:openAiProvider};
 const KEY_NAMES:Record<string,string>={openai:"OPENAI_API_KEY"};
 /** Devolve null quando o provedor não é suportado ou a chave não está configurada no servidor. */
 export function resolveProvider(id:string,env:(name:string)=>string|undefined):UniProvider|null{
- const factory:((key:string)=>UniProvider)|undefined=PROVIDERS[id],key=factory?env(KEY_NAMES[id]):undefined;
+ const factory=PROVIDERS[id],key=factory?env(KEY_NAMES[id]):undefined;
  return factory&&key?factory(key):null;
 }

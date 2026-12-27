@@ -202,7 +202,7 @@ test("preferências são minimizadas e exclusão e retenção exigem confirmaç�
  assert.ok(orgFiltered(service.log[1])&&service.log[1].filters.some(f=>f[1]==="user_id"&&f[2]==="user"));
 });
 test("transcrição reserva saldo, contabiliza e libera quando não há provedor",async()=>{
- const rpc=name=>name==="uni_agent_reserve"?{data:[{reservation_id:"r",model_id:"gpt-4o-mini-transcribe",provider_id:"openai"}]}:{data:0.001};
+ const rpc=name=>name==="uni_agent_reserve"?{data:[{reservation_id:"r",model_id:"gpt-transcribe",provider_id:"openai"}]}:{data:0.001};
  const body={action:"uni_transcribe",mime:"audio/webm;codecs=opus",audio:"A".repeat(400)};
  const original=globalThis.Deno;
  try{
@@ -216,8 +216,15 @@ test("transcrição reserva saldo, contabiliza e libera quando não há provedor
    const response=await act(body,{service});
    assert.equal((await response.json()).text,"trocar a fonte");
    assert.equal(service.log[0].payload.p_purpose,"transcribe");
-   assert.ok(service.log.some(e=>e.table==="rpc:uni_agent_finalize"&&e.payload.p_input===100));
+   assert.ok(service.log.some(e=>e.table==="rpc:uni_agent_finalize"&&e.payload.p_input===100&&e.payload.p_audio_seconds===60));
   });
+  let form;
+  await withFetch((n,url,options)=>{form=options.body;return ok({text:"sem imagem",usage:{type:"duration",seconds:11.2}});},async()=>{
+   const service=fakeDb(()=>({data:null}),rpc);
+   assert.equal((await act(body,{service})).status,200);
+   assert.ok(service.log.some(e=>e.table==="rpc:uni_agent_finalize"&&e.payload.p_audio_seconds===12));
+  });
+  assert.equal(form.get("languages[]"),"pt");assert.equal(form.get("language"),null);
   assert.equal((await act({...body,mime:"text/plain"})).status,400);
   assert.equal((await act({...body,audio:"<script>".repeat(40)})).status,400);
  }finally{if(original===undefined)delete globalThis.Deno;else globalThis.Deno=original;}

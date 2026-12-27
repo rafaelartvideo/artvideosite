@@ -154,9 +154,10 @@ begin
  if total<>0.00098 then raise exception 'cached price mismatch %',total; end if;
  begin perform public.uni_agent_finalize(rid,1,1); raise exception 'double finalize'; exception when others then if sqlerrm not like '%Reserva inválida%' then raise; end if; end;
  select reservation_id,model_id,provider_id into rid,chosen,provider from public.uni_agent_reserve(org,usr,false,false,'transcribe');
- if chosen<>'gpt-4o-mini-transcribe' or provider<>'openai' then raise exception 'wrong transcription model %',chosen; end if;
- total:=public.uni_agent_finalize(rid,1000,100);
- if total<>0.0035 then raise exception 'transcription price mismatch %',total; end if;
+ if chosen<>'gpt-transcribe' or provider<>'openai' then raise exception 'wrong transcription model %',chosen; end if;
+ total:=public.uni_agent_finalize(rid,14,45,0,0,0,0,30);
+ -- Meio minuto a US$0,0045 por minuto; os tokens não são cobrados nesta faixa.
+ if total<>0.00225 then raise exception 'transcription price mismatch %',total; end if;
  select count(*) into used from public.uni_agent_usage where organization_id=org and purpose<>'transcribe' and status<>'failed';
  update public.uni_agent_entitlements set daily_request_limit=used+1 where organization_id=org;
  select reservation_id into rid from public.uni_agent_reserve(org,usr,false,false);

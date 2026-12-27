@@ -49,7 +49,7 @@ async function transcribe({db,organizationId,userId,body,respond}:Args){
   const audio=Uint8Array.from(atob(body.audio),char=>char.charCodeAt(0));
   const result=await provider.transcribe({model:reservation.model_id,audio,mime,signal:controller.signal});
   if(result.status==="rejected"){await release();return respond({error:"Não foi possível transcrever este áudio."},503);}
-  const {error:finishError}=await db.rpc("uni_agent_finalize",{p_id:reservation.reservation_id,p_input:result.usage.input,p_output:result.usage.output,p_web_calls:0,p_embedding_tokens:0});
+  const {error:finishError}=await db.rpc("uni_agent_finalize",{p_id:reservation.reservation_id,p_input:result.usage.input,p_output:result.usage.output,p_web_calls:0,p_embedding_tokens:0,p_audio_seconds:result.usage.audioSeconds});
   if(finishError)return respond({error:"Não foi possível contabilizar a transcrição."},503);
   return result.text?respond({success:true,text:result.text.slice(0,4000)}):respond({error:"Não foi possível entender o áudio."},422);
  }catch{return respond({error:"Transcrição interrompida. Tente novamente."},503);}
