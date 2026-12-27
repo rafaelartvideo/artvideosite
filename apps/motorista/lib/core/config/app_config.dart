@@ -5,7 +5,7 @@
 const appName = 'Union World';
 
 /// Identificador do pacote Android (nunca muda: é o que permite atualizar por cima).
-const appPackage = 'br.com.unionworld.motorista_union';
+const appPackage = 'br.com.unionworld.app';
 
 /// Configuração injetada na compilação (`--dart-define-from-file=build-config.json`).
 const supabaseUrl = String.fromEnvironment('SUPABASE_URL');

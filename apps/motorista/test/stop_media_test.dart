@@ -9,7 +9,7 @@ import 'package:motorista_union/modules/motorista/application/outbox_store.dart'
 import 'package:motorista_union/modules/motorista/application/sync_engine.dart';
 import 'package:motorista_union/modules/motorista/application/tracking.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
-import 'package:motorista_union/modules/motorista/presentation/journey_page.dart';
+import 'package:motorista_union/modules/motorista/presentation/journey_tab.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_media.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/media_viewer.dart';
@@ -101,7 +101,7 @@ void main() {
     addTearDown(tester.view.reset);
     backend.media = [row('equipment', 'v.mp4', mime: 'video/mp4'), row('label', 'e.jpg')];
     final c = (await tester.runAsync(build))!;
-    await tester.pumpWidget(app(JourneyPage(controller: c)));
+    await tester.pumpWidget(app(Scaffold(body: JourneyTab(controller: c))));
     await tester.pump();
     await tester.tap(find.byTooltip('Fotos e vídeos'));
     await tester.pumpAndSettle();

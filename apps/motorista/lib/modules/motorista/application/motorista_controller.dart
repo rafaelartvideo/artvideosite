@@ -11,6 +11,7 @@ import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
+import 'package:motorista_union/modules/motorista/domain/incident.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
@@ -183,6 +184,56 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     return request;
   }
 
+  // ── Ocorrências ───────────────────────────────────────────────────────────────────────
+  Map<String, List<Incident>> _incidents = {};
+
+  List<Incident> incidentsOf(String jobId) => _incidents[jobId] ?? const [];
+
+  /// Motivo da última recusa de foto, vídeo ou anexo, para a tela mostrar no próprio modal.
+  String mediaError = '';
+
+  void _mediaProblem(String text) {
+    mediaError = message = text;
+    notifyListeners();
+  }
+
+  /// Registros recusados pelo servidor nesta operação (aparecem no cartão dela).
+  List<PendingOp> failedFor(String jobId) =>
+      [for (final op in engine.failed) if (op.jobId == jobId && op.kind != OpKind.syncEvidence) op];
+
+  Future<void> loadIncidents() async {
+    final current = _server;
+    if (current == null || !online) return;
+    final uid = userId;
+    final session = _session;
+    try {
+      final data = await backend.incidents(org, [for (final s in current.stops) s.id]);
+      if (_stale(session, uid)) return;
+      final next = <String, List<Incident>>{};
+      for (final row in data) {
+        final incident = Incident.fromJson(row);
+        next.putIfAbsent(incident.jobId, () => []).add(incident);
+      }
+      _incidents = next;
+      notifyListeners();
+    } catch (_) {
+      // Ocorrências são um apoio: a falha não atrapalha a jornada.
+    }
+  }
+
+  /// Registro imediato (exige internet). Devolve a mensagem de erro, ou `null` se registrou.
+  Future<String?> reportIncident(Stop stop, String category, String description) async {
+    final error = await _action(() async {
+      final text = description.trim();
+      if (!incidentCategories.containsKey(category)) throw StateError('Escolha o tipo da ocorrência.');
+      if (text.isEmpty) throw StateError('Descreva o que aconteceu.');
+      if (!online) throw StateError('Conecte-se à internet para registrar a ocorrência.');
+      await backend.reportIncident(org, stop.id, category, text);
+    });
+    if (error == null) await loadIncidents();
+    return error;
+  }
+
   // ── Ciclo de vida ─────────────────────────────────────────────────────────────────────
   Future<void> start() async {
     await engine.load(userId);
@@ -273,6 +324,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _confirmed = false;
     loaded = false;
     history = [];
+    _incidents = {};
     message = '';
     notifyListeners();
     dispose();
@@ -330,6 +382,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         if (changed) await _loadSnapshot(uid, session);
       }
       unawaited(_cacheLabels(session, uid).catchError((Object _) {}));
+      unawaited(loadIncidents());
     } finally {
       // Encerrou durante a consulta: apaga o que essa consulta possa ter gravado.
       if (session != _session) unawaited(_purgeCaches(uid));
@@ -576,7 +629,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     notifyListeners();
   }
 
-  Future<void> finishJourney(String notes) => _action(() async {
+  Future<String?> finishJourney(String notes) => _action(() async {
     final current = _server;
     if (current == null) return;
     if (!online) throw StateError('Conecte-se à internet para encerrar a jornada.');
@@ -625,8 +678,9 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     unawaited(drainOutbox());
   });
 
-  /// Confirmação única de coleta/entrega com evidência fotográfica.
-  Future<void> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto}) => _action(() async {
+  /// Confirmação única de coleta/entrega com evidência fotográfica. Devolve a mensagem de
+  /// erro, ou `null` quando o registro foi guardado para envio.
+  Future<String?> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto}) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
     if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
@@ -669,29 +723,41 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     unawaited(drainOutbox());
   });
 
-  Future<void> addExpense({
+  Future<String?> addExpense({
     required String category,
     required double amount,
     required String description,
     double? liters,
+    String? receipt,
   }) => _action(() async {
     final current = _server;
     if (current == null || !current.started) throw StateError('A jornada precisa estar iniciada.');
     if (amount <= 0 || amount > 100000) throw StateError('Informe um valor válido.');
     if (description.trim().isEmpty) throw StateError('Informe a descrição.');
     if (category == 'fuel' && (liters == null || liters <= 0)) throw StateError('Informe os litros abastecidos.');
+    final id = engine.newId();
+    String? saved;
+    if (receipt != null) {
+      final dir = engine.store.photoDir(id);
+      await dir.create(recursive: true);
+      saved = '${dir.path}${Platform.pathSeparator}receipt.${photoExtension(receipt)}';
+      await File(receipt).copy(saved);
+    }
     await engine.enqueue(
       _op(
         OpKind.expense,
         null,
+        id: id,
         payload: {
           'category': category,
           'amount': amount,
           'description': description.trim(),
           'liters': category == 'fuel' ? liters : null,
+          'receipt': ?saved,
         },
       ),
     );
+    if (receipt != null) await discardTemporaryPhotos([receipt]);
     notifyListeners();
     unawaited(drainOutbox());
   });
@@ -705,25 +771,26 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   }
 
   // ── Fotos ─────────────────────────────────────────────────────────────────────────────
+  static const _maxPhotoBytes = 8 * 1024 * 1024;
+  static const _maxVideoBytes = 50 * 1024 * 1024;
+
   Future<String?> capturePhoto() async {
+    mediaError = '';
     try {
       final path = await photos.capture();
       if (path == null) return null;
       final size = await File(path).length();
-      if (size <= 0 || size > 8 * 1024 * 1024) {
-        message = 'Foto inválida ou maior que 8 MB. Tire outra.';
-        notifyListeners();
+      if (size <= 0 || size > _maxPhotoBytes) {
+        _mediaProblem('Foto inválida ou maior que 8 MB. Tire outra.');
         return null;
       }
       if ((await _format(path))?.isPhoto != true) {
-        message = 'O arquivo não é uma foto válida. Tire outra.';
-        notifyListeners();
+        _mediaProblem('O arquivo não é uma foto válida. Tire outra.');
         return null;
       }
       return path;
     } catch (e) {
-      message = 'Não foi possível abrir a câmera. Verifique a permissão do aplicativo.';
-      notifyListeners();
+      _mediaProblem('Não foi possível abrir a câmera. Verifique a permissão do aplicativo.');
       return null;
     }
   }
@@ -739,24 +806,22 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   /// Grava um vídeo de evidência (até [maxVideoSeconds] s, 50 MB). Devolve `null` se cancelado ou inválido.
   Future<String?> captureVideo() async {
+    mediaError = '';
     try {
       final path = await photos.captureVideo();
       if (path == null) return null;
       final size = await File(path).length();
-      if (size <= 0 || size > 50 * 1024 * 1024) {
-        message = 'Vídeo inválido ou maior que 50 MB. Grave outro, de até $maxVideoSeconds segundos.';
-        notifyListeners();
+      if (size <= 0 || size > _maxVideoBytes) {
+        _mediaProblem('Vídeo inválido ou maior que 50 MB. Grave outro, de até $maxVideoSeconds segundos.');
         return null;
       }
       if ((await _format(path))?.isVideo != true || videoExtension(path) == null) {
-        message = 'Formato de vídeo não suportado. Grave pelo aplicativo.';
-        notifyListeners();
+        _mediaProblem('Formato de vídeo não suportado. Grave pelo aplicativo.');
         return null;
       }
       return path;
     } catch (e) {
-      message = 'Não foi possível abrir a câmera. Verifique a permissão do aplicativo.';
-      notifyListeners();
+      _mediaProblem('Não foi possível abrir a câmera. Verifique a permissão do aplicativo.');
       return null;
     }
   }
@@ -766,7 +831,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     await dir.create(recursive: true);
     final saved = <String>[];
     for (final (index, path) in temp.indexed) {
-      final target = '${dir.path}${Platform.pathSeparator}$index.${videoExtension(path) ?? 'jpg'}';
+      final target = '${dir.path}${Platform.pathSeparator}$index.${videoExtension(path) ?? photoExtension(path)}';
       await File(path).copy(target);
       saved.add(target);
     }
@@ -776,8 +841,68 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Future<String> _keepPayment(String opId, String temp) async {
     final dir = engine.store.photoDir(opId);
     await dir.create(recursive: true);
-    final target = '${dir.path}${Platform.pathSeparator}payment.jpg';
+    final target = '${dir.path}${Platform.pathSeparator}payment.${photoExtension(temp)}';
     await File(temp).copy(target);
+    return target;
+  }
+
+  /// Arquivos escolhidos na galeria ou no gerenciador, com os mesmos limites da câmera.
+  /// Cada aceito é copiado para uma pasta temporária do aplicativo: o que for apagado depois é
+  /// sempre a cópia, nunca o original do usuário.
+  Future<List<Attachment>> pickAttachments({required bool fromFiles, required bool videos, required int limit}) async {
+    mediaError = '';
+    final List<String> picked;
+    try {
+      picked = fromFiles ? await photos.pickFromFiles(videos: videos) : await photos.pickFromGallery(videos: videos);
+    } catch (_) {
+      return _reject('Não foi possível abrir ${fromFiles ? 'os arquivos' : 'a galeria'}.');
+    }
+    final accepted = <Attachment>[];
+    var problem = picked.length > limit ? 'Só é possível anexar mais $limit arquivo(s).' : '';
+    for (final path in picked.take(limit)) {
+      try {
+        final size = await File(path).length();
+        final format = await _format(path);
+        if (format == null || (format.isVideo && !videos)) {
+          problem = videos ? 'Use fotos JPG, PNG ou WEBP, ou vídeos MP4, MOV ou WEBM.' : 'Use fotos JPG, PNG ou WEBP.';
+          continue;
+        }
+        if (size <= 0 || size > (format.isVideo ? _maxVideoBytes : _maxPhotoBytes)) {
+          problem = format.isVideo ? 'Vídeo maior que 50 MB.' : 'Foto maior que 8 MB.';
+          continue;
+        }
+        Duration? duration;
+        if (format.isVideo) {
+          duration = await photos.videoDuration(path);
+          // Um segundo de folga: a câmera pode encerrar um pouco depois do limite.
+          if (duration == null || duration > const Duration(seconds: maxVideoSeconds + 1)) {
+            problem = 'Vídeo com mais de $maxVideoSeconds segundos.';
+            continue;
+          }
+        }
+        accepted.add(Attachment(await _stage(path, format), duration: duration));
+      } on FileSystemException {
+        problem = 'Não foi possível ler o arquivo escolhido.';
+      }
+    }
+    if (problem.isNotEmpty) _mediaProblem(problem);
+    return accepted;
+  }
+
+  List<Attachment> _reject(String text) {
+    _mediaProblem(text);
+    return const [];
+  }
+
+  Future<String> _stage(String path, MediaFormat format) async {
+    final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}union_anexos');
+    await dir.create(recursive: true);
+    final ext = switch (format) {
+      MediaFormat.jpeg => 'jpg',
+      _ => format.name,
+    };
+    final target = '${dir.path}${Platform.pathSeparator}${engine.newId()}.$ext';
+    await File(path).copy(target);
     return target;
   }
 
@@ -821,23 +946,26 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   }
 
   // ── Infraestrutura ────────────────────────────────────────────────────────────────────
-  Future<void> _action(Future<void> Function() run) async {
-    if (busy) return;
+  /// Executa uma ação por vez. Devolve a mensagem de erro, ou `null` se ela terminou bem.
+  Future<String?> _action(Future<void> Function() run) async {
+    if (busy) return 'Aguarde a ação em andamento terminar.';
     busy = true;
     message = '';
     notifyListeners();
+    String? error;
     try {
       await run();
     } on StateError catch (e) {
-      message = e.message;
+      error = message = e.message;
     } catch (e) {
       final kind = classifyError(e);
       if (kind == ErrorClass.network) online = false;
-      message = friendlyMessage(e);
+      error = message = friendlyMessage(e);
     } finally {
       busy = false;
       notifyListeners();
     }
+    return error;
   }
 
   @override

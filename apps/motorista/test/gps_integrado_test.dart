@@ -13,7 +13,7 @@ import 'package:motorista_union/modules/motorista/application/tracking.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
-import 'package:motorista_union/modules/motorista/presentation/journey_page.dart';
+import 'package:motorista_union/modules/motorista/presentation/journey_tab.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
@@ -248,7 +248,7 @@ void main() {
       );
       final c = (await tester.runAsync(build))!;
       await tester.runAsync(c.refreshPermissions);
-      await tester.pumpWidget(app(JourneyPage(controller: c), textScale: 1.4, brightness: brightness));
+      await tester.pumpWidget(app(Scaffold(body: JourneyTab(controller: c)), textScale: 1.4, brightness: brightness));
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('Iniciar jornada'), findsOneWidget);

@@ -1,0 +1,278 @@
+// Gera imagens das telas em build/previews. Só roda quando pedido:
+//   flutter test test/previews/previews_test.dart --dart-define=PREVIEWS=true
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:motorista_union/core/app_scope.dart';
+import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/presentation/home.dart';
+import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/floating_nav.dart';
+import 'package:motorista_union/shared/utils/json.dart';
+
+import '../harness.dart';
+import '../support.dart';
+
+const _enabled = bool.fromEnvironment('PREVIEWS');
+const _png =
+    'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGM4ceYSSYhhVMOohkvDVgMAYCRmH3wesucAAAAASUVORK5CYII=';
+
+/// Fundo liso no lugar do mapa, para não buscar imagens na internet.
+class _BlankTiles extends TileProvider {
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) => MemoryImage(base64Decode(_png));
+}
+
+Future<void> _loadFonts() async {
+  final root = Platform.environment['FLUTTER_ROOT']!;
+  Future<ByteData> bytes(String name) async =>
+      ByteData.sublistView(await File('$root/bin/cache/artifacts/material_fonts/$name').readAsBytes());
+  final roboto = FontLoader('Roboto');
+  for (final name in ['roboto-regular.ttf', 'roboto-medium.ttf', 'roboto-bold.ttf', 'roboto-black.ttf']) {
+    roboto.addFont(bytes(name));
+  }
+  await roboto.load();
+  await (FontLoader('MaterialIcons')..addFont(bytes('materialicons-regular.otf'))).load();
+}
+
+const _flores = 'Rua das Flores, 120 - Centro';
+const _ipes = 'Avenida dos Ipês, 850 - Jardim Primavera';
+
+Json _job(String id, String order, {String kind = 'pickup', String address = _flores, String name = 'Maria Souza', Json? extra}) =>
+    jobJson(id, kind: kind, address: address, orderNumber: order, extra: {
+      'customer_name': name,
+      'equipment': {
+        'type': kind == 'pickup' ? 'TV' : 'Micro-ondas',
+        'brand': kind == 'pickup' ? 'Samsung' : 'Electrolux',
+        'model': kind == 'pickup' ? '50"' : '31 L',
+      },
+      ...?extra,
+    });
+
+/// A posição das paradas no mapa vem do roteiro montado pelo escritório.
+Json _snapshot() => {
+  ...snapshotJson(started: true, jobs: _jobs()),
+  'plan': {
+    'stops': [
+      {'id': 'a', 'latitude': -23.550, 'longitude': -46.633},
+      {'id': 'b', 'latitude': -23.550, 'longitude': -46.633},
+      {'id': 'c', 'latitude': -23.561, 'longitude': -46.655},
+    ],
+  },
+};
+
+/// Na prévia, os estilos do tema sem família precisam apontar para a Roboto carregada.
+ThemeData _theme(Brightness brightness) {
+  final base = buildTheme(brightness);
+  return base.copyWith(
+    appBarTheme: base.appBarTheme.copyWith(titleTextStyle: base.appBarTheme.titleTextStyle?.copyWith(fontFamily: 'Roboto')),
+    filledButtonTheme: FilledButtonThemeData(
+      style: base.filledButtonTheme.style?.copyWith(
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+      ),
+    ),
+  );
+}
+
+List<Json> _jobs() => [
+  _job('a', '1042'),
+  _job('b', '1038', kind: 'delivery', extra: {'collect_payment': true}),
+  _job('c', '1051', address: _ipes, name: 'João Pereira'),
+];
+
+void main() {
+  late Directory dir;
+  late Harness h;
+  late Directory out;
+
+  if (!_enabled) {
+    test('prévias desligadas', () {}, skip: 'Use --dart-define=PREVIEWS=true para gerar as imagens.');
+    return;
+  }
+
+  setUpAll(() async {
+    await _loadFonts();
+    out = Directory('build/previews')..createSync(recursive: true);
+  });
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('previews_');
+    h = Harness(dir);
+  });
+
+  tearDown(() {
+    try {
+      dir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Windows pode segurar a pasta por um instante.
+    }
+  });
+
+  final boundary = GlobalKey();
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> shot(WidgetTester tester, String name) async {
+    await settle(tester);
+    final render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    await tester.runAsync(() async {
+      final image = await render.toImage(pixelRatio: 2);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      File('${out.path}/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+    });
+  }
+
+  Future<MotoristaController> open(WidgetTester tester, Brightness brightness) async {
+    tester.view.physicalSize = const Size(786, 1704);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final c = (await tester.runAsync(h.build))!;
+    final services = (await tester.runAsync(h.services))!;
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: AppScope(
+          services: services,
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: _theme(brightness),
+            home: HomeShell(controller: c, tileProvider: _BlankTiles()),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+    return c;
+  }
+
+  Future<void> tab(WidgetTester tester, String label) async {
+    await tester.tap(find.descendant(of: find.byType(FloatingNavBar), matching: find.byTooltip(label)));
+    await settle(tester);
+  }
+
+  Future<void> tap(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder.first);
+    await settle(tester);
+    await tester.tap(finder.first);
+    await settle(tester);
+  }
+
+  Future<void> back(WidgetTester tester) async {
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await settle(tester);
+  }
+
+  for (final brightness in Brightness.values) {
+    final theme = brightness == Brightness.dark ? 'escuro' : 'claro';
+
+    testWidgets('jornada, confirmação, ocorrência e despesas ($theme)', (tester) async {
+      h.backend.snap = _snapshot();
+      h.backend.expenseRows = [
+        {'id': 'e1', 'category': 'fuel', 'amount': 150.0, 'description': 'Abastecimento', 'created_at': '2026-12-22T11:20:00Z'},
+        {'id': 'e2', 'category': 'toll', 'amount': 12.5, 'description': 'Pedágio', 'created_at': '2026-12-22T11:40:00Z'},
+      ];
+      final c = await open(tester, brightness);
+      await shot(tester, '01-jornada-$theme');
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -420));
+      await shot(tester, '02-equipamentos-menu-recolhido-$theme');
+
+      await tap(tester, find.widgetWithText(FilledButton, 'Confirmar entrega'));
+      await shot(tester, '03-confirmar-entrega-$theme');
+      await tap(tester, find.text('Câmera'));
+      await shot(tester, '04-camera-foto-ou-video-$theme');
+      await back(tester);
+      await back(tester);
+
+      await tap(tester, find.text('Ocorrência'));
+      await shot(tester, '05-ocorrencia-$theme');
+      await back(tester);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 900));
+      await settle(tester);
+      await tap(tester, find.text('Despesas da jornada'));
+      await shot(tester, '06-despesas-$theme');
+      await back(tester);
+      c.dispose();
+    });
+
+    testWidgets('mapa, histórico, perfil e ajustes ($theme)', (tester) async {
+      h.backend.snap = _snapshot();
+      h.backend.historyRows = [
+        {
+          'id': 'h1',
+          'vehicle_name': 'Fiorino',
+          'plate': 'ABC1D23',
+          'started_at': '2026-12-19T16:13:00Z',
+          'ended_at': '2026-12-23T21:33:00Z',
+          'gps_distance_km': 64.2,
+        },
+        {
+          'id': 'h2',
+          'vehicle_name': 'Fiorino',
+          'plate': 'ABC1D23',
+          'started_at': '2026-12-18T11:00:00Z',
+          'ended_at': '2026-12-18T19:30:00Z',
+          'gps_distance_km': 38.0,
+        },
+        {'id': 'h3', 'vehicle_name': 'Saveiro', 'plate': 'XYZ9K87', 'ended_at': '2026-12-15T13:00:00Z', 'cancel_reason': 'Cliente ausente'},
+      ];
+      h.backend.detail = {
+        'shift': {'started_at': '2026-12-18T11:00:00Z', 'ended_at': '2026-12-18T19:30:00Z', 'gps_distance_km': 38.0},
+        'vehicle_name': 'Fiorino',
+        'plate': 'ABC1D23',
+        'jobs': [
+          {
+            'id': 'x',
+            'kind': 'pickup',
+            'status': 'received',
+            'order_number': 1012,
+            'address': _flores,
+            'arrived_at': '2026-12-18T12:00:00Z',
+            'collected_at': '2026-12-18T12:15:00Z',
+            'recipient': 'Maria Souza',
+            'pickup_equipment': 'TV · LG · 43"',
+          },
+        ],
+        'expenses': [
+          {'id': 'e9', 'description': 'Abastecimento', 'amount': 120.0},
+        ],
+        'expenses_total': 120.0,
+      };
+      h.backend.extras = {
+        'jobs': <Json>[],
+        'media': [
+          {'job_id': 'x', 'kind': 'pickup_evidence', 'bucket': 'logistics-evidence', 'path': 'a.jpg', 'mime_type': 'image/jpeg'},
+        ],
+        'receipts': [
+          {'expense_id': 'e9', 'path': 'r.jpg'},
+        ],
+      };
+      final c = await open(tester, brightness);
+      await tab(tester, 'Mapa');
+      await shot(tester, '07-mapa-$theme');
+      await tab(tester, 'Histórico');
+      await shot(tester, '08-historico-$theme');
+      await tap(tester, find.textContaining('38,0 km'));
+      await shot(tester, '09-historico-detalhe-$theme');
+      await back(tester);
+      await tab(tester, 'Perfil');
+      await shot(tester, '10-perfil-$theme');
+      await tap(tester, find.byTooltip('Ajustes'));
+      await shot(tester, '11-ajustes-$theme');
+      await back(tester);
+      c.dispose();
+    });
+  }
+}

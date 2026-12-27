@@ -152,8 +152,9 @@ class Stop {
     longitude: longitude ?? this.longitude,
   );
 
-  /// Texto da situação para o motorista.
-  String get statusLabel {
+  /// Texto da situação para o motorista. Com a jornada iniciada, uma operação ainda não
+  /// confirmada está aguardando a coleta ou a entrega, não o início.
+  String statusText({required bool journeyStarted}) {
     if (!released && !closed && !driverDone && !isCancelled && !isPickup) {
       return 'Aguardando liberação';
     }
@@ -161,7 +162,11 @@ class Stop {
       return 'Em deslocamento';
     }
     return switch (status) {
-      'assigned' => 'Aguardando início',
+      'assigned' => !journeyStarted
+          ? 'Aguardando início'
+          : isPickup
+          ? 'Aguardando coleta'
+          : 'Aguardando entrega',
       'loaded' => 'Carregado',
       'arrived' => 'No cliente',
       'collected' => 'Coletado · falta receber na assistência',

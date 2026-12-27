@@ -368,9 +368,15 @@ void main() {
 
     test('sessão recusada em um módulo encerra tudo com aviso', () async {
       final s = build(motorista());
+      var entered = 0;
+      var deviceForgotten = 0;
+      s.onEnter = () => entered++;
+      s.beforeLogout = () async => deviceForgotten++;
       await s.start();
       await s.login('joao', 'ok');
       await s.expire('Sessão expirada. Entre novamente.');
+      expect(entered, 1);
+      expect(deviceForgotten, 1, reason: 'sessão expirada também desliga os avisos do aparelho');
       expect(s.phase, SessionPhase.signedOut);
       expect(s.message, contains('expirada'));
     });

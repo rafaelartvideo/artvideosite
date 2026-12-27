@@ -1,4 +1,4 @@
-package br.com.unionworld.motorista_union
+package br.com.unionworld.app
 
 import android.app.Notification
 import android.app.NotificationChannel

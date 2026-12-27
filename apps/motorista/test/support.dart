@@ -95,6 +95,34 @@ class FakeBackend implements DriverBackend {
   }
 
   @override
+  bool receiptsSupported = true;
+  @override
+  Future<String?> signedReceiptUrl(String path) async => mediaUrl;
+
+  List<Json> incidentRows = [];
+  @override
+  Future<List<Json>> incidents(String org, List<String> jobs) async {
+    _net();
+    return [for (final row in incidentRows) if (jobs.contains(row['job_id'])) row];
+  }
+
+  @override
+  Future<void> reportIncident(String org, String job, String category, String description) async {
+    _net();
+    incidentRows = [
+      {'job_id': job, 'category': category, 'description': description, 'created_at': '2026-12-22T12:00:00Z'},
+      ...incidentRows,
+    ];
+  }
+
+  Json? extras;
+  @override
+  Future<Json?> historyExtras(String org, String shift) async {
+    _net();
+    return extras;
+  }
+
+  @override
   Future<bool> verifyTracker(String org, String shift, String identifier) async {
     _net();
     return trackerValid;
@@ -145,11 +173,14 @@ class FakeBackend implements DriverBackend {
   }
 
   @override
-  Future<Json> history(String org, int page) async => {'rows': <Json>[], 'total': 0};
+  Future<Json> history(String org, int page) async => {'rows': historyRows, 'total': historyRows.length};
+  List<Json> historyRows = [];
+  Json detail = {};
   @override
-  Future<Json> historyDetail(String org, String shift) async => {};
+  Future<Json> historyDetail(String org, String shift) async => detail;
+  List<Json> expenseRows = [];
   @override
-  Future<List<Json>> expenses(String org, String shift) async => [];
+  Future<List<Json>> expenses(String org, String shift) async => expenseRows;
 
   @override
   Future<void> run(PendingOp op) async {
@@ -304,6 +335,18 @@ class FakePhotos implements PhotoPort {
     await file.writeAsBytes(Uint8List.fromList([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 2, 0]));
     return file.path;
   }
+
+  /// Caminhos devolvidos pelo seletor de galeria e pelo gerenciador de arquivos.
+  List<String> gallery = [];
+  List<String> files = [];
+  Duration? duration = const Duration(seconds: 12);
+
+  @override
+  Future<List<String>> pickFromGallery({required bool videos}) async => gallery;
+  @override
+  Future<List<String>> pickFromFiles({required bool videos}) async => files;
+  @override
+  Future<Duration?> videoDuration(String path) async => duration;
 }
 
 /// Evita erro de canal em testes que tocam em PlatformException.

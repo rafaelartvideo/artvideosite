@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase";
 import type { LogisticsJob } from "./logistics-jobs.repository";
 import type { Shift } from "./logistics.repository";
 export type ExpenseCategory="fuel"|"toll"|"parking"|"maintenance"|"other";
-export type Expense={id:string;shift_id:string;category:ExpenseCategory;amount:number;description:string;liters:number|null;created_at:string;financial_entry_id:string|null};
+export type Expense={id:string;shift_id:string;category:ExpenseCategory;amount:number;description:string;liters:number|null;created_at:string;financial_entry_id:string|null;receipt_path:string|null};
 const jobFields="id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes,collect_payment";
 export async function myActiveShift(org:string,employeeId:string):Promise<Shift|null>{
  const {data:driver,error}=await supabase.from("logistics_drivers").select("id").eq("organization_id",org).eq("employee_id",employeeId).eq("is_active",true).maybeSingle();
@@ -16,7 +16,7 @@ export async function myShiftJobs(org:string,shift:string):Promise<LogisticsJob[
  if(error)throw error;return (data??[]) as LogisticsJob[];
 }
 export async function listExpenses(org:string,shift?:string,since?:string):Promise<Expense[]>{
- let q=supabase.from("logistics_expenses").select("id,shift_id,category,amount,description,liters,created_at,financial_entry_id").eq("organization_id",org);
+ let q=supabase.from("logistics_expenses").select("id,shift_id,category,amount,description,liters,created_at,financial_entry_id,receipt_path").eq("organization_id",org);
  if(shift)q=q.eq("shift_id",shift);if(since)q=q.gte("created_at",since);
  const {data,error}=await q.order("created_at",{ascending:false}).limit(501);if(error)throw error;return (data??[]) as Expense[];
 }
@@ -42,4 +42,9 @@ export async function exportExpense(org:string,id:string,category:string,due:str
 export type PerformanceRow={group_type:"driver"|"vehicle";group_id:string;group_name:string;shifts:number;km:number;expenses:number;fuel_liters:number;pickups:number;deliveries:number;on_time:number;measured:number;avg_pickup_minutes:number|null;avg_delivery_minutes:number|null};
 export async function logisticsPerformance(org:string,from:string,to:string):Promise<PerformanceRow[]>{
  const {data,error}=await supabase.rpc("logistics_performance",{p_org:org,p_from:from,p_to:to});if(error)throw error;return (data??[]) as PerformanceRow[];
+}
+/** Comprovante enviado pelo aplicativo do motorista. Bucket privado: link assinado e curto, liberado pela RLS. */
+export async function expenseReceiptUrl(path:string):Promise<string>{
+ const {data,error}=await supabase.storage.from("logistics-expense-receipts").createSignedUrl(path,300);
+ if(error||!data?.signedUrl)throw error??Error("Comprovante indisponível.");return data.signedUrl;
 }
