@@ -124,3 +124,20 @@ test("na edição e na leitura o Enviar código não depende de clicar antes em 
   assert.ok(!field.includes("Boolean(customerValidation) && verificationEnabled"));
   assert.equal(field.match(/flow\.send|validation\.send/g), null, "o campo nunca envia o código sozinho");
 });
+
+test("telas que exibem o cadastro mostram quando o número está validado", () => {
+  for (const path of [
+    "customers/presentation/CustomersList", "customers/presentation/PartnerCustomersList",
+    "customers/presentation/CrmSegmentsWorkspace", "registrations/presentation/RegistrationDetails",
+    "registrations/presentation/TabRegistrations", "orders/presentation/OrderDetailsContent",
+    "orders/presentation/OrderCompletionModal", "orders/presentation/OrderSignatureRequestDialog",
+    "orders/presentation/OrderTerminalExitDialog", "orders/presentation/OrderCustomerSection",
+    "customer-requests/presentation/TabCustomerRequests", "quotes/presentation/SiteQuoteDetailsPage",
+    "appointments/presentation/AppointmentDetailsDialog", "pdv/presentation/PdvSaleWorkspace",
+    "sales/presentation/SalesCheckoutDialog", "work-items/presentation/WorkItemDialog",
+    "work-items/presentation/WorkItemReadonlyDetails", "telephony/presentation/PbxCrmContactPanel",
+    "whatsapp-channels/presentation/UnionWhatsAppContactsDialog", "whatsapp-channels/presentation/UnionWhatsAppCrmMenu",
+  ]) {
+    assert.ok(read("src/features/" + path + ".tsx").includes("<WhatsAppValidatedMark customerRef="), path);
+  }
+});

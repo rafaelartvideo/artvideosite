@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 import { Link2, LoaderCircle, MapPin, Pencil, Plus, RefreshCcw, Search } from "lucide-react";
@@ -216,7 +217,7 @@ export function OrderCustomerSection({
               {customerResults.map(c => (
                 <button type="button" disabled={saving || selectingCustomer} key={c.id} onClick={() => selectCustomer(c)} className="w-full border-b border-[#0d1b2e]/5 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-muted disabled:opacity-50">
                   <p className="font-semibold text-sm text-[#0d1b2e]">{c.full_name || c.trade_name || c.legal_name}</p>
-                  <p className="text-xs text-[#5a6a82]">{c.customer_type === "PJ" ? formatCnpj(c.cnpj || "") : formatCpf(c.document || "")} {c.whatsapp && `· ${formatPhone(c.whatsapp)}`}</p>
+                  <p className="text-xs text-[#5a6a82]">{c.customer_type === "PJ" ? formatCnpj(c.cnpj || "") : formatCpf(c.document || "")} {c.whatsapp && `· ${formatPhone(c.whatsapp)}`}<WhatsAppValidatedMark customerRef={c.id} whatsapp={c.whatsapp} /></p>
                 </button>
               ))}
             </div>

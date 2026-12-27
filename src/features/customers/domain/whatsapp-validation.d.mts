@@ -28,3 +28,7 @@ export type CreationDismissal = {
   clear(): void;
 };
 export declare function createCreationDismissal(): CreationDismissal;
+export function createBatchLoader<Item, Result>(
+  run: (organizationId: string, items: Item[]) => Promise<Result[]>,
+  options?: { size?: number; schedule?: (flush: () => void) => unknown },
+): (organizationId: string, item: Item) => Promise<Result>;

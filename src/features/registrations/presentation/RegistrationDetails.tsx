@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
 import { CalendarClock, Link2, MapPin, Phone } from "lucide-react";
 import { useState } from "react";
@@ -34,10 +35,10 @@ import { PbxConnectionHistory } from "@/features/telephony/presentation/PbxConne
 
 const roleLabels: Record<RegistrationRole, string> = { customer: "Cliente", employee: "Funcionário", supplier: "Fornecedor", partner: "Parceiro" };
 
-function detailValue(label: string, value: string) {
+function detailValue(label: string, value: string, extra?: React.ReactNode) {
   return <div key={label} className="min-w-0">
     <div className="text-[10px] font-black uppercase tracking-wider text-[#8a98aa]">{label}</div>
-    <div className="mt-1 break-words text-sm font-bold text-[#0d1b2e]">{value || "—"}</div>
+    <div className="mt-1 break-words text-sm font-bold text-[#0d1b2e]">{value || "—"}{extra}</div>
   </div>;
 }
 
@@ -158,7 +159,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
           {selected.person_type === "PF" && detailValue("Nome completo", selected.name || "—")}
           {detailValue(selected.person_type === "PJ" ? "CNPJ" : "CPF", selected.document ? (selected.person_type === "PJ" ? formatCnpj(selected.document) : formatCpf(selected.document)) : "—")}
           {detailValue("Telefone", formatPhone(selected.phone) || "—")}
-          {detailValue("WhatsApp", formatPhone(selected.whatsapp) || "—")}
+          {detailValue("WhatsApp", formatPhone(selected.whatsapp) || "—", <WhatsAppValidatedMark customerRef={selected.id} whatsapp={selected.whatsapp} />)}
           {!preview && detailValue("E-mail de contato", selected.email || "—")}
           {selected.person_type === "PJ" ? <>
             {detailValue("Nome fantasia", selected.trade_name || selected.name || "—")}

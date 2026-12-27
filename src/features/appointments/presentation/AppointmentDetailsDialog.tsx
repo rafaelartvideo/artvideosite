@@ -1,3 +1,4 @@
+import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import type { AppointmentWithRelations } from "../application/agenda-calendar";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
 import { AdminButton, AdminDialog, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
@@ -40,7 +41,7 @@ export function AppointmentDetailsDialog({ appointment, onClose, onOpenOrder }: 
         <p className="font-bold text-[#0d1b2e]">{customerName}</p>
         <p className="text-sm text-[#5a6a82]">{appointment.customer?.customer_type === "PJ" ? "Pessoa jurídica" : "Pessoa física"}</p>
         <p className="text-sm text-[#5a6a82]">{appointment.customer?.customer_type === "PJ" ? `CNPJ: ${formatCnpj(appointment.customer?.cnpj || "")}` : `CPF: ${formatCpf(appointment.customer?.document || "")}`}</p>
-        {(appointment.customer?.whatsapp || appointment.customer?.phone) && <p className="text-sm text-[#5a6a82]">{appointment.customer.whatsapp ? `WhatsApp: ${formatPhone(appointment.customer.whatsapp)}` : `Telefone: ${formatPhone(appointment.customer.phone)}`}</p>}
+        {(appointment.customer?.whatsapp || appointment.customer?.phone) && <p className="text-sm text-[#5a6a82]">{appointment.customer.whatsapp ? `WhatsApp: ${formatPhone(appointment.customer.whatsapp)}` : `Telefone: ${formatPhone(appointment.customer.phone)}`}<WhatsAppValidatedMark customerRef={appointment.customer.id} whatsapp={appointment.customer.whatsapp} /></p>}
         {appointment.customer?.email && <p className="text-sm text-[#5a6a82]">E-mail: {appointment.customer.email}</p>}
       </Section>
       <Section title="Agendamento">

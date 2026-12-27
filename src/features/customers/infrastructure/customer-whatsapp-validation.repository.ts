@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
-import { pendingProofs } from "../domain/whatsapp-validation.mjs";
+import { createBatchLoader, pendingProofs } from "../domain/whatsapp-validation.mjs";
 
 export type WhatsAppValidationStatus = {
   enabled: boolean;
@@ -39,6 +39,26 @@ export const whatsAppValidationStatusQuery = (organizationId: string, customerRe
   retry: false as const,
 });
 
+const loadValidatedNumber = createBatchLoader(async (organizationId, items: { ref: string; phone: string }[]) => {
+  const { data, error } = await (supabase as any).rpc("customer_whatsapp_validated_numbers_v1", {
+    p_organization_id: organizationId,
+    p_customer_refs: items.map((item) => item.ref),
+    p_phones: items.map((item) => item.phone),
+  });
+  if (error) throw error;
+  const found = new Map<string, string>((data || []).map((row: { customer_ref: string; phone: string; validated_at: string }) =>
+    [row.customer_ref + ":" + row.phone, row.validated_at]));
+  return items.map((item) => found.get(item.ref + ":" + item.phone) || null);
+});
+
+/** Telas que só exibem o cadastro: data da validação deste cliente e número, ou null. */
+export const whatsAppValidatedNumberQuery = (organizationId: string, customerRef: string, phone: string) => ({
+  queryKey: [WHATSAPP_VALIDATION_QUERY_KEY, organizationId, "mark", customerRef, phone],
+  queryFn: () => loadValidatedNumber(organizationId, { ref: customerRef, phone }),
+  staleTime: 30_000,
+  retry: false as const,
+});
+
 async function invoke(body: Record<string, unknown>): Promise<ValidationReply> {
   const { data, error } = await supabase.functions.invoke("customer-whatsapp-validation", { body });
   if (!error) return data as ValidationReply;
@@ -71,7 +91,7 @@ export function onWhatsAppValidationChanged(listener: () => void) {
   changeListeners.add(listener);
   return () => { changeListeners.delete(listener); };
 }
-const notifyValidationChanged = () => changeListeners.forEach((listener) => listener());
+export const notifyWhatsAppValidationChanged = () => changeListeners.forEach((listener) => listener());
 
 /**
  * Chamada pelos repositórios logo após salvar um cliente: associa a validação feita antes de salvar.
@@ -86,7 +106,7 @@ export async function applyPendingWhatsAppValidation(
   const proof = pendingProofs.get(organizationId, phone);
   if (!proof || !customerRef) {
     // O número do cliente pode ter mudado: o gatilho do banco já invalidou o anterior.
-    notifyValidationChanged();
+    notifyWhatsAppValidationChanged();
     return;
   }
   try {
@@ -99,5 +119,5 @@ export async function applyPendingWhatsAppValidation(
   } catch {
     notifyAdmin("Cliente salvo, mas a validação do WhatsApp não foi registrada. Envie um novo código pelo cadastro.", "error");
   }
-  notifyValidationChanged();
+  notifyWhatsAppValidationChanged();
 }
