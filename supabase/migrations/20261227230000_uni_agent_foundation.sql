@@ -6,12 +6,30 @@ insert into public.system_modules(key,name,description,category,sort_order,is_ac
 values ('uni','Uni — Assistente técnico','Agente de IA para diagnóstico, reparos e consultas no CRM.','operation',335,false)
 on conflict(key) do nothing;
 
+-- Inserir permissões dispara grant_new_permissions_to_gestors, que as entregaria aos cargos Gestor
+-- (na empresa operadora, mesmo sem o módulo). O gatilho é desligado só para este insert. A mudança
+-- é transacional: outras sessões não a veem, e qualquer erro desfaz tudo, inclusive o desligamento.
+set local lock_timeout = '5s';
+do $$begin
+ if (select tgenabled from pg_trigger where tgrelid='public.permissions'::regclass and tgname='grant_new_permissions_to_gestors') is distinct from 'O' then
+  raise exception 'Gatilho grant_new_permissions_to_gestors ausente ou fora do estado normal';
+ end if;
+end$$;
+alter table public.permissions disable trigger grant_new_permissions_to_gestors;
+
 insert into public.permissions(key,label,description,module_name,sort_order) values
  ('uni.use','Utilizar Uni','Conversar com o agente e consultar dados que o próprio perfil já pode ver','Uni',3350),
  ('uni.knowledge.manage','Gerenciar conhecimento técnico','Cadastrar e validar a base técnica privada da empresa','Uni',3351),
  ('uni.knowledge.read','Consultar conhecimento técnico privado','Utilizar resumos aprovados da própria empresa','Uni',3352),
  ('uni.usage.view','Consultar consumo do Uni','Visualizar o consumo da empresa e por funcionário','Uni',3353)
 on conflict(key) do nothing;
+
+alter table public.permissions enable trigger grant_new_permissions_to_gestors;
+do $$begin
+ if exists(select 1 from public.role_permissions rp join public.permissions p on p.id=rp.permission_id where p.key like 'uni.%') then
+  raise exception 'Nenhum cargo pode receber permissões do Uni nesta migration';
+ end if;
+end$$;
 
 create table public.uni_agent_entitlements(
  organization_id uuid primary key references public.organizations(id),

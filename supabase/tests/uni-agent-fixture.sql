@@ -9,10 +9,37 @@ create table public.organization_modules(organization_id uuid references public.
 create table public.organization_members(organization_id uuid,user_id uuid,status text);
 create table public.permissions(id uuid primary key default gen_random_uuid(),key text unique,label text,description text,module_name text,sort_order integer);
 create table public.service_orders(id uuid primary key,organization_id uuid not null references public.organizations(id));
+create table public.roles(id uuid primary key,organization_id uuid,name text);
+create table public.role_permissions(role_id uuid,permission_id uuid,primary key(role_id,permission_id));
+create function public.fixture_permission_grant() returns trigger language plpgsql as $$begin
+ insert into public.role_permissions select r.id,new.id from public.roles r where lower(btrim(r.name)) in ('gestor','gestor do sistema') on conflict do nothing;
+ return new;
+end$$;
+create trigger grant_new_permissions_to_gestors after insert on public.permissions for each row execute function public.fixture_permission_grant();
+insert into public.roles values
+ ('00000000-0000-4000-8000-000000000031','00000000-0000-4000-8000-000000000001','Gestor'),
+ ('00000000-0000-4000-8000-000000000032','00000000-0000-4000-8000-000000000002','Gestor Do Sistema'),
+ ('00000000-0000-4000-8000-000000000033','00000000-0000-4000-8000-000000000002','Técnico');
+-- Permissão de outro módulo, já concedida antes das migrations do Uni.
+insert into public.permissions(key) values ('fixture.antes');
+create table public.fixture_grants_before as select * from public.role_permissions;
 grant usage on schema public to service_role,authenticated,anon;
 grant select on public.organizations,public.organization_modules,public.system_modules,public.organization_members to service_role;
 \ir ../migrations/20261227230000_uni_agent_foundation.sql
 \ir ../migrations/20261227230100_uni_conversations_knowledge.sql
+do $$begin
+ if (select count(*) from public.fixture_grants_before)<>2 then raise exception 'fixture grant replica not working'; end if;
+ if exists((table public.role_permissions except table public.fixture_grants_before) union all (table public.fixture_grants_before except table public.role_permissions))
+  then raise exception 'Uni migrations changed role permissions'; end if;
+ if (select tgenabled from pg_trigger where tgname='grant_new_permissions_to_gestors')<>'O' then raise exception 'permission trigger not restored'; end if;
+ if (select count(*) from public.permissions where key like 'uni.%')<>4 then raise exception 'missing uni permissions'; end if;
+end$$;
+-- O comportamento normal volta: uma permissão nova depois das migrations segue para os gestores.
+insert into public.permissions(key) values ('fixture.depois');
+do $$begin
+ if (select count(*) from public.role_permissions rp join public.permissions p on p.id=rp.permission_id where p.key='fixture.depois')<>2
+  then raise exception 'permission trigger behaviour changed'; end if;
+end$$;
 insert into public.organizations(id,status) values ('00000000-0000-4000-8000-000000000001','active'),('00000000-0000-4000-8000-000000000002','active');
 insert into public.organization_members values ('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000011','active'),('00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000022','active');
 insert into public.organization_modules values ('00000000-0000-4000-8000-000000000001','uni',true,'{"monthly_budget_usd":500}'),('00000000-0000-4000-8000-000000000002','uni',true,'{}');

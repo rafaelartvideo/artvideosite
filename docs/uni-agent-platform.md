@@ -51,7 +51,7 @@ Modelos e preços conferidos na documentação oficial em 27/12/2026; conferir n
 Scripts em `supabase/scripts/uni/`. Nada disso roda sozinho: nenhum workflow aplica migration ou publica função.
 
 1. `00_preflight.sql` (somente leitura).
-2. Aplicar **somente** as duas migrations com `supabase db query --remote=<ref> --file …` e registrá-las com `supabase migration repair --status applied`. Não usar `supabase db push`: o histórico de produção diverge dos arquivos. Aplicar as migrations insere as permissões `uni.*`, e o gatilho de novas permissões as concede aos cargos Gestor da organização operadora; sem efeito enquanto ela não tiver o módulo.
+2. Aplicar **somente** as duas migrations com `supabase db query --remote=<ref> --file …` e registrá-las com `supabase migration repair --status applied`. Não usar `supabase db push`: o histórico de produção diverge dos arquivos. A primeira desliga, só durante o próprio insert, o gatilho que daria as permissões `uni.*` aos cargos Gestor, e aborta se algum cargo as receber. Depois dela o gatilho volta ao normal: ativar qualquer módulo ou criar ou alterar um cargo Gestor na organização operadora, ou numa empresa com o Uni, passa a incluir `uni.*`.
 3. Publicar a função `union-ai-text` e testar a Union IA existente, que usa a mesma função.
 4. Mesclar o PR para publicar o site. Com o módulo inativo, nada do Uni aparece.
 5. `10_enable_artvideo.sql`: ativa o catálogo, habilita só a Artvideo e cadastra os limites do piloto. **Não habilitar o módulo pela tela nem por `insert`/`update` direto**: o gatilho de ativação concederia aos cargos Gestor todas as permissões que faltam, inclusive financeiro e clientes. A tela de licença existe apenas na ficha de empresa parceira, então a Artvideo é configurada por este script.

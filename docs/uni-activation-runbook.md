@@ -19,7 +19,7 @@ git -C $wt status -sb                     # deve estar em feat/uni-agent-catalog
 npx --no-install supabase db query --remote=$ref --read-only --file "$wt\supabase\scripts\uni\00_preflight.sql"
 ```
 
-Esperado: `objetos_uni=0`, `permissoes_uni=0`, `modulo_uni=ausente`, `artvideo=1`, `gatilho_gestor=1`, `pg_cron=1`.
+Esperado: `objetos_uni=0`, `permissoes_uni=0`, `modulo_uni=ausente`, `artvideo=1`, `gatilho_gestor=1`, `gatilho_permissoes=O`, `pg_cron=1`.
 
 ## Passo 2: aplicar as duas migrations
 
@@ -29,6 +29,8 @@ npx --no-install supabase db query --remote=$ref --file "$wt\supabase\migrations
 npx --no-install supabase migration repair --status applied 20261227230000 20261227230100 --remote=$ref --workdir $wt
 npx --no-install supabase migration list --remote=$ref --workdir $wt
 ```
+
+A CLI exige `--yes` para escrever em produção; usar somente com autorização. Nenhum cargo recebe `uni.*`: a primeira migration desliga o gatilho de novas permissões só para o insert e aborta se algum cargo as receber.
 
 Cada arquivo é uma transação. Se o segundo falhar, o primeiro permanece: não registrar o histórico, parar e analisar. Na lista, as duas versões aparecem nos dois lados; continuam sobrando `20261223224133` e `20261223224205` (só no banco) e `20261224120000` e `20261224130000` (só nos arquivos), que já divergiam antes. A CLI pode pedir confirmação ou a senha do banco.
 
@@ -62,7 +64,7 @@ npx --no-install supabase db query --remote=$ref --file "$wt\supabase\scripts\un
 npx --no-install supabase db query --remote=$ref --read-only --file "$wt\supabase\scripts\uni\90_verify.sql"
 ```
 
-Esperado: `empresas_habilitadas=artvideo`, licença `US$ 5 / dia 20 / min 3 / avancado false / web false`, `cargos_com_uni` apenas o Gestor da Union World, `permissoes_gestor_artvideo` inalterado (`Gestor=554`, `Gestor Do Sistema=490` em 27/12), `gatilho_gestor_ligado=true`.
+Esperado: `empresas_habilitadas=artvideo`, licença `US$ 5 / dia 20 / min 3 / avancado false / web false`, `cargos_com_uni=nenhum`, `permissoes_gestor_artvideo` inalterado (`Gestor=554`, `Gestor Do Sistema=490` em 27/12), `gatilho_gestor_ligado=true`, `gatilho_permissoes_ligado=true`.
 
 Desligar na hora: `80_pause.sql`.
 
