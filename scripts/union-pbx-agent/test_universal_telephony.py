@@ -48,7 +48,30 @@ class UniversalTelephonyTests(unittest.TestCase):
         b=compile_document(d,ORG,[{'id':uid(7),'enabled':True}], [{'connection_id':uid(3),'password':'safe-pass'}],{'transport-udp':'udp'},legacy_coverage=True)
         self.assertIn(b'line=yes',b.pjsip)
         self.assertEqual(b.routes.count(b'Dial('),1)
+        self.assertIn(b'Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},,b(',b.routes)
+        self.assertNotIn(b'${UWUT_ENDPOINT},30,',b.routes)
         self.assertNotIn(b'password',b.routes)
+
+    def test_carrier_password_special_characters_remain_literal(self):
+        d=document();d['routing_enabled']=True
+        for raw,encoded in [('Test|<x}Z^7/4','Test|<x}Z^7/4'),('>abc',' >abc'),('a;--b;c',r'a\;--b\;c'),('a\\;b',r'a\\;b'),('x','x'),('a"#$[]`','a"#$[]`')]:
+            b=compile_document(d,ORG,[{'id':uid(7),'enabled':True}],[{'connection_id':uid(3),'password':raw}],{'transport-udp':'udp'},legacy_coverage=True)
+            self.assertIn(('password='+encoded+'\nrealm=*').encode(),b.pjsip)
+            self.assertNotIn(raw.encode(),b.routes) if len(raw)>4 else None
+        for raw in ('','bad pass','x\n[other]','x\rpass','x\tpass','x\x00pass','x\u2028pass','a'*257):
+            with self.assertRaises(TelephonyError):
+                compile_document(d,ORG,[{'id':uid(7),'enabled':True}],[{'connection_id':uid(3),'password':raw}],{'transport-udp':'udp'},legacy_coverage=True)
+
+    def test_registered_account_routes_only_its_contact_with_one_did(self):
+        from universal_telephony import names
+        d=document();d['routing_enabled']=True;d['connections'][0].update(inbound_enabled=True,inbound_cidrs=['192.0.2.10/32'])
+        d['providers'][0]['options']['did_source']='registered_account'
+        with self.assertRaises(TelephonyError):validate_document(d,ORG)
+        d['dids']=[dict(id=uid(20),connection_id=uid(3),number='7931422005',destination_kind='extension',destination_id=uid(7),enabled=True)]
+        b=compile_document(d,ORG,[{'id':uid(7),'enabled':True}],[{'connection_id':uid(3),'password':'safe-pass'}],{'transport-udp':'udp'},legacy_coverage=True)
+        self.assertIn(('exten => '+names(ORG,uid(3))['endpoint']+',1,AGI(').encode(),b.routes)
+        d['dids'].append(dict(d['dids'][0],id=uid(21),number='7931422006'))
+        with self.assertRaises(TelephonyError):validate_document(d,ORG)
 
     def test_registration_inbound_requires_and_emits_source_acl(self):
         d=document();d['routing_enabled']=True;d['connections'][0]['inbound_enabled']=True
@@ -76,11 +99,13 @@ class UniversalTelephonyTests(unittest.TestCase):
             bad=copy.deepcopy(d);bad['capacity_pools']=[p for p in bad['capacity_pools'] if p['scope']!=scope]
             with self.subTest(scope=scope),self.assertRaises(TelephonyError):validate_document(bad,ORG)
 
-    def test_independent_unknown_unused_direction_is_not_an_unlimited_route(self):
+    def test_optional_inbound_does_not_require_numeric_ceiling(self):
         d=document();d['routing_enabled']=True
         for p in d['capacity_pools']:p.update(mode='independent',shared_limit=None,inbound_limit=None,outbound_limit=2)
         validate_document(d,ORG)
         d['connections'][0].update(inbound_enabled=True,inbound_cidrs=['192.0.2.0/24'])
+        validate_document(d,ORG)
+        d['capacity_pools'][0]['outbound_limit']=None
         with self.assertRaises(TelephonyError):validate_document(d,ORG)
 
 if __name__=='__main__':unittest.main()

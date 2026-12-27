@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
-const read = file => readFileSync(file, "utf8");
+const read = file => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
 test("Mesma peça e Outra peça abrem confirmação antes da RPC e mantêm motivo/diagnóstico", async () => {
   const gate = read("src/features/orders/presentation/OrderReturnDiagnosisGate.tsx");
@@ -29,16 +29,16 @@ test("Mesma peça e Outra peça abrem confirmação antes da RPC e mantêm motiv
 test("Ambos os resultados levam à seção correta e a OS é recarregada do banco", async () => {
   const page = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   assert.ok((await transformWithEsbuild(page, "OrderDetailsPage.tsx", { loader: "tsx" })).code);
-  assert.match(page, /return_classification: kind === "same_part" \? "covered" : "unrelated"/);
+  assert.match(page, /return_classification:kind==="same_part"\?"covered":"unrelated"/);
   assert.match(page, /setDetailSection\(kind === "different_part" \? "products-services" : "details"\)/);
-  assert.match(page, /void details\.retryDetailLoad\(\)/);
+  assert.match(page, /void details\.syncConfirmedOrderPatch\(detail\.id,\{diagnosis,solution,return_classification/);
   assert.match(page, /returnRequiresQuote \|\| \(!detail\?\.return_root_id/);
   assert.match(page, /<OrderReturnDiagnosisGate/);
   assert.match(page, /<OrderQuoteWorkspace/);
   assert.match(page, /<OrderDetailsContent/);
 });
 
-test("Trocar OS preserva cabeçalho e subseções, mas usa skeleton somente abaixo delas", async () => {
+test("Trocar OS não exibe skeleton nem permite ações da OS anterior", async () => {
   const page = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   const tab = read("src/features/orders/presentation/TabOrders.tsx");
   const hook = read("src/features/orders/application/useOrderDetails.ts");
@@ -46,9 +46,12 @@ test("Trocar OS preserva cabeçalho e subseções, mas usa skeleton somente abai
   for (const [name, source] of [["OrderDetailsPage",page],["TabOrders",tab],["OrdersSkeletons",skeletons]]) {
     assert.ok((await transformWithEsbuild(source, name + ".tsx", { loader: "tsx" })).code);
   }
-  assert.match(page, /!returnDiagnosisActive && <OrderDetailSectionTabs/);
-  assert.match(page, /showSwitchLoading\s*\? <OrderDetailsContentSkeleton/);
-  assert.match(page, /<OrderDetailsContentSkeleton section=\{detailSection\} returnDiagnosis=\{returnDiagnosisActive\}/);
+  assert.match(page, /\{!pendingEquipment && !returnDiagnosisActive && !isDisposal && <OrderDetailSectionTabs/);
+  assert.doesNotMatch(page, /showSwitchLoading|<OrderDetailsContentSkeleton/);
+  assert.match(page, /\{transitionPending \? <div[^>]*aria-busy="true"/);
+  assert.match(page, /Preparando OS\.\.\./);
+  assert.match(page, /\{!transitionPending && <>/);
+  assert.doesNotMatch(page, /if \(visible && transitionPending\) return <OrderDetailsSkeleton/);
   assert.doesNotMatch(page, /data-order-switch-overlay|<LoaderCircle/);
   assert.match(hook, /hadHydratedOrder: Boolean\(lastHydratedOrderId\)/);
   assert.match(tab, /detailsController\.hadHydratedOrder && !detailsController\.detailHydrated/);

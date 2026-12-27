@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Search } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { DelayedLoadingText, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 
 type AdminListSectionProps = {
@@ -42,6 +42,7 @@ export function AdminListSection({
   searchAutoFocus = false,
   searchAction,
   loading = false,
+  loadingText = "Consultando registros...",
   error,
   empty = false,
   emptyText = "Nenhum item encontrado",
@@ -52,8 +53,6 @@ export function AdminListSection({
   const hasSearch = typeof onSearchChange === "function" && typeof searchValue === "string";
   const countLabel = count === 1 ? countSingular : countPlural;
 
-  if (loading) return <AdminWorkspaceSkeleton searchFields={hasSearch ? 1 : 0} rows={5} columns={3} variant="table" />;
-
   return <section className={cn("overflow-hidden rounded-none border border-border bg-card text-card-foreground shadow-[var(--admin-panel-shadow)]", className)}>
     {(!headerless || hasSearch) && <div className={cn(headerless ? "px-4 py-3" : "bg-[var(--admin-panel-heading)] border-b border-border px-4 py-4")}>
       {!headerless && <div className="flex items-center justify-between gap-3">
@@ -61,7 +60,7 @@ export function AdminListSection({
           <p className="text-sm font-black text-foreground">{title}</p>
           {description && <p className="mt-0.5 text-[11px] text-muted-foreground">{description}</p>}
         </div>
-        {typeof count === "number" && <span className="shrink-0 text-[10px] font-bold text-muted-foreground" aria-live="polite">{loading ? "…" : `${count} ${countLabel}`}</span>}
+        {typeof count === "number" && <span className="shrink-0 min-w-[12ch] text-right tabular-nums text-[10px] font-bold text-muted-foreground" aria-live="polite">{loading ? <DelayedLoadingText text="Consultando..." /> : `${count} ${countLabel}`}</span>}
       </div>}
 
       {hasSearch && <div className={cn("flex min-w-0 items-center gap-2", !headerless && "mt-3")}>
@@ -82,7 +81,7 @@ export function AdminListSection({
 
     {error
         ? <div className="m-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</div>
-        : empty
+        : loading ? <LoadingState text={loadingText} delayMs={700} /> : empty
           ? <AdminSectionEmpty className="min-h-40 gap-2"><Search size={20} className="text-muted-foreground/70" /><p className="text-xs font-bold">{emptyText}</p></AdminSectionEmpty>
           : <div className="min-h-40 divide-y divide-border px-4">{children}</div>}
 

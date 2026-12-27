@@ -66,7 +66,8 @@ def state(agent):
 def decorate(agent, raw, scope, override=None):
     current = state(agent) if override is None else None
     policy = override if override is not None else (current['policy'] if current else None)
-    return recordings.decorate_routes(raw, policy, policy['organization_id'], scope) if policy else raw
+    return recordings.decorate_routes(raw, policy, policy['organization_id'], scope,
+                                      shared_inbound=override is not None or bool(current and current.get('shared_inbound'))) if policy else raw
 
 
 def helper_check():
@@ -114,7 +115,8 @@ def verify(agent, organization_id):
         raise RecordingRuntimeError('Recording include mismatch')
     trusted(context)
     current = state(agent)
-    expected = recordings.compile_context(current['policy'], organization_id) if current else stub(organization_id)
+    expected = recordings.compile_context(current['policy'], organization_id,
+                                          shared_inbound=bool(current.get('shared_inbound'))) if current else stub(organization_id)
     if context.read_bytes() != expected:
         raise RecordingRuntimeError('Recording context changed outside reconciliation')
     verify_context(agent, expected, organization_id)
@@ -270,6 +272,25 @@ def catalog(agent, organization_id):
         for row in value['rows']:
             if row.get('enabled'):
                 endpoints.add(trunk_names(organization_id, row['id'])['endpoint'])
+    # The universal engine owns these provider endpoints in its applied,
+    # root-private snapshot. Never infer ownership from a channel name alone.
+    universal_path = agent.STATE_DIR / 'universal-telephony.json'
+    if universal_path.exists() or universal_path.is_symlink():
+        import universal_telephony_runtime as universal
+        from universal_telephony import names
+        trusted(universal_path, True)
+        value = universal.load(agent)
+        if value.get('organization_id') != organization_id:
+            raise RecordingRuntimeError('Recording universal organization mismatch')
+        snapshot = value.get('snapshot')
+        if value.get('status') == 'applied' and snapshot:
+            if snapshot.get('organization_id') != organization_id:
+                raise RecordingRuntimeError('Recording universal snapshot mismatch')
+            document = snapshot['document']
+            if document['routing_enabled']:
+                for connection in document['connections']:
+                    if connection['enabled'] and (connection['inbound_enabled'] or connection['outbound_enabled']):
+                        endpoints.add(names(organization_id, connection['id'])['endpoint'])
     return sorted(endpoints)
 
 
@@ -373,10 +394,17 @@ def apply_snapshot(agent, policy, organization_id):
             from call_flows import prompt_stem
             manifest['notice_prompt_stem'] = prompt_stem(desired['notice_prompt_id'], organization_id,
                                                         {desired['notice_prompt_id']: policy['notice_prompt']})
-        if not current or current['policy'] != desired:
+        # Existing files are verified with their original compiler format first.
+        # Inbound-only policies previously emitted no shared destination hook.
+        # Reconcile those under the existing idle/rollback guard even if the
+        # signed policy revision itself did not change.
+        upgrade_shared = (current and not current.get('shared_inbound') and
+                          desired['enabled'] and 'inbound' in desired['scopes'] and
+                          'internal' not in desired['scopes'])
+        if not current or current['policy'] != desired or upgrade_shared:
             agent.assert_no_calls()
             originals, proposed = legacy_routes(agent, desired, current)
-            next_state = {'policy': desired, 'legacy_originals': originals}
+            next_state = {'policy': desired, 'legacy_originals': originals, 'shared_inbound': True}
             proposed.update({state_file: spec(agent, agent.json_bytes(next_state), state_file, True),
                              manifest_file: spec(agent, agent.json_bytes(manifest), manifest_file),
                              context: spec(agent, recordings.compile_context(desired, organization_id), context),

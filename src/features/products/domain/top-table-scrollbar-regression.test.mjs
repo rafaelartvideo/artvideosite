@@ -49,3 +49,35 @@ test("Kanban mantém barra superior própria e não recebe barra de tabela", () 
   assert.ok(code.includes("Rolagem horizontal superior do Kanban"));
   assert.ok(!code.includes("<TopTableScrollbar />"));
 });
+
+test("nomes longos não alargam a coluna Item e têm fade sem alterar o nome completo",async()=>{
+  const source=read("src/features/products/presentation/TabProducts.tsx");
+  const table=source.slice(source.indexOf('<table className="w-full min-w-[850px]">'),source.indexOf('</table>',source.indexOf('<table className="w-full min-w-[850px]">')));
+  assert.ok(table.includes('w-[340px] text-left">Item'));
+  assert.ok(table.includes('max-w-[340px]'));
+  assert.ok(table.includes('max-w-[320px] items-center'));
+  assert.ok(table.includes('min-w-0 flex-1'));
+  assert.ok(table.includes('!text-[13px]'));
+  assert.equal((table.match(/maskImage:/g)||[]).length,2);
+  assert.ok(table.includes('linear-gradient(to right, black calc(100% - 20px), transparent)'));
+  assert.ok(table.includes('overflow-hidden whitespace-nowrap'));
+  assert.ok(table.includes('title={product.name}'));
+  assert.ok(table.includes('Ver detalhes de ${product.name}'));
+  assert.ok(table.includes('onClick={() => openDetails(product)}'));
+  assert.ok((await transformWithEsbuild(source,"TabProducts.tsx",{loader:"tsx"})).code);
+});
+
+test("estoque usa verde apenas para preço definido, saldo neutro e alerta vermelho",async()=>{
+  const source=read("src/features/products/presentation/TabProducts.tsx");
+  const start=source.indexOf('{showPrice && <td');
+  const end=source.indexOf('<InventorySaleWindowBadge',start);
+  assert.ok(start>=0&&end>start);
+  const cells=source.slice(start,end);
+  assert.ok(cells.includes('cn("!text-xs font-bold", product.price == null ? "text-foreground" : "text-green-600 dark:text-green-400")'));
+  assert.ok(cells.includes('product.price == null ? "Consultar" : formatCurrency(product.price)'));
+  assert.ok(cells.includes('className="text-xs font-bold text-foreground"'));
+  assert.ok(cells.includes('lowStock ? "text-red-600 dark:text-red-400" : "text-muted-foreground"'));
+  assert.ok(!cells.includes('text-amber-600'));
+  assert.ok(!cells.includes('text-blue-600'));
+  assert.ok((await transformWithEsbuild(source,"TabProducts.tsx",{loader:"tsx"})).code);
+});

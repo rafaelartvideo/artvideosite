@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CircleHelp } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
+import { CheckCircle2 } from "lucide-react";
+import { AdminFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { supabase } from "@/lib/supabase";
-import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
+import {OrderTechnicalPairEditor} from "./OrderTechnicalCatalogField";
+import {hasTechnicalContent,hasCompleteTechnicalPairs} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
 
 type DamageKind = "same_part" | "different_part";
 
@@ -57,11 +57,11 @@ export function OrderReturnDiagnosisGate({
   }, [footerHostId]);
 
   const canConfirm = canClassify && !busy && Boolean(damageKind)
-    && diagnosis.trim().length >= 5 && solution.trim().length >= 5;
+    && hasCompleteTechnicalPairs(diagnosis,solution) && hasTechnicalContent(diagnosis) && hasTechnicalContent(solution) && diagnosis.trim().length >= 5 && solution.trim().length >= 5;
 
   const confirm = async () => {
     if (busy || !confirmationOpen || !canClassify) return;
-    if (!damageKind || diagnosis.trim().length < 5 || solution.trim().length < 5) {
+    if (!damageKind || !hasCompleteTechnicalPairs(diagnosis,solution) || !hasTechnicalContent(diagnosis) || !hasTechnicalContent(solution) || diagnosis.trim().length < 5 || solution.trim().length < 5) {
       setError("Informe diagnóstico, solução proposta e se o defeito é na mesma peça ou em outra.");
       return;
     }
@@ -100,48 +100,25 @@ export function OrderReturnDiagnosisGate({
         <p className="text-sm text-muted-foreground">
           Motivo do retorno: <span className="font-semibold text-foreground">{order.return_reason || "Não informado"}</span>
         </p>
-        <div className="grid gap-4 md:grid-cols-2">
-          <FTextarea label="Diagnóstico" required value={diagnosis} rows={4} maxLength={400}
-            disabled={busy || !canClassify}
-            onChange={(event: any) => setDiagnosis(capitalizeSentenceStarts(event.target.value).slice(0, 400))} />
-          <FTextarea label="Solução proposta" required value={solution} rows={4} maxLength={400}
-            disabled={busy || !canClassify}
-            onChange={(event: any) => setSolution(capitalizeSentenceStarts(event.target.value).slice(0, 400))} />
+        <div className="min-w-0">
+          <OrderTechnicalPairEditor order={order} diagnosis={diagnosis} solution={solution} maxLength={400} disabled={busy || !canClassify} onChange={(d,s)=>{setDiagnosis(d);setSolution(s);}}/>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border pt-4">
-          <span id="return-damage-question" className="shrink-0 text-sm font-bold text-foreground">
-            Qual peça apresentou o defeito?
-          </span>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-3"
-            role="radiogroup" aria-labelledby="return-damage-question">
+        <div className="min-w-0 space-y-2 border-t border-border pt-4">
+          <AdminFieldLabel label="Qual peça apresentou o defeito?" required />
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2" role="group" aria-label="Qual peça apresentou o defeito?">
             {DAMAGE_OPTIONS.map(option => {
               const checked = damageKind === option.value;
-              return <div key={option.value} className="inline-flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={checked}
+              return <div key={option.value} className="flex min-w-0 items-start gap-3">
+                <button type="button" role="switch" aria-checked={checked} aria-label={option.label}
                   disabled={busy || !canClassify}
-                  onClick={() => { setDamageKind(option.value); setError(""); }}
-                  className="inline-flex shrink-0 items-center gap-2 rounded-md py-1 text-sm font-semibold text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <span aria-hidden="true" className={"relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full transition-colors " + (checked ? "bg-primary" : "bg-[#cbd0d7] dark:bg-slate-600")}>
-                    <span className={"absolute left-[3px] h-4 w-4 rounded-full bg-white shadow-sm transition-transform " + (checked ? "translate-x-[18px]" : "translate-x-0")} />
-                  </span>
-                  {option.label}
+                  onClick={() => { setDamageKind(current => current === option.value ? "" : option.value); setError(""); }}
+                  className={`relative inline-flex h-[22px] w-10 shrink-0 items-center rounded-full border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${checked ? "border-primary bg-primary" : "border-border bg-muted"}`}>
+                  <span aria-hidden="true" className={`absolute size-4 rounded-full bg-white shadow-sm ${checked ? "right-0.5" : "left-0.5"}`} />
                 </button>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button type="button" aria-label={`Ajuda sobre ${option.label}`}
-                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
-                      <CircleHelp size={15} aria-hidden="true" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent align="start" side="top" sideOffset={6}
-                    className="z-[350] w-72 max-w-[calc(100vw-2rem)] text-xs leading-relaxed text-popover-foreground">
-                    {option.description}
-                  </PopoverContent>
-                </Popover>
+                <div className="min-w-0 break-words">
+                  <span className="block text-sm font-semibold text-foreground">{option.label}</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{option.description}</span>
+                </div>
               </div>;
             })}
           </div>
@@ -151,8 +128,8 @@ export function OrderReturnDiagnosisGate({
     </Section>
     {footerHost && createPortal(
       <BtnPrimary onClick={() => { setError(""); setConfirmationOpen(true); }} disabled={!canConfirm}
-        className="h-10 min-w-28 gap-2 px-4">
-        <CheckCircle2 size={17} /> Confirmar
+        aria-label="Confirmar classificação" title="Confirmar classificação" className="h-10 w-10 min-w-0 shrink-0 !px-0 md:w-auto md:!px-4">
+        <CheckCircle2 size={17} /><span className="sr-only md:not-sr-only">Confirmar</span>
       </BtnPrimary>,
       footerHost,
     )}

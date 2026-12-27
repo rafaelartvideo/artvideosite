@@ -38,8 +38,11 @@ const LOST_AFTER_MS = 15 * 60_000;
 export function fieldTrackingStatus(unit: FieldTrackingUnit, now = Date.now()): FieldTrackingStatus {
   if (unit.latitude == null || unit.longitude == null || !unit.last_seen_at) return unit.is_sharing ? "lost" : "unknown";
   if (!unit.is_sharing) return "paused";
-  const seenAt = new Date(unit.last_seen_at).getTime();
-  if (!Number.isFinite(seenAt)) return "lost";
+  const contactAt = new Date(unit.last_seen_at).getTime();
+  if (!Number.isFinite(contactAt)) return "lost";
+  // Reenvio de posições guardadas offline renova o contato, mas a posição continua antiga.
+  const fixAt = new Date(unit.last_recorded_at ?? "").getTime();
+  const seenAt = Number.isFinite(fixAt) ? Math.min(contactAt, fixAt) : contactAt;
   const silenceMs = Math.max(0, now - seenAt);
   if (silenceMs <= LIVE_WINDOW_MS) return "online";
   if (silenceMs <= LOST_AFTER_MS) return "stationary";
@@ -48,7 +51,7 @@ export function fieldTrackingStatus(unit: FieldTrackingUnit, now = Date.now()): 
 
 export function fieldTrackingStatusLabel(status: FieldTrackingStatus) {
   if (status === "online") return "Ao vivo";
-  if (status === "stationary") return "Parado";
+  if (status === "stationary") return "Sinal atrasado";
   if (status === "lost") return "Sem sinal";
   if (status === "paused") return "Pausado";
   return "Sem posição";

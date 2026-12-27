@@ -9,7 +9,7 @@ test("busca de prestadores segue multiseleção do CRM com seletor mobile acima 
   const page=read("src/features/platform-providers/presentation/PlatformProvidersPage.tsx");
   const panel=read("src/features/platform-providers/presentation/ProviderFiltersPanel.tsx");
   const repository=read("src/features/platform-providers/infrastructure/platform-providers.repository.ts");
-  const sql=read("supabase/migrations/20261103164747_union_provider_multiselect_filters_v4.sql");
+  const sql=read("supabase/migrations-archive/20261103164747_union_provider_multiselect_filters_v4.sql");
   assert.match(page,/<ProviderFiltersPanel/);
   assert.match(panel,/AdminFilterMultiSelect/);
   assert.match(panel,/AdminSearchPanel/);
@@ -81,7 +81,7 @@ test("ações de contato e mapa aparecem nos cabeçalhos corretos do prestador",
 });
 
 test("anexos: RLS vincula pasta pelo nome do arquivo no storage e arquivos falhos podem ser reenviados",()=>{
-  const policy=read("supabase/migrations/20261103164652_fix_union_provider_attachment_storage_policy.sql");
+  const policy=read("supabase/migrations-archive/20261103164652_fix_union_provider_attachment_storage_policy.sql");
   const page=read("src/features/platform-providers/presentation/PlatformProvidersPage.tsx");
   const repository=read("src/features/platform-providers/infrastructure/platform-providers.repository.ts");
   assert.match(policy,/storage\.foldername\(storage\.objects\.name\)/);
@@ -105,7 +105,7 @@ test("catalogo separa equipamentos e profissoes avulsas sem perder vinculos ante
   const page=read("src/features/platform-providers/presentation/PlatformProvidersPage.tsx");
   const editor=read("src/features/platform-providers/presentation/PlatformProviderEditor.tsx");
   const repository=read("src/features/platform-providers/infrastructure/platform-providers.repository.ts");
-  const migration=read("supabase/migrations/20261103212128_union_provider_service_equipment_hierarchy.sql");
+  const migration=read("supabase/migrations-archive/20261103212128_union_provider_service_equipment_hierarchy.sql");
   assert.match(page,/Buscar equipamento ou serviço/);
   assert.match(page,/aria-expanded=\{isOpen\}/);
   assert.match(page,/Serviços diretos \(sem equipamento\)/);
@@ -131,7 +131,7 @@ test("catalogo separa equipamentos e profissoes avulsas sem perder vinculos ante
 test("catalogo permite excluir com confirmacao e bloqueia exclusao vinculada, mantem RLS e valida filtro por equipamento",async()=>{
   const page=read("src/features/platform-providers/presentation/PlatformProvidersPage.tsx");
   const repository=read("src/features/platform-providers/infrastructure/platform-providers.repository.ts");
-  const sql=read("supabase/migrations/20261103214943_union_provider_equipment_multiselect_filter_v5.sql");
+  const sql=read("supabase/migrations-archive/20261103214943_union_provider_equipment_multiselect_filter_v5.sql");
   assert.match(page,/deleteTarget && <AdminDialog open title="Excluir serviço"/);
   assert.match(page,/confirmDeleteService/);
   assert.match(page,/variant="danger"/);
@@ -198,7 +198,7 @@ test("profissão separada, serviço opcional e catálogo de três níveis preser
   const page=read("src/features/platform-providers/presentation/PlatformProvidersPage.tsx");
   const editor=read("src/features/platform-providers/presentation/PlatformProviderEditor.tsx");
   const batch=read("src/features/platform-providers/presentation/PlatformServiceBatchEditor.tsx");
-  const migration=read("supabase/migrations/20261104090000_union_provider_profession_equipment_service.sql");
+  const migration=read("supabase/migrations-archive/20261104090000_union_provider_profession_equipment_service.sql");
 
   assert.match(migration,/add column if not exists profession text/);
   assert.match(migration,/add column if not exists profession_name text/);

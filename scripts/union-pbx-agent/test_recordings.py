@@ -74,6 +74,26 @@ class RecordingCompilerTests(unittest.TestCase):
         policy['enabled'] = False
         self.assertEqual(recordings.decorate_routes(original, policy, org, 'outbound'), original)
 
+    def test_shared_destination_hooks_when_only_inbound_is_enabled(self):
+        org, policy = self.fixture()
+        policy.update(scopes=['inbound'], notice_enabled=True, notice_prompt_id=str(uuid.uuid4()))
+        raw = b'[queue]\nexten => 850,1,Answer()\n same => n,Queue(uwq-owned,r,,,120)\n'
+        new = recordings.decorate_routes(raw, policy, org, 'internal').decode()
+        self.assertIn(recordings.hook(org, 'internal'), new)
+        self.assertIn('-notice-internal)', new)
+        context = recordings.compile_context(policy, org).decode()
+        self.assertIn('exten => internal,1,GotoIf(', context)
+        self.assertIn('recording_agi.py,start,' + org + ',' + policy['revision'] + ',internal)', context)
+        self.assertEqual(recordings.decorate_routes(raw, policy, org, 'internal', shared_inbound=False), raw)
+        self.assertIn('exten => internal,1,Return()', recordings.compile_context(policy, org, shared_inbound=False).decode())
+
+    def test_outbound_only_never_decorates_shared_destinations(self):
+        org, policy = self.fixture()
+        policy['scopes'] = ['outbound']
+        raw = b'[queue]\nexten => 850,1,Queue(uwq-owned,r,,,120)\n'
+        self.assertEqual(recordings.decorate_routes(raw, policy, org, 'internal'), raw)
+        self.assertIn('exten => internal,1,Return()', recordings.compile_context(policy, org).decode())
+
 
 if __name__ == '__main__':
     unittest.main()

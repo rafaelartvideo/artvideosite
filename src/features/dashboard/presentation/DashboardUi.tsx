@@ -66,7 +66,7 @@ export function DashboardMetricCard({
     slate: "border-slate-200 bg-slate-50 text-slate-700",
   };
   const card = (
-    <AdminCard className="flex h-full min-h-[92px] items-center justify-between gap-3 p-4 transition-colors">
+    <AdminCard className="flex h-full min-h-[92px] w-full min-w-0 items-center justify-between gap-3 p-4 transition-colors">
       <div className="min-w-0">
         <p className="truncate text-[10px] font-black uppercase tracking-[0.1em] text-[#5a6a82]">{label}</p>
         <p className="mt-1 truncate text-2xl font-black leading-none text-[#0d1b2e]" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>{value}</p>
@@ -76,7 +76,7 @@ export function DashboardMetricCard({
     </AdminCard>
   );
   return onClick ? <button type="button" onClick={onClick} aria-label={`Ver detalhes de ${label}`}
-    className="min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&>*]:hover:border-primary/40 [&>*]:hover:bg-muted/30">{card}</button> : card;
+    className="h-full w-full min-w-0 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 [&>*]:hover:border-primary/40 [&>*]:hover:bg-muted/30">{card}</button> : card;
 }
 
 export function DashboardPanel({
@@ -87,6 +87,7 @@ export function DashboardPanel({
   headerAside,
   children,
   className,
+  headerClassName,
 }: {
   title: string;
   subtitle?: string;
@@ -95,10 +96,11 @@ export function DashboardPanel({
   headerAside?: ReactNode;
   children: ReactNode;
   className?: string;
+  headerClassName?: string;
 }) {
   return (
     <AdminCard className={cn("flex h-[580px] min-h-0 w-full min-w-0 flex-col overflow-hidden", className)}>
-      <AdminCardHeader className="min-h-[52px] py-2.5">
+      <AdminCardHeader className={cn("min-h-[52px] py-2.5",headerClassName)}>
         <div className="flex min-w-0 items-center gap-2.5">
           {Icon && <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0057e7]/8 text-[#0057e7]"><Icon size={15} /></div>}
           <div className="min-w-0">
@@ -107,7 +109,7 @@ export function DashboardPanel({
           </div>
         </div>
         {(headerAside || onOpen) && (
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex max-w-full shrink-0 items-center gap-2">
             {headerAside}
             {onOpen && (
               <button type="button" onClick={onOpen} className="inline-flex shrink-0 cursor-default items-center gap-1 rounded-lg px-2 py-1.5 text-[10px] font-black uppercase tracking-wide text-[#0057e7] hover:bg-[#0057e7]/5">

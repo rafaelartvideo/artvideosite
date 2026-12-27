@@ -1,6 +1,7 @@
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, LoaderCircle, PhoneIncoming, ShieldCheck, Save, Info } from "lucide-react";
+import { ArrowLeft, LoaderCircle, PhoneIncoming, Save, Info } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { PageHeader, AdminButton } from "@/shared/ui/admin/AdminLayout";
@@ -19,6 +20,7 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
   const {activeOrganizationId,hasPermission}=useAuth();
   const canManage=hasPermission("pbx.manage");
   const [loading,setLoading]=useState(true);
+  const embedded=usePbxSettingsPreparation(loading);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
@@ -95,33 +97,17 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
   }
 
   return <div className="min-w-0 space-y-5">
-    <PageHeader title="Entrada de chamadas — FVX"
-      subtitle="Planeje o destino das chamadas recebidas sem interromper a linha atual."/>
-    <section className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
-      <div className="flex items-start gap-3">
-        <PhoneIncoming size={22} className="mt-0.5 shrink-0 text-primary"/>
-        <div className="space-y-1">
-          <h2 className="text-sm font-semibold text-foreground">Planejamento da linha FVX</h2>
-          <p className="text-sm text-muted-foreground">
-            Número principal <strong className="text-foreground">(11) 4290-1575</strong>.
-            Escolha o destino proposto e salve o planejamento. A aplicação em produção exige validação separada.
-          </p>
-        </div>
-      </div>
-      <div className="flex items-start gap-2 rounded-lg bg-muted/40 p-3 text-xs leading-5 text-muted-foreground">
-        <ShieldCheck size={17} className="mt-0.5 shrink-0 text-primary"/>
-        <p>Esta tela salva apenas o <strong>planejamento</strong>. Não envia mudanças para o agente,
-          não modifica arquivos do Asterisk e não redireciona a operadora.
-          A ativação e o retorno seguro ao 301 serão habilitados somente após validação separada.</p>
-      </div>
-    </section>
+    {!embedded&&<PageHeader title="Entrada de chamadas — FVX"
+      subtitle="Planeje o destino das chamadas recebidas sem interromper a linha atual."/>}
+    <div className="flex items-center gap-2"><PhoneIncoming size={18} className="text-muted-foreground"/><strong className="text-sm">FVX Principal · (11) 4290-1575</strong></div>
+    <p className="rounded-lg border border-border bg-muted/30 p-3 text-xs text-muted-foreground">Somente planejamento: salvar não altera a rota ativa na VPS.</p>
 
     {error&&<p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
     {notice&&<p role="status" className="rounded-lg border border-border bg-card p-3 text-sm text-foreground">{notice}</p>}
 
     <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
       <h2 className="text-base font-semibold text-foreground">Destino planejado</h2>
-      {loading?<AdminWorkspaceSkeleton variant="cards" rows={2} />:
+      {loading?(embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={2} />):
       <>
         <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3">
           <input type="radio" name="pbx-inbound-destination" checked={target==="direct_301"}
@@ -148,18 +134,19 @@ export function UnionPbxInboundPage({onBack}:{onBack:()=>void}) {
         {plan&&<p className="flex items-center gap-2 text-xs text-muted-foreground">
           <Info size={15}/> Último planejamento registrado: {new Date(plan.updated_at).toLocaleString("pt-BR")}
         </p>}
-        {canManage&&<div className="flex justify-end">
+        {canManage&&<PbxSettingsFooter>
           <AdminButton variant="primary" type="button" onClick={()=>void save()}
             disabled={saving||(target==="queue"&&!options.length)}
             >
             {saving?<LoaderCircle size={16} className="animate-spin"/>:<Save size={16}/>}
             Salvar planejamento
           </AdminButton>
-        </div>}
+        </PbxSettingsFooter>}
       </>}
     </section>
-    <AdminButton variant="ghost" type="button" onClick={onBack} >
+    {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >
       <ArrowLeft size={16}/> Voltar ao telefone
-    </AdminButton>
+    </AdminButton>}
   </div>;
 }
+

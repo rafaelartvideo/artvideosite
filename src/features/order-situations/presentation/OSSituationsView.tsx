@@ -1,5 +1,6 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
@@ -8,12 +9,12 @@ import { Edit2, List, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { REFERENCE_DATA_CACHE_TIME } from "@/infrastructure/query/query-client";
-import { AdminCard, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminCard, AdminIconButton, AdminDialog, BtnPrimary, BtnSecondary, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
 import { cn, formatDurationHours } from "@/shared/domain/formatters";
-import { EmptyState, isHexColor, LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { EmptyState, isHexColor, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { LinkedOrdersDeleteDialog } from "@/shared/ui/admin/LinkedOrdersDeleteDialog";
-import { FHoursInput, FInput, FIntegerInput, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
+import { FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { OrderSituationFields } from "./OrderSituationFields";
 import { generateUniqueSlug } from "@/shared/infrastructure/unique-slug.repository";
 import { createOrderSituation, deleteOrderSituation, listOrderSituations, updateOrderSituation } from "../infrastructure/order-situations.repository";
 import { listOrdersUsingSituation, type LinkedServiceOrder } from "@/features/orders/infrastructure/linked-orders.repository";
@@ -57,18 +58,18 @@ export function OSSituationsView({ onBack, routeResourceId, routeSubpage, onRout
   useEffect(() => { if (situationsQuery.error) setToast({ msg: `Erro ao carregar situações: ${systemErrorMessage(situationsQuery.error)}`, type: "error" }); }, [situationsQuery.error]);
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedItems = items.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pagedItems = items.slice(0, safePage * pageSize);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.orderSituations.all });
 
   const openNew = () => { if (!canCreate) return; setEditItem(null); setFieldErrors({}); setForm({ name: "", color: "", hours: "", is_active: true, sort_order: items.length }); setDrawerOpen(true); };
   const openEdit = (item: any) => { if (!canEdit) return; setEditItem(item); setFieldErrors({}); setForm({ name: item.name || "", color: item.color || "", hours: item.hours == null ? "" : String(item.hours), is_active: item.is_active, sort_order: item.sort_order }); setDrawerOpen(true); };
-  const closeEditor = () => { if (saving) return; setDrawerOpen(false); onRouteChange?.(null, null); };
-  const openNewPage = () => canCreate && (onRouteChange ? onRouteChange("new", null) : openNew());
-  const openEditPage = (item: any) => canEdit && (onRouteChange ? onRouteChange(item.id, "edit") : openEdit(item));
+  const closeEditor = () => { if (saving) return; setDrawerOpen(false); if (routeResourceId) onRouteChange?.(null, null); };
+  const openNewPage = () => canCreate && openNew();
+  const openEditPage = (item: any) => canEdit && openEdit(item);
 
   useEffect(() => {
-    if (!routeResourceId) { if (drawerOpen) setDrawerOpen(false); return; }
+    if (!routeResourceId) return;
     if (routeResourceId === "new") { if (canCreate && (!drawerOpen || editItem)) openNew(); return; }
     if (routeSubpage !== "edit" || !canEdit || editItem?.id === routeResourceId) return;
     const item = items.find(entry => entry.id === routeResourceId);
@@ -86,16 +87,16 @@ export function OSSituationsView({ onBack, routeResourceId, routeSubpage, onRout
     if (Object.keys(nextErrors).length) return;
     setSaving(true);
     try {
-      const slug = editItem?.name === form.name.trim() && editItem?.slug
+      const slug = editItem?.automation_key || (editItem?.name === form.name.trim() && editItem?.slug)
         ? editItem.slug
         : await generateUniqueSlug("os_situations", form.name, editItem?.id);
-      const payload = { name: form.name.trim(), slug, color: form.color.trim().toUpperCase() || null, hours: form.hours === "" ? null : Number(form.hours), is_active: form.is_active, sort_order: Number(form.sort_order) };
+      const payload = { name: form.name.trim(), slug, color: form.color.trim().toUpperCase() || null, hours: form.hours === "" ? null : Number(form.hours), is_active: editItem?.automation_key ? true : form.is_active, sort_order: Number(form.sort_order) };
       if (editItem && Object.entries(payload).every(([key, value]) => JSON.stringify(value ?? null) === JSON.stringify(editItem[key] ?? null))) {
-        setDrawerOpen(false); onRouteChange?.(null, null); setToast({ msg: "Nenhuma alteração necessária.", type: "success" });
+        setDrawerOpen(false); if (routeResourceId) onRouteChange?.(null, null); setToast({ msg: "Nenhuma alteração necessária.", type: "success" });
         return;
       }
       if (editItem) await updateOrderSituation(editItem.id, payload); else await createOrderSituation(payload);
-      setDrawerOpen(false); onRouteChange?.(null, null); setToast({ msg: editItem ? "Situação atualizada." : "Situação criada.", type: "success" }); void refresh();
+      setDrawerOpen(false); if (routeResourceId) onRouteChange?.(null, null); setToast({ msg: editItem ? "Situação atualizada." : "Situação criada.", type: "success" }); void refresh();
     } catch (error) { setToast({ msg: `Erro ao salvar situação: ${systemErrorMessage(error, "Erro desconhecido")}`, type: "error" }); }
     finally { setSaving(false); }
   };
@@ -111,7 +112,7 @@ export function OSSituationsView({ onBack, routeResourceId, routeSubpage, onRout
     }
   };
   const requestDelete = (item: any) => {
-    if (!canDelete) return;
+    if (!canDelete || item.automation_key) return;
     setDeleteTarget(item);
     setLinkedOrders([]);
     void loadLinkedOrders(item.id);
@@ -142,9 +143,9 @@ export function OSSituationsView({ onBack, routeResourceId, routeSubpage, onRout
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     {deleteTarget && <LinkedOrdersDeleteDialog entityLabel="situação" entityName={deleteTarget.name || ""} orders={linkedOrders} loading={linkedOrdersLoading} error={linkedOrdersError} onRefresh={() => loadLinkedOrders(deleteTarget.id)} onDelete={() => remove(deleteTarget.id)} onCancel={closeDelete} onOpenOrder={openLinkedOrder} />}
-    {!routeResourceId && <><PageHeader title="Situações da OS" subtitle="Etapas de progresso das ordens de serviço" />
-    {canViewTable && <AdminCard>{loading ? <AdminWorkspaceSkeleton rows={pageSize} columns={5} /> : items.length === 0 ? <EmptyState icon={List} title="Nenhuma situação" message="Crie situações para acompanhar as etapas das OS." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[660px]"><thead><tr>{showSortOrder && <th className="text-left">Ordem</th>}{showSituation && <th className="text-left">Situação</th>}{showSla && <th className="text-left">Prazo</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedItems.map(item => <tr key={item.id}>{showSortOrder && <td className="font-mono text-xs text-[#5a6a82]">{item.sort_order}</td>}{showSituation && <td><div className="flex items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#0057e7" }} /><span className="font-semibold text-[#0d1b2e]">{item.name}</span></div></td>}{showSla && <td className="text-xs text-[#5a6a82]">{item.hours == null ? "Não informado" : formatDurationHours(item.hours)}</td>}{showStatus && <td><span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", item.is_active ? "bg-green-100 text-green-700" : "bg-[#f5f7fa] text-[#5a6a82]")}>{item.is_active ? "Ativa" : "Inativa"}</span></td>}{showActions && <td><div className="flex justify-end gap-1">{canEdit && <AdminIconButton ariaLabel="Editar situação" title="Editar" onClick={() => openEditPage(item)}><Edit2 size={14} /></AdminIconButton>}{canDelete && <AdminIconButton ariaLabel="Excluir situação" title="Excluir" variant="danger" onClick={() => requestDelete(item)}><Trash2 size={14} /></AdminIconButton>}</div></td>}</tr>)}</tbody></table></div><PaginationBar page={safePage} pageSize={pageSize} totalItems={items.length} onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} /></>}</AdminCard>}<AdminStickyToolbar><BtnSecondary onClick={onBack}>Voltar</BtnSecondary>{canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary>}</AdminStickyToolbar></>}
-    {routeResourceId && !drawerOpen && <AdminCard className="p-8"><LoadingState /></AdminCard>}
-    {drawerOpen && <AdminPage open={true} onClose={closeEditor} breadcrumb="Situações da OS" title={editItem ? "Editar situação" : "Nova situação"} maxW="max-w-md"><div className="space-y-4 p-4 sm:p-5"><FInput label="Nome" disabled={saving} error={fieldErrors.name} value={form.name} required onChange={(e: any) => { setFieldErrors(current => ({ ...current, name: undefined })); setForm({ ...form, name: e.target.value }); }} /><FInput label="Cor" type="color" disabled={saving} error={fieldErrors.color} value={form.color || "#0057e7"} onChange={(e: any) => { setFieldErrors(current => ({ ...current, color: undefined })); setForm({ ...form, color: e.target.value }); }} /><FHoursInput label="Horas" disabled={saving} error={fieldErrors.hours} value={form.hours} onChange={(e: any) => { setFieldErrors(current => ({ ...current, hours: undefined })); setForm({ ...form, hours: e.target.value }); }} /><FIntegerInput label="Ordem de exibição" disabled={saving} error={fieldErrors.sort_order} value={form.sort_order} onChange={(e: any) => { setFieldErrors(current => ({ ...current, sort_order: undefined })); setForm({ ...form, sort_order: Number(e.target.value || 0) }); }} /><FToggle label="Situação ativa" disabled={saving} checked={form.is_active} onChange={is_active => setForm({ ...form, is_active })} /></div><div className="sticky bottom-0 flex justify-end gap-3 border-t border-[#0d1b2e]/8 bg-white px-4 py-4 sm:px-5"><BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>{(editItem ? canEdit : canCreate) && <BtnPrimary onClick={save} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}</div></AdminPage>}
+    {<><OperationPageHeader title="Situações da OS" subtitle="Etapas de progresso das ordens de serviço" onBack={onBack} actions={canCreate && <BtnPrimary onClick={openNewPage}>Novo</BtnPrimary>} />
+    {canViewTable && <AdminProgressiveTable loadedCount={pagedItems.length} totalCount={items.length} countLabel="situações" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>{loading ? <OperationPreparing text="Preparando situações da OS..." /> : items.length === 0 ? <EmptyState icon={List} title="Nenhuma situação" message="Crie situações para acompanhar as etapas das OS." /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[660px]"><thead><tr>{showSortOrder && <th className="text-left">Ordem</th>}{showSituation && <th className="text-left">Situação</th>}{showSla && <th className="text-left">Prazo</th>}{showStatus && <th className="text-left">Status</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedItems.map(item => <tr key={item.id}>{showSortOrder && <td className="font-mono text-xs text-[#5a6a82]">{item.sort_order}</td>}{showSituation && <td><div className="flex items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#0057e7" }} /><span className="font-semibold text-[#0d1b2e]">{item.name}</span>{item.automation_key && <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">Automática</span>}</div></td>}{showSla && <td className="text-xs text-[#5a6a82]">{item.hours == null ? "Não informado" : formatDurationHours(item.hours)}</td>}{showStatus && <td><span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", item.is_active ? "bg-green-100 text-green-700" : "bg-[#f5f7fa] text-[#5a6a82]")}>{item.is_active ? "Ativa" : "Inativa"}</span></td>}{showActions && <td><div className="flex justify-end gap-1">{canEdit && <AdminIconButton ariaLabel="Editar situação" title="Editar" onClick={() => openEditPage(item)}><Edit2 size={14} /></AdminIconButton>}{canDelete && !item.automation_key && <AdminIconButton ariaLabel="Excluir situação" title="Excluir" variant="danger" onClick={() => requestDelete(item)}><Trash2 size={14} /></AdminIconButton>}</div></td>}</tr>)}</tbody></table></div></>}</AdminProgressiveTable>}</>}
+    {routeResourceId && !drawerOpen && <OperationPreparing text="Preparando situações da OS..." />}
+    {drawerOpen && <AdminDialog className="max-w-lg" headerActions={<FToggle label="Ativa" disabled={saving||Boolean(editItem?.automation_key)} checked={form.is_active} onChange={is_active=>setForm(current=>({...current,is_active}))}/>} footer={<div className="flex justify-end gap-2"><BtnSecondary onClick={closeEditor} disabled={saving}>Cancelar</BtnSecondary>{(editItem ? canEdit : canCreate) && <BtnPrimary onClick={save} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}</div>} open={true} onClose={closeEditor} title={editItem ? "Editar situação" : "Nova situação"}><OrderSituationFields form={form} setForm={setForm} fieldErrors={fieldErrors} setFieldErrors={setFieldErrors} saving={saving}/></AdminDialog>}
   </div>;
 }

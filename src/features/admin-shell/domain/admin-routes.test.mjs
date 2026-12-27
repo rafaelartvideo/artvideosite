@@ -72,5 +72,26 @@ test("Auditoria está em Operação, mantém links antigos e possui Voltar no ca
   assert.ok(admin.includes('path="operation/audit/*" element={<TabAuditLog onBack='));
   assert.match(page, /title="Auditoria"/);
   assert.ok(page.includes('subtitle="Histórico de alterações realizadas nos dados do CRM."'));
-  assert.ok(page.includes('actions={<AdminButton variant="secondary" size="sm" onClick={onBack}>Voltar</AdminButton>}'));
+  assert.match(page, /<OperationPageHeader[\s\S]*?title="Auditoria"[\s\S]*?onBack=\{onBack\}/);
+});
+
+test("Central de impressão pertence a Ferramentas e preserva links antigos", async () => {
+  assert.equal(adminPath("printCenter"), "/admin/tools/print-center");
+  assert.equal(parentAdminTab("printCenter"), "tools");
+  for (const url of ["/admin/print-center", "/admin/tools/print-center"]) assert.deepEqual(resolveAdminRoute(url), {tab:"printCenter",resourceId:null,subpage:null});
+  const {readFileSync}=await import("node:fs");
+  const root=new URL("../../../../",import.meta.url);
+  const read=file=>readFileSync(new URL(file,root),"utf8");
+  const nav=read("src/features/admin-shell/navigation-config.ts");
+  const main=nav.slice(nav.indexOf("export const mainItems"),nav.indexOf("export const siteItems"));
+  assert.doesNotMatch(main,/id: "printCenter"/);
+  const admin=read("src/app/Admin.tsx");
+  assert.match(admin,/canAccessTab\("printCenter"\) \? \[\{ id: "printCenter", label: "Central de impressão"/);
+  assert.match(admin,/path="tools\/print-center\/\*" element=\{<PrintCenterPage/);
+  assert.match(read("src/features/admin-shell/presentation/AdminSidebar.tsx"),/const canAccessTools = \(\s*canAccessTab\("printCenter"\)/);
+  assert.match(nav,/printCenter: "documents.print_center.manage"/);
+  assert.ok(admin.includes('hasPermission("documents.quick_print.use")'));
+  const page=read("src/features/print-center/presentation/PrintCenterPage.tsx");
+  assert.ok(page.includes('hasPermission(quick?(initialLabel?"documents.print":"documents.quick_print.use"):"documents.print_center.manage")'));
+  assert.ok(page.includes("const canCreate=allowed&&!quick,canEdit=allowed&&!quick;"));
 });

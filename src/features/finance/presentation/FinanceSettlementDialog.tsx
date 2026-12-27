@@ -3,9 +3,10 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
-import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
-import { ArrowLeft, CheckCircle2, Pencil } from "lucide-react";
-import { getOrderReportedReceipts } from "../domain/finance-reported-receipts";
+import { AdminButton, AdminIconButton, Section } from "@/shared/ui/admin/AdminLayout";
+import { ArrowLeft, CircleHelp, Pencil, Plus, Trash2 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
+import { getOrderReportedReceipts, getDisplayReportedReceipts, getInstallmentReceiptDisplay, getInstallmentPaymentPreference, getCancelledReceiptInstallments, hasCancelledReceiptDefault } from "../domain/finance-reported-receipts";
 import {
   paymentMethodFee,
   settlementCashAmount,
@@ -41,7 +42,7 @@ export function FinanceSettlementDialog({
   forecastPending = false,
   canAdjustInstallment = false,
   onAdjustInstallment,
-  onClose,
+  onBusyChange,
   onSave,
 }: {
   open: boolean;
@@ -52,7 +53,7 @@ export function FinanceSettlementDialog({
   forecastPending?: boolean;
   canAdjustInstallment?: boolean;
   onAdjustInstallment?: (installmentId: string, newAmount: number, reason: string) => Promise<void>;
-  onClose: () => void;
+  onBusyChange: (busy: boolean) => void;
   onSave: (draft: FinancialSettlementDraft) => Promise<void>;
 }) {
   const openInstallments = useMemo(
@@ -61,9 +62,14 @@ export function FinanceSettlementDialog({
   );
   const activeMethods = paymentMethods.filter(item => item.is_active);
   const activeAccounts = accounts.filter(item => item.is_active);
+  const isWarranty = detail.entry_type === "receivable" && detail.source_details?.billing_model === "partner_warranty";
+  const warrantyAccountId = isWarranty && detail.counterpart_entity_id
+    ? activeAccounts.find(item => item.warranty_partner_id === detail.counterpart_entity_id)?.id || "" : "";
   const reportedReceipts = useMemo(() => getOrderReportedReceipts(detail.source_details), [detail.source_details]);
   const [installmentId, setInstallmentId] = useState("");
-  const [settlementScope, setSettlementScope] = useState<"installment" | "all">("installment");
+  const [parts, setParts] = useState<Array<{key:string; installment_id:string; principal:string; methodId:string; accountId:string; occurredAt:string}>>([]);
+  const submitGate = useRef(false);
+  const [settlementScope, setSettlementScope] = useState<"installment" | "all">(detail.entry_type === "receivable" ? "all" : "installment");
   const allRemaining = openInstallments.reduce((sum, item) => sum + Number(item.original_amount) - Number(item.settled_amount), 0);
   const [principal, setPrincipal] = useState("");
   const [interest, setInterest] = useState("0");
@@ -79,87 +85,102 @@ export function FinanceSettlementDialog({
   const [forecastSaving, setForecastSaving] = useState(false);
   const forecastSavingRef = useRef(false);
   const forecastBusy = forecastSaving || forecastPending;
+  useEffect(()=>{onBusyChange(saving || forecastBusy || Boolean(forecastEdit));return ()=>onBusyChange(false);},[saving,forecastBusy,forecastEdit,onBusyChange]);
   const selectedInstallment = openInstallments.find(item => item.id === installmentId) || null;
-  const selectedReportedReceipt = reportedReceipts.find(item => item.installment_number === selectedInstallment?.installment_number) || null;
+  const displayReportedReceipts = getDisplayReportedReceipts(detail);
+  const receiptBadge = (item: typeof openInstallments[number]) => {
+    const receipt = getInstallmentReceiptDisplay(item, displayReportedReceipts);
+    if (receipt.awaiting <= 0) return undefined;
+    const remainingCents = Math.round((Number(item.original_amount) - Number(item.settled_amount)) * 100);
+    return {
+      text: Math.round(receipt.awaiting * 100) >= remainingCents ? "Recebida na OS" : "Recebimento parcial na OS",
+      description: "Recebimento informado na OS, pendente de confirmação financeira. Confira antes de confirmar a baixa.",
+    };
+  };
   const selectedMethod = activeMethods.find(item => item.id === methodId) || null;
   const remaining = settlementScope === "all"
     ? allRemaining
     : selectedInstallment ? Number(selectedInstallment.original_amount) - Number(selectedInstallment.settled_amount) : 0;
   const principalValue = Number(principal || 0);
-  const gross = settlementCashAmount({
-    principal: principalValue,
-    interest: Number(interest || 0),
-    penalty: Number(penalty || 0),
-    additions: Number(additions || 0),
-    discount: Number(discount || 0),
-  });
-  const fee = detail.entry_type === "receivable" && selectedMethod
-    ? paymentMethodFee(gross, selectedMethod.percentage_fee, selectedMethod.fixed_fee)
-    : 0;
-  const net = settlementNetAmount(gross, fee);
-
-  useEffect(() => {
-    if (!open) return;
-    const firstInstallment = openInstallments.find(item => reportedReceipts.some(receipt => receipt.installment_number === item.installment_number)) || openInstallments[0] || null;
-    const report = reportedReceipts.find(item => item.installment_number === firstInstallment?.installment_number);
-    const planned = Array.isArray(detail.source_details?.payment_plan)
-      ? detail.source_details.payment_plan as Array<{payment_method_id:string;amount:number}> : [];
-    const nextPlanned = planned.find(part => {
-      const used = detail.settlements.filter(item => item.settlement_status !== "reversed" && item.payment_method_id === part.payment_method_id)
-        .reduce((sum,item)=>sum+Number(item.principal_amount||0),0);
-      return Number(part.amount) - used > 0.005;
+  const moneyCents = (value: unknown) => Math.round(Number(value || 0) * 100);
+  const defaultsFor = (item: typeof openInstallments[number]) => {
+    if (hasCancelledReceiptDefault(detail.source_details, item.installment_number)) return { methodId: "", accountId: "", occurredAt: localDateTimeInput() };
+    const preference = getInstallmentPaymentPreference(detail.source_details, item.installment_number);
+    const planned = Array.isArray(detail.source_details?.payment_plan) ? detail.source_details.payment_plan as Array<{payment_method_id:string;amount:number}> : [];
+    const plannedMethod = planned.length === 1 && getCancelledReceiptInstallments(detail.source_details).size === 0 ? planned[0].payment_method_id : "";
+    const method = activeMethods.find(m => m.id === (preference.payment_method_id || plannedMethod));
+    // Never carry the previous installment's method/account into an unrelated one.
+    const account = activeAccounts.find(a => a.id === preference.financial_account_id)
+      || activeAccounts.find(a => a.id === warrantyAccountId)
+      || activeAccounts.find(a => a.id === method?.default_financial_account_id);
+    return { methodId: method?.id || "", accountId: account?.id || "", occurredAt: localDateTimeFromIso(preference.occurred_at) || localDateTimeInput() };
+  };
+  const makeParts = () => openInstallments.map(item => ({
+    key: crypto.randomUUID(), installment_id: item.id,
+    principal: String((moneyCents(item.original_amount)-moneyCents(item.settled_amount))/100),
+    ...defaultsFor(item),
+  }));
+  const patchPart = (key:string, patch:Partial<typeof parts[number]>) => setParts(current => current.map(part=>part.key===key?{...part,...patch}:part));
+  // Distribute title-level adjustments in exact cents; the last portion receives rounding remainder.
+  const adjustmentAmounts = [interest, penalty, additions, discount].map(moneyCents);
+  const totalPartCents = parts.reduce((sum, part) => sum + moneyCents(part.principal), 0);
+  let allocated = [0,0,0,0];
+  let cumulativePrincipal = 0;
+  const settlementParts = parts.map((part, index) => {
+    cumulativePrincipal += moneyCents(part.principal);
+    const amounts = adjustmentAmounts.map((amount, i) => {
+      const target = index === parts.length - 1 ? amount : totalPartCents > 0 ? Math.round(amount * cumulativePrincipal / totalPartCents) : 0;
+      const portion = target - allocated[i]; allocated[i] = target; return portion/100;
     });
-    const alreadyUsed = nextPlanned ? detail.settlements.filter(item => item.settlement_status !== "reversed" && item.payment_method_id === nextPlanned.payment_method_id)
-      .reduce((sum,item)=>sum+Number(item.principal_amount||0),0) : 0;
-    const plannedRemainder = nextPlanned ? Math.max(0,Number(nextPlanned.amount)-alreadyUsed) : 0;
-    const firstMethod = activeMethods.find(item => item.id === report?.payment_method_id)
-      || activeMethods.find(item => item.id === nextPlanned?.payment_method_id) || activeMethods[0] || null;
-    setSettlementScope("installment");
-    setInstallmentId(firstInstallment?.id || "");
-    setPrincipal(firstInstallment ? String(Math.round(Math.min(
-      Number(firstInstallment.original_amount) - Number(firstInstallment.settled_amount),
-      report?.principal_amount || plannedRemainder || Number(firstInstallment.original_amount) - Number(firstInstallment.settled_amount),
-    ) * 100) / 100) : "");
-    setInterest("0");
-    setPenalty("0");
-    setAdditions("0");
-    setDiscount("0");
-    setMethodId(firstMethod?.id || "");
-    setAccountId(activeAccounts.find(item => item.id === report?.financial_account_id)?.id || firstMethod?.default_financial_account_id || activeAccounts[0]?.id || "");
-    setOccurredAt(localDateTimeFromIso(report?.occurred_at) || localDateTimeInput());
-    setFieldErrors({});
-    setForecastEdit(null);
-    setForecastError("");
-  }, [open]);
-
-  useEffect(() => {
-    if (!selectedMethod) return;
-    const reportedAccountId = reportedReceipts.find(item => item.installment_number === selectedInstallment?.installment_number && item.payment_method_id === selectedMethod.id)?.financial_account_id;
-    if (reportedAccountId && activeAccounts.some(item => item.id === reportedAccountId)) {
-      setAccountId(reportedAccountId);
-    } else if (selectedMethod.default_financial_account_id && activeAccounts.some(item => item.id === selectedMethod.default_financial_account_id)) {
-      setAccountId(selectedMethod.default_financial_account_id);
-    }
-  }, [methodId]);
-
+    const [interest_amount, penalty_amount, other_additions, discount_amount] = amounts;
+    const principal_amount = Number(part.principal || 0);
+    const gross = settlementCashAmount({principal:principal_amount,interest:interest_amount,penalty:penalty_amount,additions:other_additions,discount:discount_amount});
+    const method = activeMethods.find(item => item.id === part.methodId);
+    const fee = method ? paymentMethodFee(gross, method.percentage_fee, method.fixed_fee) : 0;
+    return { installment_id:part.installment_id, principal_amount, interest_amount, penalty_amount, other_additions, discount_amount,
+      payment_method_id:part.methodId, financial_account_id:part.accountId, occurred_at:part.occurredAt, gross, fee };
+  });
+  const gross = settlementScope === "all" ? settlementParts.reduce((sum,part)=>sum+moneyCents(part.gross),0)/100 : settlementCashAmount({
+    principal: principalValue, interest: Number(interest || 0), penalty: Number(penalty || 0), additions: Number(additions || 0), discount: Number(discount || 0),
+  });
+  const firstPart = settlementParts[0];
+  const unifiedPayment = settlementParts.length > 1 && settlementParts.every(part=>part.payment_method_id===firstPart.payment_method_id&&part.financial_account_id===firstPart.financial_account_id&&part.occurred_at===firstPart.occurred_at);
+  const unifiedMethod = unifiedPayment ? activeMethods.find(method=>method.id===firstPart.payment_method_id) : undefined;
+  const fee = settlementScope === "all" ? unifiedMethod ? paymentMethodFee(gross,unifiedMethod.percentage_fee,unifiedMethod.fixed_fee) : settlementParts.reduce((sum,part)=>sum+moneyCents(part.fee),0)/100 : detail.entry_type === "receivable" && selectedMethod
+    ? paymentMethodFee(gross, selectedMethod.percentage_fee, selectedMethod.fixed_fee) : 0;
+  const net = settlementNetAmount(gross, fee);
   const selectInstallment = (id: string) => {
     setInstallmentId(id);
-    setForecastEdit(null);
-    setForecastError("");
+    setForecastEdit(null); setForecastError(""); setFieldErrors({});
+    setInterest("0"); setPenalty("0"); setAdditions("0"); setDiscount("0");
     const installment = openInstallments.find(item => item.id === id);
-    if (installment) {
-      setPrincipal(String(Number(installment.original_amount) - Number(installment.settled_amount)));
-      const report = reportedReceipts.find(item => item.installment_number === installment.installment_number);
-      const preferences = Array.isArray(detail.source_details?.payment_preferences)
-        ? detail.source_details.payment_preferences as Array<{ installment_number: number; payment_method_id: string; financial_account_id: string }>
-        : [];
-      const preference = preferences.find(item => item.installment_number === installment.installment_number);
-      const preferredMethodId = report?.payment_method_id || preference?.payment_method_id;
-      const preferredAccountId = report?.financial_account_id || preference?.financial_account_id;
-      if (preferredMethodId && activeMethods.some(item => item.id === preferredMethodId)) setMethodId(preferredMethodId);
-      if (preferredAccountId && activeAccounts.some(item => item.id === preferredAccountId)) setAccountId(preferredAccountId);
-      setOccurredAt(localDateTimeFromIso(report?.occurred_at) || localDateTimeInput());
+    if (!installment) { setPrincipal(""); setMethodId(""); setAccountId(""); return; }
+    const report = reportedReceipts.find(item => item.installment_number === installment.installment_number);
+    const remaining = (moneyCents(installment.original_amount)-moneyCents(installment.settled_amount))/100;
+    setPrincipal(hasCancelledReceiptDefault(detail.source_details, installment.installment_number) ? "" : String(report ? Math.min(remaining, report.principal_amount) : remaining));
+    const pref = defaultsFor(installment);
+    setMethodId(pref.methodId); setAccountId(pref.accountId); setOccurredAt(pref.occurredAt);
+  };
+  useEffect(() => {
+    if (!open) return;
+    const first = openInstallments.find(item => reportedReceipts.some(receipt => receipt.installment_number === item.installment_number)) || openInstallments[0];
+    selectInstallment(first?.id || "");
+    const scope = detail.entry_type === "receivable" ? "all" : "installment";
+    setSettlementScope(scope);
+    setParts(scope === "all" ? makeParts() : []);
+    if (scope === "all") setPrincipal(String(Math.round(allRemaining * 100) / 100));
+  }, [open, detail.installments.map(item=>item.id).join(",")]);
+
+  const changeMethod = (id:string) => {
+    setMethodId(id);
+    const method = activeMethods.find(item => item.id === id);
+    const pref = selectedInstallment ? getInstallmentPaymentPreference(detail.source_details, selectedInstallment.installment_number) : null;
+    if (isWarranty) {
+      setAccountId(current => activeAccounts.some(a => a.id === current) ? current : warrantyAccountId || activeAccounts.find(a => a.id === method?.default_financial_account_id)?.id || "");
+      return;
     }
+    setAccountId(activeAccounts.find(a => a.id === (pref?.payment_method_id === id ? pref?.financial_account_id : ""))?.id
+      || activeAccounts.find(a => a.id === method?.default_financial_account_id)?.id || "");
   };
 
   const canAdjustSelected = detail.entry_type === "payable" && canAdjustInstallment
@@ -194,7 +215,7 @@ export function FinanceSettlementDialog({
   const save = async () => {
     const principalValidation = validatePrincipalAgainstRemaining(principalValue, remaining);
     const nextErrors: typeof fieldErrors = {};
-    if (forecastEdit || forecastBusy) return;
+    if (forecastEdit || forecastBusy || saving || submitGate.current) return;
     if (!selectedInstallment) nextErrors.installment = "Selecione uma parcela em aberto.";
     if (settlementScope === "all" && Math.abs(principalValue - allRemaining) > 0.005) {
       nextErrors.principal = "Na quitação total, o valor deve ser exatamente o saldo em aberto.";
@@ -202,62 +223,65 @@ export function FinanceSettlementDialog({
     if (!principalValidation.ok) nextErrors.principal = "O valor da baixa deve ser maior que zero e não pode exceder o saldo da parcela.";
     else if (gross <= 0) nextErrors.principal = "O valor final da baixa deve ser maior que zero.";
     else if (fee > gross) nextErrors.principal = "A taxa financeira não pode superar o valor da baixa.";
-    if (!selectedMethod) nextErrors.method = "Selecione a forma de pagamento.";
-    if (!accountId) nextErrors.account = "Selecione a conta financeira.";
+    if (settlementScope === "all") {
+      if (!parts.length || parts.length > 200 || openInstallments.some(item => parts.filter(p=>p.installment_id===item.id).reduce((sum,p)=>sum+moneyCents(p.principal),0)!==moneyCents(item.original_amount)-moneyCents(item.settled_amount))) nextErrors.principal = "Distribua exatamente o saldo de cada parcela entre as formas de pagamento.";
+      else if (settlementParts.some(part => part.principal_amount <= 0 || part.gross <= 0 || (!unifiedPayment && part.fee > part.gross) || !part.occurred_at)) nextErrors.principal = "Confira os valores, taxas e datas de cada pagamento.";
+      if (settlementParts.some(part=>!activeMethods.some(m=>m.id===part.payment_method_id))) nextErrors.method = "Selecione a forma de pagamento de todas as parcelas.";
+      if (settlementParts.some(part=>!activeAccounts.some(a=>a.id===part.financial_account_id))) nextErrors.account = "Selecione a conta financeira de todos os pagamentos.";
+    } else {
+      if (!selectedMethod) nextErrors.method = "Selecione a forma de pagamento.";
+      if (!activeAccounts.some(a=>a.id===accountId)) nextErrors.account = "Selecione a conta financeira.";
+    }
     setFieldErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
     setFieldErrors({});
     const draft: FinancialSettlementDraft = {
       entry_id: detail.id,
-      installment_id: selectedInstallment.id,
+      installment_id: selectedInstallment!.id,
+      ...(settlementScope === "all" ? {settlement_parts: settlementParts.map(({gross: _gross,fee: _fee,...part})=>part)} : {}),
       settle_all: settlementScope === "all",
       principal_amount: principalValue,
       interest_amount: Number(interest || 0),
       penalty_amount: Number(penalty || 0),
       other_additions: Number(additions || 0),
       discount_amount: Number(discount || 0),
-      payment_method_id: selectedMethod.id,
+      payment_method_id: selectedMethod?.id || "",
       financial_account_id: accountId,
       occurred_at: occurredAt,
     };
+    submitGate.current = true;
     try {
       await onSave(draft);
-      onClose();
+      // O modal pai decide se fecha a rota ou retorna ao extrato após a baixa.
     } catch (error) {
       notifyAdmin(systemErrorMessage(error, "Não foi possível registrar a baixa."), "error");
-    }
+    } finally { submitGate.current = false; }
   };
 
   if (!open) return null;
   // Fluxo embutido no Extrato: o título já está no cabeçalho do modal principal.
-  return <section aria-label="Baixa financeira" className="min-w-0 space-y-5">
+  return <form id="finance-settlement-form" aria-label="Baixa financeira" noValidate onSubmit={event=>{event.preventDefault();void save();}} className="min-w-0 space-y-5">
     <div className="space-y-5">
-      {selectedReportedReceipt && <p role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-800 dark:border-blue-500/30 dark:bg-blue-500/10 dark:text-blue-300">
-        A parcela {selectedInstallment?.installment_number} foi marcada como recebida na OS{selectedReportedReceipt.occurred_at ? ` em ${new Date(selectedReportedReceipt.occurred_at).toLocaleDateString("pt-BR")}` : ""}. Ainda não houve baixa financeira. Confira os dados e confirme somente após verificar o recebimento.
-      </p>}
-      {detail.entry_type === "receivable" && openInstallments.length > 1 && <FSelect
-        label="Modo de recebimento"
-        value={settlementScope}
-        options={[{ value: "installment", label: "Receber uma parcela" }, { value: "all", label: "Quitar todo o saldo em aberto" }]}
+      <div className="grid gap-4 sm:grid-cols-2">
+      {detail.entry_type === "receivable" && <FSelect
+        label="Modo de recebimento" value={settlementScope}
+        options={[{ value: "all", label: "Quitar todo o saldo em aberto" }, { value: "installment", label: "Receber uma parcela" }]}
         onChange={(event: any) => {
           const scope = event.target.value === "all" ? "all" : "installment";
-          setSettlementScope(scope);
-          setForecastEdit(null);
-          setForecastError("");
-          setPrincipal(String(Math.round((scope === "all" ? allRemaining
-            : Number(selectedInstallment?.original_amount || 0) - Number(selectedInstallment?.settled_amount || 0)) * 100) / 100));
-          setFieldErrors({});
+          setSettlementScope(scope); setForecastEdit(null); setForecastError(""); setFieldErrors({});
+          if(scope === "all"){setParts(makeParts()); setPrincipal(String(Math.round(allRemaining*100)/100));}
+          else {setParts([]); selectInstallment(installmentId);}
         }}
       />}
-      {settlementScope === "all" && <p className="text-xs text-muted-foreground">
-        Quita todas as parcelas abertas e registra um único recebimento de {formatCurrency(allRemaining)} no extrato.
-      </p>}
-      <div className="grid gap-4 sm:grid-cols-2">
+        <FCurrencyInput label={detail.entry_type === "payable" ? "Valor a pagar" : "Valor a receber"} required
+          disabled={settlementScope === "all" || Boolean(forecastEdit)} error={fieldErrors.principal}
+          value={principal} onChange={(event: any) => { setFieldErrors(current => ({ ...current, principal: undefined })); setPrincipal(event.target.value); }} />
+      </div>
         {settlementScope === "installment" && <div className="flex min-w-0 items-end gap-2">
           <div className="min-w-0 flex-1">
             <FSelect label="Parcela" required error={fieldErrors.installment} disabled={forecastBusy} value={installmentId}
               onChange={(event: any) => selectInstallment(event.target.value)}
-              options={openInstallments.map(item => ({ value: item.id, label: `${item.installment_number}/${item.total_installments} · saldo ${formatCurrency(Number(item.original_amount) - Number(item.settled_amount))}` }))} />
+              options={openInstallments.map(item => ({ value: item.id, badge: receiptBadge(item), label: `${item.installment_number}/${item.total_installments} · ${paymentMethods.find(m=>m.id===getInstallmentPaymentPreference(detail.source_details,item.installment_number).payment_method_id)?.name || "A definir"} · saldo ${formatCurrency(Number(item.original_amount) - Number(item.settled_amount))}` }))} />
           </div>
           {canAdjustSelected && !forecastEdit && <AdminIconButton
             ariaLabel="Editar valor da parcela" title="Editar valor da parcela"
@@ -266,10 +290,7 @@ export function FinanceSettlementDialog({
             <Pencil size={16} />
           </AdminIconButton>}
         </div>}
-        <FCurrencyInput label={detail.entry_type === "payable" ? "Valor a pagar" : "Valor a receber"} required
-          disabled={settlementScope === "all" || Boolean(forecastEdit)} error={fieldErrors.principal}
-          value={principal} onChange={(event: any) => { setFieldErrors(current => ({ ...current, principal: undefined })); setPrincipal(event.target.value); }} />
-      </div>
+
       {forecastEdit && canAdjustSelected && <div className="space-y-2">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-[160px] flex-1 sm:max-w-[280px]">
@@ -290,11 +311,27 @@ export function FinanceSettlementDialog({
         <FCurrencyInput label="Outros acréscimos" value={additions} onChange={(event: any) => setAdditions(event.target.value)} />
         <FCurrencyInput label="Desconto" value={discount} onChange={(event: any) => setDiscount(event.target.value)} />
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <FSelect label="Forma de pagamento" required error={fieldErrors.method} value={methodId} onChange={(event: any) => setMethodId(event.target.value)} options={activeMethods.map(item => ({ value: item.id, label: item.name }))} />
-        <FSelect label="Conta financeira" required error={fieldErrors.account} value={accountId} onChange={(event: any) => setAccountId(event.target.value)} options={activeAccounts.map(item => ({ value: item.id, label: item.name }))} />
+      {settlementScope === "installment" ? <div className="grid gap-4 sm:grid-cols-3">
+        <FSelect label="Forma de pagamento" required error={fieldErrors.method} value={methodId} onChange={(event: any) => changeMethod(event.target.value)} options={[{value:"",label:"Selecionar..."},...activeMethods.map(item => ({ value: item.id, label: item.name }))]} />
+        <FSelect label="Conta financeira" required error={fieldErrors.account} value={accountId} onChange={(event: any) => setAccountId(event.target.value)} options={[{value:"",label:"Selecionar..."},...activeAccounts.map(item => ({ value: item.id, label: item.name }))]} />
         <FInput label="Data e hora" required type="datetime-local" value={occurredAt} onChange={(event: any) => setOccurredAt(event.target.value)} />
-      </div>
+      </div> : <Section title={<span className="flex items-center gap-2">Parcelas e formas <Popover><PopoverTrigger asChild><button type="button" aria-label="Ajuda sobre parcelas e formas" className="inline-flex size-5 items-center justify-center text-muted-foreground"><CircleHelp size={15}/></button></PopoverTrigger><PopoverContent className="z-[350] w-72 max-w-[85vw] text-xs leading-relaxed">Cada parcela mantém sua forma prevista. Juros e descontos são rateados proporcionalmente. Pagamentos com a mesma forma, conta e data/hora serão consolidados em uma única baixa.</PopoverContent></Popover></span>} contentClassName="divide-y divide-border">
+        {openInstallments.map(item=><div key={item.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
+          <div className="flex items-center justify-between gap-2"><span className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-bold"><span>Parcela {item.installment_number}/{item.total_installments} · {formatCurrency(Number(item.original_amount)-Number(item.settled_amount))}</span>{receiptBadge(item) && <span title={receiptBadge(item)?.description} className="rounded-full bg-blue-500/10 px-2 py-0.5 text-[10px] font-semibold text-blue-700 ring-1 ring-inset ring-blue-500/30 dark:text-blue-300">{receiptBadge(item)?.text}</span>}</span>
+            <AdminButton variant="tertiary" size="sm" disabled={saving || parts.length>=200} onClick={()=>setParts(current=>[...current,{key:crypto.randomUUID(),installment_id:item.id,principal:"0",...defaultsFor(item)}])}><Plus size={14}/> Dividir</AdminButton></div>
+          {parts.map((part,index)=>part.installment_id===item.id && <div key={part.key} className="space-y-2">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <FCurrencyInput label="Valor" value={part.principal} onChange={(event:any)=>patchPart(part.key,{principal:event.target.value})}/>
+              <FSelect label="Forma de pagamento" value={part.methodId} required options={[{value:"",label:"Selecionar..."},...activeMethods.map(m=>({value:m.id,label:m.name}))]} onChange={(event:any)=>{const id=event.target.value;patchPart(part.key,{methodId:id,accountId:(isWarranty && (part.accountId || warrantyAccountId)) || activeAccounts.find(a=>a.id===activeMethods.find(m=>m.id===id)?.default_financial_account_id)?.id||""});}}/>
+              <FSelect label="Conta financeira" value={part.accountId} required options={[{value:"",label:"Selecionar..."},...activeAccounts.map(a=>({value:a.id,label:a.name}))]} onChange={(event:any)=>patchPart(part.key,{accountId:event.target.value})}/>
+              <FInput label="Data e hora" type="datetime-local" value={part.occurredAt} onChange={(event:any)=>patchPart(part.key,{occurredAt:event.target.value})}/>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground"><span>{!unifiedPayment && parts.length>1 && settlementParts[index].fee>0 ? <>Taxa: {formatCurrency(settlementParts[index].fee)} · Líquido: {formatCurrency(settlementNetAmount(settlementParts[index].gross,settlementParts[index].fee))}</> : null}</span>
+              {parts.filter(p=>p.installment_id===item.id).length>1 && <AdminIconButton ariaLabel="Remover divisão" onClick={()=>setParts(current=>current.filter(p=>p.key!==part.key))}><Trash2 size={14}/></AdminIconButton>}</div>
+          </div>)}
+        </div>)}
+        {(fieldErrors.method || fieldErrors.account) && <p role="alert" className="text-xs text-destructive">{fieldErrors.method || fieldErrors.account}</p>}
+      </Section>}
       <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-3">
         
         <div><p className="text-[10px] font-bold uppercase text-[#5a6a82]">Valor da baixa</p><p className="mt-1 text-sm font-black text-[#0057e7]">{formatCurrency(gross)}</p></div>
@@ -302,10 +339,6 @@ export function FinanceSettlementDialog({
         <div><p className="text-[10px] font-bold uppercase text-[#5a6a82]">Líquido</p><p className="mt-1 text-sm font-black text-emerald-700">{formatCurrency(net)}</p></div>
       </div>
     </div>
-      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
-        <AdminButton variant="secondary" disabled={saving || forecastBusy} onClick={onClose}><ArrowLeft size={16} /> Voltar</AdminButton>
-        <AdminButton loading={saving} loadingText="Registrando..." disabled={saving || forecastBusy || Boolean(forecastEdit)} onClick={() => void save()}><CheckCircle2 size={16} /> Confirmar baixa</AdminButton>
-      </div>
-  </section>;
+  </form>;
 
 }

@@ -8,7 +8,7 @@ const section = read("src/features/orders/presentation/OrderProductsServicesSect
 const repository = read("src/features/orders/infrastructure/order-commercial-items.repository.ts");
 const badge = read("src/features/orders/presentation/OrderServiceStatusBadge.tsx");
 const resolution = read("src/features/orders/presentation/OrderResolutionCommercialItems.tsx");
-const migration = read("supabase/migrations/20261106145648_order_item_pin_persistence_and_quote_inheritance.sql");
+const migration = read("supabase/migrations-archive/20261106145648_order_item_pin_persistence_and_quote_inheritance.sql");
 
 test("Serviço avulso exibe Editar ao lado de Fixar e Remover", async () => {
   for (const [file, contents] of [

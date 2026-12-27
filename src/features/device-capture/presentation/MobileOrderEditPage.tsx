@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CheckCircle2, Clock3, Hash, ImagePlus, Loader2, LogOut, Save, Smartphone } from "lucide-react";
 import { useLocation } from "react-router";
 import { EmployeeMultiSelect } from "@/features/orders/presentation/OrderFormControls";
+import { isTerminalMobileSessionError, startVisibleMobileRefresh } from "@/features/device-capture/infrastructure/mobile-session-refresh";
+import { MobilePendingFiles } from "@/features/device-capture/presentation/MobilePendingFiles";
 import { subscribeMobileSessionRealtime } from "@/features/device-capture/infrastructure/mobile-session-realtime";
 import {
   getMobileOrderEditor,
+  getMobileOrderEditStatus,
   pairMobileOrderEditCode,
   saveMobileOrderEditor,
   uploadMobileOrderEditPhoto,
@@ -80,9 +83,12 @@ export function MobileOrderEditPage() {
   const [pairingCode, setPairingCode] = useState("");
   const [pairBusy, setPairBusy] = useState(false);
   const [loading, setLoading] = useState(Boolean(pairing));
+  const [reconnecting,setReconnecting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState<"label" | "equipment" | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
+  const [unconfirmedFiles,setUnconfirmedFiles]=useState<File[]>([]);
+  const keepUnconfirmedFiles=(files:File[])=>setUnconfirmedFiles(current=>[...current,...files.filter(file=>!current.includes(file))]);
   const labelInputRef = useRef<HTMLInputElement>(null);
   const equipmentInputRef = useRef<HTMLInputElement>(null);
 
@@ -147,12 +153,20 @@ export function MobileOrderEditPage() {
       const editor = await getMobileOrderEditor(current.id, current.token);
       hydrate(editor);
       setState("connected");
+      setReconnecting(false);
       setNotice(null);
       sessionStorage.setItem(STORAGE_KEY, JSON.stringify(current));
       if (window.location.search) window.history.replaceState(window.history.state, "", "/editar-os-mobile");
     } catch (error) {
-      setState("expired");
-      setNotice({ type: "error", text: error instanceof Error ? error.message : "A conexão expirou." });
+      if (isTerminalMobileSessionError(error)) {
+        sessionStorage.removeItem(STORAGE_KEY);
+        sessionStorage.removeItem(LEGACY_STORAGE_KEY);
+        setState("expired");
+        setNotice({ type: "error", text: error instanceof Error ? error.message : "A conexão expirou." });
+      } else {
+        setReconnecting(true);
+        setNotice({ type: "error", text: "Conexão temporariamente indisponível. Tentando reconectar." });
+      }
     } finally {
       setLoading(false);
     }
@@ -163,9 +177,9 @@ export function MobileOrderEditPage() {
   }, []);
 
   useEffect(() => {
-    if (!pairing) return;
-    void loadEditor(pairing);
-  }, [pairing?.id, pairing?.token, loadEditor]);
+    if (!pairing || state !== "checking") return;
+    return startVisibleMobileRefresh(async () => { await loadEditor(pairing); }, 5000);
+  }, [pairing?.id, pairing?.token, state, loadEditor]);
 
   useEffect(() => {
     if (!pairing || state !== "connected") return;
@@ -176,20 +190,24 @@ export function MobileOrderEditPage() {
   }, [pairing?.id, state]);
 
   useEffect(() => {
-    if (!pairing || state !== "connected" || !data?.expires_at) return;
-    const expiresAtMs = Date.parse(data.expires_at);
-    if (!Number.isFinite(expiresAtMs)) return;
-    const remaining = expiresAtMs - Date.now();
-    if (remaining <= 0) {
-      setState("expired");
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setState("expired");
-      setNotice({ type: "error", text: "A conexão expirou. Conecte novamente para continuar." });
-    }, remaining + 250);
-    return () => window.clearTimeout(timer);
-  }, [pairing?.id, state, data?.expires_at]);
+    if (!pairing || state !== "connected") return;
+    return startVisibleMobileRefresh(async isCancelled => {
+      try {
+        const status = await getMobileOrderEditStatus(pairing.id, pairing.token);
+        if (isCancelled()) return;
+        if (status.expires_at) setData(current => current ? { ...current, expires_at: String(status.expires_at) } : current);
+        setReconnecting(false);
+      } catch (error) {
+        if (isCancelled()) return;
+        if (isTerminalMobileSessionError(error)) {
+          sessionStorage.removeItem(STORAGE_KEY);
+          sessionStorage.removeItem(LEGACY_STORAGE_KEY);
+          setState("expired");
+          setNotice({type:"error",text:error instanceof Error?error.message:"A conexão expirou."});
+        } else setReconnecting(true);
+      }
+    });
+  }, [pairing?.id, pairing?.token, state]);
 
   const connectByCode = async () => {
     const code = pairingCodeDigits(pairingCode);
@@ -249,8 +267,9 @@ export function MobileOrderEditPage() {
     setNotice(null);
     try {
       await uploadMobileOrderEditPhoto(pairing.id, pairing.token, kind, file);
-      setNotice({ type: "success", text: kind === "label" ? "Foto da etiqueta adicionada à OS." : "Foto do equipamento adicionada à OS." });
+      setNotice({ type: "success", text: kind === "label" ? "Foto da etiqueta adicionada à OS." : "Foto adicionada aos registros do sintoma." });
     } catch (error) {
+      keepUnconfirmedFiles([file]);
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Não foi possível enviar a foto." });
     } finally {
       setUploading(null);
@@ -261,6 +280,7 @@ export function MobileOrderEditPage() {
     return <div className="min-h-dvh bg-[#f4f7fb] pb-[calc(2rem+env(safe-area-inset-bottom))]">
       <header className="bg-[#0d1b2e] px-4 pb-5 pt-[calc(1rem+env(safe-area-inset-top))] text-white shadow-lg"><div className="mx-auto flex max-w-lg items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0057e7]"><Smartphone size={22}/></span><div><h1 className="text-base font-black">Editar OS pelo celular</h1><p className="mt-0.5 text-xs text-white/65">Conexão temporária Union World</p></div></div></header>
       <main className="mx-auto max-w-lg space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
         {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.text}</div>}
         <section className="rounded-3xl border border-[#d9e1ec] bg-white p-5 shadow-sm"><div className="text-center"><span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#eef5ff] text-[#0057e7]"><Hash size={24}/></span><h2 className="mt-4 text-xl font-black text-[#0d1b2e]">Conectar à OS</h2><p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#64748b]">Escaneie o QR exibido no computador com a câmera do celular ou digite o código temporário.</p></div><div className="mt-6 space-y-3"><input inputMode="numeric" autoComplete="one-time-code" value={pairingCode} onChange={event => setPairingCode(formatPairingCode(event.target.value))} placeholder="0000 0000" className="h-14 w-full rounded-2xl border border-[#cbd5e1] bg-white px-4 text-center font-mono text-2xl font-black tracking-[0.18em] text-[#0d1b2e] outline-none focus:border-[#0057e7]"/><button type="button" onClick={() => void connectByCode()} disabled={pairingCodeDigits(pairingCode).length !== 8 || pairBusy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#0057e7] px-4 text-sm font-black text-white disabled:opacity-50">{pairBusy ? <Loader2 size={17} className="animate-spin"/> : <Smartphone size={17}/>} Conectar</button></div><p className="mt-4 text-center text-[11px] leading-5 text-[#64748b]">O código não dá acesso ao painel administrativo. Ele abre apenas a OS vinculada e expira automaticamente.</p></section>
         {state === "expired" && <button type="button" onClick={disconnect} className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#cbd5e1] bg-white text-sm font-bold text-[#334155]"><LogOut size={16}/> Usar outro código</button>}
@@ -277,12 +297,26 @@ export function MobileOrderEditPage() {
   const expiresLabel = data.expires_at ? new Date(data.expires_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
 
   return <div className="min-h-dvh bg-[#f4f7fb] pb-[calc(7rem+env(safe-area-inset-bottom))]">
-    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d1b2e] px-4 pb-3 pt-[calc(.75rem+env(safe-area-inset-top))] text-white shadow-lg"><div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-white/55">Edição temporária</p><h1 className="truncate text-lg font-black">OS #{order.os_number || "—"}</h1><p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/60"><Clock3 size={11}/> Expira às {expiresLabel}</p></div><button type="button" onClick={disconnect} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5" aria-label="Desconectar"><LogOut size={17}/></button></div></header>
+    <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d1b2e] px-4 pb-3 pt-[calc(.75rem+env(safe-area-inset-top))] text-white shadow-lg"><div className="mx-auto flex max-w-2xl items-center justify-between gap-3"><div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-widest text-white/55">Edição temporária</p><h1 className="truncate text-lg font-black">OS #{order.os_number || "—"}</h1><p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-white/60"><Clock3 size={11}/> {reconnecting ? "Reconectando..." : `Expira às ${expiresLabel}`}</p></div><button type="button" onClick={disconnect} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/5" aria-label="Desconectar"><LogOut size={17}/></button></div></header>
 
     <main className="mx-auto max-w-2xl space-y-4 p-4">
+        <MobilePendingFiles files={unconfirmedFiles} onClear={()=>setUnconfirmedFiles([])}/>
       {notice && <div role={notice.type === "error" ? "alert" : "status"} className={`flex items-start gap-2 rounded-xl border px-4 py-3 text-sm font-bold ${notice.type === "error" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>{notice.type === "success" && <CheckCircle2 size={17} className="mt-0.5 shrink-0"/>}<span>{notice.text}</span></div>}
 
       <Section title="Cliente"><div className="rounded-xl bg-[#f8fafc] p-3"><p className="font-black text-[#0d1b2e]">{customer.full_name || "—"}</p><div className="mt-2 grid grid-cols-1 gap-1 text-xs font-semibold text-[#64748b] sm:grid-cols-2"><p>{customer.document || "Documento não informado"}</p><p>{customer.whatsapp || customer.phone || "Telefone não informado"}</p><p className="sm:col-span-2">{customer.email || "E-mail não informado"}</p></div></div><p className="text-[11px] text-[#64748b]">Os dados do cliente são somente leitura nesta conexão.</p></Section>
+
+      <Section title="Atendimento e OS"><div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Tipo de atendimento"><select value={form.service_type_id} onChange={event => update("service_type_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{(options?.service_types || []).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></Field>
+        <Field label="Serviço"><select value={form.general_service_id} onChange={event => update("general_service_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{filteredServices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+        <Field label="Status"><select value={form.status_id} onChange={event => update("status_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{(options?.statuses || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+        <Field label="Situação *"><select required value={form.situation_id} onChange={event => update("situation_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{(options?.situations || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+        <Field label="Valor estimado"><input inputMode="decimal" value={form.estimated_price || ""} onChange={event => update("estimated_price", event.target.value)} className={inputClass}/></Field>
+        <Field label="OS externa"><input value={form.external_os_number || ""} onChange={event => update("external_os_number", event.target.value)} className={inputClass}/></Field>
+        <Field label="Data agendada"><input type="datetime-local" value={form.scheduled_at || ""} onChange={event => update("scheduled_at", event.target.value)} className={inputClass}/></Field>
+        <Field label="Data de início"><input type="datetime-local" value={form.started_at || ""} onChange={event => update("started_at", event.target.value)} className={inputClass}/></Field>
+      </div><EmployeePicker title="Técnicos" employees={options?.employees || []} selected={technicianIds} onChange={setTechnicianIds}/><EmployeePicker title="Vendedores / responsáveis" employees={options?.employees || []} selected={sellerIds} onChange={setSellerIds}/></Section>
+
+      <Section title="Local do atendimento"><Field label="Tipo"><select value={form.order_type} onChange={event => update("order_type", event.target.value)} className={inputClass}><option value="internal">Interno</option><option value="external">Externo</option></select></Field>{form.order_type === "external" && <div className="grid gap-4 sm:grid-cols-2"><Field label="CEP"><input inputMode="numeric" value={form.service_zip_code || ""} onChange={event => update("service_zip_code", event.target.value)} className={inputClass}/></Field><Field label="UF"><input maxLength={2} value={form.service_state || ""} onChange={event => update("service_state", event.target.value.toUpperCase())} className={inputClass}/></Field><Field label="Cidade"><input value={form.service_city || ""} onChange={event => update("service_city", event.target.value)} className={inputClass}/></Field><Field label="Bairro"><input value={form.service_neighborhood || ""} onChange={event => update("service_neighborhood", event.target.value)} className={inputClass}/></Field><Field label="Rua"><input value={form.service_street || ""} onChange={event => update("service_street", event.target.value)} className={inputClass}/></Field><Field label="Número"><input value={form.service_number || ""} onChange={event => update("service_number", event.target.value)} className={inputClass}/></Field><div className="sm:col-span-2"><Field label="Complemento"><input value={form.service_complement || ""} onChange={event => update("service_complement", event.target.value)} className={inputClass}/></Field></div></div>}</Section>
 
       <Section title="Equipamento">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -299,21 +333,8 @@ export function MobileOrderEditPage() {
           if (!id) return null;
           return <Field key={id} label={`${field.label || "Campo técnico"}${relation.required ? " *" : ""}`}><input type="text" value={technicalValues[id] || ""} onChange={event => setTechnicalValues(current => ({ ...current, [id]: event.target.value }))} className={inputClass}/></Field>;
         })}</div>}
-        <div className="grid grid-cols-2 gap-2 border-t border-[#e6ebf2] pt-4"><button type="button" onClick={() => labelInputRef.current?.click()} disabled={Boolean(uploading)} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0057e7]/25 bg-[#eef5ff] px-3 text-xs font-black text-[#0057e7]">{uploading === "label" ? <Loader2 size={16} className="animate-spin"/> : <Camera size={16}/>} Etiqueta</button><button type="button" onClick={() => equipmentInputRef.current?.click()} disabled={Boolean(uploading)} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0057e7]/25 bg-[#eef5ff] px-3 text-xs font-black text-[#0057e7]">{uploading === "equipment" ? <Loader2 size={16} className="animate-spin"/> : <ImagePlus size={16}/>} Equipamento</button><input ref={labelInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => { const file=event.target.files?.[0]; event.currentTarget.value=""; void uploadPhoto("label",file); }}/><input ref={equipmentInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => { const file=event.target.files?.[0]; event.currentTarget.value=""; void uploadPhoto("equipment",file); }}/></div>
+        <div className="grid grid-cols-2 gap-2 border-t border-[#e6ebf2] pt-4"><button type="button" onClick={() => labelInputRef.current?.click()} disabled={Boolean(uploading)} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0057e7]/25 bg-[#eef5ff] px-3 text-xs font-black text-[#0057e7]">{uploading === "label" ? <Loader2 size={16} className="animate-spin"/> : <Camera size={16}/>} Etiqueta</button><button type="button" onClick={() => equipmentInputRef.current?.click()} disabled={Boolean(uploading)} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#0057e7]/25 bg-[#eef5ff] px-3 text-xs font-black text-[#0057e7]">{uploading === "equipment" ? <Loader2 size={16} className="animate-spin"/> : <ImagePlus size={16}/>} Registros do sintoma</button><input ref={labelInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => { const file=event.target.files?.[0]; event.currentTarget.value=""; void uploadPhoto("label",file); }}/><input ref={equipmentInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event => { const file=event.target.files?.[0]; event.currentTarget.value=""; void uploadPhoto("equipment",file); }}/></div>
       </Section>
-
-      <Section title="Atendimento e OS"><div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Tipo de atendimento"><select value={form.service_type_id} onChange={event => update("service_type_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{(options?.service_types || []).map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></Field>
-        <Field label="Serviço"><select value={form.general_service_id} onChange={event => update("general_service_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{filteredServices.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <Field label="Status"><select value={form.status_id} onChange={event => update("status_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{(options?.statuses || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <Field label="Situação *"><select required value={form.situation_id} onChange={event => update("situation_id", event.target.value)} className={inputClass}><option value="">Selecionar...</option>{(options?.situations || []).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
-        <Field label="Valor estimado"><input inputMode="decimal" value={form.estimated_price || ""} onChange={event => update("estimated_price", event.target.value)} className={inputClass}/></Field>
-        <Field label="OS externa"><input value={form.external_os_number || ""} onChange={event => update("external_os_number", event.target.value)} className={inputClass}/></Field>
-        <Field label="Data agendada"><input type="datetime-local" value={form.scheduled_at || ""} onChange={event => update("scheduled_at", event.target.value)} className={inputClass}/></Field>
-        <Field label="Data de início"><input type="datetime-local" value={form.started_at || ""} onChange={event => update("started_at", event.target.value)} className={inputClass}/></Field>
-      </div><EmployeePicker title="Técnicos" employees={options?.employees || []} selected={technicianIds} onChange={setTechnicianIds}/><EmployeePicker title="Vendedores / responsáveis" employees={options?.employees || []} selected={sellerIds} onChange={setSellerIds}/></Section>
-
-      <Section title="Local do atendimento"><Field label="Tipo"><select value={form.order_type} onChange={event => update("order_type", event.target.value)} className={inputClass}><option value="internal">Interno</option><option value="external">Externo</option></select></Field>{form.order_type === "external" && <div className="grid gap-4 sm:grid-cols-2"><Field label="CEP"><input inputMode="numeric" value={form.service_zip_code || ""} onChange={event => update("service_zip_code", event.target.value)} className={inputClass}/></Field><Field label="UF"><input maxLength={2} value={form.service_state || ""} onChange={event => update("service_state", event.target.value.toUpperCase())} className={inputClass}/></Field><Field label="Cidade"><input value={form.service_city || ""} onChange={event => update("service_city", event.target.value)} className={inputClass}/></Field><Field label="Bairro"><input value={form.service_neighborhood || ""} onChange={event => update("service_neighborhood", event.target.value)} className={inputClass}/></Field><Field label="Rua"><input value={form.service_street || ""} onChange={event => update("service_street", event.target.value)} className={inputClass}/></Field><Field label="Número"><input value={form.service_number || ""} onChange={event => update("service_number", event.target.value)} className={inputClass}/></Field><div className="sm:col-span-2"><Field label="Complemento"><input value={form.service_complement || ""} onChange={event => update("service_complement", event.target.value)} className={inputClass}/></Field></div></div>}</Section>
 
       <Section title="Observações"><Field label="Descrição do problema"><textarea value={form.customer_notes || ""} onChange={event => update("customer_notes", event.target.value)} className={textareaClass}/></Field><Field label="Observações internas"><textarea value={form.internal_notes || ""} onChange={event => update("internal_notes", event.target.value)} className={textareaClass}/></Field></Section>
     </main>

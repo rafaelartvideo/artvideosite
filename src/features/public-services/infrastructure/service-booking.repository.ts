@@ -2,6 +2,8 @@ import { supabase } from '@/lib/supabase';
 import { prepareImageForUpload } from '@/shared/application/upload-file-optimizer';
 import type { Address } from '@/lib/address';
 import type { PublicQuoteForm } from '@/features/public-quotes/domain/public-quote';
+import type { PublicIntakeGuard } from '@/features/public-quotes/domain/public-intake-guard.mjs';
+import { invokePublicQuoteIntake } from '@/features/public-quotes/infrastructure/public-intake.gateway';
 
 export type SiteQuotePhotos={equipment?:File|null;label?:File|null;site?:File|null};
 export type SiteQuoteSelection={
@@ -11,7 +13,7 @@ export type SiteQuoteSelection={
 
 export async function submitServiceBooking(
  form:PublicQuoteForm,address:Address,selection:SiteQuoteSelection,protocol:string,
- photos:SiteQuotePhotos={},mediaSecret?:string,
+ guard:PublicIntakeGuard,photos:SiteQuotePhotos={},mediaSecret?:string,
 ) {
  // Prepare sequentially to avoid decoding three full camera images in parallel.
  const attachments: [string, File][] = [];
@@ -24,13 +26,13 @@ export async function submitServiceBooking(
  const media_token_hash=secret?Array.from(new Uint8Array(
    await crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret)),
  ),n=>n.toString(16).padStart(2,'0')).join(''):'';
- const {data,error}=await supabase.rpc('submit_public_service_quote_v1',{
+ // Passa pela Edge Function public-quote-intake (limites por origem/contato e sinais anti-spam).
+ const data=await invokePublicQuoteIntake({action:'submit_service',guard,
    p_form:{...form,marca_nome:selection.brand_name,
      nome:form.customerType==='PJ'?form.tradeName:form.nome},
    p_address:selection.attendance_mode==='store'?{}:address,
    p_selection:{...selection,media_token_hash},p_protocol:protocol,
  });
- if(error)throw new Error('Não foi possível enviar o orçamento. Tente novamente.');
  if(!data?.success)throw new Error(data?.error||'Não foi possível enviar o orçamento.');
  if(attachments.length){
    const body=new FormData();

@@ -1,0 +1,5 @@
+import test from "node:test";import assert from "node:assert/strict";import {verifiedStatusPatch} from "./pending-status-sync.mjs";
+const id="11111111-2222-4333-8444-555555555555";
+const row={state:"issue_uncertain",issue_requested_at:"2026-12-03T01:40:00Z",remote_id:id,remote_revision:1,profile_id:"p",profile_version:"1",cnpj:"12345678000199",payload:{model:"NFSE",series:"53",commercial:{}}};
+const detail={id,company_id:2541,environment:1,model:"NFSE",series:"53",profile_id:"p",profile_version:1,revision:1,state:"authorized",official_id:"123",protocol:"A123",number:"57"};
+test("only a verified authorized document updates the local status",()=>{assert.equal(verifiedStatusPatch(detail,row,2541,true)?.official_number,"123");for(const patch of [{state:"queued"},{state:"rejected"},{id:"other"},{company_id:2542},{environment:2},{revision:0},{official_id:null},{protocol:null}])assert.equal(verifiedStatusPatch({...detail,...patch},row,2541,true),null);assert.equal(verifiedStatusPatch(detail,{...row,state:"validated"},2541,true),null);assert.equal(verifiedStatusPatch(detail,{...row,official_number:"123"},2541,true),null);});

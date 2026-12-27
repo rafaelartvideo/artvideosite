@@ -4,16 +4,15 @@ import { readFileSync } from "node:fs";
 import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path, "utf8");
-const migratedFiles = ["src/features/customer-requests/presentation/TabCustomerRequests.tsx","src/features/customers/presentation/CustomersList.tsx","src/features/customers/presentation/PartnerCustomersList.tsx","src/features/registrations/presentation/TabRegistrations.tsx","src/features/inventory/presentation/TabInventoryV2.tsx","src/features/products/presentation/TabProducts.tsx","src/features/quotes/presentation/TabQuotes.tsx","src/features/sales/presentation/TabSales.tsx","src/features/sales/presentation/SalesOrdersPage.tsx","src/features/sales/presentation/SalesProposalsPage.tsx","src/features/sales/presentation/SalesManagementPage.tsx","src/features/sales/presentation/SalesCommissionsSection.tsx","src/features/pdv/presentation/TabPdv.tsx","src/features/pdv/presentation/PdvSalesHistory.tsx","src/features/finance/presentation/FinanceMovementsSection.tsx","src/features/finance/presentation/FinanceEntriesSection.tsx","src/features/finance/presentation/FinanceOverviewFoundation.tsx","src/features/finance/presentation/FinanceAccountsSection.tsx","src/features/finance/presentation/FinanceReportsSection.tsx","src/features/audit/presentation/TabAuditLog.tsx","src/features/work-items/presentation/TabWorkItems.tsx","src/features/dashboard/presentation/TabDashboard.tsx","src/features/appointments/presentation/AgendaCalendarView.tsx","src/features/technician-panel/presentation/TechnicianPanel.tsx","src/features/technician-panel/presentation/TechnicianOrdersTable.tsx","src/features/partner-companies/presentation/PartnerInventoryData.tsx","src/features/settings/presentation/TabSettings.tsx","src/features/settings/presentation/TabSiteSettings.tsx","src/features/settings/presentation/SiteShippingZones.tsx","src/features/settings/presentation/SiteStoreOrdersPage.tsx","src/features/finance/presentation/FinanceCollectionsPanel.tsx","src/features/finance/presentation/FinanceDocumentsPanel.tsx","src/features/finance/presentation/FinanceSettingsSection.tsx"];
+const migratedFiles = ["src/features/customer-requests/presentation/TabCustomerRequests.tsx","src/features/customers/presentation/CustomersList.tsx","src/features/customers/presentation/PartnerCustomersList.tsx","src/features/registrations/presentation/TabRegistrations.tsx","src/features/inventory/presentation/TabInventoryV2.tsx","src/features/products/presentation/TabProducts.tsx","src/features/quotes/presentation/TabQuotes.tsx","src/features/sales/presentation/TabSales.tsx","src/features/sales/presentation/SalesOrdersPage.tsx","src/features/sales/presentation/SalesProposalsPage.tsx","src/features/sales/presentation/SalesManagementPage.tsx","src/features/sales/presentation/SalesCommissionsSection.tsx","src/features/pdv/presentation/TabPdv.tsx","src/features/pdv/presentation/PdvSalesHistory.tsx","src/features/finance/presentation/FinanceMovementsSection.tsx","src/features/finance/presentation/FinanceEntriesSection.tsx","src/features/finance/presentation/FinanceOverviewFoundation.tsx","src/features/finance/presentation/FinanceAccountsSection.tsx","src/features/finance/presentation/FinanceReportsSection.tsx","src/features/work-items/presentation/TabWorkItems.tsx","src/features/dashboard/presentation/TabDashboard.tsx","src/features/appointments/presentation/AgendaCalendarView.tsx","src/features/partner-companies/presentation/PartnerInventoryData.tsx","src/features/settings/presentation/TabSiteSettings.tsx","src/features/settings/presentation/SiteShippingZones.tsx","src/features/settings/presentation/SiteStoreOrdersPage.tsx","src/features/finance/presentation/FinanceCollectionsPanel.tsx","src/features/finance/presentation/FinanceDocumentsPanel.tsx","src/features/finance/presentation/FinanceSettingsSection.tsx"];
 
-test("skeleton unificado é neutro e substitui integralmente filtros e tabela", async () => {
-  const source=read("src/shared/ui/admin/AdminWorkspaceSkeleton.tsx");
-  assert.match(source, /rowIndices\.map/);
-  assert.match(source, /columnIndices\.map/);
-  assert.match(source, /<Skeleton className="h-11 w-full rounded-none"/);
-  assert.doesNotMatch(source, /<thead>|<th>|<input|admin-primary-bar/);
-  assert.match(read("src/shared/ui/primitives/skeleton.tsx"), /bg-neutral-200/);
-  assert.ok((await transformWithEsbuild(source,"AdminWorkspaceSkeleton.tsx",{loader:"tsx"})).code.length>0);
+test("listagem inicial não cria linhas falsas, cartão vazio ou cabeçalho de tabela", async () => {
+ const source=read("src/shared/ui/admin/AdminWorkspaceSkeleton.tsx");
+ assert.match(source,/if \(!visible\) return null/);
+ assert.match(source,/if \(variant === "table"\) return/);
+ assert.match(source,/data-admin-passive-table-loading/);
+ assert.doesNotMatch(source,/<table|<tbody|<thead|<th\b/);
+ assert.ok((await transformWithEsbuild(source,"AdminWorkspaceSkeleton.tsx",{loader:"tsx"})).code);
 });
 
 test("telas migradas compilam e importam o skeleton compartilhado", async () => {
@@ -41,8 +40,9 @@ test("busca e resultados principais usam apenas um estado inicial de carregament
  for (const file of list) {
    const source=read(file);
    const at=source.indexOf("<AdminWorkspaceSkeleton");
-   const search=source.indexOf("<AdminSearchPanel",at);
-   assert.ok(at>=0&&search>at,file);
+   const search=source.indexOf("<AdminSearchPanel");
+   assert.ok(search>=0&&at>search,file);
+   assert.doesNotMatch(source, /<AdminWorkspaceSkeleton[^>]*(?:pageHeader|searchFields=\{[1-9])/);
    assert.match(source.slice(Math.max(at-120,0),at),/\?\s*$/);
  }
 });
@@ -69,61 +69,46 @@ test("consultas paginadas não desmontam resultados durante filtro ou atualizaç
   }
 });
 
-test("Home usa skeleton de tela inteira na primeira abertura", async () => {
+test("Home apresenta estrutura sem skeleton integral e consulta cada bloco isoladamente", async () => {
   const home = read("src/features/admin-home/presentation/AdminHomePage.tsx");
-  const skeleton = read("src/shared/ui/admin/AdminOverviewPageSkeleton.tsx");
-  assert.match(home, /if \(initialLoading\) return <AdminOverviewPageSkeleton variant="home"/);
+  assert.doesNotMatch(home, /AdminOverviewPageSkeleton|if \(initialLoading\) return/);
   assert.match(home, /announcementsQuery\.isPending && !announcementsQuery\.data/);
   assert.match(home, /activityQuery\.isPending && !activityQuery\.data/);
-  assert.match(home, /workItemsQuery\.isPending && !workItemsQuery\.data/);
-  assert.match(skeleton, /variant === "home"/);
-  assert.ok((await transformWithEsbuild(skeleton, "AdminOverviewPageSkeleton.tsx", { loader: "tsx" })).code.length>0);
+  assert.match(home, /!announcementsPending && !activityPending/);
+  assert.match(home, /Ações rápidas/);
+  assert.ok((await transformWithEsbuild(home, "AdminHomePage.tsx", { loader: "tsx" })).code.length>0);
 });
 
-test("Dashboard usa skeleton completo só na primeira visita e conteúdo isolado ao mudar aba", async () => {
+test("Dashboard preserva título e subseções desde a primeira visita", async () => {
   const page = read("src/features/dashboard/presentation/TabDashboard.tsx");
-  const helper = read("src/shared/ui/admin/useWorkspaceFirstVisit.ts");
-  assert.match(page, /useWorkspaceFirstVisit\(/);
-  assert.match(page, /if \(firstPageLoading\) \{/);
-  assert.match(page, /<AdminOverviewPageSkeleton variant="dashboard" tabs=\{modules\.length\} \/>/);
+  const platform = read("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  assert.doesNotMatch(page, /useWorkspaceFirstVisit|firstPageLoading/);
+  assert.ok(page.indexOf("<PageHeader") < page.indexOf("<DashboardModuleNav"));
   assert.ok(page.indexOf("<DashboardModuleNav") < page.indexOf('{dashboardInitialLoading ? <AdminOverviewPageSkeleton'));
   assert.match(page, /dashboardInitialLoading \? <AdminOverviewPageSkeleton variant="dashboard" contentOnly/);
-  assert.match(helper, /window\.sessionStorage\.setItem/);
-  assert.match(helper, /\$\{moduleId\}:\$\{scope\}/);
-  assert.ok((await transformWithEsbuild(helper, "useWorkspaceFirstVisit.ts", { loader: "ts" })).code.length>0);
+  assert.match(page, /loading=\{orderChartsQuery\.isPending\}/);
+  assert.match(platform, /variant="dashboard" contentOnly/);
+  assert.ok(platform.indexOf("<PageHeader") < platform.indexOf("query.isPending && !query.data ?"));
+  for(const [name,source] of [["TabDashboard",page],["UnionPlatformDashboard",platform]]) {
+    assert.ok((await transformWithEsbuild(source, name+".tsx", { loader: "tsx" })).code.length>0);
+  }
 });
 
-test("Financeiro mantém consultas montadas na primeira carga e bloqueia só o conteúdo nas outras abas", () => {
+test("Financeiro mantém subseções e filtros durante consultas", async () => {
   const finance = read("src/features/finance/presentation/TabFinance.tsx");
-  assert.match(finance, /useWorkspaceFirstVisit\(/);
-  assert.match(finance, /firstPageLoading && <AdminOverviewPageSkeleton variant="finance"/);
-  assert.match(finance, /className=\{firstPageLoading \? "hidden" : "min-w-0 space-y-5"\}/);
-  assert.match(finance, /!firstPageLoading && initialLoading && <AdminOverviewPageSkeleton variant="finance" contentOnly/);
-  assert.ok(finance.indexOf("<FinanceSectionTabs section={section}") < finance.indexOf("{!firstPageLoading && initialLoading &&"));
-  assert.match(finance, /readyScopes\[scope\]/);
-  for (const query of ["receivableCount","payableCount","accountsCount"]) {
-    assert.ok(finance.includes(query + ".isPending"),query);
-  }
-  for (const file of [
-    "src/features/finance/presentation/FinanceOverviewFoundation.tsx",
-    "src/features/finance/presentation/FinanceEntriesSection.tsx",
-    "src/features/finance/presentation/FinanceMovementsSection.tsx",
-    "src/features/finance/presentation/FinanceAccountsSection.tsx",
-    "src/features/finance/presentation/FinanceReportsSection.tsx",
-  ]) {
-    assert.match(read(file), /onInitialReady\?\.\(\)/, file);
-  }
+  assert.doesNotMatch(finance, /useWorkspaceFirstVisit|firstPageLoading|initialLoading|<AdminOverviewPageSkeleton/);
+  assert.ok(finance.indexOf("<PageHeader") < finance.indexOf("<FinanceSectionTabs section={section}"));
+  assert.ok(finance.indexOf("<FinanceSectionTabs section={section}") < finance.indexOf("<FinanceEntriesSection"));
+  assert.ok((await transformWithEsbuild(finance,"TabFinance.tsx",{loader:"tsx"})).code);
 });
 
-test("Vendas só apresenta tela inteira na primeira visita e categoria recarrega somente produtos", () => {
+test("Vendas mantém cabeçalho, subseções e filtros, carregando somente produtos", () => {
   const sales = read("src/features/sales/presentation/TabSales.tsx");
   const shell = read("src/shared/ui/admin/AdminOverviewPageSkeleton.tsx");
-  assert.match(sales, /useWorkspaceFirstVisit\(/);
-  assert.match(sales, /firstPageLoading && <AdminOverviewPageSkeleton variant="sales"/);
-  assert.match(sales, /className=\{firstPageLoading \? "hidden" : "min-w-0 space-y-5"\}/);
-  assert.match(sales, /<SalesOrdersPage onInitialReady=\{markSalesSectionReady\}/);
-  assert.match(sales, /<SalesProposalsPage onInitialReady=\{markSalesSectionReady\}/);
-  assert.match(sales, /<SalesManagementPage onInitialReady=\{markSalesSectionReady\}/);
+  assert.doesNotMatch(sales, /useWorkspaceFirstVisit|firstPageLoading|<AdminOverviewPageSkeleton/);
+  assert.match(sales, /<SalesOrdersPage/);
+  assert.match(sales, /<SalesProposalsPage/);
+  assert.match(sales, /<SalesManagementPage/);
   assert.match(shell, /variant === "sales"/);
   const querySkeleton = sales.indexOf("          : catalogResultsLoading");
   assert.ok(sales.indexOf('<AdminSearchPanel title="Buscar produtos"') < querySkeleton);
@@ -185,73 +170,97 @@ test("tabelas restauram a seleção de linhas antes da primeira consulta sem sal
   }
 });
 
-test("Serviços Gerais e Tipos de Atendimento carregam cabeçalho e tabela juntos", async () => {
-  const files=[
-    "src/features/general-services/presentation/GeneralServicesPanel.tsx",
-    "src/features/service-types/presentation/ServiceTypesAdminPanel.tsx",
-  ];
-  for(const file of files){
-    const source=read(file);
-    assert.match(source, /!routeResourceId && <>\{loading && canViewTable \? <AdminWorkspaceSkeleton pageHeader/);
-    assert.match(source, /stickyToolbar columns=\{skeletonColumns\} rows=\{pageSize\}/);
-    assert.match(source, /initialPageSize\(/);
-    assert.doesNotMatch(source, /<LoadingState(?:\s|\/|>)/);
-    assert.ok((await transformWithEsbuild(source,file,{loader:"tsx"})).code.length>0);
-  }
-  const shared=read("src/shared/ui/admin/AdminWorkspaceSkeleton.tsx");
-  assert.match(shared, /\{pageHeader && <div/);
-  assert.match(shared, /rowIndices\.map/);
-  assert.match(shared, /columnIndices\.map/);
+test("Operação usa preparação centralizada e cabeçalhos sem barra fixa", async () => {
+ const paths=[
+  "equipment/presentation/EquipmentAdminPanel",
+  "checklists/presentation/ChecklistAdminPanel",
+  "general-services/presentation/GeneralServicesPanel",
+  "service-types/presentation/ServiceTypesAdminPanel",
+  "order-situations/presentation/OSSituationsView",
+  "order-statuses/presentation/OrderStatusesAdminPanel",
+  "roles/presentation/TabRoles",
+  "documents/presentation/TabDocuments",
+  "settings/presentation/TabSettings",
+  "terms/presentation/TabTerms",
+  "audit/presentation/TabAuditLog",
+ ];
+ for(const path of paths){
+  const file="src/features/"+path+".tsx";
+  const source=read(file);
+  assert.match(source, /<OperationPreparing text="Preparando [^"]+\.\.\."\s*\/>/,file);
+  assert.match(source, /<OperationPageHeader[\s\S]*?onBack=\{onBack\}/,file);
+  assert.doesNotMatch(source, /<AdminWorkspaceSkeleton|<AdminStickyToolbar/,file);
+  assert.ok((await transformWithEsbuild(source,file,{loader:"tsx"})).code.length>0,file);
+ }
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const header=layout.slice(layout.indexOf("export function OperationPageHeader"),layout.indexOf("export function BtnPrimary"));
+ assert.match(header,/aria-label="Voltar"/);
+ assert.match(header,/<ChevronLeft/);
+ assert.ok(header.indexOf("<ChevronLeft")<header.indexOf("<h1"));
+ assert.ok(header.indexOf("<h1")<header.indexOf("ml-auto"));
+ assert.doesNotMatch(header,/sticky bottom-0|data-admin-sticky-toolbar/);
+ const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
+ assert.match(feedback,/OPERATION_LOADING_DELAY_MS = ADMIN_LOADING_DELAY_MS/);
+ assert.match(feedback,/window\.clearTimeout\(timer\)/);
+ assert.match(feedback,/return visible \? <LoadingState text=\{text\} delayMs=\{0\}/);
+ for(const file of paths){const source=read("src/features/"+file+".tsx");assert.doesNotMatch(source,/if \((?:loading|query\.isPending)\) return <OperationPreparing/);}
+ const audit=read("src/features/audit/presentation/TabAuditLog.tsx");
+ assert.ok(audit.indexOf("<AdminSearchPanel")<audit.indexOf("logsQuery.isPending ? <OperationPreparing"));
+ for(const file of ["general-services/presentation/GeneralServicesPanel","service-types/presentation/ServiceTypesAdminPanel"]){const source=read("src/features/"+file+".tsx");assert.ok(source.indexOf("<OperationPageHeader")<source.indexOf("loading ? <OperationPreparing"));}
+ assert.match(read("src/app/Admin.tsx"),/operationModule \? <div[^>]*><OperationPageHeader title=\{operationTitle\}/);
 });
 
-test("Termos/Garantia carrega página inteira inicialmente", async () => {
-  const terms=read("src/features/terms/presentation/TabTerms.tsx");
-  assert.match(terms,/if \(loading\) return <AdminWorkspaceSkeleton pageHeader variant="table"/);
-  assert.ok((await transformWithEsbuild(terms, "TabTerms.tsx",{loader:"tsx"})).code.length>0);
-});
-
-test("Painel do Técnico só libera resumo quando tarefas, agenda e conversas estão prontos", async () => {
+test("Painel do Técnico exibe estrutura e filtros sem skeleton", async () => {
   const panel = read("src/features/technician-panel/presentation/TechnicianPanel.tsx");
-  assert.match(panel, /const overviewLoading = !routeOrderId &&/);
-  assert.match(panel, /overviewLoading\s*\n?\s*\? <div className="space-y-2 py-1"/);
-  assert.match(panel, /employeeLookupScope !== panelScope/);
-  assert.match(panel, /myConversationsScope !== panelScope/);
-  assert.match(panel, /agendaCountQuery\.isPending && !agendaCountQuery\.data/);
-  assert.match(panel, /overviewLoading \? <div className="space-y-4">/);
-  assert.match(panel, /Array\.from\(\{ length: 2 \}/);
-  assert.match(panel, /Array\.from\(\{ length: 3 \}/);
-  assert.match(panel, /<AdminWorkspaceSkeleton searchFields=\{6\} columns=\{5\} rows=\{initialTableSize\}/);
-  assert.match(panel, /<TechnicianOrdersTable orders=\{assignedOrders\} loading=\{false\}/);
-  assert.ok((await transformWithEsbuild(panel, "TechnicianPanel.tsx", { loader: "tsx" })).code.length > 0);
+  const table = read("src/features/technician-panel/presentation/TechnicianOrdersTable.tsx");
+  assert.doesNotMatch(panel, /AdminWorkspaceSkeleton|<Skeleton|overviewLoading/);
+  assert.doesNotMatch(table, /AdminWorkspaceSkeleton|<Skeleton/);
+  assert.match(panel, /<PageHeader title="Painel do Técnico"/);
+  assert.match(panel, /<TechnicianOrdersTable orders=\{assignedOrders\} loading=\{loading\}/);
+  assert.match(table, /loading && !visible\.length \? null/);
+  assert.ok((await transformWithEsbuild(panel,"TechnicianPanel.tsx",{loader:"tsx"})).code);
+  assert.ok((await transformWithEsbuild(table,"TechnicianOrdersTable.tsx",{loader:"tsx"})).code);
 });
 
-test("Concluir OS exibe apenas Payments verde sem bolinha e seta", async () => {
+test("Concluir OS usa o botão primário padrão, ícone de confirmação e loading", async () => {
   const button = read("src/features/orders/presentation/OrderConclusionButton.tsx");
-  assert.match(button, /function PaymentsIcon\(\)/);
-  assert.match(button, /viewBox="0 0 24 24"/);
-  assert.match(button, /text-\[#059669\]/);
-  assert.doesNotMatch(button, /ArrowRight|border-\[3px\]|bg-\[#059669\]/);
-  assert.match(button, /<PaymentsIcon \/>/);
+  assert.match(button, /<AdminButton/);
+  assert.match(button, /variant="primary"/);
+  assert.match(button, /size=\{compact \? "sm" : "md"\}/);
+  assert.match(button, /<CircleCheck\b/);
+  assert.match(button, /border-r border-white\/30/, "a barra separadora entre ícone e texto faz parte do botão");
+  assert.match(button, /loading=\{loading\}/);
+  assert.doesNotMatch(button, /ArrowRight|#059669|rounded-full|PaymentsIcon/);
   assert.ok((await transformWithEsbuild(button, "OrderConclusionButton.tsx", { loader: "tsx" })).code.length > 0);
 });
 
 
-test("Demais listagens exibem header e resultados no primeiro skeleton", () => {
-  const expected=[
-    ["src/features/orders/presentation/OrdersListWorkspace.tsx","screenLoading ? <div"],
-    ["src/features/registrations/presentation/TabRegistrations.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/customers/presentation/CustomersList.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/customers/presentation/PartnerCustomersList.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/products/presentation/TabProducts.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/inventory/presentation/TabInventoryV2.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/quotes/presentation/TabQuotes.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/customer-requests/presentation/TabCustomerRequests.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/pdv/presentation/PdvSalesHistory.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/pdv/presentation/TabPdv.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/audit/presentation/TabAuditLog.tsx","<AdminWorkspaceSkeleton pageHeader"],
-    ["src/features/work-items/presentation/TabWorkItems.tsx","<AdminWorkspaceSkeleton pageHeader"],
-  ];
-  for(const [path,needle] of expected)assert.ok(read(path).includes(needle),path);
+test("Listagens preservam a estrutura e limitam skeleton aos resultados", () => {
+  for(const file of [
+    "registrations/TabRegistrations","customers/CustomersList","customers/PartnerCustomersList",
+    "products/TabProducts","inventory/TabInventoryV2","quotes/TabQuotes",
+    "customer-requests/TabCustomerRequests","pdv/PdvSalesHistory","work-items/TabWorkItems",
+    "finance/FinanceEntriesSection","finance/FinanceMovementsSection","orders/UnionOrderMonitor",
+    "settings/SiteStoreOrdersPage","settings/SiteShippingZones","partner-companies/PartnerInventoryData"
+  ]) {
+    const [module, name] = file.split("/");
+    const source = read("src/features/"+module+"/presentation/"+name+".tsx");
+    assert.ok(source.indexOf("<AdminSearchPanel") >= 0 && source.indexOf("<AdminSearchPanel") < source.indexOf("<AdminWorkspaceSkeleton"),file);
+    assert.doesNotMatch(source, /<AdminWorkspaceSkeleton[^>]*(?:pageHeader|searchFields=\{[1-9])/);
+  }
+});
+
+test("Skeleton e carregamento simples aguardam 1200ms e cancelam timer ao desmontar", async () => {
+  const hook=read("src/shared/ui/admin/useDelayedLoading.ts");
+  assert.match(hook,/ADMIN_LOADING_DELAY_MS = 1200/);
+  assert.match(hook,/window\.setTimeout\(\(\) => setVisible\(true\), delayMs\)/);
+  assert.match(hook,/window\.clearTimeout\(timer\)/);
+  for(const file of ["src/shared/ui/admin/AdminWorkspaceSkeleton.tsx","src/shared/ui/admin/AdminOverviewPageSkeleton.tsx","src/features/orders/presentation/OrdersSkeletons.tsx","src/shared/ui/admin/AdminFeedback.tsx"]) {
+    const src=read(file);
+    assert.match(src,/const visible = useDelayedLoading\(/,file);
+    assert.match(src,/if \(!visible\) return/,file);
+    assert.ok((await transformWithEsbuild(src,file,{loader:"tsx"})).code,file);
+  }
 });
 
 test("Financeiro e Vendas: submenus sem fundo, alinhados à esquerda e espaçados do conteúdo", async () => {
@@ -272,8 +281,10 @@ test("Financeiro e Vendas: submenus sem fundo, alinhados à esquerda e espaçado
   assert.match(sharedTabs, /selected \? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS/);
   assert.match(financeTabs, /isOptionsActive \? ADMIN_SUBSECTION_TAB_ACTIVE_CLASS : ADMIN_SUBSECTION_TAB_INACTIVE_CLASS/);
   assert.doesNotMatch(sharedTabs, /rounded-xl border border-border bg-card/);
-  assert.match(finance, /<PageHeader className="!border-b-0 !pb-0" title="Financeiro"/);
-  assert.match(finance, /className=\{initialLoading \? "hidden" : "min-w-0"\}/);
+  assert.match(finance, /<PageHeader className="!border-b-0 !pb-0" title=\{<span className="inline-flex flex-wrap items-center gap-2">Financeiro/);
+  assert.match(finance, /canManageCancellationPassword&&<button type="button" aria-label="Senha de cancelamento"/);
+  assert.match(finance, /h-\[42px\] w-\[42px\].*admin-action-neutral-outline/);
+  assert.doesNotMatch(finance, /className=\{initialLoading/);
   assert.match(sales, /<PageHeader className="!border-b-0 !pb-0" title="Vendas"/);
   assert.match(sharedTabs, /role="tablist" aria-label=\{ariaLabel\}/);
   assert.match(sharedTabs, /\[&::-webkit-scrollbar\]:hidden/);
@@ -311,5 +322,82 @@ test("subseções de módulos compartilham indicador ativo e navegação sem bar
     assert.match(source, /<AdminSubsectionTabs/, path);
     assert.ok((await transformWithEsbuild(source, path, { loader: "tsx" })).code.length > 0, path);
   }
-  assert.match(read("src/features/equipment/presentation/EquipmentAdminPanel.tsx"), /border-b-\[3px\]/);
+  assert.match(read("src/features/equipment/presentation/EquipmentAdminPanel.tsx"), /<AdminSubsectionTabs/);
+});
+
+
+test("skeletons de tabela não desenham linha de títulos das colunas", () => {
+  const shared = read("src/shared/ui/admin/AdminWorkspaceSkeleton.tsx");
+  const orders = read("src/features/orders/presentation/OrdersSkeletons.tsx");
+  const overview = read("src/shared/ui/admin/AdminOverviewPageSkeleton.tsx");
+  assert.doesNotMatch(shared, /<thead|<th\b/);
+  assert.doesNotMatch(orders, /<thead|<th\b/);
+  assert.match(orders, /<colgroup>/);
+  assert.match(orders, /<tbody>\{rows\.map/);
+  assert.doesNotMatch(overview, /columnIndices\.map\(index => <Skeleton/);
+  assert.match(overview, /indices\.map\(row =>/);
+});
+
+
+test("consultas de OS aguardam o atraso, mas preparação de cadastro e ações são imediatas", () => {
+  const feedback = read("src/shared/ui/admin/AdminFeedback.tsx");
+  const header = read("src/features/orders/presentation/OrdersHeader.tsx");
+  const table = read("src/features/orders/presentation/OrdersTable.tsx");
+  const registrations = read("src/features/registrations/presentation/TabRegistrations.tsx");
+  const signature = read("src/features/orders/presentation/OrderSignatureRequestDialog.tsx");
+  assert.match(feedback,/function DelayedLoadingText[\s\S]*?const visible = useDelayedLoading\(\)/);
+  assert.match(header,/loading \? <DelayedLoadingText text="Consultando quantidade de OS\.\.\."/);
+  assert.match(table,/pending=\{loading\} pendingText="Consultando OS\.\.\."/);
+  assert.match(registrations,/<LoadingState text="Preparando cadastro\.\.\." delayMs=\{0\}/);
+  assert.match(signature,/<LoadingState text=\{saving\?[^\n]+delayMs=\{0\}/);
+});
+
+
+test("tabelas compartilhadas e badges não piscam nem exibem superfícies vazias",()=>{
+ const table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+ const tabs=read("src/shared/ui/admin/AdminSubsectionTabs.tsx");
+ const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
+ assert.match(table,/if \(initialLoading\) return <>/);
+ assert.match(table,/\{legend && <AdminCard square/);
+ assert.match(table,/\{!legend && !pending && children\}/);
+ assert.match(table,/min-h-\[38px\]/);
+ assert.match(tabs,/reserveCount/);
+ assert.match(tabs,/count===undefined&&!countUnavailable&&"invisible"/);
+ assert.match(feedback,/delayMs \?\? \(immediate \? 0 : undefined\)/);
+ assert.match(feedback,/function StableQuerySubtitle/);
+});
+
+
+test("PABX e logística preservam estrutura e ocultam tabela até os dados chegarem",()=>{
+ const pbx=read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx");
+ const jobs=read("src/features/field-tracking/presentation/LogisticsJobsWorkspace.tsx");
+ const fleet=read("src/features/field-tracking/presentation/FleetWorkspace.tsx");
+ assert.match(pbx,/pending=\{loading\} pendingText="Consultando chamadas\.\.\."/);
+ assert.match(pbx,/pendingText="Consultando chamadas\.\.\."/);
+ assert.match(jobs,/pending=\{operationsPending\}/);
+ assert.doesNotMatch(jobs,/if\(jobs.isPending\|\|fleet.isPending\)return/);
+ assert.match(fleet,/pending=\{fleetPending\}/);
+});
+
+
+test("CRM usa o mesmo spinner em resultados, modais e controles, sem criar card vazio",()=>{
+ const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
+ const layout=read("src/shared/ui/admin/AdminLayout.tsx");
+ const fields=read("src/shared/ui/admin/AdminFormControls.tsx");
+ const select=read("src/shared/ui/primitives/select.tsx");
+ const table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+ const spinner=read("src/shared/ui/admin/AdminLoadingSpinner.tsx");
+ const css=read("src/styles/index.css");
+ for(const src of [feedback,layout,fields,select])assert.match(src,/AdminLoadingSpinner/);
+ assert.match(spinner,/data-admin-spinner="true"/);
+ assert.match(spinner,/border-r-transparent/);
+ assert.match(table,/<LoadingState text=\{pendingText\|\|"Consultando registros\.\.\."\} delayMs=\{pendingDelayMs\}/);
+  assert.match(table,/pendingDelayMs=ADMIN_LOADING_DELAY_MS/);
+  assert.match(table,/fill\?"flex min-h-0 flex-1 items-center justify-center"/);
+  assert.match(read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx"),/pendingText="Consultando chamadas\.\.\." pendingDelayMs=\{0\}/);
+ assert.match(feedback,/flex min-h-\[180px\] w-full flex-col items-center justify-center/);
+ assert.match(css,/--border: #303c4f/);
+ assert.match(css,/--admin-field-border: #3d495c/);
+ assert.match(css,/--admin-button-border: #3d495c/);
+ assert.match(css,/prefers-reduced-motion: reduce\) \{ \[data-admin-spinner/);
 });

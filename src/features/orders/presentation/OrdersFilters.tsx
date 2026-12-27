@@ -1,23 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Search,
   ScanLine,
 } from "lucide-react";
 import { cn } from "@/shared/domain/formatters";
-import { AdminSelect, FInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { AdminFieldLabel, AdminSelect, FInput, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { OrderFilterMultiSelect } from "./OrderFormControls";
+
+// These UUIDs are reserved search selectors, not persisted order statuses.
+const lifecycleStatusOptions = [
+  { value: "f0000000-0000-4000-8000-000000000001", label: "Retorno" },
+  { value: "f0000000-0000-4000-8000-000000000002", label: "Equipamento pendente" },
+  { value: "f0000000-0000-4000-8000-000000000003", label: "Solucionada" },
+  { value: "f0000000-0000-4000-8000-000000000004", label: "Não solucionável" },
+];
 
 type CityOption = { name: string; state: string };
 type NeighborhoodOption = { name: string; city: string; state: string };
 const neighborhoodValue = (item: NeighborhoodOption) => JSON.stringify([item.state, item.city, item.name]);
 type StateOption = { sigla: string; nome: string };
 type OrderSort = "" | "asc" | "desc";
-// Compact selector/field layout is also required on tablets, including
-// landscape devices reporting a desktop-sized viewport.
-const compactOrderSearchMedia="(max-width: 1023px), (pointer: coarse)";
 type MobileFilterKey =
   | "osNumber"
   | "customerName"
@@ -145,15 +150,6 @@ export function OrdersFilters({
   onClear: () => void;
 }) {
   const [mobileFilter, setMobileFilter] = useState<MobileFilterKey>("osNumber");
-  const [compactSearch,setCompactSearch]=useState(()=>typeof window!=="undefined" &&
-    window.matchMedia(compactOrderSearchMedia).matches);
-  useEffect(()=>{
-    const query=window.matchMedia(compactOrderSearchMedia);
-    const update=()=>setCompactSearch(query.matches);
-    update();
-    query.addEventListener("change",update);
-    return()=>query.removeEventListener("change",update);
-  },[]);
   const serialScannerInput = useRef<HTMLInputElement>(null);
   const [serialScanOpen, setSerialScanOpen] = useState(false);
   const [serialScanBusy, setSerialScanBusy] = useState(false);
@@ -233,7 +229,7 @@ export function OrdersFilters({
         </AdminDialog>
       </>;
       case "responsible": return <OrderFilterMultiSelect label="Responsáveis" options={responsibles.filter(profile => profile?.id && profile?.full_name?.trim()).map(profile => ({ value: profile.id, label: profile.full_name.trim() }))} selectedValues={responsibleIds} onSelect={onResponsibleChange} onRemove={onResponsibleChange} placeholder="Selecionar responsáveis" />;
-      case "status": return <OrderFilterMultiSelect label="Status" options={statuses.map(status => ({ value: status.id, label: status.name }))} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />;
+      case "status": return <OrderFilterMultiSelect label="Status" options={[...statuses.map(status => ({ value: status.id, label: status.name })), ...lifecycleStatusOptions]} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />;
       case "situation": return <OrderFilterMultiSelect label="Situação" options={situations.map(situation => ({ value: situation.id, label: situation.name }))} selectedValues={situationIds} onSelect={onSituationChange} onRemove={onSituationChange} placeholder="Selecionar situações" />;
       case "serviceType": return <OrderFilterMultiSelect label="Tipo de Atendimento" options={serviceTypes.map(serviceType => ({ value: serviceType.id, label: serviceType.title }))} selectedValues={serviceTypeIds} onSelect={onServiceTypeChange} onRemove={onServiceTypeChange} placeholder="Selecionar atendimentos" />;
       case "states": return <OrderFilterMultiSelect label="Estado" options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} selectedValues={selectedStates} onSelect={onStateSelect} onRemove={onStateRemove} placeholder="Selecionar Estado" loading={ibgeStatesLoading} />;
@@ -248,10 +244,11 @@ export function OrdersFilters({
     <AdminSearchSortMenu value={orderSort} onChange={onOrderSortChange}
       options={[{ value: "", label: "Ordenação padrão" }, { value: "asc", label: "OS crescente" }, { value: "desc", label: "OS decrescente" }]} />
   </>}>
-    {compactSearch ? <AdminMobileSearchSwitch mobileOnly={false} value={effectiveMobileFilter} options={visibleMobileFilters} onChange={setMobileFilter}>
+    <AdminMobileSearchSwitch mobileOnly={false} value={effectiveMobileFilter} options={visibleMobileFilters} onChange={setMobileFilter}>
       {renderMobileFilter()}
-    </AdminMobileSearchSwitch> : <div className="min-w-0">
-        <div className="grid grid-cols-3 items-start gap-x-2 gap-y-3">
+    </AdminMobileSearchSwitch>
+    <div className="hidden min-w-0 md:block">
+        <div className="grid grid-cols-1 items-start gap-x-2 gap-y-3 sm:grid-cols-2 md:grid-cols-3">
           <OrderNumbersField osNumberSearch={osNumberSearch} externalOsSearch={externalOsSearch} onOsNumberSearchChange={onOsNumberSearchChange} onExternalOsSearchChange={onExternalOsSearchChange} />
           <SearchField label="Nome do cliente" value={customerNameSearch} onChange={onCustomerNameSearchChange} placeholder="Digite o nome do cliente" />
           <SearchField label="CPF ou CNPJ" value={documentSearch} onChange={onDocumentSearchChange} placeholder="Digite o CPF ou CNPJ" inputMode="numeric" />
@@ -261,11 +258,11 @@ export function OrdersFilters({
           <OrderFilterMultiSelect label="Estados" options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} selectedValues={selectedStates} onSelect={onStateSelect} onRemove={onStateRemove} placeholder="Selecionar Estados" loading={ibgeStatesLoading} />
           <OrderFilterMultiSelect label="Cidades" options={cityFilterOptions.map(city => ({ value: `${city.state}:${city.name}`, label: `${city.name} — ${city.state}` }))} selectedValues={selectedCities.map(city => `${city.state}:${city.name}`)} onSelect={onCitySelect} onRemove={onCityRemove} placeholder={selectedStates.length === 0 ? "Selecione ao menos um Estado" : "Selecionar Cidades"} disabled={selectedStates.length === 0} loading={cityFiltersLoading} />
           <OrderFilterMultiSelect label="Bairros" options={neighborhoodFilterOptions.map(item => ({ value: neighborhoodValue(item), label: `${item.name} — ${item.city || "Cidade não informada"} / ${item.state || "UF não informada"}` }))} selectedValues={selectedNeighborhoodValues} onSelect={onNeighborhoodSelect} onRemove={onNeighborhoodRemove} placeholder={neighborhoodFilterOptions.length ? "Selecionar Bairros" : "Nenhum bairro com OS"} loading={neighborhoodsLoading} />
-          <OrderFilterMultiSelect label="Status" options={statuses.map(status => ({ value: status.id, label: status.name }))} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />
+          <OrderFilterMultiSelect label="Status" options={[...statuses.map(status => ({ value: status.id, label: status.name })), ...lifecycleStatusOptions]} selectedValues={statusIds} onSelect={onStatusChange} onRemove={onStatusChange} placeholder="Selecionar status" />
           <OrderFilterMultiSelect label="Situação" options={situations.map(situation => ({ value: situation.id, label: situation.name }))} selectedValues={situationIds} onSelect={onSituationChange} onRemove={onSituationChange} placeholder="Selecionar situações" />
           <OrderFilterMultiSelect label="Responsável pela OS" options={responsibles.filter(profile => profile?.id && profile?.full_name?.trim()).map(profile => ({ value: profile.id, label: profile.full_name.trim() }))} selectedValues={responsibleIds} onSelect={onResponsibleChange} onRemove={onResponsibleChange} placeholder="Selecionar responsáveis" />
         </div>
-      </div>}
+      </div>
   </AdminSearchPanel>;
 }
 
@@ -283,15 +280,15 @@ function OrderNumbersField({
   // Mesmo padrão visual do campo Data inicial / Data final: label discreto,
   // duas buscas independentes e uma divisória no centro.
   // OS interna mantém busca exata; OS externa mantém busca parcial.
-  const inputClass = "h-full w-full min-w-0 border-0 bg-transparent pr-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:bg-primary/5 lg:pr-2 xl:text-xs";
+  const inputClass = "h-full w-full min-w-0 border-0 bg-transparent pr-1.5 text-[11px] text-foreground outline-none placeholder:text-muted-foreground/70 focus:bg-transparent lg:pr-2 xl:text-xs";
   const osInputId = mobile ? "order-search-exact-mobile" : "order-search-exact-desktop";
   const externalInputId = mobile ? "order-search-external-mobile" : "order-search-external-desktop";
   return <div className="min-w-0">
-    <div className="mb-1 flex min-w-0 text-[11px] font-bold uppercase tracking-wider text-[#5a6a82]">
-      <span className="min-w-0 flex-1 pr-2">Número da OS</span>
-      <span className="min-w-0 flex-1 pl-2">OS externa</span>
+    <div className="grid min-w-0 grid-cols-2">
+      <AdminFieldLabel label="Número da OS" htmlFor={osInputId} className="pr-2" />
+      <AdminFieldLabel label="OS externa" htmlFor={externalInputId} className="pl-2" />
     </div>
-    <div className={cn("flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors hover:border-primary/30 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/20", mobile ? "h-[42px]" : "h-9")}>
+    <div className={cn("admin-search-composite flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors focus-within:bg-card", mobile ? "h-[42px]" : "h-[42px] md:h-9")}>
       <div className="relative h-full min-w-0 flex-1">
         <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#5a6a82]" aria-hidden="true" />
         <input id={osInputId} type="text" autoComplete="off" aria-label="Número da OS (exato)"
@@ -316,13 +313,13 @@ function OrderDateRangeField({
   onDateToChange: (value: string) => void;
   mobile?: boolean;
 }) {
-  const dateInputClass = "h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-primary/5 lg:px-2 xl:text-xs";
+  const dateInputClass = "h-full w-1/2 min-w-0 flex-1 border-0 bg-transparent px-1.5 text-[11px] text-foreground outline-none focus:bg-transparent lg:px-2 xl:text-xs";
   return <div className="min-w-0">
-    <div className="mb-1 flex min-w-0 text-[11px] font-bold uppercase tracking-wider text-[#5a6a82]">
-      <span className="min-w-0 flex-1 pr-2">Data inicial</span>
-      <span className="min-w-0 flex-1 pl-2">Data final</span>
+    <div className="grid min-w-0 grid-cols-2">
+      <AdminFieldLabel label="Data inicial" className="pr-2" />
+      <AdminFieldLabel label="Data final" className="pl-2" />
     </div>
-    <div className={cn("flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors hover:border-primary/30 focus-within:border-primary focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/20", mobile ? "h-[42px]" : "h-9")}>
+    <div className={cn("admin-search-composite flex w-full min-w-0 items-center overflow-hidden rounded-lg border border-border bg-input-background transition-colors focus-within:bg-card", mobile ? "h-[42px]" : "h-[42px] md:h-9")}>
       <input type="date" aria-label="Data inicial" value={dateFrom} onChange={event => onDateFromChange(event.target.value)} className={dateInputClass} />
       <span className="h-6 w-px shrink-0 bg-border" aria-hidden="true" />
       <input type="date" aria-label="Data final" value={dateTo} onChange={event => onDateToChange(event.target.value)} className={dateInputClass} />

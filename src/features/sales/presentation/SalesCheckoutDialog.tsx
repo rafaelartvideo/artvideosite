@@ -1,14 +1,15 @@
+import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { INPUT, AdminSelect } from "@/shared/ui/admin/AdminFormControls";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   CalendarDays, CheckCircle2, CreditCard, FileText, Plus, Search, ShoppingBag, Trash2, UserRound,
+  LoaderCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency } from "@/shared/domain/formatters";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
-import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { SalesQuickCustomerDialog } from "./SalesQuickCustomerDialog";
 import { SalesPaymentTermsDialog } from "./SalesPaymentTermsDialog";
 import { listSalesPaymentPresets } from "../infrastructure/sales-operations.repository";
@@ -32,19 +33,20 @@ const MAX_PAYMENTS = 5;
 
 /** Fluxo comercial: recebimentos informados como já realizados; parcelas futuras vão para Contas a Receber. */
 export function SalesCheckoutDialog({
-  open, items, onClose, onCompleted, proposal,
+  open, items, onClose, onCompleted, proposal, initialCustomer,
 }: {
   open: boolean;
   items: CartLine[];
   onClose: () => void;
   onCompleted: (sale: CommercialSaleResult) => void;
   proposal?: { id: string; customer: PdvCustomer; discount: number };
+  initialCustomer?: PdvCustomer;
 }) {
   const { activeOrganizationId, hasPermission } = useAuth();
   const organizationId = activeOrganizationId || "";
   const [customerSearch, setCustomerSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [customer, setCustomer] = useState<PdvCustomer | null>(proposal?.customer || null);
+  const [customer, setCustomer] = useState<PdvCustomer | null>(proposal?.customer || initialCustomer || null);
   const [quickCustomerOpen,setQuickCustomerOpen]=useState(false);
   const [paymentTermsOpen,setPaymentTermsOpen]=useState(false);
   const [mode, setMode] = useState<CheckoutMode>("full");
@@ -273,10 +275,10 @@ export function SalesCheckoutDialog({
             </button>}
           </div>
           {customer ? <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2">
-            <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2"><CustomerSavedAvatar organizationId={organizationId} customerId={customer.id} name={customer.name}/><div className="min-w-0">
               <p className="truncate text-sm font-semibold">{customer.name}</p>
               {customer.document && <p className="text-xs text-muted-foreground">{customer.document}</p>}
-            </div>
+            </div></div>
             {!proposal && <button type="button" onClick={() => {setCustomer(null);setCustomerSearch("");}}
               className="shrink-0 text-xs font-semibold text-primary">Alterar</button>}
           </div> : <>
@@ -284,10 +286,10 @@ export function SalesCheckoutDialog({
               <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"/>
               <input value={customerSearch} onChange={event => setCustomerSearch(event.target.value)}
                 placeholder="Buscar por nome, CPF ou WhatsApp" aria-label="Pesquisar cliente"
-                className={INPUT+" h-[42px] pl-9 md:h-9 md:py-1.5 md:text-xs"}/>
+                className={INPUT+" h-[42px] pl-9 pr-10 md:h-9 md:py-1.5 md:text-xs"}/>{customersQuery.isFetching&&<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>}
             </div>
             <div className="max-h-32 overflow-y-auto rounded-lg border border-border bg-card">
-              {customersQuery.isPending ? <LoadingState text="Buscando clientes..."/>
+              {customersQuery.isFetching ? null
                 : customersQuery.isError
                 ? <p role="alert" className="p-3 text-xs text-destructive">{systemErrorMessage(customersQuery.error,"Não foi possível buscar clientes.")}</p>
                 : (customersQuery.data || []).length
@@ -337,7 +339,7 @@ export function SalesCheckoutDialog({
                   <span className="block text-[11px] font-semibold text-muted-foreground">
                     {index === 0 ? "Forma de pagamento" : "Outra forma"}
                   </span>
-                  <AdminSelect value={line.paymentMethodId}
+                  <AdminSelect value={line.paymentMethodId} loading={optionsQuery.isFetching}
                     onValueChange={value=>updatePayment(line.key,{paymentMethodId:value})}
                     options={[{value:"",label:"Selecione..."},...paymentMethods.map(method=>({
                       value:method.id,label:method.name+" · "+method.account_name,
@@ -503,7 +505,7 @@ export function SalesCheckoutDialog({
         <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 lg:col-span-2">
           Configure a categoria padrão de recebimentos em Financeiro antes de vender.
         </p>}
-      {invalidReason && !errorText && !optionsQuery.isPending && <p role="status"
+      {invalidReason && !errorText && !optionsQuery.isFetching && <p role="status"
         className="rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground lg:col-span-2">
         {invalidReason}
       </p>}

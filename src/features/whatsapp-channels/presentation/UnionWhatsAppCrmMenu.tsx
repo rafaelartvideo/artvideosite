@@ -1,5 +1,6 @@
+import { formatDateTime } from "@/shared/domain/formatters";
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardList, ContactRound, Cpu, LoaderCircle, Plus, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ClipboardList, ContactRound, Cpu, Link2, LoaderCircle, Plus, UserRound } from "lucide-react";
 import { getOrderStatusBadgeClass } from "@/features/orders/domain/order-status-palette";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { formatCrmDocument, formatCrmFullAddress, orderedCrmAddresses } from "../domain/crm-contact-format";
@@ -83,7 +84,7 @@ type Panel = "registration" | "equipments" | "orders";
 function dateLabel(value: string | null | undefined) {
   if (!value) return "";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("pt-BR");
+  return Number.isNaN(date.getTime()) ? "" : formatDateTime(date);
 }
 
 function LineField({ label, value }: { label: string; value?: string | number | null }) {
@@ -129,7 +130,7 @@ const panelLabels: Record<Panel, string> = {
 };
 
 export function UnionWhatsAppCrmMenu({
-  context, open, onToggle, onRetry, organizationId, canViewOrders, onOpenCustomer, onNewOrder, newOrderLoading, newOrderDisabled,
+  context, open, onToggle, onRetry, organizationId, canViewOrders, onOpenCustomer, onNewOrder, newOrderLoading, newOrderDisabled, onNewContact, newContactLoading, onIntake,
 }: {
   context?: CrmConversationContext;
   open: boolean;
@@ -141,6 +142,9 @@ export function UnionWhatsAppCrmMenu({
   onNewOrder?: () => void;
   newOrderLoading?: boolean;
   newOrderDisabled?: boolean;
+  onNewContact?: () => void;
+  newContactLoading?: boolean;
+  onIntake?: () => void;
 }) {
   const [activePanel, setActivePanel] = useState<Panel | null>(null);
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
@@ -186,7 +190,7 @@ export function UnionWhatsAppCrmMenu({
 
   return <section aria-label="Dados do cliente no CRM" className="relative z-20 shrink-0 border-b border-border bg-muted/20 px-3 py-2">
     <div ref={menuRef} className="relative">
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
       <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={regionId}
         aria-haspopup="dialog"
         className="inline-flex min-w-0 max-w-full items-center gap-2 text-left text-xs font-semibold text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -205,6 +209,11 @@ export function UnionWhatsAppCrmMenu({
         className="!h-7 !shrink-0 !rounded-md !px-2.5">
         {newOrderLoading ? <LoaderCircle size={14} className="animate-spin"/> : <Plus size={14}/>}
         Nova OS
+      </AdminButton>}
+      {onIntake && <AdminButton variant="tertiary" size="sm" onClick={event=>{event.stopPropagation();onIntake();}} title="Gerar link de Pré-OS e consultar solicitações" className="!h-7 !shrink-0 !rounded-md !px-2.5"><Link2 size={14}/> Pré-OS</AdminButton>}
+      {onNewContact && <AdminButton variant="tertiary" size="sm" onClick={event=>{event.stopPropagation();onNewContact();}}
+        disabled={newContactLoading} title="Adicionar um número ao cadastro do cliente" className="!h-7 !shrink-0 !rounded-md !px-2.5">
+        {newContactLoading ? <LoaderCircle size={14} className="animate-spin"/> : <Plus size={14}/>} Novo contato
       </AdminButton>}
       </div>
 

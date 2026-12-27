@@ -27,7 +27,7 @@ test('outbound authorization is explicit and inbound stays unavailable', () => {
   assert.match(source, /item\.desired_enabled && \(item\.provisioning_status === 'applied'/);
   assert.match(source, /platform && item\.provisioning_status === 'manual' && item\.number === 301 && item\.endpoint_name === 'union-301'/);
   assert.match(source, /draft\.allowed_extension_ids\.some/);
-  assert.match(source, /Habilitar chamadas de saída explicitamente/);
+  assert.match(source, /<FToggle label="Realizar chamadas" disabled=\{busy\|\|platform\} checked=\{draft.enabled\} onChange=\{checked=>update\('enabled',checked\)\}/);
   assert.match(source, /inbound_enabled: false/);
   assert.match(source, /Entrada para este tronco ainda não está disponível/);
   assert.match(source, /trunks\.some\(trunk => trunk\.enabled && trunk\.id !== draft\.id\)/);
@@ -62,3 +62,4 @@ test('failed legacy control retries the same desired state and revision',()=>{
  assert.match(source,/Tentar novamente/);
  assert.match(source,/Estado observado ainda difere/);
 });
+

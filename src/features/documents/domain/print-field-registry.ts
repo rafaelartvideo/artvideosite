@@ -1,3 +1,5 @@
+export const EQUIPMENT_PRINT_PHOTO_FIELDS = { label: "equipment.label_photo", equipment: "equipment.symptom_photo" } as const;
+
 export type PrintFieldDefinition = {
   key: string;
   label: string;
@@ -74,6 +76,8 @@ export const PRINT_FIELD_REGISTRY: PrintSectionDefinition[] = [
       { key: "order.customer_notes", label: "Descrição do problema" },
       { key: "order.created_at", label: "Data de abertura", kind: "datetime" },
       { key: "order.updated_at", label: "Última atualização", kind: "datetime" },
+      { key: "order.tracking_url", label: "Link de acompanhamento (site Artvideo)", description: "Link privado para o cliente acompanhar a OS no site. Preenchido só nas OS da Artvideo." },
+      { key: "order.tracking_qr", label: "QR Code de acompanhamento (site Artvideo)", description: "QR Code do mesmo link privado, gerado no navegador. Preenchido só nas OS da Artvideo.", kind: "image" },
     ],
   },
   {
@@ -97,6 +101,8 @@ export const PRINT_FIELD_REGISTRY: PrintSectionDefinition[] = [
       { key: "equipment.general", label: "Equipamento", description: "Exibe automaticamente tipo, marca, modelo, número de série e os campos extras preenchidos para cada tipo." },
       { key: "equipment.accessories", label: "Acessórios" },
       { key: "equipment.condition", label: "Condição do equipamento" },
+      { key: EQUIPMENT_PRINT_PHOTO_FIELDS.label, label: "Foto da etiqueta", kind: "image" },
+      { key: EQUIPMENT_PRINT_PHOTO_FIELDS.equipment, label: "Registros do sintoma (fotos)", kind: "image" },
     ],
   },
   {
@@ -151,6 +157,13 @@ export const PRINT_FIELD_REGISTRY: PrintSectionDefinition[] = [
       { key: "quote_items.unit_price", label: "Preço unitário", kind: "list" },
       { key: "quote_items.total", label: "Total do item", kind: "list" },
     ],
+  },
+  {
+    key: "quote_service_photos",
+    label: "Fotos dos serviços do orçamento",
+    description: "Imagens comerciais agrupadas pelo serviço, sem fotos da execução técnica.",
+    defaultColumns: 1,
+    fields: [{key:"quote_service_photos.images",label:"Fotos de cada serviço",kind:"image"}],
   },
   {
     key: "resolution",

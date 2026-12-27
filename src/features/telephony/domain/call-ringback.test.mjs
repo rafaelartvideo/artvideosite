@@ -51,9 +51,11 @@ test('retorno interno também prepara tom e desconexão/cancelamento liberam rec
  const hangup=p.match(/const hangup = \(\) => \{([\s\S]*?)\n  \};/);
  assert.ok(hangup,'o discador deve manter a ação de desligar');
  assert.match(hangup[1],/ringbackRef\.current\?\.dispose\(\)/);
- assert.match(hangup[1],/sessionRef\.current\?\.terminate\(\)/);
+ assert.match(hangup[1],/const session\s*=\s*sessionRef\.current;/);
+ assert.match(hangup[1],/session\?\.terminate\(\)/);
+ assert.match(hangup[1],/sessionRef\.current===session&&session\.isEnded\(\)/);
  assert.ok(hangup[1].indexOf('ringbackRef.current?.dispose()') <
-   hangup[1].indexOf('sessionRef.current?.terminate()'),
+   hangup[1].indexOf('session?.terminate()'),
    'o tom local deve ser liberado antes de encerrar a sessão SIP');
 });
 test('falha de análise silencia fallback ao receber mídia, informa bloqueio e permite recuperação no clique',async t=>{

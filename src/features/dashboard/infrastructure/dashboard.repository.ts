@@ -2,6 +2,8 @@ import { supabase } from "@/lib/supabase";
 import type {
   DashboardAccess,
   DashboardOrderGroupItem,
+  DashboardOrderSelectionKind,
+  DashboardOrderSelectionPage,
   DashboardOrdersCharts,
   DashboardOrdersSummary,
   DashboardOverview,
@@ -113,13 +115,16 @@ export async function loadDashboardOverview({ organizationId, periodDays, access
 export async function loadDashboardOrdersSummary({
   organizationId,
   periodDays,
+  closureFilter = "all",
 }: {
   organizationId: string;
   periodDays: number;
+  closureFilter?: "all" | "open" | "closed";
 }): Promise<DashboardOrdersSummary> {
-  const { data, error } = await supabase.rpc("load_dashboard_orders_summary_v2", {
+  const { data, error } = await supabase.rpc("load_dashboard_orders_summary_scoped_v1", {
     p_organization_id: organizationId,
     p_period_days: Math.max(1, Math.trunc(periodDays || 30)),
+    p_closure_filter: closureFilter,
   });
   if (error) throw error;
 
@@ -164,11 +169,12 @@ export async function loadDashboardOrderGroupPage({
 
 /** Agregações pagas uma única vez pelo banco; respeitam RLS e o período selecionado. */
 export async function loadDashboardOrdersCharts({
-  organizationId,periodDays,
-}: { organizationId:string;periodDays:number }):Promise<DashboardOrdersCharts>{
-  const { data,error } = await supabase.rpc("load_dashboard_orders_charts_v1",{
+  organizationId,periodDays,closureFilter="all",
+}: { organizationId:string;periodDays:number;closureFilter?:"all"|"open"|"closed" }):Promise<DashboardOrdersCharts>{
+  const { data,error } = await supabase.rpc("load_dashboard_orders_charts_scoped_v1",{
     p_organization_id:organizationId,
     p_period_days:periodDays,
+    p_closure_filter:closureFilter,
   });
   if(error) throw error;
   const result = (data || {}) as Partial<DashboardOrdersCharts>;
@@ -184,4 +190,28 @@ export async function loadDashboardOrdersCharts({
     quote_approved:values(result.quote_approved),
     quote_rejected:values(result.quote_rejected),
   };
+}
+
+
+/** Somente a página selecionada, sem pré-carregar as OS dos demais gráficos. */
+export async function loadDashboardOrderSelectionPage({
+  organizationId, kind, groupId, value, slaState, closureFilter = "all", periodDays, page, pageSize = 10, signal,
+}: {
+  organizationId: string; kind: DashboardOrderSelectionKind; groupId: string | null;
+  value: string | null; slaState?: "success" | "warning" | "danger" | "neutral" | null;
+  closureFilter?: "all" | "open" | "closed";
+  periodDays: number; page: number; pageSize?: number; signal?: AbortSignal;
+}): Promise<DashboardOrderSelectionPage> {
+  let request = supabase.rpc("load_dashboard_order_selection_page_v2", {
+    p_closure_filter: closureFilter,
+    p_organization_id: organizationId, p_kind: kind, p_group_id: groupId,
+    p_value: value, p_sla_state: kind === "situation" ? slaState ?? null : null,
+    p_period_days: Math.min(365, Math.max(1, Math.trunc(periodDays || 30))),
+    p_page: Math.max(1, Math.trunc(page || 1)),
+    p_page_size: Math.min(50, Math.max(1, Math.trunc(pageSize || 10))),
+  });
+  if (signal) request = request.abortSignal(signal);
+  const { data, error } = await request;
+  if (error) throw error;
+  return { total: Number(data?.total || 0), rows: Array.isArray(data?.rows) ? data.rows : [] };
 }

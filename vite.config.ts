@@ -43,7 +43,10 @@ function appDocumentMeta(target: AppTarget) {
   return {
     name: "app-document-meta",
     transformIndexHtml(html: string) {
+      // Keep release metadata in HTML: changing a commit must not invalidate the JS chunk graph.
+      const buildSha = process.env.GITHUB_SHA || execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
       return html
+        .replace("</head>", `<meta name="union-build-sha" content="${buildSha}" />\n</head>`)
         .replace(/<title>.*?<\/title>/, `<title>${meta.title}</title>`)
         .replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${meta.description}" />`)
         .replace(/<meta name="robots" content="[^"]*" \/>/, `<meta name="robots" content="${meta.robots}" />`)
@@ -135,7 +138,6 @@ export default defineConfig(({ mode }) => {
       appDomainMetadata(target),
     ],
     define: {
-      __APP_BUILD_SHA__: JSON.stringify(process.env.GITHUB_SHA || execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()),
       __APP_TARGET__: JSON.stringify(target),
       __PUBLIC_SITE_URL__: JSON.stringify(PUBLIC_SITE_URL),
     },

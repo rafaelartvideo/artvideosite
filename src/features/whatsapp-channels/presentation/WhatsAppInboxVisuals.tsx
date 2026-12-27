@@ -33,7 +33,7 @@ export function waitingClasses(minutes: number,warning=5,critical=15): string {
   return "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300";
 }
 
-export function WhatsAppContactAvatar({name,src,selected=false,size="list",onError,identity,gender}:{
+export function WhatsAppContactAvatar({name,src,selected=false,size="list",onError,identity,gender,onPhotoClick}:{
   name:string;
   src?:string|null;
   selected?:boolean;
@@ -41,6 +41,7 @@ export function WhatsAppContactAvatar({name,src,selected=false,size="list",onErr
   onError?:()=>void;
   identity?:SharedAvatarIdentity|null;
   gender?:string|null;
+  onPhotoClick?:(url:string)=>void;
 }) {
   const key=identity?sharedAvatarKey(identity):"";
   const node=useRef<HTMLSpanElement|null>(null);
@@ -112,6 +113,7 @@ export function WhatsAppContactAvatar({name,src,selected=false,size="list",onErr
         onError?.();
       }}
       className={`absolute inset-0 h-full w-full object-cover ${readyToken===imageToken?"":"opacity-0"}`}/>}
+    {onPhotoClick && imageUrl && readyToken===imageToken && <button type="button" className="absolute inset-0 cursor-zoom-in rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" title="Ampliar foto do contato" aria-label={"Ampliar foto de "+name} onClick={event=>{event.stopPropagation();onPhotoClick(imageUrl);}}/>}
   </span>;
 }
 

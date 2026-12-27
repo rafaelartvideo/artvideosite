@@ -9,3 +9,10 @@ export function formatPbxNumber(value: string): string {
   if (national.length === 10) return `(${national.slice(0,2)}) ${national.slice(2,6)}-${national.slice(6)}`;
   return raw;
 }
+
+/** A DID echoed back as caller identity is ambiguous, not a verified contact. */
+export function isOwnPbxLine(number: string, lines: readonly string[]): boolean {
+  const normalized = formatPbxNumber(number);
+  return /^\(\d{2}\) \d{4,5}-\d{4}$/.test(normalized) &&
+    lines.some(line => formatPbxNumber(line) === normalized);
+}

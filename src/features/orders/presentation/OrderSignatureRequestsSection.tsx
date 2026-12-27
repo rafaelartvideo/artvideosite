@@ -1,3 +1,4 @@
+import { supabase } from "@/lib/supabase";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
@@ -22,7 +23,7 @@ import {
 } from "@/features/documents/domain/document-signature";
 import { buildSignatureWhatsAppUrl, isActiveSignatureStatus } from "@/features/documents/domain/document-signature-ui.mjs";
 import type { PrintTemplate } from "@/features/documents/domain/print-template";
-import { isOrderTerminalDocumentVisible } from "../domain/order-terminal-document-visibility";
+import { isLegacyRejectedQuoteReturn, isOrderTerminalSignatureEligible } from "../domain/order-terminal-document-visibility";
 import {
   cancelSignatureRequest,
   getSignatureAdminLink,
@@ -53,6 +54,7 @@ type Props = {
   hasPermission: PermissionCheck;
   sendRequestNonce?: number;
   onSendRequestHandled?: () => void;
+  onSignatureDraft?:(draft:{phone:string;name:string;message:string},link:string)=>void;
 };
 
 const statusClasses: Record<string, string> = {
@@ -98,6 +100,7 @@ export function OrderSignatureRequestsSection({
   hasPermission,
   sendRequestNonce = 0,
   onSendRequestHandled,
+  onSignatureDraft,
 }: Props) {
   const [requests, setRequests] = useState<DocumentSignatureRequestSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -128,12 +131,11 @@ export function OrderSignatureRequestsSection({
   const canAudit = hasPermission("documents.signatures.audit");
   const onlineTemplates = useMemo(() => templates.filter(template =>
     template.is_active !== false && template.allow_online_signature === true
-      && isOrderTerminalDocumentVisible(template.document_type,order)
+      && isOrderTerminalSignatureEligible(template.document_type,order)
   ), [templates,order?.completed_at,order?.closure_outcome]);
-  const visibleRequests = requests.filter(request => {
-    const template=templates.find(item=>item.id===request.print_template_id);
-    return !template || isOrderTerminalDocumentVisible(template.document_type,order);
-  });
+  // O histórico de solicitações é independente da disponibilidade do modelo
+  // para novas assinaturas ou impressão; inclui termos antes do fechamento.
+  const visibleRequests = requests;
 
   const load = useCallback(async () => {
     if (!canView || !order?.organization_id || !order?.id) return;
@@ -151,6 +153,12 @@ export function OrderSignatureRequestsSection({
   }, [canView, order?.organization_id, order?.id]);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(()=>{
+    if(!canView||!order?.id)return;
+    const channel=supabase.channel("os-document-signatures:"+order.id)
+      .on("postgres_changes",{event:"*",schema:"public",table:"document_signature_requests",filter:"service_order_id=eq."+order.id},()=>{void load();}).subscribe();
+    return()=>{void supabase.removeChannel(channel);};
+  },[canView,order?.id,load]);
 
   useEffect(() => {
     if (!sendRequestNonce || !canSend || onlineTemplates.length === 0) return;
@@ -284,10 +292,14 @@ export function OrderSignatureRequestsSection({
 
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 className="text-sm font-black text-[#0d1b2e]">Assinaturas eletrônicas</h2><p className="mt-1 text-xs text-[#5a6a82]">Solicitações enviadas a partir dos modelos habilitados para assinatura online.</p></div>
+        <div><h2 className="text-sm font-bold text-foreground">Assinaturas eletrônicas</h2><p className="mt-1 text-xs text-muted-foreground">Termos assinados, solicitações e histórico de emissão.</p></div>
         <AdminIconButton ariaLabel="Atualizar assinaturas" title="Atualizar" onClick={() => void load()} disabled={loading}><RefreshCw size={15} /></AdminIconButton>
       </div>
 
+      {isLegacyRejectedQuoteReturn(order) && <div className="rounded-lg border border-border bg-muted/30 px-3 py-3 text-xs text-foreground">
+        <strong className="block font-semibold">Termo complementar de devolução</strong>
+        <p className="mt-1 text-muted-foreground">Esta OS foi encerrada em {formatDateTime(order.completed_at,"—")}. A assinatura feita agora registra uma formalização posterior; não altera a data de encerramento, a evidência original nem o Financeiro.</p>
+      </div>}
       {message && <div className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${message.type === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}><span className="min-w-0 break-words">{message.text}</span><button type="button" onClick={() => setMessage(null)}><X size={13} /></button></div>}
 
       {canSend && onlineTemplates.length === 0 && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">Nenhum modelo ativo está marcado com “Permitir assinatura online”. Configure em Operação → Documentos.</div>}
@@ -322,7 +334,7 @@ export function OrderSignatureRequestsSection({
                 <AdminIconButton ariaLabel="Abrir link de assinatura" title="Abrir link" disabled={busy} onClick={() => void openLink(request)}><ExternalLink size={15} /></AdminIconButton>
                 <AdminIconButton ariaLabel="Copiar link de assinatura" title="Copiar link" disabled={busy} onClick={() => void copyLink(request)}><Clipboard size={15} /></AdminIconButton>
                 <AdminIconButton ariaLabel="Enviar ou abrir convite de assinatura no WhatsApp" title="WhatsApp" disabled={busy || !request.external_signer_phone} onClick={() => void openWhatsApp(request)}><WhatsAppBrandIcon size={15} /></AdminIconButton>
-                {canResend && <AdminIconButton ariaLabel="Reenviar convite por e-mail" title="Reenviar e-mail" disabled={busy} onClick={() => void resend(request)}><Mail size={15} /></AdminIconButton>}
+                {canResend && request.external_signer_email && <AdminIconButton ariaLabel="Reenviar convite por e-mail" title="Reenviar e-mail" disabled={busy} onClick={() => void resend(request)}><Mail size={15} /></AdminIconButton>}
               </>}
               {canAudit && <AdminIconButton ariaLabel="Ver auditoria da assinatura" title="Auditoria" disabled={busy} onClick={() => openAudit(request)}><History size={15} /></AdminIconButton>}
               {active && canCancel && <AdminIconButton ariaLabel="Cancelar solicitação de assinatura" title="Cancelar solicitação" disabled={busy} className="border-red-300 text-red-600 hover:bg-red-50" onClick={() => cancel(request)}><Ban size={15} /></AdminIconButton>}
@@ -335,6 +347,7 @@ export function OrderSignatureRequestsSection({
     <SignatureQrDialog link={createdQrLink} onClose={() => setCreatedQrLink(null)} />
     {createOpen && <OrderSignatureRequestDialog
       open={createOpen}
+      prepareWhatsAppDraft
       order={order}
       templates={onlineTemplates}
       usedItems={usedItems}
@@ -347,7 +360,8 @@ export function OrderSignatureRequestsSection({
       onRefreshRequests={() => void load()}
       onClose={() => setCreateOpen(false)}
       onCreated={result => {
-        if (result.link) setCreatedQrLink(result.link);
+        if(result.link&&result.whatsapp_draft&&onSignatureDraft){onSignatureDraft(result.whatsapp_draft,result.link);}
+        else if (result.link) setCreatedQrLink(result.link);
         const feedback = signatureRequestCreationFeedback(result);
         setMessage({ text: feedback.message, type: feedback.type });
         void load();

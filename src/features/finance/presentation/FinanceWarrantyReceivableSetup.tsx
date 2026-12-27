@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { systemErrorMessage } from "@/shared/domain/error-message";
+import { useAuth } from "@/lib/auth";
+import { SupplierQuickCreateDialog } from "@/features/registrations/presentation/SupplierQuickCreateDialog";
+import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import {
-  listFinanceWarrantyPartners,
+  listFinanceWarrantyPartners, getWarrantyDefaultPartner, getWarrantyServiceAmount,
   prepareFinanceWarrantyReceivable,
   type FinanceWarrantyPartner,
 } from "../infrastructure/finance-warranty-receivables.repository";
@@ -16,19 +19,27 @@ function todayDate() {
 
 // Etapa inicial da própria ação Dar baixa. A OS não solicita dados de cobrança.
 export function FinanceWarrantyReceivableSetup({
-  organizationId, entryId, onClose, onPrepared,
+  organizationId, entryId, completionDate, defaultPartnerId, onClose, onPrepared,
 }:{
   organizationId:string;
   entryId:string;
+  completionDate:string;
+  defaultPartnerId?: string | null;
   onClose:()=>void;
   onPrepared:()=>Promise<void>;
 }){
+  const { hasPermission } = useAuth();
+  const canCreatePartner = hasPermission("customers.create");
+  const [creatingPartner,setCreatingPartner]=useState(false);
   const [partners,setPartners]=useState<FinanceWarrantyPartner[]>([]);
   const [loading,setLoading]=useState(true);
   const [loadError,setLoadError]=useState("");
   const [partnerId,setPartnerId]=useState("");
   const [amount,setAmount]=useState("");
-  const [dueDate,setDueDate]=useState(todayDate);
+  const amountEdited=useRef(false);
+  const [amountLoading,setAmountLoading]=useState(true);
+  const [amountLookupFailed,setAmountLookupFailed]=useState(false);
+  const [dueDate,setDueDate]=useState(()=>completionDate || todayDate());
   const [notes,setNotes]=useState("");
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
@@ -37,15 +48,26 @@ export function FinanceWarrantyReceivableSetup({
   useEffect(()=>{
     let cancelled=false;
     setLoading(true);setLoadError("");
-    void listFinanceWarrantyPartners(organizationId)
-      .then(items=>{if(!cancelled)setPartners(items);})
+    void Promise.all([listFinanceWarrantyPartners(organizationId), defaultPartnerId ? Promise.resolve(defaultPartnerId) : getWarrantyDefaultPartner(organizationId,entryId)])
+      .then(([items,suggested])=>{if(!cancelled){setPartners(items);setPartnerId(current=>current||items.find(item=>item.id===suggested)?.id||"");}})
       .catch(reason=>{if(!cancelled)setLoadError(systemErrorMessage(reason,"Não foi possível consultar os parceiros."));})
       .finally(()=>{if(!cancelled)setLoading(false);});
     return()=>{cancelled=true;};
-  },[organizationId,retry]);
+  },[organizationId,entryId,retry,defaultPartnerId]);
+
+  useEffect(()=>{
+    let cancelled=false;
+    setAmountLoading(true);setAmountLookupFailed(false);
+    void getWarrantyServiceAmount(organizationId,entryId)
+      .then(value=>{if(!cancelled&&!amountEdited.current&&value!==null)setAmount(value.toFixed(2));})
+      .catch(()=>{if(!cancelled)setAmountLookupFailed(true);})
+      .finally(()=>{if(!cancelled)setAmountLoading(false);});
+    return()=>{cancelled=true;};
+  },[organizationId,entryId]);
 
   const save=async()=>{
-    if(saving)return;
+    if(saving||creatingPartner||loading||loadError)return;
+    if(amountLoading)return;
     const value=Number(amount);
     if(!partnerId){setError("Selecione o fabricante ou parceiro responsável pelo pagamento.");return;}
     if(!Number.isFinite(value)||value<=0){setError("Informe o valor a receber, maior que zero.");return;}
@@ -65,24 +87,24 @@ export function FinanceWarrantyReceivableSetup({
   };
 
   return <section aria-label="Preencher conta de garantia para dar baixa" className="space-y-4">
-    <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
-      Esta OS já foi concluída sem cobrança ao cliente. Preencha os dados do fabricante para
-      definir o título em Contas a Receber. Na próxima etapa, confirme o pagamento para efetuar a baixa.
-    </div>
-    {loading?<p role="status" className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-      <LoaderCircle size={16} className="animate-spin"/> Consultando parceiros...
-    </p>:<div className="space-y-4">
-      <FSelect label="Fabricante / parceiro responsável" required value={partnerId}
-        disabled={saving||Boolean(loadError)}
+    <div className="space-y-4">
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1"><FSelect label="Fabricante / parceiro responsável" required value={partnerId}
+        loading={loading} disabled={saving||creatingPartner||Boolean(loadError)}
         onChange={(event:any)=>{setPartnerId(event.target.value);setError("");}}
         options={[{value:"",label:"Selecionar parceiro..."},
-          ...partners.map(item=>({value:item.id,label:item.name}))]}/>
-      {!partners.length&&!loadError&&<p className="text-xs text-muted-foreground">
-        Nenhum parceiro cadastrado. Cadastre o fabricante em Cadastros → Parceiros para continuar.
+          ...partners.map(item=>({value:item.id,label:item.name}))]}/></div>
+        {canCreatePartner && <AdminButton variant="primary" size="sm" type="button"
+          ariaLabel="Cadastrar parceiro" title="Cadastrar parceiro" className="h-[42px] w-[42px] shrink-0 !p-0"
+          disabled={loading||saving||creatingPartner} onClick={()=>setCreatingPartner(true)}><Plus size={18}/></AdminButton>}
+      </div>
+      {!loading&&!partners.length&&!loadError&&<p className="text-xs text-muted-foreground">
+        Nenhum parceiro cadastrado. {canCreatePartner ? "Use o botão + para cadastrar um parceiro." : "Solicite o cadastro do fabricante a um usuário autorizado."}
       </p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <FCurrencyInput label="Valor a receber" required value={amount} disabled={saving}
-          onChange={(event:any)=>{setAmount(event.target.value);setError("");}}/>
+        <div><FCurrencyInput label="Valor a receber" required value={amount} loading={amountLoading} disabled={saving||amountLoading}
+          onChange={(event:any)=>{amountEdited.current=true;setAmount(event.target.value);setError("");}}/>
+          {amountLookupFailed&&<p className="mt-1 text-xs text-muted-foreground">Não foi possível sugerir o valor dos serviços. Informe o valor manualmente.</p>}</div>
         <FInput label="Vencimento" type="date" required value={dueDate} disabled={saving}
           onChange={(event:any)=>{setDueDate(event.target.value);setError("");}}/>
       </div>
@@ -96,7 +118,7 @@ export function FinanceWarrantyReceivableSetup({
           placeholder="Autorização, referência do fabricante, informações do repasse..."
           value={notes} onChange={event=>setNotes(event.target.value)}/>
       </div>
-    </div>}
+    </div>
     {loadError&&<p role="alert" className="text-xs text-destructive">{loadError}{" "}
       <button type="button" className="font-bold underline" onClick={()=>setRetry(value=>value+1)}>
         Tentar novamente
@@ -105,10 +127,23 @@ export function FinanceWarrantyReceivableSetup({
     {error&&<p role="alert" className="text-xs font-semibold text-destructive">{error}</p>}
     <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
       <AdminButton variant="secondary" disabled={saving} onClick={onClose}><ArrowLeft size={15}/> Voltar</AdminButton>
-      <AdminButton disabled={loading||Boolean(loadError)||saving||partners.length===0}
+      <AdminButton disabled={loading||amountLoading||Boolean(loadError)||saving||creatingPartner||partners.length===0}
         loading={saving} onClick={()=>void save()}>
         Continuar para baixa <ArrowRight size={16}/>
       </AdminButton>
     </div>
+    {creatingPartner && canCreatePartner && <SupplierQuickCreateDialog role="partner" organizationId={organizationId}
+      onClose={()=>setCreatingPartner(false)} onCreated={partner=>{
+        if(!partner.is_active){notifyAdmin("Parceiro cadastrado como inativo. Ative-o para vincular à garantia.", "success");return;}
+        setLoading(true);setLoadError("");
+        void listFinanceWarrantyPartners(organizationId).then(items=>{
+          setPartners(items);
+          if(items.some(item=>item.id===partner.id)){
+            setPartnerId(partner.id);setError("");
+            notifyAdmin("Parceiro cadastrado e selecionado.", "success");
+          }else notifyAdmin("Parceiro cadastrado. Ative a modalidade Garantia para vinculá-lo a este título.", "success");
+        }).catch(reason=>setLoadError(systemErrorMessage(reason,"Parceiro salvo, mas não foi possível atualizar a lista.")))
+          .finally(()=>setLoading(false));
+      }}/>} 
   </section>;
 }

@@ -194,41 +194,46 @@ def foreign_snapshots(agent, org):
 def claimed_identities(agent, org):
     own(agent, org)
     claims = set()
-    for text in foreign_snapshots(agent, org):
-        blocks = re.split(r'(?m)^\[', text)
-        auth = {}
-        objects = {block.split(']', 1)[0]: block for block in blocks}
-        for block in blocks:
-            name = block.split(']', 1)[0]
-            user = re.search(r'(?m)^username\s*=\s*([^\s;]+)\s*$', block)
-            if user:
-                auth[name] = user[1].lower()
-        for block in blocks:
-            # Digest-only endpoints reference both auth and AOR; the username
-            # does not appear in that AOR's contact URI.
-            aors = re.search(r'(?m)^aors\s*=\s*([^\s;]+)', block)
-            reference = re.search(r'(?m)^outbound_auth\s*=\s*([^\s;]+)', block)
-            if aors and reference:
-                if reference[1] not in auth:
+    # Asterisk resolves references across included files. Object namespaces are
+    # typed: an endpoint, auth and AOR may legitimately share the same name.
+    blocks = [block for text in foreign_snapshots(agent, org)
+              for block in re.split(r'(?m)^\[', text)[1:]]
+    auth = {}; objects = {}
+    for block in blocks:
+        name = block.split(']', 1)[0]
+        user = re.search(r'(?m)^username\s*=\s*([^\s;]+)\s*$', block)
+        if user:
+            if name in auth and auth[name] != user[1].lower():fail()
+            auth[name] = user[1].lower()
+        if re.search(r'(?m)^type\s*=\s*aor\s*$', block):
+            if name in objects and objects[name] != block:fail()
+            objects[name] = block
+    for block in blocks:
+        # Digest-only endpoints reference both auth and AOR; the username
+        # does not appear in that AOR's contact URI.
+        aors = re.search(r'(?m)^aors\s*=\s*([^\s;]+)', block)
+        reference = re.search(r'(?m)^outbound_auth\s*=\s*([^\s;]+)', block)
+        if aors and reference:
+            if reference[1] not in auth:
+                fail()
+            for aor in aors[1].split(','):
+                contact = re.search(r'(?m)^contact\s*=\s*sips?:([^\s;]+)', objects.get(aor, ''))
+                if not contact:
                     fail()
-                for aor in aors[1].split(','):
-                    contact = re.search(r'(?m)^contact\s*=\s*sips?:([^\s;]+)', objects.get(aor, ''))
-                    if not contact:
-                        fail()
-                    authority = contact[1].split('@')[-1].split(':')[0].lower()
-                    claims.add((authority, auth[reference[1]]))
-            host = re.search(r'(?m)^(?:server_uri|contact)\s*=\s*sips?:([^\s;]+)', block)
-            if not host:
-                continue
-            uri = host[1]; authority = uri.split('@')[-1].split(':')[0].lower()
-            reference = re.search(r'(?m)^outbound_auth\s*=\s*([^\s;]+)', block)
-            if reference and reference[1] in auth:
+                authority = contact[1].split('@')[-1].split(':')[0].lower()
                 claims.add((authority, auth[reference[1]]))
-            elif '@' in uri:
-                claims.add((authority, uri.split('@')[0].lower()))
-            else:
-                # An IP-auth trunk cannot be identified by a username.
-                claims.add((authority, ''))
+        host = re.search(r'(?m)^(?:server_uri|contact)\s*=\s*sips?:([^\s;]+)', block)
+        if not host:
+            continue
+        uri = host[1]; authority = uri.split('@')[-1].split(':')[0].lower()
+        reference = re.search(r'(?m)^outbound_auth\s*=\s*([^\s;]+)', block)
+        if reference and reference[1] in auth:
+            claims.add((authority, auth[reference[1]]))
+        elif '@' in uri:
+            claims.add((authority, uri.split('@')[0].lower()))
+        else:
+            # An IP-auth trunk cannot be identified by a username.
+            claims.add((authority, ''))
     return frozenset(claims)
 
 
@@ -318,6 +323,14 @@ def verify_routes(agent, raw):
         agent._verify_loaded_context(match[1], ('[' + match[1] + ']\n' + block).encode(), extensions, [])
 
 
+def native_endpoint_matches(detail, endpoint, inbound):
+    # Asterisk 22 abbreviates long endpoint labels even in an exact lookup.
+    # The complete account-specific context remains available in its fields.
+    label = re.search(r'(?m)^\s*Endpoint:\s+([A-Za-z0-9_-]+)(?=[/\s]|$)', detail)
+    return bool(label and len(label[1]) >= min(50,len(endpoint)) and endpoint.startswith(label[1]) and
+                re.search(r'(?m)^\s*context\s*:\s*' + re.escape(inbound) + r'\s*$', detail))
+
+
 def verify_bundle(agent, bundle, snapshot):
     org = snapshot['organization_id']; own(agent, org)
     if bundle is None:
@@ -342,9 +355,7 @@ def verify_bundle(agent, bundle, snapshot):
     verify_root_bridge(agent, org, active=True)
     for cid, endpoint in bundle.endpoints:
         detail = cli(agent, 'pjsip show endpoint ' + endpoint)
-        if not re.search(r'(?m)^\s*Endpoint:\s+' + re.escape(endpoint) + r'(?:[/\s]|$)', detail):
-            fail()
-        if not re.search(r'(?m)^\s*context\s*:\s*' + re.escape(names(org, cid)['inbound']) + r'\s*$', detail):
+        if not native_endpoint_matches(detail, endpoint, names(org, cid)['inbound']):
             fail()
         connection = next(c for c in snapshot['document']['connections'] if c['id'] == cid)
         if connection['auth_mode'] == 'registration':
@@ -361,7 +372,7 @@ def verify_call_modes(agent, snapshot):
     state = modes.state(agent)
     if not state or state['snapshot']['organization_id'] != org:
         fail()
-    expected = call_modes.compile_context(state['snapshot'], org, agent.DIALPLAN_CONTEXT if agent.PROFILE_ID else 'union-internal', agent.PROFILE_ID is None)
+    expected = modes.render_context(agent, state['snapshot'], org)
     path = modes.context_file(agent, org); transaction_runtime.trusted(path)
     if path.read_bytes() != expected:
         fail()
@@ -514,11 +525,14 @@ def available_capacity(document, connection, legs):
         directional=[]
         for pool in pools:
             limit=pool['shared_limit'] if pool['mode']=='shared' else pool[direction+'_limit']
-            if pool['confidence']=='unknown' or limit is None:return None
+            if pool['confidence']=='unknown':return None
+            if direction=='inbound' and pool['mode']=='independent' and limit is None:continue
+            if limit is None:return None
             used=sum(pool['id'] in leg['pools'] and (pool['mode']=='shared' or leg['direction']==direction) for leg in legs)
             directional.append(max(0,limit-used))
-        bounds.append(min(directional))
-    return min(bounds) if bounds else 0
+        if directional:bounds.append(min(directional))
+    # No finite ceiling in any enabled direction: availability is not a number.
+    return min(bounds) if bounds else None
 
 
 def prepared_ready(agent, org):
@@ -542,19 +556,28 @@ def prepared_ready(agent, org):
     return True
 
 
-def observe(agent, org, snapshot=None):
+def observe(agent, org, snapshot=None, *, operational=False):
     own(agent, org)
     if snapshot is None:
         snapshot = runtime.load(agent)['snapshot']
     if not snapshot:
         return {'ready': False, 'active_legs': 0, 'legacy_coverage': legacy_coverage(agent, org), 'connections': []}
+    # Resolve owned destinations before altering admission state.
+    bindings=context_bindings(agent,snapshot) if snapshot['document']['routing_enabled'] else {}
     quota = ledger(agent); quota.block(org)
     _, _, path = paths(agent, org)
     if path.exists():
         transaction_runtime.trusted(path)
         old = json.loads(path.read_text()); old['ready'] = False; manifest_write(agent, org, old)
     sampled_legs = quota.legs(org)
-    channels = universal_observer.stable_snapshot(command=agent.asterisk)
+    for attempt in range(3):
+        try:
+            channels = universal_observer.stable_snapshot(command=agent.asterisk)
+            break
+        except universal_observer.ObserverError as exc:
+            if str(exc) != 'channel_snapshot_changing' or attempt == 2:
+                raise
+            time.sleep(0.05)
     active = tuple(channels['active_uniqueids'])
     abandoned = tuple(leg['token'] for leg in quota.legs(org)
                       if leg['uniqueid'] is None and leg.get('origin_uniqueid') and leg['origin_uniqueid'] not in active)
@@ -580,11 +603,11 @@ def observe(agent, org, snapshot=None):
         if not coverage:
             fail()
         quota.admit(org, snapshot['revision'], channels['boot'], snapshot['expires_at'],
-                    snapshot['document']['capacity_pools'], complete=True)
+                    snapshot['document']['capacity_pools'], complete=True, operational=operational)
     public = copy.deepcopy(snapshot); public.pop('credentials', None)
     value = {'snapshot': public, 'boot': channels['boot'], 'lease_until': snapshot['expires_at'],
              'ready': bool(enabled and ready), 'legacy_coverage': coverage,
-             'destinations': context_bindings(agent, snapshot) if enabled else {},
+             'destinations': bindings,
              'connections': {row['connection_id']: row for row in observations}}
     manifest_write(agent, org, value)
     reports = [{**row, 'checked_at': datetime.fromtimestamp(row['checked_at'], timezone.utc).isoformat()} for row in observations]
@@ -595,8 +618,17 @@ def renew_lease(agent, org, expires_at):
     own(agent, org)
     path = paths(agent, org)[2]; transaction_runtime.trusted(path)
     value = json.loads(path.read_text())
-    if value['snapshot']['organization_id'] != org or not value.get('ready') or not time.time() < expires_at <= time.time() + 100:
+    state = runtime.load(agent)
+    snapshot = copy.deepcopy(state['snapshot'])
+    previous = value['snapshot']
+    if (state['status'] != 'applied' or previous['organization_id'] != org
+        or snapshot['organization_id'] != org or previous['revision'] != snapshot['revision']
+        or previous['document'] != snapshot['document']
+        or previous['extensions'] != snapshot['extensions']
+        or not snapshot['document']['routing_enabled']
+        or not time.time() < expires_at <= time.time() + 100):
         fail()
-    # Renewing a lease also refreshes health/reconciliation, never timers out legs.
-    snapshot = runtime.load(agent)['snapshot']; snapshot['expires_at'] = expires_at
-    observe(agent, org, snapshot)
+    # A blocked manifest may be recovered only from the same applied,
+    # freshly authorized snapshot after native validation and reconciliation.
+    snapshot['expires_at'] = expires_at
+    return observe(agent, org, snapshot)

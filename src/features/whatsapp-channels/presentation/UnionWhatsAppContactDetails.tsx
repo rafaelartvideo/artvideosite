@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { ArrowLeft, CalendarDays, History, ExternalLink, FileText, Image as ImageIcon, Link as LinkIcon, LoaderCircle, Music2, Pencil, Play, Video } from "lucide-react";
+import { X, ArrowLeft, CalendarDays, History, ExternalLink, FileText, Image as ImageIcon, Link as LinkIcon, LoaderCircle, Music2, Pencil, Play, Video } from "lucide-react";
 import { WhatsAppContactAvatar, formatWhatsAppPhone } from "./WhatsAppInboxVisuals";
 import {
-  listUnionWhatsAppSharedItems, operateUnionWhatsAppInbox,
+  listUnionWhatsAppSharedItems, listContactOnlyHistoricalSharedItems, getHistoricalWhatsAppMedia,
   type UnionWhatsAppConversation, type UnionWhatsAppMessage,
   type UnionWhatsAppSharedTab, type UnionWhatsAppMessageCursor,
 } from "../infrastructure/union-whatsapp-inbox.repository";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { UnionWhatsAppContactHistory } from "./UnionWhatsAppContactHistory";
 import { UnionWhatsAppMediaViewer } from "./UnionWhatsAppMediaViewer";
+import { FutureOpportunityContactSection } from "./FutureOpportunities";
+import { getWhatsAppMediaLinks, getWhatsAppDocument, actOnSharedDocument } from "../application/private-media-access";
+import { privateMediaCache } from "@/shared/application/private-media-cache";
 
 type Section={items:UnionWhatsAppMessage[];loaded:boolean;loading:boolean;hasMore:boolean;error:string;nextCursor:UnionWhatsAppMessageCursor|null};
 const empty=():Section=>({items:[],loaded:false,loading:false,hasMore:false,error:"",nextCursor:null});
@@ -16,10 +19,10 @@ const labels:{key:UnionWhatsAppSharedTab;label:string}[]=[
   {key:"media",label:"Mídias"},{key:"documents",label:"Documentos"},{key:"links",label:"Links"},
 ];
 
-// Signed URLs expire after 120 seconds. Reuse only inside their safe lifetime,
+// The shared media_view cache handles signed URL expiry and scope isolation.
 // never persist private media URLs in localStorage or the contact directory.
 type SharedMediaLinks={url:string;downloadUrl:string|null};
-const urlCache=new Map<string,{links:SharedMediaLinks|null;until:number}>();
+
 const pending=new Map<string,Promise<SharedMediaLinks|null>>();
 const jobs:Array<()=>void>=[];
 let active=0;
@@ -31,25 +34,17 @@ function nextJob(){
   job();
 }
 function signedMedia(organization:string,conversation:string,messageId:string){
-  const key=organization+":"+conversation+":"+messageId;
-  const cached=urlCache.get(key);
-  if(cached&&cached.until>Date.now())return Promise.resolve(cached.links);
+  const epoch=privateMediaCache.scopeVersion();
+  const key=epoch+":"+organization+":"+conversation+":"+messageId;
+
   const previous=pending.get(key);
   if(previous)return previous;
   const job=new Promise<SharedMediaLinks|null>(resolve=>{
     jobs.push(()=>{
-      void operateUnionWhatsAppInbox(organization,conversation,"media_view",{message_id:messageId})
-        .then(data=>{
-          const url=typeof data.url==="string"&&data.url.startsWith("https://")?data.url:null;
-          const links=url?{url,downloadUrl:typeof data.download_url==="string" &&
-            data.download_url.startsWith("https://")?data.download_url:null}:null;
-          urlCache.set(key,{links,until:Date.now()+(links?100_000:60_000)});
-          if(urlCache.size>160)urlCache.delete(urlCache.keys().next().value||"");
-          resolve(links);
-        }).catch(()=>{
-          urlCache.set(key,{links:null,until:Date.now()+45_000});
-          resolve(null);
-        }).finally(()=>{
+      if(epoch!==privateMediaCache.scopeVersion()){pending.delete(key);active--;resolve(null);nextJob();return;}
+      void getWhatsAppMediaLinks(organization,conversation,messageId)
+        .then(data=>resolve({url:data.url,downloadUrl:data.downloadUrl}))
+        .catch(()=>resolve(null)).finally(()=>{
           pending.delete(key);
           active--;
           nextJob();
@@ -87,13 +82,13 @@ function MediaTile({item,organization,conversation,onOpen}:{
     return()=>observer.disconnect();
   },[item.id,item.message_type]);
   useEffect(()=>{
-    if(!visible)return;
+    if(!visible||item.read_only)return;
     let cancelled=false;
     void signedMedia(organization,conversation,item.id).then(value=>{if(!cancelled)setUrl(value?.url||null);});
     return()=>{cancelled=true;};
   },[visible,item.id,organization,conversation]);
   return <button ref={node} type="button" onClick={onOpen}
-    aria-label={"Abrir "+(item.media_name||"mídia")+" de "+sharedDate(item.sent_at)}
+    aria-label={"Abrir "+(item.media_name||"mídia")+" de "+(item.unknown_date?"Data não registrada":sharedDate(item.sent_at))}
     className="relative aspect-square min-w-0 overflow-hidden rounded-lg border border-border bg-muted/40 hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
     {url&&(item.message_type==="image"||item.message_type==="sticker")
       ?<img src={url} loading="lazy" alt="" className="h-full w-full object-cover"
@@ -101,21 +96,29 @@ function MediaTile({item,organization,conversation,onOpen}:{
       :<span className="flex h-full w-full items-center justify-center text-muted-foreground">
         {item.message_type==="video"?<Video size={25}/>:item.message_type==="audio"?<Music2 size={25}/>:<ImageIcon size={25}/>}
       </span>}
+    {item.read_only&&!item.historical_attachments?.some(asset=>asset.available)&&<span className="absolute inset-x-0 top-0 bg-card/95 px-1 py-1 text-center text-[10px] font-semibold text-muted-foreground">Indisponível</span>}
     {item.message_type==="video"&&<Play size={18} className="absolute bottom-2 right-2 text-foreground"/>}
     <span className="absolute bottom-0 inset-x-0 truncate bg-black/55 px-1.5 py-1 text-[10px] text-white">
-      {sharedDate(item.sent_at)}
+      {(item.unknown_date?"Data não registrada":sharedDate(item.sent_at))}
     </span>
   </button>;
 }
 
-export function UnionWhatsAppContactDetails({conversation,organizationId,gender,onClose,onEdit,inline=false}:{
-  conversation:UnionWhatsAppConversation;
+type ContactDetailsProps={
+  conversation?:UnionWhatsAppConversation;
+  archiveContact?:{id:string;channelId:string;accountPhone:string;name:string};
   organizationId:string;
   gender?:string|null;
   onClose:()=>void;
   onEdit?:()=>void;
   inline?:boolean;
-}){
+  canRecordOpportunity?:boolean;
+};
+export function UnionWhatsAppContactDetails(props:ContactDetailsProps){
+  const scope=[props.organizationId,props.conversation?.id||props.archiveContact?.id,props.conversation?.channel_id||props.archiveContact?.channelId,props.conversation?.account_phone||props.archiveContact?.accountPhone,props.conversation?"conversation":"archive"].join(":");
+  return <ContactDetailsContent key={scope} {...props}/>;
+}
+function ContactDetailsContent({conversation,archiveContact,organizationId,gender,onClose,onEdit,inline=false,canRecordOpportunity=true}:ContactDetailsProps){
   const [tab,setTab]=useState<UnionWhatsAppSharedTab>("media");
   const [historyOpen,setHistoryOpen]=useState(false);
   const [sections,setSections]=useState<Record<UnionWhatsAppSharedTab,Section>>({
@@ -123,10 +126,11 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
   });
   const requests=useRef(new Set<UnionWhatsAppSharedTab>());
   const drawerRef=useRef<HTMLElement|null>(null);
-  const [preview,setPreview]=useState<{url:string;downloadUrl:string|null;type:string;name:string}|null>(null);
+  const [preview,setPreview]=useState<{url:string;downloadUrl:string|null;type:string;name:string;item?:UnionWhatsAppMessage}|null>(null);
   const [previewError,setPreviewError]=useState("");
   const [previewLoading,setPreviewLoading]=useState(false);
-  const name=conversation.contact_name||"Contato WhatsApp";
+  const name=conversation?.contact_name||archiveContact?.name||"Contato WhatsApp";
+  const scopeId=conversation?.id||archiveContact?.id||"";
   const section=sections[tab];
 
   const fetchPage=useCallback(async(key:UnionWhatsAppSharedTab,before:UnionWhatsAppMessageCursor|null)=>{
@@ -134,8 +138,12 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
     requests.current.add(key);
     setSections(current=>({...current,[key]:{...current[key],loading:true,error:""}}));
     try{
-      const result=await listUnionWhatsAppSharedItems(organizationId,conversation.id,
-        conversation.channel_id,conversation.account_phone,key,before);
+      const result=conversation
+        ?await listUnionWhatsAppSharedItems(organizationId,conversation.id,
+          conversation.channel_id,conversation.account_phone,key,before)
+        :archiveContact
+          ?await listContactOnlyHistoricalSharedItems(organizationId,archiveContact.id,archiveContact.channelId,archiveContact.accountPhone,key,before)
+          :{items:[],hasMore:false,nextCursor:null};
       setSections(current=>{
         const stored=current[key];
         const unique=new Map<string,UnionWhatsAppMessage>((!before?[]:stored.items)
@@ -148,7 +156,7 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
       setSections(current=>({...current,[key]:{...current[key],loaded:true,loading:false,
         error:systemErrorMessage(error,"Não foi possível consultar o histórico.")}}));
     }finally{requests.current.delete(key);}
-  },[organizationId,conversation.id,conversation.channel_id,conversation.account_phone]);
+  },[organizationId,conversation?.id,conversation?.channel_id,conversation?.account_phone,archiveContact?.id,archiveContact?.channelId,archiveContact?.accountPhone]);
   useEffect(()=>{
     if(!sections[tab].loaded&&!sections[tab].loading)void fetchPage(tab,null);
   },[tab,sections,fetchPage]);
@@ -177,11 +185,12 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
     if(previewLoading)return;
     setPreviewError("");setPreviewLoading(true);
     try{
-      const links=await signedMedia(organizationId,conversation.id,item.id);
+      const asset=item.historical_attachments?.[0];
+      const links=item.read_only?(asset?.available?{url:(await getHistoricalWhatsAppMedia(item,asset.id)).url,downloadUrl:null}:null):conversation?await signedMedia(organizationId,conversation.id,item.id):null;
       if(!links){setPreviewError("Este arquivo não está mais disponível.");return;}
-      setPreview({url:links.url,downloadUrl:links.downloadUrl,type:item.message_type,
+      setPreview({url:links.url,downloadUrl:links.downloadUrl,type:item.message_type,item,
         name:item.media_name||({image:"Imagem",audio:"Áudio",video:"Vídeo",sticker:"Figurinha"} as Record<string,string>)[item.message_type]||"Documento"});
-    }finally{setPreviewLoading(false);}
+    }catch{setPreviewError("Não foi possível abrir este arquivo. Tente novamente.");}finally{setPreviewLoading(false);}
   };
   return <div data-contact-details-root="true" className={inline?"relative w-full":"absolute inset-0 z-[40] flex justify-end"} role="presentation">
     {!inline&&<button type="button" aria-label="Fechar detalhes ao clicar fora"
@@ -203,17 +212,24 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
           className="admin-action-blue-outline inline-flex h-9 w-9 items-center justify-center rounded-lg border"><Pencil size={17}/></button>}
       </div>}
       <div className={inline?"w-full":"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
-        {!inline&&<div className="flex flex-col items-center gap-2 border-b border-border px-5 py-6 text-center">
+        {!inline&&conversation&&<div className="flex flex-col items-center gap-2 border-b border-border px-5 py-6 text-center">
           <div className="rounded-full ring-4 ring-primary/10">
             <WhatsAppContactAvatar name={name} size="detail"
               identity={{organizationId,accountPhone:conversation.account_phone,
-                chatJid:conversation.chat_jid,conversationId:conversation.id}} gender={gender}/>
+                chatJid:conversation.chat_jid,conversationId:conversation.id}} gender={gender}
+              onPhotoClick={url=>setPreview({url,downloadUrl:null,type:"image",name:"Foto - "+name})}/>
           </div>
           <h3 className="max-w-full break-words text-lg font-bold">{name}</h3>
           <p className="text-sm text-muted-foreground">{formatWhatsAppPhone(conversation.contact_phone)}</p>
           <p className="text-xs text-muted-foreground">WhatsApp · Histórico desta conversa</p>
         </div>}
-        {historyOpen&&<div className="border-b border-border px-4 py-4">
+        {conversation&&<FutureOpportunityContactSection identity={{
+          organization_id:organizationId,channel_id:conversation.channel_id,
+          account_phone:conversation.account_phone,chat_jid:conversation.chat_jid,
+          conversation_id:conversation.id,contact_name:conversation.contact_name,
+          contact_phone:conversation.contact_phone,
+        }} canEdit={canRecordOpportunity}/> }
+        {historyOpen&&conversation&&<div className="border-b border-border px-4 py-4">
           <h3 className="mb-3 text-sm font-bold">Histórico geral do contato</h3>
           <UnionWhatsAppContactHistory organizationId={organizationId} conversation={conversation}/>
         </div>}
@@ -246,7 +262,7 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
               </p> : tab==="media" ?
               <div className="grid grid-cols-3 gap-2">
                 {section.items.map(item=><MediaTile key={item.id} item={item}
-                  organization={organizationId} conversation={conversation.id}
+                  organization={organizationId} conversation={scopeId}
                   onOpen={()=>void openShared(item)}/>)}
               </div> : tab==="documents" ?
               <div className="divide-y divide-border">
@@ -254,8 +270,8 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
                   className="flex w-full items-center gap-3 py-3 text-left hover:bg-muted/40">
                   <span className="rounded-lg bg-primary/10 p-2 text-primary"><FileText size={19}/></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold">{item.media_name||"Documento"}</span>
-                    <span className="text-[11px] text-muted-foreground">{sharedDate(item.sent_at)}</span>
+                    <span className="block truncate text-xs font-semibold">{item.media_name||"Documento"}{item.read_only&&!item.historical_attachments?.some(asset=>asset.available)?" · Indisponível":""}</span>
+                    <span className="text-[11px] text-muted-foreground">{(item.unknown_date?"Data não registrada":sharedDate(item.sent_at))}</span>
                   </span><ExternalLink size={15} className="text-muted-foreground"/>
                 </button>)}
               </div> : <div className="divide-y divide-border">
@@ -265,7 +281,7 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
                     <span className="rounded-lg bg-primary/10 p-2 text-primary"><LinkIcon size={18}/></span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-semibold text-primary">{url}</span>
-                      <span className="text-[11px] text-muted-foreground">{sharedDate(item.sent_at)}</span>
+                      <span className="text-[11px] text-muted-foreground">{(item.unknown_date?"Data não registrada":sharedDate(item.sent_at))}</span>
                     </span><ExternalLink size={15} className="shrink-0 text-muted-foreground"/>
                   </a>
                 )))}
@@ -277,7 +293,7 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
             </button>}
           </div>
         </div>
-        {!inline&&<div className="px-4 py-4 text-xs text-muted-foreground">
+        {!inline&&conversation&&<div className="px-4 py-4 text-xs text-muted-foreground">
           <div className="flex items-center gap-2"><CalendarDays size={15}/>
             Conversa iniciada em {sharedDate(conversation.created_at)}</div>
           <p className="mt-2">As mídias e documentos usam o histórico desta conversa e respeitam as permissões do CRM.</p>
@@ -290,11 +306,21 @@ export function UnionWhatsAppContactDetails({conversation,organizationId,gender,
     </div>}
     {preview&&<UnionWhatsAppMediaViewer url={preview.url} downloadUrl={preview.downloadUrl} type={preview.type}
       name={preview.name} placement={inline?"viewport":"drawer"}
+      onDocumentAction={preview.type==="file"?async(action,owner)=>{
+        const item=preview.item;
+        if(!item)return;
+        if(item.read_only){
+          const asset=item.historical_attachments?.[0];if(!asset?.available)throw Error("Arquivo indisponível.");
+          await actOnSharedDocument(action,owner,async()=>{const result=await getHistoricalWhatsAppMedia(item,asset.id,action==="download");return {url:result.url,downloadUrl:result.url};});
+        }else if(conversation){
+          await actOnSharedDocument(action,owner,()=>getWhatsAppMediaLinks(organizationId,conversation.id,item.id),()=>getWhatsAppDocument(organizationId,conversation.id,item.id,item.media_name,item.media_mime));
+        }
+      }:undefined}
       onClose={()=>setPreview(null)}/>}
     {previewError&&<div role="alert" className={inline?"fixed bottom-4 left-4 right-4 z-[80] rounded-lg border border-destructive/30 bg-card p-3 text-xs text-destructive":"pointer-events-auto absolute bottom-4 left-4 right-4 z-50 rounded-lg border border-destructive/30 bg-card p-3 text-xs text-destructive"}>
       {previewError}
       <button type="button" className="ml-3 font-semibold underline"
-        onClick={()=>setPreviewError("")}>Fechar</button>
+        onClick={()=>setPreviewError("")}><X size={14} className="inline-block mr-1 align-middle" aria-hidden="true"/>Fechar</button>
     </div>}
   </div>;
 }

@@ -1,4 +1,8 @@
+import { loadOrderPrintEquipmentPhotos } from "./loadOrderPrintEquipmentPhotos";
+import { loadPublicTrackingPrint } from "@/features/service-tracking/application/public-tracking-print";
+import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/signature-employee-cpf.repository";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
+import { isOrderVideoMimeType } from "@/features/orders/domain/order-image";
 import type { PrintTemplate } from "@/features/documents/domain/print-template";
 import { openPrintWindow, renderOrderPrintDocument } from "@/features/documents/domain/order-print-document";
 import { listPrintTemplates, loadPrintTemplateEditorValue } from "@/features/documents/infrastructure/documents.repository";
@@ -69,7 +73,7 @@ export async function printServiceOrderA4({
     const checklist = needsChecklist ? await getOrderChecklist(order.id) : null;
     const checklistMedia = (checklist?.stages || [])
       .filter(stage => configuredTemplate.selectedFields.has("checklists." + stage.stage_type_snapshot))
-      .flatMap(stage => stage.items.flatMap(item => item.media.flatMap(link => link.media ? [link] : [])));
+      .flatMap(stage => stage.items.flatMap(item => item.media.flatMap(link => link.media && !isOrderVideoMimeType(link.media.mime_type) ? [link] : [])));
     const checklistPhotoUrls = Object.fromEntries(await Promise.all(
       checklistMedia.map(async link => [
         link.media_id,
@@ -77,12 +81,17 @@ export async function printServiceOrderA4({
       ] as const),
     ));
 
+    const printOrder = {
+      ...order,
+      ...(fullOrderResult.data || {}),
+      technical_values: technicalValuesResult.data || [],
+    };
+    const publicTracking = await loadPublicTrackingPrint(printOrder, configuredTemplate.selectedFields);
     renderOrderPrintDocument(popup, configuredTemplate, {
-      order: {
-        ...order,
-        ...(fullOrderResult.data || {}),
-        technical_values: technicalValuesResult.data || [],
-      },
+      order: printOrder,
+      publicTracking,
+      equipmentPhotos: await loadOrderPrintEquipmentPhotos(printOrder, configuredTemplate.selectedFields),
+      employeeCpf: await readSignatureEmployeeCpf(configuredTemplate, printOrder),
       checklist,
       checklistPhotoUrls,
       usedItems: usedItemsResult.data || [],

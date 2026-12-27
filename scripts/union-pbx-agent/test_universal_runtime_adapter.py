@@ -12,6 +12,7 @@ from universal_telephony import Bundle, context
 
 ORG = '11111111-1111-4111-8111-111111111111'
 OTHER = '22222222-2222-4222-8222-222222222222'
+REAL_TRUSTED_GLOBAL = adapter.trusted_global
 
 
 class AdapterTests(unittest.TestCase):
@@ -41,6 +42,7 @@ class AdapterTests(unittest.TestCase):
         patch.object(adapter, 'CONFIG_ROOT', root/'config').start()
         patch.object(adapter, 'own').start()
         patch.object(adapter.transaction_runtime, 'trusted').start()
+        patch.object(adapter, 'trusted_global').start()
         patch.object(adapter.transaction_runtime.os, 'chown', create=True).start()
 
     def test_native_transaction_rolls_back_disk_and_sip_memory(self):
@@ -76,10 +78,10 @@ class AdapterTests(unittest.TestCase):
         path=self.agent.PJSIP_FILE
         self.agent.grp.getgrnam=lambda name:SimpleNamespace(gr_gid=121)
         with patch.object(Path,'stat',return_value=info),patch.object(pwd,'getpwnam',return_value=SimpleNamespace(pw_uid=115)):
-            adapter.trusted_global(self.agent,path)
+            REAL_TRUSTED_GLOBAL(self.agent,path)
             for attr,bad in (('st_uid',999),('st_gid',999),('st_mode',stat.S_IFREG|0o640),('st_nlink',2)):
                 before=getattr(info,attr);setattr(info,attr,bad)
-                with self.assertRaises(adapter.runtime.RuntimeErrorSafe):adapter.trusted_global(self.agent,path)
+                with self.assertRaises(adapter.runtime.RuntimeErrorSafe):REAL_TRUSTED_GLOBAL(self.agent,path)
                 setattr(info,attr,before)
 
     def test_prepare_only_adds_empty_owned_includes_preserving_legacy(self):
@@ -109,7 +111,7 @@ class AdapterTests(unittest.TestCase):
         policy={'schema_version':1}
         recording=SimpleNamespace(decorate=lambda agent,raw,scope: raw.replace(b'Dial(',b'Gosub(recording,outbound,1)\n same => n,Dial('))
         self.agent.recording_support=lambda:recording
-        source=b' same => n,Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},30,b(owned-bind^s^1))\n'
+        source=b' same => n,Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},,b(owned-bind^s^1))\n'
         result=adapter.render_routes(self.agent,Bundle(b'',source,()),{'organization_id':ORG})
         self.assertIn(b'Gosub(recording,outbound,1)',result)
         self.assertEqual(result.count(b'b(owned-bind^s^1)'),1)
@@ -128,6 +130,29 @@ class AdapterTests(unittest.TestCase):
         path=self.agent.SIP_DIR/'digest.conf'
         path.write_text('[auth]\ntype=auth\nusername=account-2\n[aor]\ntype=aor\ncontact=sip:carrier.example:5060\n[ep]\ntype=endpoint\naors=aor\noutbound_auth=auth\n')
         self.assertIn(('carrier.example','account-2'),adapter.claimed_identities(self.agent,ORG))
+
+    def test_claim_references_resolve_across_included_files_and_object_types(self):
+        self.agent.PJSIP_FILE.write_text('[shared]\ntype=auth\nusername=account-2\n')
+        (self.agent.SIP_DIR/'aor.conf').write_text('[shared]\ntype=aor\ncontact=sip:carrier.example:5060\n')
+        (self.agent.SIP_DIR/'endpoint.conf').write_text('[shared]\ntype=endpoint\naors=shared\noutbound_auth=shared\n')
+        self.assertIn(('carrier.example','account-2'),adapter.claimed_identities(self.agent,ORG))
+        self.agent.PJSIP_FILE.write_text('')
+        with self.assertRaises(adapter.runtime.RuntimeErrorSafe):adapter.claimed_identities(self.agent,ORG)
+
+    def test_conflicting_foreign_auth_definitions_fail_closed(self):
+        self.agent.PJSIP_FILE.write_text('[auth]\ntype=auth\nusername=first\n')
+        (self.agent.SIP_DIR/'duplicate.conf').write_text('[auth]\ntype=auth\nusername=second\n')
+        with self.assertRaises(adapter.runtime.RuntimeErrorSafe):adapter.claimed_identities(self.agent,ORG)
+
+    def test_native_endpoint_uses_exact_context_when_cli_label_is_truncated(self):
+        endpoint='uwu-'+ORG.replace('-','')+'-'+OTHER.replace('-','')+'-ep'
+        inbound=endpoint[:-3]+'-in'
+        for label in (endpoint,endpoint[:50],endpoint[:51]):
+            detail=' Endpoint:  <Endpoint/CID......................................> <State>\n Endpoint:  '+label+'  Not in use  0 of inf\n context : '+inbound+'\n'
+            self.assertTrue(adapter.native_endpoint_matches(detail,endpoint,inbound))
+            self.assertFalse(adapter.native_endpoint_matches(detail.replace(inbound,inbound+'-other'),endpoint,inbound))
+        self.assertFalse(adapter.native_endpoint_matches('Unable to find object '+endpoint,endpoint,inbound))
+        self.assertFalse(adapter.native_endpoint_matches(' Endpoint: '+endpoint[:20]+'\n context : '+inbound+'\n',endpoint,inbound))
 
     def test_empty_verification_rejects_loaded_objects_and_cli_errors(self):
         for target in adapter.paths(self.agent,ORG)[:2]:target.write_bytes(b'')
@@ -201,11 +226,25 @@ class AdapterTests(unittest.TestCase):
         leg={'pools':[pool['id']],'direction':'outbound'}
         self.assertEqual(adapter.available_capacity(d,c,[leg]),0)
         pool.update(mode='independent',shared_limit=None,inbound_limit=None,outbound_limit=3)
-        self.assertIsNone(adapter.available_capacity(d,c,[]))
+        self.assertEqual(adapter.available_capacity(d,c,[]),2)
         c['inbound_enabled']=False
         self.assertEqual(adapter.available_capacity(d,c,[]),2)
         d['routing_enabled']=False
         self.assertEqual(adapter.available_capacity(d,c,[]),0)
+
+    def test_renew_can_recover_blocked_manifest_only_for_applied_snapshot(self):
+        import time
+        snapshot={'organization_id':ORG,'revision':2,'document':{'routing_enabled':True},'extensions':[]}
+        manifest=adapter.paths(self.agent,ORG)[2]
+        manifest.write_text(json.dumps({'snapshot':snapshot,'ready':False}))
+        expires=time.time()+60
+        with patch.object(adapter.runtime,'load',return_value={'status':'applied','snapshot':snapshot}),patch.object(adapter,'observe',return_value={'ready':True}) as observe:
+            self.assertEqual(adapter.renew_lease(self.agent,ORG,expires),{'ready':True})
+            observe.assert_called_once_with(self.agent,ORG,{**snapshot,'expires_at':expires})
+            observe.reset_mock()
+            manifest.write_text(json.dumps({'snapshot':{**snapshot,'revision':1},'ready':False}))
+            with self.assertRaises(adapter.runtime.RuntimeErrorSafe):adapter.renew_lease(self.agent,ORG,expires)
+            observe.assert_not_called()
 
     def test_observer_barrier_preserves_long_call_and_unknown_origin(self):
         db=Ledger(Path(self.temp.name)/'ledger.sqlite')

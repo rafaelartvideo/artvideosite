@@ -413,6 +413,8 @@ export interface ServiceOrder {
   os_number: string | null;
   external_os_number: string | null;
   order_type: "internal" | "external";
+  order_intake_mode?: "store" | "pickup" | "dropoff" | "onsite" | null;
+  order_intake_received_at?: string | null;
   service_state: string | null;
   service_city: string | null;
   service_street: string | null;
@@ -446,6 +448,9 @@ export interface ServiceOrder {
   assigned_to: string | null;
   assigned_profile?: { id: string; full_name: string | null } | null;
   technician_id: string | null;
+  equipment_provisional_fields?: string[];
+  equipment_received_at?: string | null;
+  equipment_received_by?: string | null;
   equipment_type_id: string | null;
   equipment_brand_id: string | null;
   equipment_model_id: string | null;
@@ -714,6 +719,7 @@ export interface TechnicalField {
   field_key: string;
   label: string;
   field_type: "text" | "number";
+  default_required?: boolean;
   is_active: boolean;
   sort_order: number;
   created_at: string;

@@ -1,13 +1,20 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createHash } from "node:crypto";
 
+type AgentAdmin = ReturnType<typeof createClient<any>>;
+
 const respond = (data: Record<string, unknown>, status=200) =>
   new Response(JSON.stringify(data), {status, headers: {"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"}});
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const decode=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 
 type Recording = {id:string;organization_id:string;agent_id:string;event_id:string;scope:string;storage_path:string;status:string;expires_at:string;size_bytes:number;sha256:string;duration_seconds:number};
-const ownRecording=(r:Recording,a:{id:string;organization_id:string})=>r&&uuid.test(r.id)&&r.organization_id===a.organization_id&&r.agent_id===a.id&&r.storage_path===`${a.organization_id}/${r.id}.wav`;
+const ownRecording=(r:Recording|null|undefined,a:{id:string;organization_id:string}):r is Recording=>r!=null&&uuid.test(r.id)&&r.organization_id===a.organization_id&&r.agent_id===a.id&&r.storage_path===`${a.organization_id}/${r.id}.wav`;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isCallMode = (value: unknown) => value === 'both' || value === 'receive_only' || value === 'make_only';
+const isRevision = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 // Bounded prefix parsing and incremental hashing keep a long call out of memory.
 async function verifyRecording(response:Response,r:Recording):Promise<boolean>{
   if(!response.ok||!response.body)throw Error('Recording unavailable');
@@ -36,7 +43,7 @@ async function verifyRecording(response:Response,r:Recording):Promise<boolean>{
   return false;
 }
 
-async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id:string;organization_id:string},transfer:Record<string,unknown>,url:string,key:string,isPlatform=false){
+async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_id:string},transfer:Record<string,unknown>,url:string,key:string,isPlatform=false){
   const reject=()=>respond({error:'Gravação não confirmada'},400);
   if(transfer.kind==='prepare'){
     const record=transfer.record as Record<string,unknown>;
@@ -84,18 +91,75 @@ async function recordingTransfer(admin:ReturnType<typeof createClient>,agent:{id
   return reject();
 }
 
-async function loadFlowJobs(admin:ReturnType<typeof createClient>,organizationId:string){
-  const {data:flows,error}=await admin.from('pbx_call_flows')
-    .select('id,organization_id,name,test_extension,enabled,updated_at,config')
-    .eq('organization_id',organizationId).eq('provisioning_status','pending').order('updated_at').limit(2);
-  if(error) throw Error('Flow lookup failed');
+// Called only for pending queue jobs after signed agent admission. No URLs
+// or prompt IDs accepted from the agent. Old agents must not acknowledge a
+// managed preference that they cannot apply.
+async function attachQueueReception(admin:AgentAdmin,org:string,jobs:Record<string,unknown>[],supported:boolean,periodicSupported=false,routingSupported=false){
+ if(!jobs.length)return jobs;
+ const {data,error}=await admin.from('pbx_queue_reception').select('queue_id,organization_id,enabled,voice,welcome_id,interval_seconds,periodic_enabled,periodic_sequence,timeout_action,timeout_target_id').eq('organization_id',org).in('queue_id',jobs.map(j=>String(j.id)));
+ if(error)throw Error('Queue reception lookup failed');
+ const result:Record<string,unknown>[]=[];
+ for(const job of jobs){
+  const row=(data||[]).find(r=>r.queue_id===job.id);
+  if(!row){result.push(job);continue;}
+  if(!supported||row.enabled&&(row.periodic_enabled===false||JSON.stringify(row.periodic_sequence)!=='["periodic"]')&&!periodicSupported||row.enabled&&['queue','extension'].includes(row.timeout_action)&&!routingSupported)continue;
+  try{
+  if(!['feminino','masculino'].includes(row.voice))throw Error('Invalid reception voice');
+  const reception:Record<string,unknown>={enabled:row.enabled,voice:row.voice,interval:row.interval_seconds,welcome:null};
+  if(periodicSupported){reception.periodic_enabled=row.periodic_enabled;reception.periodic_sequence=row.periodic_sequence;}
+  if(routingSupported){reception.timeout_action=row.enabled?(row.timeout_action??'hangup'):'hangup';reception.timeout_target_id=row.enabled?row.timeout_target_id:null;}
+  if(row.enabled&&row.welcome_id){
+    const id=row.welcome_id;
+    const {data:grant,error:ge}=await admin.from('pbx_reception_audio').select('prompt_id').eq('organization_id',org).eq('prompt_id',id).maybeSingle();
+    if(ge||!grant)throw Error('Reception grant unavailable');
+    const {data:p,error:pe}=await admin.from('pbx_audio_prompts').select('id,organization_id,storage_path,sha256,duration_seconds,size_bytes').eq('organization_id',org).eq('id',id).eq('status','uploaded').maybeSingle();
+    if(pe||!p||!uuid.test(p.id)||p.storage_path!==org+'/'+p.id+'.wav')throw Error('Reception asset unavailable');
+    const signed=await admin.storage.from('pbx-audio-prompts').createSignedUrl(p.storage_path,120);
+    if(signed.error||!signed.data?.signedUrl)throw Error('Reception asset unavailable');
+    reception.welcome={...p,url:signed.data.signedUrl};
+  }
+  result.push({...job,reception});
+  }catch{console.error('PBX reception asset unavailable; queue remains pending');}
+ }
+ return result;
+}
+
+type FlowTarget = { kind: string; id: string };
+type FlowCandidate = {
+  id: string; organization_id: string; enabled: boolean;
+  config: { version: number; fallback: FlowTarget; closed_target: FlowTarget;
+    options: { target: FlowTarget }[]; welcome_id?: string; prompt_id?: string; closed_prompt_id?: string };
+};
+
+function isFlowCandidate(value: unknown, organizationId: string): value is FlowCandidate {
+  if (!value || typeof value !== 'object') return false;
+  const flow = value as Partial<FlowCandidate>;
+  return typeof flow.id === 'string' && uuid.test(flow.id) &&
+    flow.organization_id === organizationId && typeof flow.enabled === 'boolean' &&
+    !!flow.config && Array.isArray(flow.config.options);
+}
+
+async function loadFlowJobs(admin:AgentAdmin,organizationId:string,nativeSupported=false,candidates?:FlowCandidate[]){
+  let flows = candidates;
+  if (!flows) {
+    const {data,error}=await admin.from('pbx_call_flows')
+      .select('id,organization_id,name,test_extension,enabled,updated_at,config')
+      .eq('organization_id',organizationId).eq('provisioning_status','pending').order('updated_at').limit(2);
+    if(error) throw Error('Flow lookup failed');
+    flows = data || [];
+  }
   const result=[];
   for(const flow of flows||[]){
+    if(flow.config.version===2&&!nativeSupported)continue;
     if(!flow.enabled){result.push({flow,extensions:[],queues:[],prompts:[]});continue;}
-    const targets=[flow.config.fallback,flow.config.closed_target,...flow.config.options.map((option:{target:unknown})=>option.target)];
+    const targets=[flow.config.fallback,flow.config.closed_target,...flow.config.options.map(option=>option.target)];
     const extensionIds=[...new Set(targets.filter(target=>target.kind==='extension').map(target=>target.id))];
     const queueIds=[...new Set(targets.filter(target=>target.kind==='queue').map(target=>target.id))];
-    const promptIds=[...new Set([flow.config.prompt_id,flow.config.closed_prompt_id].filter(Boolean))];
+    if(flow.config.version===2&&flow.config.welcome_id){
+      const {data:grant,error:grantError}=await admin.from('pbx_reception_audio').select('prompt_id').eq('organization_id',organizationId).eq('prompt_id',flow.config.welcome_id).maybeSingle();
+      if(grantError||!grant)continue;
+    }
+    const promptIds=[...new Set([flow.config.prompt_id,flow.config.closed_prompt_id,flow.config.version===2?flow.config.welcome_id:null].filter(Boolean))];
     const [extensions,queues,prompts]=await Promise.all([
       extensionIds.length?admin.from('pbx_extensions').select('id,organization_id,number,endpoint_name,desired_enabled,provisioning_status')
         .eq('organization_id',organizationId).in('id',extensionIds):Promise.resolve({data:[],error:null}),
@@ -140,19 +204,29 @@ Deno.serve(async request=>{
      !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return respond({error:"Identificação inválida"},401);
   try {
     const {data:agent,error:lookupError}=await admin.from("pbx_agents")
-      .select("id,organization_id,public_key,enabled,last_sequence").eq("id",id).maybeSingle();
+      .select("id,organization_id,public_key,next_public_key,enabled,last_sequence").eq("id",id).maybeSingle();
     if(lookupError||!agent?.enabled||seq<=Number(agent.last_sequence)) return respond({error:"Agente não autorizado"},401);
-    const publicKey=await crypto.subtle.importKey("raw",decode(agent.public_key) as BufferSource,{name:"Ed25519"},false,["verify"]);
     const signedText=time+"\n"+seqRaw+"\n"+raw;
-    const verified=await crypto.subtle.verify("Ed25519",publicKey,decode(signature) as BufferSource,new TextEncoder().encode(signedText));
+    const verifyWith=async(encoded:string)=>{
+      try{
+        const imported=await crypto.subtle.importKey("raw",decode(encoded) as BufferSource,{name:"Ed25519"},false,["verify"]);
+        return await crypto.subtle.verify("Ed25519",imported,decode(signature) as BufferSource,new TextEncoder().encode(signedText));
+      }catch{return false;}
+    };
+    // Rotação escalonada: a chave nova (pendente) vale até a primeira assinatura válida e então é promovida.
+    let verified=await verifyWith(agent.public_key);
+    let usedNextKey=false;
+    if(!verified&&agent.next_public_key){verified=await verifyWith(agent.next_public_key);usedNextKey=verified;}
     if(!verified) return respond({error:"Assinatura inválida"},401);
     let body:Record<string,unknown>;
     try {
       body=JSON.parse(raw);
       if(!body||typeof body!=="object"||Array.isArray(body)) throw Error();
     } catch {return respond({error:"JSON inválido"},400)}
+    const advanceFields:Record<string,unknown>={last_sequence:seq,last_seen_at:new Date().toISOString()};
+    if(usedNextKey){advanceFields.public_key=agent.next_public_key;advanceFields.next_public_key=null;}
     const {data:advanced,error:advanceError}=await admin.from("pbx_agents")
-      .update({last_sequence:seq,last_seen_at:new Date().toISOString()})
+      .update(advanceFields)
       .eq("id",agent.id).eq("enabled",true).lt("last_sequence",seq).select("id").maybeSingle();
     if(advanceError||!advanced) return respond({error:"Requisição repetida ou agente revogado"},409);
     // Admission is service-only and runs AFTER Ed25519 verification and the
@@ -167,8 +241,21 @@ Deno.serve(async request=>{
     if(admission?.allowed!==true) return respond({error:"Agente sem capacidade de operação para esta empresa"},403);
     const isPlatform=admission.is_platform===true;
     if(body.action==="poll"){
+      const routingReady=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-routing-v1");
+      const periodicReady=routingReady||Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-periodic-v1");
+      const periodicCap=await admin.from("pbx_agents").update({queue_periodic_ready_at:periodicReady?new Date().toISOString():null,queue_timeout_ready_at:routingReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
+      if(periodicCap.error)console.error("PBX periodic capability unavailable");
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
       // e sem bloquear ramais ou a entrega de credenciais em caso de falha.
+      // Optional signed observations; old agents continue operating unchanged.
+      if (Array.isArray(body.extension_presence) && body.extension_presence.length > 0 && body.extension_presence.length <= 120) {
+        try {
+          const result = await admin.rpc("pbx_record_extension_presence_v1", {
+            p_agent_id: agent.id, p_sequence: seq, p_presence: body.extension_presence
+          });
+          if (result.error) console.error("PBX extension presence unavailable", result.error.code);
+        } catch { console.error("PBX extension presence unavailable"); }
+      }
       const telemetry = Array.isArray(body.telemetry) ? body.telemetry : [];
       if(telemetry.length <= 10 && telemetry.length > 0) {
         const states = new Set(["available","busy","ringing","paused","unavailable","unknown"]);
@@ -230,9 +317,14 @@ Deno.serve(async request=>{
       let queueJobs:Record<string,unknown>[]=[];
       let availabilityJobs:unknown[]=[];
       const historyEndpoints=new Set<string>();
-      const boot=await admin.rpc("pbx_poll_bootstrap_v1",{
+      const features = Array.isArray(body.features) && body.features.length <= 32 ? body.features : [];
+      const supportsFlows = features.includes('flows-v1');
+      const bootstrapArgs={
         p_agent_id:agent.id,p_protocol_version:body.protocol_version===2||body.protocol_version===3?body.protocol_version:1
-      });
+      };
+      let boot = await admin.rpc(supportsFlows ? "pbx_poll_bootstrap_v2" : "pbx_poll_bootstrap_v1",bootstrapArgs);
+      if (supportsFlows && boot.error) boot = await admin.rpc("pbx_poll_bootstrap_v1", bootstrapArgs);
+      let flowCandidates:FlowCandidate[]|undefined;
       const snapshot=boot.data as Record<string,unknown>|null;
       if(!boot.error&&snapshot&&
          Array.isArray(snapshot.jobs)&&snapshot.jobs.length<=10&&
@@ -246,6 +338,10 @@ Deno.serve(async request=>{
         queueJobs=snapshot.queue_jobs as Record<string,unknown>[];
         availabilityJobs=snapshot.availability_jobs;
         for(const endpoint of snapshot.history_endpoints as string[])historyEndpoints.add(endpoint);
+        if (Array.isArray(snapshot.flow_candidates)&&snapshot.flow_candidates.length<=2&&
+            snapshot.flow_candidates.every(row=>isFlowCandidate(row,agent.organization_id))) {
+          flowCandidates=snapshot.flow_candidates;
+        }
       }else{
         // Compatibilidade entre deploys: preservar as consultas individuais
         // em caso de migration ausente/erro, sem bloquear login ou filas.
@@ -305,15 +401,18 @@ Deno.serve(async request=>{
           if(!available.error&&Array.isArray(available.data)&&available.data.length<=10)availabilityJobs=available.data;
         }
       }
+      // Do not acknowledge a potentially managed queue if its configuration could not be read.
+      try{queueJobs=await attachQueueReception(admin,agent.organization_id,queueJobs,Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1"),periodicReady,routingReady);}
+      catch{queueJobs=[];console.error("PBX queue reception unavailable");}
       let flowJobs:unknown[]=[];
-      if(Array.isArray(body.features)&&body.features.length<=10&&body.features.includes('flows-v1')){
+      if(supportsFlows){
         // A legacy agent never receives commands for uninstalled media support.
         // Failure here must not block phone login, queue control or call history.
-        try{flowJobs=await loadFlowJobs(admin,agent.organization_id);}
+        try{flowJobs=await loadFlowJobs(admin,agent.organization_id,features.includes('queue-reception-v1'),flowCandidates);}
         catch{console.error('PBX flow resources unavailable');}
       }
       let sipTrunks:unknown[]|undefined;
-      if(!isPlatform&&body.protocol_version===3&&Array.isArray(body.features)&&body.features.length<=10&&body.features.includes('sip_trunks_v1')){
+      if(!isPlatform&&body.protocol_version===3&&Array.isArray(body.features)&&body.features.length<=32&&body.features.includes('sip_trunks_v1')){
         // Optional support must never prevent existing phone logins. No secret
         // is selected before the verified profile's fresh capability admission.
         try{
@@ -331,7 +430,7 @@ Deno.serve(async request=>{
         }catch{console.error('PBX SIP configuration unavailable');}
       }
       let legacyTrunks:unknown[]|undefined;
-      if(isPlatform&&body.protocol_version===2&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('legacy_trunks_v1')){
+      if(isPlatform&&body.protocol_version===2&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('legacy_trunks_v1')){
         try{
           const reports=body.legacy_trunk_reports===undefined?[]:body.legacy_trunk_reports;
           if(!Array.isArray(reports)||reports.length>1)throw Error('Invalid report');
@@ -353,28 +452,33 @@ Deno.serve(async request=>{
         }catch{console.error('PBX existing trunk controls unavailable');}
       }
       let universalTelephony:unknown=undefined;
-      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('universal_telephony_v1')){
+      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('universal_telephony_v1')){
         try{
           const admitted=await admin.rpc('pbx_admit_universal_telephony_poll',{p_agent_id:agent.id,p_sequence:seq,p_features:body.features});
           if(!admitted.error&&admitted.data===true){
             const report=body.universal_report;
+            let expiredReportProof=false;
             const hashValid=(hash:unknown)=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash);
-            const integer=(value:unknown)=>Number.isSafeInteger(value)&&Number(value)>=0&&Number(value)<=1000000;
+            const integer=(value:unknown):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=1000000;
             if(report!==undefined){
-              if(!report||!Number.isSafeInteger(report.revision)||report.revision<1||!['applied','failed'].includes(report.status)||!(hashValid(report.hash)||(report.status==='failed'&&report.hash===null)))throw Error('Invalid universal report');
+              if(!isRecord(report)||!isRevision(report.revision)||(report.status!=='applied'&&report.status!=='failed')||!(hashValid(report.hash)||(report.status==='failed'&&report.hash===null)))throw Error('Invalid universal report');
               const obs=report.observed;
-              if(!obs||typeof obs.ready!=='boolean'||typeof obs.legacy_coverage!=='boolean'||!integer(obs.active_legs)||!Array.isArray(obs.connections)||obs.connections.length>100)throw Error('Invalid observation');
+              if(!isRecord(obs)||typeof obs.ready!=='boolean'||typeof obs.legacy_coverage!=='boolean'||!integer(obs.active_legs)||!Array.isArray(obs.connections)||obs.connections.length>100)throw Error('Invalid observation');
               const seen=new Set<string>();
-              const connections=obs.connections.map(row=>{
-                if(!row||!uuid.test(String(row.connection_id))||seen.has(row.connection_id)||!['registered','registering','unregistered','authentication_failed','network_failed','disabled','divergent','unknown','available'].includes(row.state)||!integer(row.used)||!integer(row.inbound_used)||!integer(row.outbound_used)||row.used!==row.inbound_used+row.outbound_used||!(row.available===null||integer(row.available))||typeof row.checked_at!=='string'||!Number.isFinite(Date.parse(row.checked_at)))throw Error('Invalid observation');
+              const connections=obs.connections.map((row:unknown)=>{
+                if(!isRecord(row)||typeof row.connection_id!=='string'||!uuid.test(row.connection_id)||seen.has(row.connection_id)||typeof row.state!=='string'||!['registered','registering','unregistered','authentication_failed','network_failed','disabled','divergent','unknown','available'].includes(row.state)||!integer(row.used)||!integer(row.inbound_used)||!integer(row.outbound_used)||row.used!==row.inbound_used+row.outbound_used||!(row.available===null||integer(row.available))||typeof row.checked_at!=='string'||!Number.isFinite(Date.parse(row.checked_at)))throw Error('Invalid observation');
                 seen.add(row.connection_id);
                 return {connection_id:row.connection_id,state:row.state,used:row.used,inbound_used:row.inbound_used,outbound_used:row.outbound_used,available:row.available,checked_at:row.checked_at};
               });
               const acknowledged=await admin.rpc('pbx_report_universal_telephony',{p_agent_id:agent.id,p_revision:report.revision,p_status:report.status,p_observed:{ready:obs.ready,active_legs:obs.active_legs,legacy_coverage:obs.legacy_coverage,connections},p_hash:report.hash});
-              if(acknowledged.error)throw Error('Report unavailable');
+              if(acknowledged.error){
+                // Discard the rejected report; only a new admitted full snapshot may recover.
+                expiredReportProof=acknowledged.error.code==='42501'&&acknowledged.error.message==='Snapshot lease unavailable';
+                if(!expiredReportProof)throw Error('Report unavailable');
+              }
             }
-            const revision=Number.isSafeInteger(body.universal_revision)&&body.universal_revision>0?body.universal_revision:null;
-            const hash=hashValid(body.universal_hash)?body.universal_hash:null;
+            const revision=!expiredReportProof&&isRevision(body.universal_revision)?body.universal_revision:null;
+            const hash=!expiredReportProof&&hashValid(body.universal_hash)?body.universal_hash:null;
             const result=await admin.rpc('pbx_poll_universal_telephony',{p_agent_id:agent.id,p_applied_revision:revision,p_applied_hash:hash});
             const snapshot=result.data,now=Date.now()/1000;
             if(result.error||!snapshot||snapshot.schema_version!==1||snapshot.organization_id!==agent.organization_id||snapshot.agent_id!==agent.id||!Number.isSafeInteger(snapshot.revision)||snapshot.revision<1||typeof snapshot.issued_at!=='number'||typeof snapshot.expires_at!=='number'||!Number.isFinite(snapshot.issued_at)||!Number.isFinite(snapshot.expires_at)||snapshot.issued_at<now-100||snapshot.issued_at>now+5||snapshot.expires_at<=now||snapshot.expires_at>now+100||snapshot.expires_at<=snapshot.issued_at||snapshot.expires_at-snapshot.issued_at>100)throw Error('Invalid universal envelope');
@@ -384,12 +488,12 @@ Deno.serve(async request=>{
               universalTelephony={...envelope,unchanged:true};
             }else{
               if(snapshot.hash!==null&&!hashValid(snapshot.hash)||!snapshot.document||typeof snapshot.document!=='object'||Array.isArray(snapshot.document)||JSON.stringify(snapshot.document).length>1500000||!Array.isArray(snapshot.extensions)||snapshot.extensions.length>1000||!Array.isArray(snapshot.credentials)||snapshot.credentials.length>100)throw Error('Invalid universal catalog');
-              const extensions=snapshot.extensions.map(row=>{
-                if(!row||!uuid.test(String(row.id))||!Number.isInteger(row.number)||typeof row.endpoint_name!=='string'||!(/^uw-[a-f0-9]{32}$/.test(row.endpoint_name)||(isPlatform&&row.endpoint_name==='union-301'&&row.number===301))||typeof row.enabled!=='boolean'||!['both','make_only','receive_only'].includes(row.external_mode))throw Error('Invalid extension');
+              const extensions=snapshot.extensions.map((row:unknown)=>{
+                if(!isRecord(row)||!uuid.test(String(row.id))||!Number.isInteger(row.number)||typeof row.endpoint_name!=='string'||!(/^uw-[a-f0-9]{32}$/.test(row.endpoint_name)||(isPlatform&&row.endpoint_name==='union-301'&&row.number===301))||typeof row.enabled!=='boolean'||!isCallMode(row.external_mode))throw Error('Invalid extension');
                 return {id:row.id,number:row.number,endpoint_name:row.endpoint_name,enabled:row.enabled,external_mode:row.external_mode};
               });
-              const credentials=snapshot.credentials.map(row=>{
-                if(!row||!uuid.test(String(row.connection_id))||typeof row.password!=='string'||row.password.length<1||row.password.length>256||/[\r\n\0]/.test(row.password))throw Error('Invalid credentials');
+              const credentials=snapshot.credentials.map((row:unknown)=>{
+                if(!isRecord(row)||!uuid.test(String(row.connection_id))||typeof row.password!=='string'||row.password.length<1||row.password.length>256||/[\r\n\0]/.test(row.password))throw Error('Invalid credentials');
                 return {connection_id:row.connection_id,password:row.password};
               });
               universalTelephony={...envelope,document:snapshot.document,extensions,credentials};
@@ -398,21 +502,21 @@ Deno.serve(async request=>{
         }catch{console.error('PBX universal configuration unavailable');}
       }
       let callModes:unknown=undefined;
-      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('call_modes_v2')){
+      if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('call_modes_v2')){
         try{
           const admitted=await admin.rpc('pbx_admit_call_modes_poll_v2',{p_agent_id:agent.id,p_sequence:seq,p_features:body.features});
           if(!admitted.error&&admitted.data===true){
             const report=body.call_modes_report;
             if(report!==undefined){
-              if(!report||!Number.isSafeInteger(report.revision)||report.revision<1||!['applied','failed'].includes(report.status))throw Error('Invalid report');
+              if(!isRecord(report)||!isRevision(report.revision)||(report.status!=='applied'&&report.status!=='failed'))throw Error('Invalid report');
               const acknowledged=await admin.rpc('pbx_report_call_modes_v2',{p_agent_id:agent.id,p_revision:report.revision,p_status:report.status});
               if(acknowledged.error)throw Error('Report unavailable');
             }
             const result=await admin.rpc('pbx_poll_call_modes_v2',{p_agent_id:agent.id});
             const snapshot=result.data;
             if(result.error||!snapshot||snapshot.organization_id!==agent.organization_id||!Number.isSafeInteger(snapshot.revision)||snapshot.revision<1||!Array.isArray(snapshot.extensions)||snapshot.extensions.length>1000)throw Error('Invalid catalog');
-            const extensions=snapshot.extensions.map(row=>{
-              if(!row||!uuid.test(String(row.id))||typeof row.endpoint_name!=='string'||row.endpoint_name.length>80||!Number.isInteger(row.number)||!['mode','internal_mode','external_mode'].every(key=>['both','receive_only','make_only'].includes(row[key]))||typeof row.enabled!=='boolean'||typeof row.is_managed!=='boolean')throw Error('Invalid extension');
+            const extensions=snapshot.extensions.map((row:unknown)=>{
+              if(!isRecord(row)||!uuid.test(String(row.id))||typeof row.endpoint_name!=='string'||row.endpoint_name.length>80||!Number.isInteger(row.number)||!['mode','internal_mode','external_mode'].every(key=>isCallMode(row[key]))||typeof row.enabled!=='boolean'||typeof row.is_managed!=='boolean')throw Error('Invalid extension');
               return {id:row.id,endpoint_name:row.endpoint_name,number:row.number,mode:row.mode,internal_mode:row.internal_mode,external_mode:row.external_mode,enabled:row.enabled,is_managed:row.is_managed};
             });
             callModes={organization_id:agent.organization_id,revision:snapshot.revision,extensions};
@@ -420,7 +524,7 @@ Deno.serve(async request=>{
         }catch{console.error('PBX extension call modes unavailable');}
       }
       let recordingPolicy:unknown=undefined;
-      if((body.protocol_version===2||body.protocol_version===3)&&Array.isArray(body.features)&&body.features.length<=10&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('recordings_v1')){
+      if((body.protocol_version===2||body.protocol_version===3)&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('recordings_v1')){
         try{
           const admitted=await admin.rpc('pbx_admit_recording_poll',{p_agent_id:agent.id,p_sequence:seq,p_features:body.features});
           if(!admitted.error&&admitted.data===true){
@@ -460,6 +564,17 @@ Deno.serve(async request=>{
       });
       if(error || data?.accepted!==true) return respond({error:"Disponibilidade não confirmada"},503);
       return respond({accepted:true,acknowledged:data.acknowledged});
+    }
+    if(body.action==="report_extension_presence"){
+      const items=body.extension_presence;
+      if(!Array.isArray(items)||items.length<1||items.length>120||
+         !items.every(item=>isRecord(item)&&typeof item.observed_at==="string"&&
+           /^\d{4}-\d\d-\d\dT/.test(item.observed_at))) return respond({error:"Presença inválida"},400);
+      const result=await admin.rpc("pbx_record_extension_presence_v1",{
+        p_agent_id:agent.id,p_sequence:seq,p_presence:items
+      });
+      if(result.error)return respond({error:"Presença não confirmada"},503);
+      return respond({accepted:true,acknowledged:result.data});
     }
     if(body.action==="report_calls"){
       if(body.records===undefined&&body.recording_transfer&&typeof body.recording_transfer==='object'&&!Array.isArray(body.recording_transfer)){

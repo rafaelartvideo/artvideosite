@@ -34,7 +34,7 @@ test("Vendas expõe Vitrine, Propostas e Pedidos sem usar checkout PDV",async()=
 });
 
 test("proposta não altera estoque nem financeiro antes da conversão",()=>{
-  const sql=read("supabase/migrations/20261108190000_union_sales_proposals_core.sql");
+  const sql=read("supabase/migrations-archive/20261108190000_union_sales_proposals_core.sql");
   for(const phrase of [
     "public.sales_proposals","public.sales_proposal_items","public.sales_proposal_events",
     "enable row level security","revoke all on public.sales_proposals",
@@ -47,7 +47,7 @@ test("proposta não altera estoque nem financeiro antes da conversão",()=>{
 });
 
 test("conversão é atômica, somente aprovada e recusa preço alterado",()=>{
-  const sql=read("supabase/migrations/20261108192000_sales_proposal_conversion.sql");
+  const sql=read("supabase/migrations-archive/20261108192000_sales_proposal_conversion.sql");
   assert.match(sql,/for update/);
   assert.match(sql,/status<>'approved'/);
   assert.match(sql,/valid_until<current_date/);
@@ -77,13 +77,13 @@ test("PDF usa snapshot salvo, dados da empresa e nomes com espaços",async()=>{
 });
 
 test("validades vencidas admitem reabertura autorizada sem modificar uma venda",()=>{
-  const sql=read("supabase/migrations/20261108193000_sales_proposal_expired_renegotiation.sql");
+  const sql=read("supabase/migrations-archive/20261108193000_sales_proposal_expired_renegotiation.sql");
   assert.match(sql,/v_p\.status in \('sent','approved'\) and v_p\.valid_until<current_date and p_next_status='draft'/);
   assert.doesNotMatch(sql,/update public\.sales_orders/);
 });
 
 test("preço desatualizado não substitui silenciosamente o valor mostrado ao cliente",()=>{
-  const sql=read("supabase/migrations/20261108200000_sales_proposal_expected_price_guard.sql");
+  const sql=read("supabase/migrations-archive/20261108200000_sales_proposal_expected_price_guard.sql");
   assert.match(sql,/expected_unit_price/);
   assert.match(sql,/round\(v_product\.price,2\)/);
   assert.match(sql,/O preço de % mudou/);
@@ -94,7 +94,7 @@ test("preço desatualizado não substitui silenciosamente o valor mostrado ao cl
 });
 
 test("envio ou aprovação podem ser revogados com justificativa e histórico",()=>{
-  const sql=read("supabase/migrations/20261108194000_sales_proposal_reopen_after_approval.sql");
+  const sql=read("supabase/migrations-archive/20261108194000_sales_proposal_reopen_after_approval.sql");
   assert.match(sql,/v_p\.status in \('sent','approved'\) and p_next_status='draft'/);
   assert.match(sql,/Sem permissão para desfazer a aprovação registrada/);
   assert.match(sql,/Informe o motivo da renegociação da proposta aprovada/);

@@ -14,7 +14,7 @@ import re
 import tempfile
 import time
 from universal_telephony import compile_document,validate_document,uuid,context
-from universal_capacity import Ledger
+from universal_capacity import Ledger, capacity_shape
 
 class RuntimeErrorSafe(ValueError):pass
 def fail():raise RuntimeErrorSafe('universal_configuration_unavailable')
@@ -50,7 +50,14 @@ def capability(agent,org):
         own(agent,org)
         if load(agent)['organization_id']!=org:return []
     except Exception:return []
-    return ['universal_telephony_v1']
+    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_optional_inbound_v1'] if getattr(Ledger,'supports_optional_inbound',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_hot_inbound_v1'] if supports_hot_inbound(agent) else [])
+def supports_hot_inbound(agent):
+    if not callable(getattr(agent,'universal_observe_operational',None)):return False
+    try:
+        from universal_capacity_agi import HOT_INBOUND_DESTINATIONS
+        return HOT_INBOUND_DESTINATIONS is True
+    except (ImportError,OSError):return False
+
 def applied_state(agent):
     value=load(agent)
     return {'revision':value['revision'],'hash':value['hash']} if value['status']=='applied' else {'revision':0,'hash':None}
@@ -63,6 +70,16 @@ def report(agent):
         result['observed']=dict(result['observed'])
         result['observed']['connections']=[dict(row,checked_at=datetime.now(timezone.utc).isoformat()) for row in result['observed']['connections']]
     return result
+
+def fresh_report(agent):
+    state=load(agent)
+    if state.get('failure') or state.get('status')!='applied':return report(agent)
+    snapshot=state.get('snapshot')
+    if not snapshot or not callable(getattr(agent,'universal_observe',None)):fail()
+    # Reports are sent on the next poll, beyond the database's 30-second
+    # observation window. Sample native state now rather than re-date old data.
+    observed=agent.universal_observe(snapshot['organization_id'],snapshot)
+    return {**{k:state[k] for k in ('revision','status','hash')},'observed':observed}
 
 def record_failure(agent,state,snapshot):
     connections=snapshot['document']['connections']
@@ -108,6 +125,48 @@ def envelope(snapshot,org):
         if type(snapshot[k]) not in (int,float):fail()
     if not now-100<=snapshot['issued_at']<=now+5 or not now<snapshot['expires_at']<=now+100 or not 0<snapshot['expires_at']-snapshot['issued_at']<=100:fail()
     if set(snapshot)==short and snapshot['unchanged'] is not True:fail()
+def operational_document(document):
+    # Only admission policy (membership, strategy and priority) may change.
+    value=json.loads(json.dumps(document))
+    for group in value['groups']:
+        group.pop('extension_ids')
+        group.pop('strategy')
+        for member in group['members']:member.pop('priority')
+    return value
+
+def is_operational_update(state,snapshot,compiled_hash):
+    old=state.get('snapshot')
+    return bool(old and state['status']=='applied' and old['document']['routing_enabled']
+        and snapshot['document']['routing_enabled'] and snapshot['revision']>state['revision']
+        and old['credentials']==snapshot['credentials']
+        and state['compiled_hash']==compiled_hash
+        and operational_document(old['document'])==operational_document(snapshot['document']))
+
+def is_capacity_update(state,snapshot,compiled_hash):
+    old=state.get('snapshot')
+    if not old or state['status']!='applied' or not old['document']['routing_enabled'] or not snapshot['document']['routing_enabled'] or snapshot['revision']<=state['revision']:return False
+    if old['credentials']!=snapshot['credentials'] or state['compiled_hash']!=compiled_hash or old['extensions']!=snapshot['extensions']:return False
+    before=old['document'];after=snapshot['document']
+    return (capacity_shape(before['capacity_pools'])==capacity_shape(after['capacity_pools'])
+        and before['capacity_pools']!=after['capacity_pools']
+        and {k:v for k,v in before.items() if k!='capacity_pools'}=={k:v for k,v in after.items() if k!='capacity_pools'})
+
+def inbound_shape(document):
+    value=json.loads(json.dumps(document))
+    for did in value['dids']:
+        did.pop('destination_kind')
+        did.pop('destination_id')
+    return value
+
+def is_inbound_update(state,snapshot,compiled_hash):
+    old=state.get('snapshot')
+    return bool(old and state['status']=='applied' and old['document']['routing_enabled']
+        and snapshot['document']['routing_enabled'] and snapshot['revision']>state['revision']
+        and old['credentials']==snapshot['credentials'] and old['extensions']==snapshot['extensions']
+        and state['compiled_hash']==compiled_hash
+        and old['document']['dids']!=snapshot['document']['dids']
+        and inbound_shape(old['document'])==inbound_shape(snapshot['document']))
+
 def apply_snapshot(agent,snapshot,org):
     own(agent,org)
     envelope(snapshot,org);state=load(agent)
@@ -123,9 +182,11 @@ def apply_snapshot(agent,snapshot,org):
                 for name in ('universal_verify_bundle','universal_renew_lease'):
                     if not callable(getattr(agent,name,None)):fail()
                 agent.universal_verify_bundle(None,full)
-                agent.universal_renew_lease(org,snapshot['expires_at'])
+                observed=agent.universal_renew_lease(org,snapshot['expires_at'])
+                if not isinstance(observed,dict) or observed.get('ready') is not True:fail()
+                state['observed']=observed
             state['snapshot'].update(issued_at=snapshot['issued_at'],expires_at=snapshot['expires_at'])
-            if callable(getattr(agent,'universal_observe',None)):
+            if not full['document']['routing_enabled'] and callable(getattr(agent,'universal_observe',None)):
                 state['observed']=agent.universal_observe(org,state['snapshot'])
             state.pop('failure',None)
             write(paths(agent),state);return report(agent)
@@ -144,9 +205,27 @@ def apply_snapshot(agent,snapshot,org):
             bundle=compile_document(snapshot['document'],org,snapshot['extensions'],snapshot['credentials'],agent.universal_transports(),legacy_coverage=coverage,claimed_identities=agent.universal_claimed_identities(org),claimed_networks=networks)
             # Adapter validates native syntax, drains before changes, writes with
             # rollback and verifies loaded contexts/endpoints/registration.
-            agent.universal_apply_bundle(bundle,snapshot)
-            agent.universal_verify_bundle(bundle,snapshot)
-            observed=agent.universal_observe(org,snapshot)
+            digest=hashlib.sha256(bundle.pjsip+b'\0'+bundle.routes).hexdigest()
+            old=state.get('snapshot')
+            capacity_only=bool(old and old['document']['routing_enabled'] and old['document']['capacity_pools']!=snapshot['document']['capacity_pools'] and {k:v for k,v in old['document'].items() if k!='capacity_pools'}=={k:v for k,v in snapshot['document'].items() if k!='capacity_pools'})
+            if capacity_only and callable(getattr(agent,'universal_observe_capacity',None)):
+                # Never fall back to native reload for an operational capacity edit.
+                if not is_capacity_update(state,snapshot,digest):fail()
+                agent.universal_verify_bundle(bundle,snapshot)
+                observed=agent.universal_observe_capacity(org,snapshot)
+            elif old and old['document']['routing_enabled'] and old['document']['dids']!=snapshot['document']['dids'] and inbound_shape(old['document'])==inbound_shape(snapshot['document']):
+                # Destination-only edits change the admission manifest, not native SIP or dialplan.
+                if not supports_hot_inbound(agent) or not is_inbound_update(state,snapshot,digest):fail()
+                agent.universal_verify_bundle(bundle,snapshot)
+                observed=agent.universal_observe_operational(org,snapshot)
+            elif is_operational_update(state,snapshot,digest) and callable(getattr(agent,'universal_observe_operational',None)):
+                # Existing native configuration must match byte for byte.
+                agent.universal_verify_bundle(bundle,snapshot)
+                observed=agent.universal_observe_operational(org,snapshot)
+            else:
+                agent.universal_apply_bundle(bundle,snapshot)
+                agent.universal_verify_bundle(bundle,snapshot)
+                observed=agent.universal_observe(org,snapshot)
             if not isinstance(observed,dict) or not isinstance(observed.get('ready'),bool):fail()
         else:
             # Disabling an already active configuration must drain/remove through

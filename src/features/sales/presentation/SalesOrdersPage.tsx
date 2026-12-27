@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
@@ -12,7 +14,6 @@ import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { AdminSearchPanel, AdminSearchTextField, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminFieldLabel, AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
 import { EmptyState, Toast } from "@/shared/ui/admin/AdminFeedback";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { listSalesOrders, type SalesOrderFilters, type SalesOrderListRow } from "../infrastructure/sales-orders.repository";
 import { SalesOrderDetailDialog } from "./SalesOrderDetailDialog";
 import {
@@ -74,7 +75,7 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
   const [to,setTo]=useState("");
   const [page,setPage]=useState(1);
   const [sort,setSort]=useState<"newest"|"oldest"|"highest"|"lowest">("newest");
-  const [pageSize,setPageSize]=useState(() => initialPageSize([10,15,25,50], "union-sales-order-page-size", 15));
+  const [pageSize,setPageSize]=useState(() => Math.max(30, initialPageSize([10,15,25,50], "union-sales-order-page-size", 15)));
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [toast,setToast]=useState<string|null>(null);
 
@@ -89,9 +90,9 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
   } satisfies SalesOrderFilters),[debouncedSearch,status,payment,from,to,page,pageSize]);
 
   const badPeriod=Boolean(from && to && from>to);
-  const ordersQuery=useQuery({
+  const ordersQuery = useProgressiveItemsQuery({pageSize,
     queryKey:["sales",organizationId,"orders",filters],
-    queryFn:()=>listSalesOrders(organizationId,filters),
+    queryFn:(page)=>listSalesOrders(organizationId,{...filters,page}),
     enabled:Boolean(organizationId && canView && !badPeriod),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === organizationId ? previous : undefined,
     staleTime:15_000,
@@ -163,8 +164,34 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
       </AdminCard>)}
     </div>
 
-    {canView && !badPeriod && ordersQuery.isPending ? <AdminWorkspaceSkeleton searchFields={5} columns={8} rows={pageSize} /> : <>
-    <AdminSearchPanel title="Buscar pedidos"
+    
+    <AdminSearchPanel title="Buscar pedidos" fields={[
+        { value: "query", label: "Pedido, cliente, produto ou SKU", content: <AdminSearchTextField label="Pedido, cliente, produto ou SKU"
+          value={search} onChange={value=>setFilter(setSearch,value)}
+          placeholder="Buscar pedidos..."/> },
+        { value: "status", label: "Situação comercial", content: <FilterSelect label="Situação comercial" value={status||"all"}
+          onChange={value=>setFilter(setStatus,value as SalesOrderFilters["status"])}
+          options={[
+            {value:"all",label:"Todas"},
+            {value:"confirmed",label:"Confirmados"},
+            {value:"cancelled",label:"Cancelados"},
+          ]}/> },
+        { value: "payment", label: "Pagamento", content: <FilterSelect label="Pagamento" value={payment||"all"}
+          onChange={value=>setFilter(setPayment,value as SalesOrderFilters["payment"])}
+          options={[
+            {value:"all",label:"Todos"},
+            {value:"pending",label:"Pendente"},
+            {value:"partial",label:"Parcial"},
+            {value:"paid",label:"Recebido"},
+            {value:"cancelled",label:"Cancelado"},
+          ]}/> },
+        { value: "from", label: "Data inicial", content: <FInput label="Data inicial" type="date" value={from}
+            onChange={(event:ChangeEvent<HTMLInputElement>)=>setFilter(setFrom,event.target.value)}
+            className="h-[42px] md:h-9 md:py-1.5 md:text-xs"/> },
+        { value: "to", label: "Data final", content: <FInput label="Data final" type="date" value={to}
+            onChange={(event:ChangeEvent<HTMLInputElement>)=>setFilter(setTo,event.target.value)}
+            className="h-[42px] md:h-9 md:py-1.5 md:text-xs"/> }
+      ]}
       headerActions={<>
         {(search||status!=="all"||payment!=="all"||from||to||sort!=="newest")
           && <AdminSearchClearButton onClick={clearFilters}/>}
@@ -176,35 +203,6 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
             {value:"lowest",label:"Menor valor"},
           ]}/>
       </>}>
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <AdminSearchTextField label="Pedido, cliente, produto ou SKU"
-          value={search} onChange={value=>setFilter(setSearch,value)}
-          placeholder="Buscar pedidos..."/>
-        <FilterSelect label="Situação comercial" value={status||"all"}
-          onChange={value=>setFilter(setStatus,value as SalesOrderFilters["status"])}
-          options={[
-            {value:"all",label:"Todas"},
-            {value:"confirmed",label:"Confirmados"},
-            {value:"cancelled",label:"Cancelados"},
-          ]}/>
-        <FilterSelect label="Pagamento" value={payment||"all"}
-          onChange={value=>setFilter(setPayment,value as SalesOrderFilters["payment"])}
-          options={[
-            {value:"all",label:"Todos"},
-            {value:"pending",label:"Pendente"},
-            {value:"partial",label:"Parcial"},
-            {value:"paid",label:"Recebido"},
-            {value:"cancelled",label:"Cancelado"},
-          ]}/>
-        <div className="grid min-w-0 grid-cols-2 gap-3 sm:col-span-2 xl:col-span-2">
-          <FInput label="Data inicial" type="date" value={from}
-            onChange={(event:ChangeEvent<HTMLInputElement>)=>setFilter(setFrom,event.target.value)}
-            className="h-[42px] md:h-9 md:py-1.5 md:text-xs"/>
-          <FInput label="Data final" type="date" value={to}
-            onChange={(event:ChangeEvent<HTMLInputElement>)=>setFilter(setTo,event.target.value)}
-            className="h-[42px] md:h-9 md:py-1.5 md:text-xs"/>
-        </div>
-      </div>
       {badPeriod && <p role="alert" className="mt-3 text-xs text-destructive">
         A data inicial não pode ser posterior à data final.
       </p>}
@@ -213,6 +211,7 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
     {!canView ? <EmptyState icon={ClipboardList} title="Sem permissão para visualizar pedidos"
       message="Solicite acesso ao módulo Vendas."/>
       : badPeriod ? null
+      : ordersQuery.isPending ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} />
       
       : ordersQuery.isError ? <div role="alert" className="space-y-3 rounded-xl border border-destructive/20 bg-card p-5">
         <p className="text-sm text-destructive">{systemErrorMessage(ordersQuery.error,"Falha ao carregar pedidos.")}</p>
@@ -221,7 +220,7 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
       : orders.length===0 ? <EmptyState icon={ShoppingBag} title="Nenhum pedido encontrado"
         message={data?.total===0 && !debouncedSearch && status==="all" && payment==="all" && !from && !to
           ? "As vendas confirmadas pela Vitrine aparecerão aqui." : "Tente alterar os filtros da busca."}/>
-      :<AdminCard square className="[&_th]:md:py-2 [&_td]:md:py-2.5">
+      :<AdminProgressiveTable square className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...ordersQuery.progressive} countLabel="pedidos" hasActiveFilters={Boolean(search || status!=="all" || payment!=="all" || from || to || sort!=="newest")}>
         <div className="divide-y divide-border md:hidden">
           {orders.map(order=><button type="button" key={order.id}
             onClick={()=>setSelectedId(order.id)}
@@ -289,14 +288,8 @@ export function SalesOrdersPage({ onNewSale, onInitialReady }: { onNewSale: () =
             </tbody>
           </table>
         </div>
-        <PaginationBar page={page} pageSize={pageSize} totalItems={data?.total||0}
-          pageSizeOptions={[10,15,25,50]} defaultPageSize={15}
-          storageKey="union-sales-order-page-size"
-          showFilteredTotal
-          onPageChange={setPage}
-          onPageSizeChange={size=>{setPageSize(size);setPage(1);}}/>
-      </AdminCard>}
-    </>}
+        
+      </AdminProgressiveTable>}
 
     {selectedId && <SalesOrderDetailDialog
       organizationId={organizationId}

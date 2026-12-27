@@ -77,3 +77,26 @@ test('ramal pesquisado é resolvido na empresa atual antes da consulta paginada'
   assert.ok(calls.some(c => c[0] === 'pbx_extensions' && c[1] === 'eq' && c[2] === 'number' && c[3] === 302));
   assert.ok(calls.some(c => c[0] === 'pbx_call_logs' && c[1] === 'or' && c[2].includes(`destination_extension_id.eq.${id}`)));
 });
+
+test('recent calls use grouped server rows before pagination while detailed history retains raw CDR',async()=>{
+ const {queryCallHistory}=await load();
+ const calls=[];
+ const query=new Proxy({}, {get:(_,method)=>(...args)=>{calls.push([method,...args]);return query;}});
+ queryCallHistory({from:table=>{calls.push(['from',table]);return query;}},org,filters,1,10,new AbortController().signal,[],true);
+ assert.deepEqual(calls[0],['from','pbx_call_conversations']);
+ assert.ok(calls.find(c=>c[0]==='select')[1].includes('source_extension,destination_extension'));
+ assert.ok(readFileSync('src/features/telephony/presentation/PbxCrmContactPanel.tsx','utf8').includes('min-h-16 items-center justify-center gap-2 py-4 text-center'));
+});
+
+test('automatic call outcomes do not count as answered, and legacy single-leg answers remain uncertain',async()=>{
+ const {callOutcome,queryCallHistory}=await load();
+ const inbound={direction:'inbound',disposition:'ANSWERED',destination_extension:null};
+ assert.equal(callOutcome(inbound),'unconfirmed');
+ for(const [stage,outcome] of [['after_hours','after_hours'],['holiday','holiday'],['ivr','ivr'],['queue','queue_unanswered']]){
+  assert.equal(callOutcome({...inbound,call_stage:stage}),outcome);
+ }
+ assert.equal(callOutcome({...inbound,call_outcome:'answered'}),'answered');
+ const calls=[];const q=new Proxy({}, {get:(_,method)=>(...args)=>{calls.push([method,...args]);return q;}});
+ queryCallHistory({from:()=>q},org,{...filters,disposition:'holiday'},1,10,new AbortController().signal,[],true);
+ assert.ok(calls.some(c=>c[0]==='eq'&&c[1]==='call_outcome'&&c[2]==='holiday'));
+});

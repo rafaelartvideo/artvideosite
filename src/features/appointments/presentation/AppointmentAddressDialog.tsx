@@ -2,7 +2,8 @@ import type { Dispatch, SetStateAction } from "react";
 import type { Address } from "@/lib/address";
 import type { AppointmentFormState } from "../application/appointment-form";
 import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
-import { FInput } from "@/shared/ui/admin/AdminFormControls";
+import { AddressFields } from "@/shared/ui/address/AddressFields";
+import { INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 
 type Props = {
@@ -50,15 +51,8 @@ export function AppointmentAddressDialog({ form, customer, setForm, onClose, onZ
       <Checkbox checked={form.address_source === "customer"} onCheckedChange={checked => useCustomerAddress(checked === true)} />
       Usar endereço cadastrado do cliente
     </label>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <FInput label="CEP" value={form.zip_code} onChange={event => setForm(current => ({ ...current, zip_code: event.target.value }))} onBlur={onZipBlur} />
-      <FInput label="Rua" value={form.street} onChange={event => setForm(current => ({ ...current, street: event.target.value }))} />
-      <FInput label="Número" value={form.number} onChange={event => setForm(current => ({ ...current, number: event.target.value }))} />
-      <FInput label="Complemento" value={form.complement} onChange={event => setForm(current => ({ ...current, complement: event.target.value }))} />
-      <FInput label="Bairro" value={form.neighborhood} onChange={event => setForm(current => ({ ...current, neighborhood: event.target.value }))} />
-      <FInput label="Cidade" value={form.city} onChange={event => setForm(current => ({ ...current, city: event.target.value }))} />
-      <FInput label="Estado" value={form.state} onChange={event => setForm(current => ({ ...current, state: event.target.value }))} />
-    </div>
+    <AddressFields value={form} inputClassName={INPUT} lookupInitialZip={false}
+      onChange={address => setForm(current => ({...current,...address}))}/>
 
   </AdminDialog>;
 }

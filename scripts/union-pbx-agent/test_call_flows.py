@@ -44,6 +44,30 @@ class CallFlowTests(unittest.TestCase):
         job,org,ext,queues,prompts=self.fixture();job['enabled']=False;job['config']=None
         self.assertEqual(flows.compile_flow(job,org,{}, {}, {}),b'')
 
+    def test_postgrest_revision_fractional_precision_preserved(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        class Python310Datetime:
+            @staticmethod
+            def fromisoformat(value):
+                import re
+                fraction=re.search(r'\.([0-9]+)',value)
+                if fraction and len(fraction[1]) not in (3,6):raise ValueError()
+                return datetime.fromisoformat(value)
+        job,org,ext,queues,prompts=self.fixture()
+        with patch.object(flows,'datetime',Python310Datetime):
+            for fraction in ('','.1','.12','.123','.1234','.67418','.123456'):
+                for offset in ('Z','+00:00','-03:00'):
+                    stamp='2026-12-04T13:18:37'+fraction+offset
+                    job['updated_at']=stamp
+                    for enabled in (False,True):
+                        job['enabled']=enabled
+                        self.assertEqual(flows.validate_flow(job,org,ext,queues,prompts),job['id'])
+                        self.assertEqual(job['updated_at'],stamp)
+            for bad in ('2026-12-04T13:18:37','2026-12-04T13:18:37.1234567Z','2026-02-30T13:18:37Z','2026-12-04T25:18:37Z'):
+                job['updated_at']=bad
+                with self.assertRaises(flows.FlowError):flows.validate_flow(job,org,ext,queues,prompts)
+
     def test_namespace_number_and_digit_injection_fail(self):
         for update in ({'organization_id':str(uuid.uuid4())},{'id':'../../other'},{'test_extension':850},{'test_extension':True}):
             job,org,ext,queues,prompts=self.fixture();job.update(update)
@@ -89,5 +113,30 @@ class CallFlowTests(unittest.TestCase):
         job['test_extension']=910;job['config']['options'].append(copy.deepcopy(job['config']['options'][0]))
         with self.assertRaises(flows.FlowError):flows.compile_flow(job,org,ext,queues,prompts)
 
+    def test_native_menu_has_distinct_holiday_invalid_input_and_transfer_prompts(self):
+        job,org,ext,queues,prompts=self.fixture()
+        c=job['config']
+        c.update(version=2,voice='masculino',phrases={'1':'menu_atendente','2':'menu_vendas'},welcome_id=None,prompt_id=None,
+                 schedule_enabled=True,windows=[{'days':[1],'start':'08:00','end':'18:00'}],holidays=['2026-12-25'])
+        roles={}
+        for i,role in enumerate(('welcome','menu','closed','holiday','invalid','no_input','transfer')):
+            pid=str(uuid.uuid4());roles[role]=pid
+            prompts[pid]={'id':pid,'organization_id':org,'sha256':str(i)*64,'duration_seconds':2}
+        def stem(role):return flows.prompt_stem(roles[role],org,prompts)
+        text=flows.compile_flow(job,org,ext,queues,prompts,native_assets=roles).decode()
+        self.assertIn('?holiday)',text)
+        self.assertIn('n(holiday),Set(CDR(userfield)=uw:holiday)',text)
+        self.assertIn('n(closed),Set(CDR(userfield)=uw:after_hours)',text)
+        self.assertIn('n(open),Set(CDR(userfield)=uw:ivr)',text)
+        self.assertIn('Playback('+stem('holiday')+')',text)
+        self.assertIn('Playback('+stem('closed')+')',text)
+        self.assertIn('BackGround('+stem('menu')+')',text)
+        self.assertIn('exten => 1,1,Playback('+stem('transfer')+')',text)
+        self.assertIn('exten => i,1,Goto(s,invalid)',text)
+        self.assertIn('exten => t,1,Goto(s,no_input)',text)
+        self.assertIn('Set(UW_FLOW_GREETED=1)',text)
+        with self.assertRaises(flows.FlowError):flows.compile_flow(job,org,ext,queues,prompts,native_assets={})
+        c['welcome_id']=str(uuid.uuid4())
+        with self.assertRaises(flows.FlowError):flows.compile_flow(job,org,ext,queues,prompts,native_assets=roles)
 
 if __name__=='__main__':unittest.main()

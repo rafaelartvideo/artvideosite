@@ -5,6 +5,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { WhatsAppHistoryImports } from "./WhatsAppHistoryImports";
+import { Database } from "lucide-react";
 import { WhatsAppChannelsPage } from "./WhatsAppChannelsPage";
 import { WhatsAppOperationsSettings } from "./WhatsAppOperationsSettings";
 import { WhatsAppRolePermissions } from "./WhatsAppRolePermissions";
@@ -16,7 +18,7 @@ import type { WhatsAppSettingsInlinePane, WhatsAppSettingsInlinePaneChange } fro
 // The gear opens this menu over the existing Atendimentos conversation.
 // Every option is a modal, never a redirect to Canais de Atendimento.
 export type AttendanceSettingsSection =
-  "configuration"|"connections"|"departments"|"queues"|"operators"|"permissions"|"quick-replies"|"hours";
+  "configuration"|"connections"|"departments"|"queues"|"operators"|"permissions"|"quick-replies"|"hours"|"history-imports";
 
 const sections = [
   {id:"configuration",title:"Configuração do canal",description:"Ativação, conexão e recebimento em etapas.",icon:Settings2},
@@ -27,6 +29,7 @@ const sections = [
   {id:"operators",title:"Operadores",description:"Vínculos e funções de cada funcionário.",icon:UsersRound},
   {id:"permissions",title:"Perfis e permissões",description:"Ações autorizadas em cada perfil de atendimento.",icon:ShieldCheck},
   {id:"quick-replies",title:"Mensagens rápidas",description:"Respostas com variáveis e saudações automáticas.",icon:MessageSquareText},
+  {id:"history-imports",title:"Importações de histórico",description:"Pacotes privados, contas e progresso.",icon:Database},
 ] as const;
 
 const isSection=(value:string|null):value is AttendanceSettingsSection=>
@@ -39,6 +42,7 @@ export function WhatsAppAttendanceSettings({
 }) {
   const {activeOrganizationId,hasPermission}=useAuth();
   const canManage=hasPermission("settings.channels.manage");
+  const canViewImports=hasPermission("whatsapp.history_import.view");
   const canView=hasPermission("settings.channels.view") || canManage ||
     hasPermission("settings.channels.delete");
   const [section,setSection]=useState<AttendanceSettingsSection|null>(
@@ -47,6 +51,13 @@ export function WhatsAppAttendanceSettings({
   // Opening connections from channel configuration must return to that step,
   // while opening connections directly from the gear returns to the menu.
   const [sectionTrail,setSectionTrail]=useState<AttendanceSettingsSection[]>([]);
+  const [historyRetry,setHistoryRetry]=useState(0);
+  const historyKey=String(activeOrganizationId||"")+":"+historyRetry;
+  const [historyPreparation,setHistoryPreparation]=useState<{key:string;error:string|null}|null>(null);
+  const onHistoryPreparation=useCallback((error:string|null)=>setHistoryPreparation(previous=>previous?.key===historyKey&&previous.error===error?previous:{key:historyKey,error}),[historyKey]);
+  const historyReady=historyPreparation?.key===historyKey;
+  const preparingHistory=section==="history-imports"&&canViewImports&&!historyReady;
+  const historyError=section==="history-imports"&&canViewImports&&historyReady?historyPreparation?.error??null:null;
   const [createRequest,setCreateRequest]=useState(0);
   const [canCreateConnection,setCanCreateConnection]=useState(false);
   const [canCreateDepartment,setCanCreateDepartment]=useState(false);
@@ -69,6 +80,7 @@ export function WhatsAppAttendanceSettings({
     setSectionTrail(current=>section?[...current,section]:[]);
     setCanCreateConnection(false);
     setCanCreateDepartment(false);
+    if(next==="history-imports")setHistoryRetry(value=>value+1);
     setSection(next);
   };
   const backToPrevious=()=>{
@@ -90,6 +102,7 @@ export function WhatsAppAttendanceSettings({
   };
   useEffect(()=>{
     if(open){
+      setHistoryRetry(value=>value+1);
       setSection(isSection(initialSection||null)?initialSection as AttendanceSettingsSection:null);
       setSectionTrail([]);
       inlineBackRef.current=null;
@@ -151,8 +164,8 @@ export function WhatsAppAttendanceSettings({
     <p className="p-4 text-sm text-muted-foreground">Seu perfil não possui permissão para configurar os atendimentos desta empresa.</p>
   </AdminDialog>;
 
-  const available=sections.filter(item=>canManage ||
-    item.id==="configuration"||item.id==="connections"||item.id==="quick-replies");
+  const available=sections.filter(item=>item.id==="history-imports"?canViewImports:(canManage ||
+    item.id==="configuration"||item.id==="connections"||item.id==="quick-replies"));
   const active=sections.find(item=>item.id===section);
 
   return <>
@@ -176,13 +189,19 @@ export function WhatsAppAttendanceSettings({
 
     <AdminDialog open={Boolean(section)} onClose={()=>{if(!inlinePane?.blocked)onClose();}}
       closable={!inlinePane?.blocked}
-      title={inlinePane?.title||active?.title||"Configurações"}
+      title={section==="history-imports"?<span className="flex items-center gap-2.5"><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Database size={21}/></span>Importações de histórico</span>:inlinePane?.title||active?.title||"Configurações"}
+      minimizedTitle={section==="history-imports"?"Importações de histórico":undefined}
+      preparing={preparingHistory}
+      preparingKey={section==="history-imports"?section+":"+historyKey:section}
+      preparingText="Preparando importação..."
+      preparingError={historyError}
+      onRetryPreparing={()=>setHistoryRetry(value=>value+1)}
       description={inlinePane?.description??active?.description}
       transitionKey={section ? section+":"+(inlinePane?.key||"list") : null}
-      className={inlinePane?.compact ? "w-full max-w-xl" : "w-full max-w-5xl"}
+      className={inlinePane?.compact ? "w-full max-w-xl" : section==="history-imports"?"w-full max-w-6xl":"w-full max-w-5xl"}
       bodyClassName="min-h-0 max-h-[76dvh] overflow-y-auto"
-      footer={<div className="flex w-full flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+      footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <AdminButton variant="secondary" disabled={Boolean(inlinePane?.blocked)} onClick={backToPrevious}>
             <ArrowLeft size={16}/> Voltar
           </AdminButton>
@@ -217,6 +236,7 @@ export function WhatsAppAttendanceSettings({
                 footerTarget={footerTarget} embedded onInlinePaneChange={onInlinePaneChange}/>
             : section==="permissions" ? <WhatsAppRolePermissions footerTarget={footerTarget} footerInParent/>
             : section==="hours" ? <WhatsAppBusinessCalendarSettings footerTarget={footerTarget} footerInParent/>
+            : section==="history-imports" ? <WhatsAppHistoryImports key={historyKey} onPreparationChange={onHistoryPreparation}/>
             : <WhatsAppQuickRepliesSettings createRequest={createRequest} embedded
                 footerTarget={footerTarget} onInlinePaneChange={onInlinePaneChange}/>}
       </div>}

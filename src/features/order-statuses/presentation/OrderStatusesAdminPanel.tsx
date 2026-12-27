@@ -1,5 +1,6 @@
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
@@ -10,10 +11,9 @@ import { AdminBackContext } from "@/features/admin-shell/application/AdminNaviga
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { REFERENCE_DATA_CACHE_TIME } from "@/infrastructure/query/query-client";
 import { deleteOrderStatus, listOrderStatuses, saveOrderStatus } from "../infrastructure/order-statuses.repository";
-import { AdminButton, AdminCard, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary, PageHeader } from "@/shared/ui/admin/AdminLayout";
-import { ConfirmDialog, EmptyState, LoadingState, Toast } from "@/shared/ui/admin/AdminFeedback";
+import { AdminButton, AdminCard, AdminIconButton, AdminDialog, BtnPrimary, BtnSecondary, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
+import { ConfirmDialog, EmptyState, Toast } from "@/shared/ui/admin/AdminFeedback";
 import { FInput, FIntegerInput } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 
 type OrderStatusesAdminPanelProps = {
   onBack: () => void;
@@ -55,17 +55,17 @@ function OrderStatusesAdminPanelContent({ routeResourceId, routeSubpage, onRoute
   useEffect(() => { if (statusesQuery.error) setToast({ msg: `Erro ao carregar status: ${systemErrorMessage(statusesQuery.error)}`, type: "error" }); }, [statusesQuery.error]);
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedItems = items.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pagedItems = items.slice(0, safePage * pageSize);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
   const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.orderStatuses.all });
   const openNew = () => { if (!canCreate) return; setEditItem(null); setFieldErrors({}); setForm({ name: "", color: "#1032DC", sort_order: String(items.length) }); setFormOpen(true); };
   const openEdit = (item: any) => { if (!canEdit) return; setEditItem(item); setFieldErrors({}); setForm({ name: item.name || "", color: item.color || "#1032DC", sort_order: String(item.sort_order ?? 0) }); setFormOpen(true); };
-  const closeForm = () => { if (saving) return; setFormOpen(false); onRouteChange?.(null, null); };
-  const openNewPage = () => canCreate && (onRouteChange ? onRouteChange("new", null) : openNew());
-  const openEditPage = (item: any) => canEdit && (onRouteChange ? onRouteChange(item.id, "edit") : openEdit(item));
+  const closeForm = () => { if (saving) return; setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); };
+  const openNewPage = () => canCreate && openNew();
+  const openEditPage = (item: any) => canEdit && openEdit(item);
 
   useEffect(() => {
-    if (!routeResourceId) { if (formOpen) setFormOpen(false); return; }
+    if (!routeResourceId) return;
     if (routeResourceId === "new") { if (canCreate && (!formOpen || editItem)) openNew(); return; }
     if (routeSubpage !== "edit" || !canEdit || editItem?.id === routeResourceId) return;
     const item = items.find(entry => entry.id === routeResourceId);
@@ -84,7 +84,7 @@ function OrderStatusesAdminPanelContent({ routeResourceId, routeSubpage, onRoute
     setSaving(true);
     try {
       await saveOrderStatus({ name: form.name.trim(), color: form.color.trim().toUpperCase(), sort_order: sortOrder }, editItem?.id);
-      setFormOpen(false); onRouteChange?.(null, null); setToast({ msg: editItem ? "Status atualizado." : "Status criado.", type: "success" }); void refresh();
+      setFormOpen(false); if (routeResourceId) onRouteChange?.(null, null); setToast({ msg: editItem ? "Status atualizado." : "Status criado.", type: "success" }); void refresh();
     } catch (error) { setToast({ msg: `Erro ao salvar status: ${systemErrorMessage(error)}`, type: "error" }); }
     finally { setSaving(false); }
   };
@@ -93,10 +93,10 @@ function OrderStatusesAdminPanelContent({ routeResourceId, routeSubpage, onRoute
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
     {delId && <ConfirmDialog message="Excluir este status? O histórico relacionado pode impedir a exclusão." onConfirm={() => remove(delId).finally(() => setDelId(null))} onCancel={() => setDelId(null)} />}
-    {!routeResourceId && <><PageHeader title="Status da OS" subtitle="Status principais utilizados pelas ordens de serviço" actions={canCreate ? <AdminButton onClick={openNewPage} className="text-xs"><Plus size={15} /> Novo status</AdminButton> : null} />
-    {canViewTable && <AdminCard>{loading ? <AdminWorkspaceSkeleton rows={pageSize} columns={5} /> : items.length === 0 ? <EmptyState icon={CheckCircle} title="Nenhum status cadastrado" message="Cadastre o primeiro status da OS." onAdd={canCreate ? openNewPage : undefined} addLabel="Novo status" /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[560px]"><thead><tr>{showStatus && <th className="text-left">Status</th>}{showColor && <th className="text-left">Cor</th>}{showSortOrder && <th className="text-left">Ordem</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedItems.map(item => <tr key={item.id}>{showStatus && <td><div className="flex items-center gap-3"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#1032DC" }} /><span className="font-bold text-[#0d1b2e]">{item.name}</span></div></td>}{showColor && <td className="font-mono text-xs text-[#5a6a82]">{item.color || "#1032DC"}</td>}{showSortOrder && <td className="text-xs text-[#5a6a82]">{item.sort_order}</td>}{showActions && <td><div className="flex justify-end gap-1">{canEdit && <AdminIconButton ariaLabel="Editar status" title="Editar" onClick={() => openEditPage(item)}><Edit2 size={14} /></AdminIconButton>}{canDelete && <AdminIconButton ariaLabel="Excluir status" title="Excluir" variant="danger" onClick={() => setDelId(item.id)}><Trash2 size={14} /></AdminIconButton>}</div></td>}</tr>)}</tbody></table></div><PaginationBar page={safePage} pageSize={pageSize} totalItems={items.length} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1); }} /></>}</AdminCard>}</>}
-    {routeResourceId && !formOpen && <AdminCard className="p-8"><LoadingState /></AdminCard>}
-    <AdminPage open={formOpen} onClose={closeForm} breadcrumb="Operação > Status da OS" title={editItem ? "Editar status" : "Novo status"} subtitle="Configure o status da OS"><div className="space-y-4 p-4 sm:p-5"><FInput label="Nome" required disabled={saving} error={fieldErrors.name} value={form.name} onChange={(e: any) => { setFieldErrors(current => ({ ...current, name: undefined })); setForm({ ...form, name: e.target.value }); }} /><FInput label="Cor" type="color" disabled={saving} error={fieldErrors.color} value={form.color} onChange={(e: any) => { setFieldErrors(current => ({ ...current, color: undefined })); setForm({ ...form, color: e.target.value }); }} /><FIntegerInput label="Ordem" disabled={saving} error={fieldErrors.sort_order} value={form.sort_order} onChange={(e: any) => { setFieldErrors(current => ({ ...current, sort_order: undefined })); setForm({ ...form, sort_order: e.target.value }); }} /></div><AdminStickyToolbar className="justify-end"><BtnSecondary onClick={closeForm} disabled={saving}>Cancelar</BtnSecondary>{(editItem ? canEdit : canCreate) && <BtnPrimary onClick={save} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}</AdminStickyToolbar></AdminPage>
+    {<><OperationPageHeader onBack={onBack} title="Status da OS" subtitle="Status principais utilizados pelas ordens de serviço" actions={canCreate ? <AdminButton onClick={openNewPage} className="text-xs"><Plus size={15} /> Novo status</AdminButton> : null} />
+    {canViewTable && <AdminProgressiveTable loadedCount={pagedItems.length} totalCount={items.length} countLabel="status" hasActiveFilters={false} hasMore={safePage < totalPages} loadingMore={false} onLoadMore={() => setPage(p => Math.min(p + 1, totalPages))} onRetry={() => undefined}>{loading ? <OperationPreparing text="Preparando status da OS..." /> : items.length === 0 ? <EmptyState icon={CheckCircle} title="Nenhum status cadastrado" message="Cadastre o primeiro status da OS." onAdd={canCreate ? openNewPage : undefined} addLabel="Novo status" /> : <><div className="overflow-x-auto"><TopTableScrollbar /><table className="min-w-[560px]"><thead><tr>{showStatus && <th className="text-left">Status</th>}{showColor && <th className="text-left">Cor</th>}{showSortOrder && <th className="text-left">Ordem</th>}{showActions && <th className="text-right">Ações</th>}</tr></thead><tbody>{pagedItems.map(item => <tr key={item.id}>{showStatus && <td><div className="flex items-center gap-3"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: item.color || "#1032DC" }} /><span className="font-bold text-[#0d1b2e]">{item.name}</span></div></td>}{showColor && <td className="font-mono text-xs text-[#5a6a82]">{item.color || "#1032DC"}</td>}{showSortOrder && <td className="text-xs text-[#5a6a82]">{item.sort_order}</td>}{showActions && <td><div className="flex justify-end gap-1">{canEdit && <AdminIconButton ariaLabel="Editar status" title="Editar" onClick={() => openEditPage(item)}><Edit2 size={14} /></AdminIconButton>}{canDelete && <AdminIconButton ariaLabel="Excluir status" title="Excluir" variant="danger" onClick={() => setDelId(item.id)}><Trash2 size={14} /></AdminIconButton>}</div></td>}</tr>)}</tbody></table></div></>}</AdminProgressiveTable>}</>}
+    {routeResourceId && !formOpen && <OperationPreparing text="Preparando status da OS..." />}
+    <AdminDialog className="max-w-lg" footer={<div className="flex justify-end gap-2"><BtnSecondary onClick={closeForm} disabled={saving}>Cancelar</BtnSecondary>{(editItem ? canEdit : canCreate) && <BtnPrimary onClick={save} loading={saving} loadingText="Salvando...">Salvar</BtnPrimary>}</div>} open={formOpen} onClose={closeForm} title={editItem ? "Editar status" : "Novo status"} description="Configure o status da OS"><div className="space-y-4 p-4 sm:p-5"><FInput label="Nome" required disabled={saving} error={fieldErrors.name} value={form.name} onChange={(e: any) => { setFieldErrors(current => ({ ...current, name: undefined })); setForm({ ...form, name: e.target.value }); }} /><FInput label="Cor" type="color" disabled={saving} error={fieldErrors.color} value={form.color} onChange={(e: any) => { setFieldErrors(current => ({ ...current, color: undefined })); setForm({ ...form, color: e.target.value }); }} /><FIntegerInput label="Ordem" disabled={saving} error={fieldErrors.sort_order} value={form.sort_order} onChange={(e: any) => { setFieldErrors(current => ({ ...current, sort_order: undefined })); setForm({ ...form, sort_order: e.target.value }); }} /></div></AdminDialog>
   </div>;
 }
 

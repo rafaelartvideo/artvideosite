@@ -50,6 +50,26 @@ class UniversalCapacityTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=8) as pool: results=list(pool.map(attempt,range(24)))
         self.assertEqual(sum(v is not None for v in results),1)
 
+    def test_inbound_merge_is_atomic_and_does_not_block_distinct_requests(self):
+        pools=[dict(self.pools[0],shared_limit=10),dict(self.pools[0],id='other',shared_limit=10)]
+        self.ledger.admit('org',2,'boot',200,pools,complete=True)
+        def incoming(i,key,mode=True):
+            return Ledger(self.path).reserve_inbound('org',2,'boot','leg'+str(i),'connection'+str(i),('company','other'),100,origin_uniqueid='uid'+str(i),fingerprint=key,enforce=mode)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results=list(workers.map(lambda i:incoming(i,'a'*64),(1,2)))
+        self.assertEqual(sorted(results),[False,True])
+        self.assertEqual(len(self.ledger.legs('org')),1)
+        self.assertFalse(incoming(3,'b'*64))
+        self.assertFalse(incoming(4,None))
+        self.assertFalse(incoming(5,'c'*64,False))
+        self.assertTrue(incoming(6,'c'*64,False))
+        self.assertEqual(len(self.ledger.legs('org')),5)
+        first=next(leg for leg in self.ledger.legs('org') if leg['token'] in ('leg1','leg2'))
+        self.assertTrue(self.ledger.finish('org',first['token'],'boot',first['uniqueid']))
+        self.assertFalse(incoming(7,'a'*64))
+        self.ledger.admit('other-org',2,'boot',200,pools,complete=True)
+        self.assertFalse(self.ledger.reserve_inbound('other-org',2,'boot','other-token','connection1',('company','other'),100,origin_uniqueid='other-uid',fingerprint='a'*64,enforce=True))
+
     def test_bind_and_exact_final_hangup_only(self):
         self.reserve('leg'); self.ledger.bind('org','leg','boot','unique-1')
         self.assertFalse(self.ledger.finish('org','leg','boot','unique-2'))
@@ -78,6 +98,37 @@ class UniversalCapacityTests(unittest.TestCase):
         self.reserve('leg')
         with self.assertRaises(CapacityError): self.ledger.admit('org',2,'boot',200,[dict(self.pools[0],shared_limit=1)],complete=True)
 
+    def test_operational_revision_retains_active_legs_and_enforces_same_capacity(self):
+        self.reserve('leg');self.ledger.bind('org','leg','boot','unique-1')
+        self.ledger.admit('org',2,'boot',200,self.pools,complete=True,operational=True)
+        self.assertEqual(self.ledger.legs('org')[0]['token'],'leg')
+        with self.assertRaises(CapacityError):self.ledger.reserve('org',2,'boot','over','account','outbound',('company','account'),100)
+        with self.assertRaises(CapacityError):self.ledger.admit('org',3,'boot',200,[dict(self.pools[0],shared_limit=10)],complete=True,operational=True)
+        self.assertTrue(self.ledger.finish('org','leg','boot','unique-1'))
+        self.ledger.reserve('org',2,'boot','next','account','outbound',('company','account'),100)
+
+    def test_live_capacity_reduce_preserves_legs_and_blocks_new_calls_until_drain(self):
+        self.reserve('out');self.ledger.bind('org','out','boot','out-id')
+        self.reserve('in','inbound');self.ledger.bind('org','in','boot','in-id')
+        smaller=[dict(self.pools[0],shared_limit=1),self.pools[1]]
+        self.ledger.admit('org',2,'boot',200,smaller,complete=True,operational='capacity')
+        self.assertEqual(len(self.ledger.legs('org')),2)
+        self.assertTrue(self.ledger.finish('org','out','boot','out-id'))
+        with self.assertRaisesRegex(CapacityError,'capacity_exhausted'):
+            self.ledger.reserve('org',2,'boot','new','account','outbound',('company','account'),100)
+        self.assertTrue(self.ledger.finish('org','in','boot','in-id'))
+        self.ledger.reserve('org',2,'boot','new','account','outbound',('company','account'),100)
+
+    def test_live_capacity_switch_to_independent_and_increase_keeps_existing_legs(self):
+        self.reserve('out');self.reserve('in','inbound')
+        bigger=[dict(self.pools[0],mode='independent',shared_limit=None,inbound_limit=2,outbound_limit=2),dict(self.pools[1],inbound_limit=2,outbound_limit=2)]
+        self.ledger.admit('org',2,'boot',200,bigger,complete=True,operational='capacity')
+        self.ledger.reserve('org',2,'boot','new-out','account','outbound',('company','account'),100)
+        self.ledger.reserve('org',2,'boot','new-in','account','inbound',('company','account'),100)
+        self.assertEqual(len(self.ledger.legs('org')),4)
+        with self.assertRaisesRegex(CapacityError,'operational_catalog_changed'):
+            self.ledger.admit('org',3,'boot',200,[bigger[0]],complete=True,operational='capacity')
+
     def test_round_robin_selection_and_capacity_are_one_transaction(self):
         pools=[dict(self.pools[0],shared_limit=10)]
         self.ledger.admit('org',2,'boot',200,pools,complete=True)
@@ -98,12 +149,30 @@ class UniversalCapacityTests(unittest.TestCase):
         self.assertEqual(self.ledger.legs('org'),())
 
 
-    def test_unknown_unused_direction_is_denied_only_when_consumed(self):
+    def test_optional_inbound_preserves_tracking_and_outbound_limit(self):
+        pools=[dict(p,mode='independent',shared_limit=None,inbound_limit=None,outbound_limit=1) for p in self.pools]
+        self.ledger.admit('org',2,'boot',200,pools,complete=True)
+        for i in range(4):
+            self.ledger.reserve('org',2,'boot','in-'+str(i),'account','inbound',('company','account'),100)
+        self.ledger.reserve('org',2,'boot','out','account','outbound',('company','account'),100)
+        with self.assertRaisesRegex(CapacityError,'capacity_exhausted'):
+            self.ledger.reserve('org',2,'boot','extra','account','outbound',('company','account'),100)
+        self.assertEqual(len(self.ledger.legs('org')),5)
+
+    def test_optional_inbound_does_not_bypass_shared_upper_limit(self):
         self.pools[1]['inbound_limit']=None
         self.ledger.admit('org',2,'boot',200,self.pools,complete=True)
-        self.ledger.reserve('org',2,'boot','out','account','outbound',('company','account'),100)
+        for i in range(2):
+            self.ledger.reserve('org',2,'boot','in-'+str(i),'account','inbound',('company','account'),100)
+        with self.assertRaisesRegex(CapacityError,'capacity_exhausted'):
+            self.ledger.reserve('org',2,'boot','extra','account','inbound',('company','account'),100)
+
+    def test_unknown_outbound_still_denied(self):
+        self.pools[1]['outbound_limit']=None
+        self.ledger.admit('org',2,'boot',200,self.pools,complete=True)
         with self.assertRaisesRegex(CapacityError,'capacity_unknown'):
-            self.ledger.reserve('org',2,'boot','in','account','inbound',('company','account'),100)
+            self.ledger.reserve('org',2,'boot','out','account','outbound',('company','account'),100)
+
 
     def test_binding_after_native_sample_started_keeps_live_reservation(self):
         self.reserve('pending')

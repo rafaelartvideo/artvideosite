@@ -380,13 +380,14 @@ async function resolveExternalSigner(adminClient: any, organizationId: string, o
       type: "customer",
       name: text(customer.full_name || customer.trade_name || customer.legal_name, 220),
       document: normalizeDocument(customer.cnpj || customer.document),
-      email: text(customer.email, 320).toLowerCase(),
+      email: input?.skip_email===true ? "" : EMAIL_PATTERN.test(text(customer.email, 320)) ? text(customer.email, 320).toLowerCase() : "",
       phone: text(customer.whatsapp || customer.phone, 80) || null,
     };
   }
   if (signerType !== "contact") throw new Error("Selecione quem assinará o documento.");
   let contact: any = null;
   const contactId = text(input?.contact_id, 64);
+  if(contactId&&!customer)throw new Error("A OS não possui cliente válido para assinatura.");
   if (contactId && customer) {
     const { data: entity, error: entityError } = await adminClient
       .from("entities")
@@ -409,19 +410,28 @@ async function resolveExternalSigner(adminClient: any, organizationId: string, o
     }
     if (!contact) throw new Error("O contato selecionado não pertence ao cliente desta OS ou está inativo.");
   }
+  if(input?.skip_email===true){
+    const cpf=normalizeDocument(input?.document);
+    if(!validContactCpf(cpf))throw new Error("Informe um CPF válido do responsável/contato.");
+  }
   return {
     type: "contact",
     name: text(contact?.name || input?.name, 220),
     document: normalizeDocument(input?.document),
-    email: text(contact?.email || input?.email, 320).toLowerCase(),
+    email: input?.skip_email===true ? "" : text(contact?.email || input?.email, 320).toLowerCase(),
     phone: text(contact?.whatsapp || contact?.phone || input?.phone, 80) || null,
   };
 }
 
+function validContactCpf(cpf:string){
+  if(!/^\d{11}$/.test(cpf)||/^(\d)\1{10}$/.test(cpf))return false;
+  const check=(count:number)=>{const total=Array.from(cpf.slice(0,count)).reduce((sum,d,i)=>sum+Number(d)*(count+1-i),0);const digit=total*10%11;return (digit===10?0:digit)===Number(cpf[count]);};
+  return check(9)&&check(10);
+}
 function validateExternalSigner(signer: any) {
   if (!signer?.name) throw new Error("Informe o nome do assinante.");
   if (![11, 14].includes(String(signer.document || "").length)) throw new Error("Informe um CPF ou CNPJ válido para confirmação da assinatura.");
-  if (!EMAIL_PATTERN.test(String(signer.email || ""))) throw new Error("Informe um e-mail válido para o assinante.");
+  if (signer.email && !EMAIL_PATTERN.test(String(signer.email))) throw new Error("Informe um e-mail válido para o assinante.");
 }
 
 async function sendInviteEmail({ recipient, signerName, documentName, orderNumber, expiresAt, link, companyName }: any) {
@@ -442,7 +452,7 @@ async function sendInviteEmail({ recipient, signerName, documentName, orderNumbe
       from: emailFrom,
       to: [recipient],
       subject: `${safeDocument} — assinatura eletrônica — OS ${safeOrder}`,
-      html: `<div style="font-family:Arial,sans-serif;color:#172536;line-height:1.55"><h2 style="margin:0 0 12px">${safeCompany}</h2><p>Olá, ${safeSigner}.</p><p>Você recebeu o documento <strong>${safeDocument}</strong>, referente à OS <strong>${safeOrder}</strong>, para assinatura eletrônica.</p><p><a href="${link}" style="display:inline-block;background:#0057e7;color:white;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:700">Abrir documento para assinatura</a></p><p style="font-size:12px;color:#526174">Este link expira em ${expiration}. Para sua segurança, o documento só será exibido após confirmação de identidade e código enviado por e-mail.</p></div>`,
+      html: `<div style="font-family:Arial,sans-serif;color:#172536;line-height:1.55"><h2 style="margin:0 0 12px">${safeCompany}</h2><p>Olá, ${safeSigner}.</p><p>Você recebeu o documento <strong>${safeDocument}</strong>, referente à OS <strong>${safeOrder}</strong>, para assinatura eletrônica.</p><p><a href="${link}" style="display:inline-block;background:#0057e7;color:white;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:700">Abrir documento para assinatura</a></p><p style="font-size:12px;color:#526174">Este link expira em ${expiration}. Para sua segurança, o documento só será exibido após confirmação de identidade por CPF ou CNPJ.</p></div>`,
     }),
   });
   const result = await response.json().catch(() => ({}));
@@ -613,9 +623,11 @@ async function createAction(context: any) {
     throw new Error("O documento excede o tamanho permitido para assinatura online.");
   }
 
-  const externalSigner = await resolveExternalSigner(adminClient, organizationId, order, template, body.external_signer || null);
+  const [externalSigner,employeeEntity] = await Promise.all([
+    resolveExternalSigner(adminClient, organizationId, order, template, body.external_signer || null),
+    resolveEmployeeEntity(adminClient, organizationId, order, template, body.manual_employee_entity_id || null),
+  ]);
   if (externalSigner) validateExternalSigner(externalSigner);
-  const employeeEntity = await resolveEmployeeEntity(adminClient, organizationId, order, template, body.manual_employee_entity_id || null);
   const employeeSignature = employeeEntity ? await loadActiveEmployeeSignature(adminClient, organizationId, employeeEntity.id) : null;
 
   const requestId = crypto.randomUUID();
@@ -757,7 +769,7 @@ async function createAction(context: any) {
         emailWarning = "A URL pública da assinatura não está configurada. Configure SIGNATURE_PUBLIC_BASE_URL.";
       } else {
         link = `${baseUrl}/assinatura/${encodeURIComponent(token)}`;
-        try {
+        if (externalSigner.email) try {
           await sendInviteEmail({
             recipient: externalSigner.email,
             signerName: externalSigner.name,
@@ -795,6 +807,21 @@ async function createAction(context: any) {
   }
 }
 
+async function signerContactsAction(context:any){
+  const {body,user,authClient,adminClient}=context;
+  const organizationId=requireUuid(body.organization_id,"Empresa");
+  const serviceOrderId=requireUuid(body.service_order_id,"OS");
+  await requirePermission(adminClient,user.id,organizationId,"documents.signatures.send");
+  await ensureOrderVisible(authClient,organizationId,serviceOrderId);
+  const order=await loadOrder(adminClient,organizationId,serviceOrderId);
+  if(!order.customer_id)return {success:true,contacts:[]};
+  const {data:entity,error:entityError}=await adminClient.from("entities").select("id").eq("organization_id",organizationId).eq("legacy_customer_id",order.customer_id).maybeSingle();
+  if(entityError)throw entityError;
+  if(!entity)return {success:true,contacts:[]};
+  const {data,error}=await adminClient.from("entity_contacts").select("id,name,phone,whatsapp").eq("organization_id",organizationId).eq("entity_id",entity.id).eq("is_active",true).order("is_primary",{ascending:false}).order("name").limit(100);
+  if(error)throw error;
+  return {success:true,contacts:data||[]};
+}
 async function listAction(context: any) {
   const { request, body, user, authClient, adminClient } = context;
   const organizationId = requireUuid(body.organization_id, "Empresa");
@@ -942,6 +969,7 @@ Deno.serve(async (request) => {
     const context = { request, body, user, authClient, adminClient, tokenKey, identityPepper };
     if (action === "create") return json(await createAction(context));
     if (action === "list") return json(await listAction(context));
+    if (action === "signer_contacts") return json(await signerContactsAction(context));
     if (action === "link") return json(await linkAction(context));
     if (action === "resend_email") return json(await resendEmailAction(context));
     if (action === "cancel") return json(await cancelAction(context));

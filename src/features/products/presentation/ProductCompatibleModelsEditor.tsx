@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2, Tv2 } from "lucide-react";
-import { AdminButton } from "@/shared/ui/admin/AdminLayout";
-import { AdminFieldLabel, AdminSelect } from "@/shared/ui/admin/AdminFormControls";
+import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { systemErrorMessage } from "@/shared/domain/error-message";
+import { FInput } from "@/shared/ui/admin/AdminFormControls";
+import { CatalogSearchSelect } from "@/shared/ui/admin/CatalogCombobox";
 import type { InventoryCatalogOption } from "../infrastructure/inventory-catalog-settings.repository";
 import type { CompatibleDeviceModel } from "../infrastructure/product-compatible-models.repository";
 
@@ -10,8 +12,8 @@ function normalize(value: string) {
 }
 
 export function ProductCompatibleModelsEditor({
-  models, onChange, inherited, onInheritedChange, parentProductId, disabled = false, loaded = true,
-  deviceTypes = [], deviceBrands = [],
+  models, onChange, inherited, onInheritedChange, parentProductId, disabled = false, loaded = true, loadError = false,
+  deviceTypes = [], deviceBrands = [], canCreateDeviceType = false, canCreateDeviceBrand = false, onCreateCatalogOption,
 }: {
   models: CompatibleDeviceModel[];
   onChange: (models: CompatibleDeviceModel[]) => void;
@@ -20,13 +22,33 @@ export function ProductCompatibleModelsEditor({
   parentProductId?: string | null;
   disabled?: boolean;
   loaded?: boolean;
+  loadError?: boolean;
   deviceTypes?: InventoryCatalogOption[];
   deviceBrands?: InventoryCatalogOption[];
+  canCreateDeviceType?: boolean;
+  canCreateDeviceBrand?: boolean;
+  onCreateCatalogOption?: (kind: "device_type" | "device_brand", name: string) => Promise<InventoryCatalogOption>;
 }) {
   const [deviceType, setDeviceType] = useState("");
   const [brand, setBrand] = useState("");
   const [modelInput, setModelInput] = useState("");
   const [error, setError] = useState("");
+  const [quickKind, setQuickKind] = useState<"device_type" | "device_brand" | null>(null);
+  const [quickName, setQuickName] = useState("");
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [quickError, setQuickError] = useState("");
+  const openQuick = (kind: "device_type" | "device_brand") => { setQuickName(""); setQuickError(""); setQuickKind(kind); };
+  const saveQuick = async () => {
+    if (!quickKind || !quickName.trim() || quickSaving || disabled || !onCreateCatalogOption) return;
+    if (quickKind === "device_type" ? !canCreateDeviceType : !canCreateDeviceBrand) return;
+    setQuickSaving(true); setQuickError("");
+    try {
+      const item = await onCreateCatalogOption(quickKind, quickName);
+      if (quickKind === "device_type") setDeviceType(item.name); else setBrand(item.name);
+      setQuickKind(null); setQuickName(""); setError("");
+    } catch (cause) { setQuickError(systemErrorMessage(cause, "Não foi possível criar o cadastro.")); }
+    finally { setQuickSaving(false); }
+  };
   const inheritedFromParent = Boolean(parentProductId && inherited);
   const activeTypes = deviceTypes.filter(item => item.is_active);
   const activeBrands = deviceBrands.filter(item => item.is_active);
@@ -82,36 +104,55 @@ export function ProductCompatibleModelsEditor({
       </span>
     </label>}
 
-    {!loaded ? <p className="py-4 text-center text-xs text-muted-foreground">Carregando modelos compatíveis...</p>
+    {!loaded ? <p className="py-4 text-center text-xs text-muted-foreground">{loadError ? "Modelos compatíveis indisponíveis no momento. Você pode salvar o produto sem alterar essa lista." : "Carregando modelos compatíveis..."}</p>
     : <div className="space-y-3">
       {!inheritedFromParent && <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(135px,0.8fr)_minmax(140px,1fr)]">
         <div className="min-w-0">
-          <AdminFieldLabel label="Tipo de aparelho" />
-          <AdminSelect value={deviceType} ariaLabel="Tipo de aparelho compatível" disabled={disabled || activeTypes.length === 0}
-            dropdownClassName="!max-h-[148px]"
-            onValueChange={setDeviceType}
-            options={activeTypes.length
-              ? activeTypes.map(type => ({ value: type.name, label: type.name }))
-              : [{ value: "", label: "Cadastre em Configurações do Estoque" }]} />
+          <div className="flex min-w-0 items-end gap-2">
+            <div className="min-w-0 flex-1"><CatalogSearchSelect label="Tipo de aparelho" value={deviceType} disabled={disabled || activeTypes.length === 0}
+              placeholder="Digite ou selecione o tipo..."
+              onValueChange={setDeviceType}
+              options={activeTypes.length
+                ? activeTypes.map(type => ({ value: type.name, label: type.name }))
+                : [{ value: "", label: "Selecione um tipo" }]} /></div>
+            {canCreateDeviceType && onCreateCatalogOption && <AdminButton type="button" disabled={disabled}
+              aria-label="Novo tipo de aparelho" title="Novo tipo de aparelho" onClick={() => openQuick("device_type")}
+              className="h-[42px] w-[42px] shrink-0 !p-0"><Plus size={17}/></AdminButton>}
+          </div>
         </div>
         <div className="min-w-0">
-          <AdminFieldLabel label="Marca do aparelho" />
-          <AdminSelect value={brand} ariaLabel="Marca do aparelho compatível" disabled={disabled || activeBrands.length === 0}
-            dropdownClassName="!max-h-[148px]"
-            onValueChange={setBrand}
-            options={[{ value: "", label: activeBrands.length ? "Selecione uma marca" : "Cadastre em Configurações do Estoque" },
-              ...activeBrands.map(item => ({ value: item.name, label: item.name }))]} />
+          <div className="flex min-w-0 items-end gap-2">
+            <div className="min-w-0 flex-1"><CatalogSearchSelect label="Marca do aparelho" value={brand} disabled={disabled || activeBrands.length === 0}
+              placeholder="Digite ou selecione a marca..."
+              onValueChange={setBrand}
+              options={[{ value: "", label: "Selecione uma marca" },
+                ...activeBrands.map(item => ({ value: item.name, label: item.name }))]} /></div>
+            {canCreateDeviceBrand && onCreateCatalogOption && <AdminButton type="button" disabled={disabled}
+              aria-label="Nova marca de aparelho" title="Nova marca de aparelho" onClick={() => openQuick("device_brand")}
+              className="h-[42px] w-[42px] shrink-0 !p-0"><Plus size={17}/></AdminButton>}
+          </div>
         </div>
         <div className="min-w-0 sm:col-span-2">
-          <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Modelos compatíveis</label>
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start">
-            <textarea rows={2} value={modelInput} disabled={disabled} maxLength={10000}
-              placeholder={"Ex.: UN50AU7700, UN55AU7700\nTambém é possível colar um modelo por linha."}
-              onChange={event => setModelInput(event.target.value)}
-              className="min-h-[76px] min-w-0 flex-1 resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"/>
-            <AdminButton type="button" variant="secondary" disabled={disabled} onClick={addModels}
-              className="min-h-[42px] shrink-0 justify-center sm:self-start">
-              <Plus size={15}/> Adicionar modelos
+          <div className="flex min-w-0 items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <FInput label="Modelos compatíveis" value={modelInput} disabled={disabled} maxLength={10000}
+                placeholder="Ex.: UN50AU7700, UN55AU7700"
+                onChange={(event: any) => setModelInput(event.target.value)}
+                onKeyDown={(event: any) => { if (event.key === "Enter") { event.preventDefault(); addModels(); } }}
+                onPaste={(event: any) => {
+                  const pasted = event.clipboardData.getData("text");
+                  if (!/[\r\n]/.test(pasted)) return;
+                  event.preventDefault();
+                  const input = event.currentTarget;
+                  const start = input.selectionStart ?? modelInput.length;
+                  const end = input.selectionEnd ?? start;
+                  setModelInput((modelInput.slice(0, start) + pasted.replace(/[\r\n]+/g, ", ") + modelInput.slice(end)).slice(0, 10000));
+                }}
+              />
+            </div>
+            <AdminButton type="button" variant="tertiary" disabled={disabled} onClick={addModels}
+              className="h-[42px] shrink-0 justify-center">
+              <Plus size={15}/> <span className="hidden sm:inline">Adicionar modelos</span><span className="sm:hidden">Adicionar</span>
             </AdminButton>
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">Separe os modelos por vírgula, ponto e vírgula ou quebra de linha. Cadastre outras marcas alterando o campo acima.</p>
@@ -142,5 +183,17 @@ export function ProductCompatibleModelsEditor({
         </div>}
       </div>
     </div>}
+    {quickKind && <AdminDialog open onClose={() => { if (!quickSaving) setQuickKind(null); }}
+      title={quickKind === "device_type" ? "Novo tipo de aparelho" : "Nova marca de aparelho"} className="max-w-md"
+      footer={<div className="flex justify-end gap-2">
+        <AdminButton type="button" variant="secondary" disabled={quickSaving} onClick={() => setQuickKind(null)}>Cancelar</AdminButton>
+        <AdminButton type="button" loading={quickSaving} loadingText="Criando..." disabled={!quickName.trim()} onClick={() => void saveQuick()}>Criar</AdminButton>
+      </div>}>
+      <FInput label={quickKind === "device_type" ? "Nome do tipo de aparelho" : "Nome da marca do aparelho"}
+        value={quickName} disabled={quickSaving} error={quickError} maxLength={quickKind === "device_type" ? 60 : 80}
+        placeholder={quickKind === "device_type" ? "Ex.: Televisão" : "Ex.: Samsung"}
+        onChange={(event: any) => { setQuickName(event.target.value); setQuickError(""); }}
+        onKeyDown={(event: any) => { if (event.key === "Enter") { event.preventDefault(); void saveQuick(); } }}/>
+    </AdminDialog>}
   </div>;
 }

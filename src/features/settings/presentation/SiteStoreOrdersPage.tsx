@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -25,6 +26,7 @@ import {
 } from "@/shared/ui/primitives/dropdown-menu";
 import { StoreAfterSalesStaff } from "./StoreAfterSalesStaff";
 import { createStoreOrdersRefresh, loadStoreOrdersSnapshot } from "../application/store-orders-refresh.mjs";
+import { startForegroundPolling } from "@/infrastructure/query/foreground-polling";
 
 type StoreOrder = {
   id: string; order_number: number; inventory_item_id: string | null; created_at: string; status: string; quantity: number;
@@ -236,18 +238,13 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
     return () => { void supabase.removeChannel(channel); };
   }, [organizationId, scheduleRefresh]);
   useEffect(() => {
-    const onVisible = () => { if (!document.hidden) scheduleRefresh(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [scheduleRefresh]);
+    if (!organizationId) return;
+    return startForegroundPolling(60_000, async () => { scheduleRefresh(); });
+  }, [organizationId, scheduleRefresh]);
   useEffect(() => { dialogBodyRef.current?.scrollTo(0, 0); }, [modalView]);
   useEffect(() => {
     if (!selectedId) { setModalView("order"); setPickupHelp(false); setStockLine(null); }
   }, [selectedId]);
-  useEffect(() => {
-    const id = window.setInterval(() => { if (!document.hidden) scheduleRefresh(); }, 60000);
-    return () => window.clearInterval(id);
-  }, [scheduleRefresh]);
   useEffect(() => {
     if (!selectedId) { setEvents([]); return; }
     setActionMode("advance"); setNote(""); setRecipient("");
@@ -493,7 +490,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
       </p>
     </AdminCard>}
 
-    {loading && !orders.length ? <AdminWorkspaceSkeleton searchFields={6} columns={8} rows={pageSize} /> : <>
+
     <AdminSearchPanel title="Buscar pedidos" headerActions={
       hasActiveFilters ? <AdminSearchClearButton onClick={() => {
         setCustomerSearch(""); setOrderSearch(""); setProductSearch("");
@@ -510,16 +507,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
           { value: "delivery", label: "Entrega" },
           { value: "support", label: "Pós-venda" },
         ]}
-        onChange={value => {
-          setMobileSearchCriterion(value);
-          setCustomerSearch("");
-          setOrderSearch("");
-          setProductSearch("");
-          setPaymentFilter("all");
-          setDeliveryFilter("all");
-          setSupportFilter("all");
-          setPage(1);
-        }}
+        onChange={setMobileSearchCriterion}
       >
         {mobileSearchCriterion === "payment"
           ? <AdminSelect className="h-[42px] w-full min-w-0" ariaLabel="Filtrar pagamento" value={paymentFilter}
@@ -589,7 +577,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
           Falha ao carregar os pedidos: {error}
           <button type="button" onClick={() => void refresh()} className="ml-2 font-bold underline">Tentar novamente</button>
         </div>}
-        {!rows.length ? <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+        {loading && !orders.length ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : !rows.length ? <div className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           <ShoppingBag size={29} className="mx-auto mb-3"/>
           {orders.length ? "Nenhum pedido encontrado neste filtro." : "Nenhum pedido registrado."}
         </div>
@@ -602,7 +590,7 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <strong className="block text-sm">{orderCode(order)}</strong>
-                  <span className="text-xs text-muted-foreground">{timeText(order.created_at)}</span>
+                  <span className="text-xs text-muted-foreground"><TableDateTime value={timeText(order.created_at)} /></span>
                 </div>
                 <div onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}>
                   {quickActions(order)}
@@ -664,7 +652,6 @@ export function SiteStoreOrdersPage({ onBack, embedded = false }: { onBack: () =
           onPageSizeChange={size => { setPageSize(size); setPage(1); }} />
       </div>
     </AdminCard>
-    </>}
     {!embedded && <AdminStickyToolbar>
       <BtnSecondary onClick={onBack}>Voltar</BtnSecondary>
     </AdminStickyToolbar>}

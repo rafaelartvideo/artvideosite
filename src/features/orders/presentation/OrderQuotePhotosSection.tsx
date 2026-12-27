@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, ImagePlus, Trash2, X } from "lucide-react";
-import { AdminDialog, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
+import { Camera, ImagePlus, Play, Trash2, X } from "lucide-react";
+import { AdminButton, AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { OrderImageLightbox } from "./OrderImages";
+import { isOrderVideoFile, MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "../domain/order-image";
+import { useCrmMediaRotation,rotatedThumbnailStyle } from "@/shared/application/useCrmImageRotation";
 import { OrderPhotosSkeleton } from "./OrdersSkeletons";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import {
@@ -12,23 +15,34 @@ import {
 
 const MAX_PHOTOS = 20;
 
-function PendingPhotoPreview({ file }: { file: File }) {
+function PendingPhotoPreview({ file,onReplace }: { file: File;onReplace?:(file:File)=>void }) {
+  const [viewing,setViewing]=useState(false);
   const [url, setUrl] = useState("");
   useEffect(() => {
     const next = URL.createObjectURL(file);
     setUrl(next);
     return () => URL.revokeObjectURL(next);
   }, [file]);
-  return url ? <img src={url} alt={file.name} className="h-32 w-full object-contain"/> : <div className="h-32 bg-muted"/>;
+  if (isOrderVideoFile(file)) return <div className="flex h-20 w-24 items-center justify-center bg-slate-900 text-white" aria-label={`Vídeo ${file.name}`}><Play size={22} fill="currentColor"/></div>;
+  return url ? <><button type="button" className="block w-full cursor-zoom-in" onClick={()=>setViewing(true)}><img src={url} alt={file.name} className="h-20 w-24 object-contain"/></button>{viewing&&<OrderImageLightbox image={{key:url,url,file,name:file.name}} onClose={()=>setViewing(false)} onSaveRotation={onReplace?rotated=>{onReplace(rotated);setViewing(false);}:undefined}/>}</> : <div className="h-20 w-24 bg-muted"/>;
+}
+
+function QuotePhotoThumb({photo,index}:{photo:OrderQuotePhoto;index:number}){
+ const rotation=useCrmMediaRotation(photo.mediaId);
+ if(photo.isVideo)return <div className="relative flex h-20 w-24 items-center justify-center overflow-hidden bg-slate-900 text-white"><span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 ring-1 ring-white/25"><Play size={16} fill="currentColor" className="ml-0.5"/></span></div>;
+ return <div className="relative h-20 w-24 overflow-hidden" style={{containerType:"size"}}><img src={photo.url} alt={`Foto ${index+1} do orçamento`} style={rotatedThumbnailStyle(rotation.degrees)} className="object-contain" loading="lazy"/></div>;
 }
 
 export function OrderQuotePhotosSection({
-  organizationId, orderId, canUpload, canRemove,
+  organizationId, orderId, canUpload, canRemove, quoteItemId, onUpload, inline = false,
 }: {
   organizationId: string;
   orderId: string;
   canUpload: boolean;
   canRemove: boolean;
+  quoteItemId?: string | null;
+  onUpload?: (file:File, itemId:string)=>Promise<void>;
+  inline?: boolean;
 }) {
   const queryClient = useQueryClient();
   const queryKey = ["orders", "quote-photos", organizationId, orderId] as const;
@@ -46,7 +60,7 @@ export function OrderQuotePhotosSection({
     setRemoveTarget(null);
   }, [organizationId, orderId]);
 
-  const { data: photos = [], isLoading, error } = useQuery({
+  const { data: allPhotos = [], isLoading, error } = useQuery({
     queryKey,
     queryFn: () => listOrderQuotePhotos(organizationId, orderId),
     enabled: Boolean(organizationId && orderId),
@@ -54,13 +68,20 @@ export function OrderQuotePhotosSection({
     refetchOnWindowFocus: false,
   });
 
+  const photos=quoteItemId===undefined ? allPhotos : allPhotos.filter(photo=>photo.quoteItemId===quoteItemId);
   const choose = (files: FileList | null) => {
     const next = Array.from(files || []);
     if (!next.length) return;
     try {
       next.forEach(validateOrderQuotePhoto);
-      if (photos.length + selected.length + next.length > MAX_PHOTOS) {
-        throw new Error(`São permitidas até ${MAX_PHOTOS} fotos por orçamento.`);
+      const videosNow = photos.filter(photo => photo.isVideo).length + selected.filter(isOrderVideoFile).length;
+      const photosNow = photos.length + selected.length - videosNow;
+      const videosNext = next.filter(isOrderVideoFile).length;
+      if (photosNow + next.length - videosNext > MAX_PHOTOS) {
+        throw new Error(`São permitidas até ${MAX_PHOTOS} fotos por serviço.`);
+      }
+      if (videosNow + videosNext > MAX_ORDER_VIDEOS) {
+        throw new Error(`São permitidos até ${MAX_ORDER_VIDEOS} vídeos por serviço.`);
       }
       setSelected(previous => [...previous, ...next]);
     } catch (error) {
@@ -74,7 +95,8 @@ export function OrderQuotePhotosSection({
     let sent = 0;
     try {
       for (const file of selected) {
-        await addOrderQuotePhoto(organizationId, orderId, file);
+        if(quoteItemId && onUpload) await onUpload(file,quoteItemId);
+        else await addOrderQuotePhoto(organizationId, orderId, file,quoteItemId||undefined);
         sent++;
       }
       setSelected([]);
@@ -106,27 +128,27 @@ export function OrderQuotePhotosSection({
   };
 
   return <>
-    <Section title="Fotos do orçamento">
-      <div className="space-y-3">
-        <p className="text-xs text-muted-foreground">
-          As imagens anexadas aqui serão incluídas automaticamente na impressão e no PDF do orçamento.
-        </p>
-        {canUpload && <div className="flex w-full min-w-0 flex-nowrap gap-2">
+    <div className={inline?"space-y-2 border-t border-border/60 pt-3":"space-y-3"}>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+        {inline && <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Fotos do serviço no orçamento</p>}
+        {canUpload && <div className="flex shrink-0 items-center gap-1">
           <input ref={fileRef} className="hidden" type="file" multiple
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+            accept={"image/jpeg,image/png,image/webp,image/heic,image/heif," + ORDER_VIDEO_ACCEPT}
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
-          <input ref={cameraRef} className="hidden" type="file" accept="image/*" capture="environment"
+          <input ref={cameraRef} className="hidden" type="file" accept="image/*,video/*" capture="environment"
             onChange={event => { choose(event.target.files); event.currentTarget.value = ""; }} />
-          <BtnSecondary className="w-full min-w-0 flex-1 !gap-1.5 !px-2 text-[11px] sm:!px-4 sm:text-sm" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
-            onClick={() => fileRef.current?.click()}><ImagePlus size={15} className="shrink-0"/> Adicionar fotos</BtnSecondary>
-          <BtnSecondary className="w-full min-w-0 flex-1 !gap-1.5 !px-2 text-[11px] sm:!px-4 sm:text-sm" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
-            onClick={() => cameraRef.current?.click()}><Camera size={15} className="shrink-0"/> Usar câmera</BtnSecondary>
+          <AdminButton variant="tertiary" size="sm" className="!gap-1 !px-2" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS}
+            aria-label="Selecionar fotos do serviço" title="Selecionar fotos" onClick={() => fileRef.current?.click()}><ImagePlus size={15} className="shrink-0"/><span className="hidden md:inline">Selecionar</span></AdminButton>
+          <AdminButton variant="tertiary" size="sm" className="md:hidden !px-2" disabled={uploading || photos.length + selected.length >= MAX_PHOTOS} aria-label="Fotografar serviço" title="Usar câmera"
+            onClick={() => cameraRef.current?.click()}><Camera size={15} className="shrink-0"/></AdminButton>
         </div>}
+        </div>
         {selected.length > 0 && <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <p className="text-xs font-semibold">Prévia antes de enviar ({selected.length})</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-            {selected.map((file, index) => <div key={file.name + "-" + file.lastModified + "-" + index} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card">
-              <PendingPhotoPreview file={file}/>
+          <div className="flex flex-wrap gap-2">
+            {selected.map((file, index) => <div key={file.name + "-" + file.lastModified + "-" + index} className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-card">
+              <PendingPhotoPreview file={file} onReplace={!uploading&&canUpload?rotated=>setSelected(old=>old.map((item,i)=>i===index?rotated:item)):undefined}/>
               <p className="truncate px-2 py-1.5 text-[11px] text-muted-foreground" title={file.name}>{file.name}</p>
               <button type="button" disabled={uploading} aria-label={`Retirar ${file.name} da seleção`}
                 onClick={() => setSelected(files => files.filter((_, i) => i !== index))}
@@ -147,15 +169,14 @@ export function OrderQuotePhotosSection({
           {systemErrorMessage(error, "Não foi possível carregar as fotos do orçamento.")}
         </p>}
         {!isLoading && !error && !photos.length && !selected.length &&
-          <p className="py-4 text-center text-xs text-muted-foreground">Nenhuma foto adicionada ao orçamento.</p>}
-        {photos.length > 0 && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {photos.map((photo, index) => <div key={photo.id} className="relative min-w-0 overflow-hidden rounded-lg border border-border bg-card">
+          <p className="py-2 text-center text-xs text-muted-foreground">Nenhuma foto neste serviço.</p>}
+        {photos.length > 0 && <div className="flex flex-wrap gap-2">
+          {photos.map((photo, index) => <div key={photo.id} className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-card">
             <button type="button" onClick={() => setViewing(photo)} className="block w-full"
               aria-label={`Visualizar foto ${index + 1} do orçamento`}>
-              <img src={photo.url} alt={`Foto ${index + 1} do orçamento`}
-                className="h-36 w-full object-contain" loading="lazy"/>
+              <QuotePhotoThumb photo={photo} index={index}/>
             </button>
-            <div className="flex items-center justify-between gap-2 px-2 py-2">
+            <div className="flex items-center justify-between gap-1 px-1.5 py-1">
               <span className="truncate text-[11px] text-muted-foreground" title={photo.fileName}>Foto {index + 1}</span>
               {canRemove && <button type="button" className="rounded-md p-1 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                 aria-label={`Remover foto ${index + 1}`} onClick={() => setRemoveTarget(photo)}>
@@ -165,12 +186,8 @@ export function OrderQuotePhotosSection({
           </div>)}
         </div>}
       </div>
-    </Section>
-    <AdminDialog open={Boolean(viewing)} onClose={() => setViewing(null)} title="Foto do orçamento"
-      className="max-w-4xl" footer={<div className="flex justify-end"><BtnSecondary onClick={() => setViewing(null)}>Fechar</BtnSecondary></div>}>
-      {viewing && <img src={viewing.url} alt={viewing.fileName}
-        className="max-h-[70vh] w-full rounded-lg bg-muted object-contain"/>}
-    </AdminDialog>
+    </div>
+    {viewing&&<OrderImageLightbox image={{key:viewing.id,mediaId:viewing.mediaId,url:viewing.url,name:viewing.fileName,media:viewing.isVideo?{mime_type:"video/mp4",file_name:viewing.fileName}:undefined} as any} description={viewing.isVideo?"Vídeo do orçamento":"Foto do orçamento"} onClose={()=>setViewing(null)}/>}
     <AdminDialog open={Boolean(removeTarget)} onClose={() => { if (!removing) setRemoveTarget(null); }}
       title="Remover foto" description="A foto será retirada deste orçamento."
       footer={<div className="flex justify-end gap-2">

@@ -1,6 +1,9 @@
+import { applyPendingWhatsAppValidation } from "@/features/customers/infrastructure/customer-whatsapp-validation.repository";
 import { supabase } from "@/lib/supabase";
 import { findCustomerWhatsappConflict, duplicateWhatsappMessage } from "@/shared/infrastructure/customer-whatsapp.repository";
 import { supabaseErrorMessage } from "@/shared/infrastructure/media.repository";
+
+import type { PartnerModality } from "../domain/registration-form";
 
 export type RegistrationRole = "customer" | "employee" | "supplier" | "partner";
 
@@ -34,7 +37,9 @@ export type Registration = {
   created_by_profile?: { full_name: string | null } | null;
   created_at: string;
   updated_at: string;
-  registration_source?: "crm" | "site" | "import";
+  partner_modalities?: PartnerModality[];
+  warranty_auto_account?: boolean;
+  registration_source?: "crm" | "site" | "import" | "test";
   roles?: Array<{ role: RegistrationRole; is_active: boolean }> | null;
   employee_details?: Array<{
     job_title: string | null;
@@ -78,7 +83,7 @@ const REGISTRATION_LIST_SELECT = `
 const REGISTRATION_SELECT = `
   id,organization_id,person_type,name,legal_name,trade_name,document,state_registration,municipal_registration,
   birth_date,gender,foundation_date,phone,whatsapp,email,is_active,legacy_customer_id,legacy_employee_id,
-  created_by,registration_source,created_at,updated_at,
+  created_by,registration_source,created_at,updated_at,partner_modalities,warranty_auto_account,
   created_by_profile:profiles!entities_created_by_fkey(full_name),
   roles:entity_roles(role,is_active),
   employee_details:entity_employee_details(job_title,team_name,admission_date,profile_id,role_id),
@@ -231,6 +236,8 @@ export type SaveRegistrationInput = {
   organizationId: string;
   entity: {
     person_type: "PF" | "PJ";
+    partner_modalities?: PartnerModality[];
+    warranty_auto_account?: boolean;
     name: string;
     legal_name?: string;
     trade_name?: string;
@@ -283,6 +290,9 @@ export async function saveRegistration(input: SaveRegistrationInput) {
     p_employee: input.employee || {},
     p_address: null,
   });
+  if (!result.error && result.data && input.roles.includes("customer")) {
+    await applyPendingWhatsAppValidation(input.organizationId, String(result.data), input.entity.whatsapp);
+  }
   return result.error ? { ...result, error: normalizeError(result.error) } : result;
 }
 

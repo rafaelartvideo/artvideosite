@@ -1,16 +1,18 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
-import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, History, RotateCcw } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { AdminButton, AdminCard, AdminDialog, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { EmptyState, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import {
   getAuditLogDetail,
   listAuditActors,
@@ -681,7 +683,7 @@ function entityLabel(entry: AuditLogEntry) {
 export function TabAuditLog({ onBack }: { onBack: () => void }) {
   const { activeOrganizationId } = useAuth();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(() => initialPageSize([20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 20));
+  const [pageSize, setPageSize] = useState(() => Math.max(30, initialPageSize([20, 50, 100], ADMIN_PAGE_SIZE_STORAGE_KEY, 20)));
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [actorUserId, setActorUserId] = useState("");
   const [moduleKey, setModuleKey] = useState("");
@@ -705,10 +707,10 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
     sort,
   }), [page, pageSize, actorUserId, moduleKey, operation, debouncedContextId, dateFrom, dateTo, sort]);
 
-  const logsQuery = useQuery({
+  const logsQuery = useProgressiveItemsQuery({pageSize,
     queryKey: ["audit-logs", activeOrganizationId, filters],
     enabled: Boolean(activeOrganizationId),
-    queryFn: () => listAuditLogs(activeOrganizationId!, filters),
+    queryFn: (page) => listAuditLogs(activeOrganizationId!, {...filters,page}),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === activeOrganizationId ? previous : undefined,
   });
 
@@ -747,12 +749,12 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="min-w-0 space-y-5">
-{logsQuery.isPending ? <AdminWorkspaceSkeleton pageHeader searchFields={7} columns={7} rows={pageSize} /> : <>
-      <PageHeader
+
+      <OperationPageHeader
         title="Auditoria"
         subtitle="Histórico de alterações realizadas nos dados do CRM."
         className="flex-row items-center justify-between gap-3 sm:!items-center"
-        actions={<AdminButton variant="secondary" size="sm" onClick={onBack}>Voltar</AdminButton>}
+        onBack={onBack}
       />
 
       <AdminSearchPanel title="Buscar na auditoria" headerActions={<>
@@ -830,8 +832,8 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
 
       </AdminSearchPanel>
 
-      <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-        {logsQuery.error ? (
+      <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...logsQuery.progressive} countLabel="registros" hasActiveFilters={hasFilters}>
+        {logsQuery.isPending ? <OperationPreparing text="Preparando auditoria..." /> : logsQuery.error ? (
           <div className="p-4 text-sm font-semibold text-red-700">
             Não foi possível carregar o histórico de auditoria.
           </div>
@@ -859,7 +861,7 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
                 <tbody>
                   {items.map(entry => (
                     <tr key={entry.id}>
-                      <td className="whitespace-nowrap text-xs font-semibold text-[#52647c]">{formatDateTime(entry.created_at)}</td>
+                      <td className="whitespace-nowrap text-xs font-semibold text-[#52647c]"><TableDateTime value={formatDateTime(entry.created_at)} /></td>
                       <td>
                         <p className="max-w-[210px] truncate text-sm font-bold text-[#0d1b2e]">
                           {entry.actor_name_snapshot || (entry.source === "system" ? "Sistema" : "Usuário")}
@@ -895,19 +897,10 @@ export function TabAuditLog({ onBack }: { onBack: () => void }) {
                 </tbody>
               </table>
             </div>
-            <PaginationBar
-              page={page}
-              pageSize={pageSize}
-              totalItems={total}
-              defaultPageSize={20}
-              pageSizeOptions={[20, 50, 100]}
-              onPageChange={setPage}
-              onPageSizeChange={size => { setPageSize(size); setPage(1); }}
-            />
+            
           </>
         )}
-      </AdminCard>
-      </>}
+      </AdminProgressiveTable>
 
       <AuditDetailsDialog
         entry={detailQuery.data || null}

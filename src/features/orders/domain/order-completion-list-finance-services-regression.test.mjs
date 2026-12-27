@@ -28,16 +28,15 @@ test("Concluir pela lista preserva a rota e carrega o detalhe real antes de abri
   assert.match(details, /hydratedOrderId === selectedOrder\?\.id/);
 });
 
-test("tela de conclusão espera dados essenciais e mostra certificação na segunda coluna", async () => {
+test("tela de conclusão espera dados essenciais e mostra certificação na segunda coluna da seção de produtos e serviços", async () => {
   const modal = read("src/features/orders/presentation/OrderCompletionModal.tsx");
   const compiled = await transformWithEsbuild(modal, "OrderCompletionModal.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
   assert.match(modal, /const preparingConclusion = preparing \|\| completion\.billingPreparing \|\| Boolean\(completion\.billingError\)/);
   assert.match(modal, /completion\.paymentProofRequirementLoading/);
   assert.match(modal, /preparingText="Preparando conclusão\.\.\."/);
-  assert.match(modal, /grid min-w-0 items-start gap-4 lg:grid-cols-2/);
   assert.match(modal, /<Section title="Produtos e serviços"/);
-  assert.match(modal, /<Section title="Certificado de garantia"/);
+  assert.match(modal, /Certificado de garantia<\/p>/);
   assert.match(modal, /Nenhum produto ou serviço utilizado\./);
   assert.match(modal, /!hasServices && !hasProducts/);
   assert.match(modal, /<AdminSectionEmpty compact className="text-sm">/);
@@ -48,7 +47,7 @@ test("tela de conclusão espera dados essenciais e mostra certificação na segu
 
 test("lançamentos financeiros usam snapshots dos nomes reais dos serviços da OS", async () => {
   const ui = read("src/features/finance/presentation/FinanceEntrySourceBlock.tsx");
-  const migration = read("supabase/migrations/20261106200000_finance_order_service_titles_snapshot.sql");
+  const migration = read("supabase/migrations-archive/20261106200000_finance_order_service_titles_snapshot.sql");
   const compiled = await transformWithEsbuild(ui, "FinanceEntrySourceBlock.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
   assert.match(ui, /Array\.isArray\(source\.service_names\)/);
@@ -78,7 +77,8 @@ test("um único diálogo mantém Preparando conclusão sem remount ou segunda te
   assert.doesNotMatch(list, /completionFromListId && !completionFromListStarted && <AdminDialog/);
   assert.match(list, /const \[completionFromListReady, setCompletionFromListReady\] = useState\(false\)/);
   assert.match(list, /completionController\.commercialItemsLoading \|\| completionController\.financeOptionsLoading/);
-  assert.match(list, /completionController\.warrantyLoading \|\| completionController\.paymentProofRequirementLoading/);
+  assert.match(list, /\|\| completionController\.paymentProofRequirementLoading\) return/);
+  assert.doesNotMatch(list, /completionController\.warrantyLoading \|\| completionController\.paymentProofRequirementLoading/);
   assert.match(list, /setCompletionFromListReady\(true\)/);
   assert.match(list, /completionPrepareError=/);
   assert.match(list, /onRetryCompletionPreparation=/);
@@ -95,9 +95,11 @@ test("produtos e serviços mantêm a divisória, mas cada section tem altura do 
   const modal = read("src/features/orders/presentation/OrderCompletionModal.tsx");
   const transformed = await transformWithEsbuild(modal, "OrderCompletionModal.tsx", { loader: "tsx" });
   assert.ok(transformed.code.length);
-  assert.match(modal, /<Section title="Produtos e serviços" className="self-start">/);
-  assert.match(modal, /<Section title="Certificado de garantia" className="self-start">/);
-  assert.match(modal, /grid min-w-0 items-start gap-4 lg:grid-cols-2/);
+  // Certificado de garantia fica dentro da seção, separado por barra vertical (como em "Cliente e resumo").
+  assert.match(modal, /<Section title="Produtos e serviços">/);
+  assert.match(modal, /Certificado de garantia<\/p>/);
+  assert.match(modal, /xl:grid-cols-\[minmax\(0,1\.2fr\)_minmax\(280px,0\.8fr\)\]/);
+  assert.match(modal, /xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0/);
   assert.doesNotMatch(modal, /h-\[360px\]/);
   assert.match(modal, /hasServices \? "border-t border-border pt-2" : ""/);
   assert.doesNotMatch(modal, /divide-y divide-border/);
@@ -152,4 +154,50 @@ test("modal da conclusão fica aberto durante cobrança assíncrona e só limpa 
   assert.match(modal,/completion\.billingPreparing/);
   assert.match(modal,/completion\.billingError/);
   assert.match(modal,/completion\.closeCompletion\(\)/);
+});
+
+
+test("pagamento da OS exibe troco em dinheiro sem confundir com divergência de parcelas", async () => {
+  const modal=read("src/features/orders/presentation/OrderCompletionModal.tsx");
+  const payment=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  assert.match(modal,/Parcelas e formas/);
+  assert.match(modal,/aria-label="Ajuda sobre parcelas e formas"/);
+  assert.match(payment,/aria-label="Entenda o recebimento"/);
+  assert.match(payment,/z-\[350\] w-72/);
+  assert.match(payment,/method.method_type==="cash"/);
+  assert.match(payment,/const changeDue=Math.max\(0,cashDifference\)/);
+  assert.match(payment,/Troco para dar/);
+  assert.match(payment,/!differenceOk &&/);
+  assert.doesNotMatch(payment,/Diferença:|Soma:|label="Vencimento"|<p[^>]*>Parcelas e formas<\/p>/);
+  for(const [path,source] of [["OrderCompletionModal.tsx",modal],["OrderCompletionPaymentSection.tsx",payment]]) {
+    assert.ok((await transformWithEsbuild(source,path,{loader:"tsx"})).code.length>0);
+  }
+});
+
+
+test("conclusão coloca parcelamento no cabeçalho, dinheiro por linha e total junto ao desconto",()=>{
+  const modal=read("src/features/orders/presentation/OrderCompletionModal.tsx");
+  const payment=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  const hook=read("src/features/orders/application/useOrderCompletion.ts");
+  assert.match(modal,/actions=\{<OrderCompletionPaymentActions/);
+  assert.match(payment,/label="Dinheiro entregue"/);
+  assert.match(payment,/installment.cash_tendered/);
+  assert.match(payment,/Total a pagar/);
+  assert.match(payment,/formatCurrency\(completion.discountAmount\)/);
+  assert.doesNotMatch(payment,/label="Vencimento"/);
+  assert.match(hook,/due_date: item.received \?/);
+  assert.match(hook,/dinheiro entregue não pode ser inferior/);
+});
+
+
+test("mensagens de validação do pagamento não deslocam os campos na linha",async()=>{
+  const payment=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  assert.match(payment,/grid min-w-0 items-start gap-3",cash\?/);
+  assert.match(payment,/mb-1\.5 flex h-4 items-center gap-1 text-xs/);
+  assert.match(payment,/flex justify-end xl:pt-\[22px\]/);
+  assert.match(payment,/sm:flex-row sm:items-start/);
+  assert.match(payment,/sm:mt-\[22px\]/);
+  assert.match(payment,/Valor insuficiente\./);
+  assert.doesNotMatch(payment,/grid min-w-0 gap-3 xl:items-end/);
+  assert.ok((await transformWithEsbuild(payment,"OrderCompletionPaymentSection.tsx",{loader:"tsx"})).code.length>0);
 });

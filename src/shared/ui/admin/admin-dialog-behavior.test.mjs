@@ -117,19 +117,35 @@ test("outside interaction is prevented instead of dismissing an admin dialog", (
   assert.equal(prevented, true);
 });
 
-test("CRM dialogs use fade only, avoiding the competing zoom/slide/size animations", () => {
+test("CRM dialogs use the short tokenized transition and public dialogs keep their animations", () => {
   const dialog = readFileSync("src/shared/ui/primitives/dialog.tsx", "utf8");
   const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8");
-  const editor = readFileSync("src/features/orders/presentation/OrderEditorPage.tsx", "utf8");
+  const manager = readFileSync("src/shared/ui/admin/AdminDialogManager.tsx", "utf8");
+  const css = readFileSync("src/styles/index.css", "utf8");
+  const component = layout.split("export function AdminDialog({")[1].split("export function AdminPage(")[0];
 
-  assert.match(dialog, /isAdminDialog\s*\? "data-\[state=open\]:animate-in data-\[state=closed\]:animate-out data-\[state=closed\]:fade-out-0 data-\[state=open\]:fade-in-0"/);
+  assert.ok(dialog.includes("const instant = isAdminDialog || Boolean(manager)"));
+  assert.match(dialog, /instant\s*\? "admin-dialog-motion"/);
   assert.match(dialog, /: "data-\[state=open\]:animate-in[^"\n]*zoom-in-95/);
-  assert.doesNotMatch(layout, /transition-\[max-width,height\]/);
-  assert.match(editor, /fullPage=\{Boolean\(editingOS\)\} smoothMotion=\{false\}/);
+  assert.doesNotMatch(component, /\.animate\(|transition-\[max-width,height\]|resizeAnimationRef/);
+  assert.ok(component.includes('overlayClassName={cn("admin-dialog-overlay", "admin-dialog-motion"'));
+  assert.ok(manager.includes('root.setAttribute("data-crm-dialogs-instant", "true")'));
+  assert.ok(manager.includes('root.removeAttribute("data-crm-dialogs-instant")'));
+  for(const slot of ["dialog-content","dialog-overlay","alert-dialog-content","alert-dialog-overlay","sheet-content","sheet-overlay","drawer-content","drawer-overlay"]) assert.ok(css.includes('[data-slot="'+slot+'"]'),slot);
+  assert.ok(css.includes('html[data-crm-dialogs-instant="true"]'));
+  // Decisão de 21/12/2026: modais animam de forma curta, regida por tokens.
+  const tokens = readFileSync("src/styles/design-tokens.css", "utf8");
+  for (const keyframe of ["uw-dialog-in", "uw-dialog-out", "uw-fade-in", "uw-fade-out"]) assert.ok(tokens.includes("@keyframes " + keyframe), keyframe);
+  assert.ok(css.includes("animation-name: uw-dialog-in;") && css.includes("animation-name: uw-dialog-out;"));
+  assert.ok(css.includes("var(--motion-duration-overlay-in)") && css.includes("var(--motion-duration-overlay-out)"));
+  assert.doesNotMatch(manager,/animate-in fade-in slide-in-from-bottom-2/);
+  for(const file of ["FinanceEntriesSection","FinanceCategoriesSection","FinancePaymentMethodsSection","FinanceAccountsSection","FinanceReceiptHistoryDialog"]){
+    const src=readFileSync("src/features/finance/presentation/"+file+".tsx","utf8");
+    assert.doesNotMatch(src,/transition-\[max-width[^\]]*height\]/,file);
+  }
 });
 
-
-test("um único modal mantém o cabeçalho e expande o próprio conteúdo após o carregamento", () => {
+test("um único modal mantém o cabeçalho e mostra o conteúdo sem animação após o carregamento", () => {
   const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8");
   const component = layout.split("export function AdminDialog({")[1].split("export function AdminPage(")[0];
   assert.equal((component.match(/<DialogContent\b/g) || []).length, 1);
@@ -137,11 +153,8 @@ test("um único modal mantém o cabeçalho e expande o próprio conteúdo após 
   assert.match(component, /ref=\{attachDialogContent\}/);
   assert.match(component, /contentRef\.current = node/);
   assert.match(component, /\[open, draggable, dialogNode, floatingDesktop\]/);
-  assert.match(component, /node\.animate\(\[/);
-  assert.match(component, /preparedSizeRef\.current/);
-  assert.match(component, /height: .*before\.height/);
-  assert.match(component, /height: .*after\.height/);
-  assert.match(component, /prefers-reduced-motion: reduce/);
+  assert.doesNotMatch(component, /node\.animate\(|preparedSizeRef|previousPanelSizeRef|resizeAnimationRef/);
+  assert.match(component, /admin-dialog-motion/);
   assert.match(component, /data-admin-dialog-preparing=\{showPreparation/);
   assert.match(component, /data-admin-dialog-ready=\{!showPreparation/);
   assert.match(component, /<DialogTitle className="break-words/);
@@ -209,3 +222,66 @@ test("Financeiro aguarda dados de extratos, contas e recibos na primeira abertur
   assert.match(accounts, /preparingKey=\{selectedAccount.id\}/);
 });
 
+
+
+test("a rolagem assistida dos modais não intercepta o zoom dos visualizadores", () => {
+  const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8");
+  const orders = readFileSync("src/features/orders/presentation/OrderImages.tsx", "utf8");
+  const whatsapp = readFileSync("src/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer.tsx", "utf8");
+  const pdf = readFileSync("src/shared/ui/admin/PdfInlineViewer.tsx", "utf8");
+  const assist = layout.split("const scrollNestedDialog =")[1].split("// O conteúdo mantém a mesma janela")[0];
+  assert.ok(assist.indexOf('closest("[data-wheel-zoom]")') >= 0);
+  assert.ok(assist.indexOf('closest("[data-wheel-zoom]")') < assist.indexOf("event.stopPropagation()"));
+  assert.match(orders, /<UnionWhatsAppMediaViewer/);
+  for (const source of [whatsapp, pdf]) {
+    assert.match(source, /data-wheel-zoom/);
+    assert.match(source, /addEventListener\("wheel",\s*onWheel,\s*\{\s*passive:\s*false\s*\}\)/);
+    assert.match(source, /removeEventListener\("wheel",\s*onWheel\)/);
+  }
+  assert.match(pdf, /event.shiftKey/);
+  assert.match(pdf, /viewportElement.scrollTop \+=/);
+});
+
+test("mobile keyboard overlays the shared modal without shrinking or removing its footer", () => {
+  const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8").replace(/\r\n/g, "\n"); // CRLF no checkout do Windows
+  const dialog = layout.split("export function AdminDialog({")[1].split("export function AdminPage(")[0];
+  assert.doesNotMatch(dialog, /hideFooterWhileKeyboardOpen|keyboardOpen|visibleWidth|visibleHeight/);
+  assert.match(dialog, /!showPreparation && footer && <div data-admin-dialog-footer="true"/);
+  const html = readFileSync("index.html", "utf8");
+  assert.match(html, /interactive-widget=resizes-visual/);
+
+  const start = dialog.indexOf("  React.useEffect(() => {\n    if (!open) return;\n    const viewport = window.visualViewport;");
+  const end = dialog.indexOf("  const activateWindow", start);
+  assert.ok(start >= 0 && end > start);
+  const effect = dialog.slice(start, end);
+  const events = new Map();
+  const viewport = { height: 740, offsetTop: 0, addEventListener(name, fn) { events.set(name, fn); }, removeEventListener(name) { events.delete(name); } };
+  const media = { matches: true, addEventListener() {}, removeEventListener() {} };
+  const touch = { ...media };
+  const fakeWindow = { innerHeight: 740, visualViewport: viewport, matchMedia: query => query === "(pointer: coarse)" ? touch : media, addEventListener() {}, removeEventListener() {} };
+  let inset;
+  let cleanup;
+  new Function("React", "open", "window", "setBrowserBottomInset", "resolveAdminBrowserBottomInset", effect)(
+    { useEffect: fn => { cleanup = fn(); } }, true, fakeWindow, value => { inset = value; }, resolveAdminBrowserBottomInset);
+  assert.equal(inset, 64);
+  viewport.height = 400;
+  events.get("resize")();
+  assert.equal(inset, 64);
+  viewport.offsetTop = 240;
+  events.get("scroll")();
+  assert.equal(inset, 64);
+  viewport.height = 740;
+  viewport.offsetTop = 0;
+  events.get("resize")();
+  assert.equal(inset, 64);
+  // Wide touch tablets must not receive keyboard-induced insets either.
+  media.matches = false;
+  viewport.height = 400;
+  events.get("resize")();
+  assert.equal(inset, 0);
+  // Preserve desktop viewport handling.
+  touch.matches = false;
+  events.get("resize")();
+  assert.equal(inset, 340);
+  cleanup();
+});

@@ -147,6 +147,7 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
   const bankBalance = accounts.filter(account => account.account_type === "bank" || account.account_type === "pix").reduce((sum, account) => sum + account.balance, 0);
   const otherBalance = accounts.filter(account => account.account_type === "other").reduce((sum, account) => sum + account.balance, 0);
   const selectedAccount = accounts.find(account => account.id === selectedAccountId) || null;
+  const editingWarrantyAccount=Boolean(form.id&&accounts.some(account=>account.id===form.id&&account.warranty_partner_id));
   const cashAccount = cashAction ? accounts.find(account => account.id === cashAction.accountId) || null : null;
   const openSessions = useMemo(() => new Map(
     (cash.sessionsQuery.data || []).filter(item => item.status === "open").map(item => [item.financial_account_id, item]),
@@ -199,7 +200,7 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
         account_number: form.account_number || null,
         pix_key: form.pix_key || null,
       });
-      closeForm();
+      setFormOpen(false);setForm(emptyForm());setNameError("");
     } catch (error) {
       notifyAdmin(systemErrorMessage(error, "Não foi possível salvar a conta financeira."), "error");
     }
@@ -280,7 +281,7 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
                 aria-label={`Ver detalhes e extrato de ${account.name}`}>
                 <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border ${theme.icon}`}><AccountTypeIcon type={account.account_type} /></span>
                 <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${theme.tag}`}>{typeLabel(account.account_type)}</span>
+                  <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold ${theme.tag}`}>{account.warranty_partner_id ? "Garantia" : typeLabel(account.account_type)}</span>
                   <span className="min-w-0 break-words text-sm font-bold leading-snug text-foreground">{account.name}</span>
                 </span>
               </button>
@@ -337,8 +338,8 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
       onRetryPreparing={() => { void money.movementsQuery.refetch(); }}
       onClose={() => setSelectedAccountId(null)}
       title="Detalhes da conta"
-      description={selectedAccount.name + " · " + typeLabel(selectedAccount.account_type)}
-      className="max-w-4xl"
+      description={selectedAccount.name + " · " + (selectedAccount.warranty_partner_id ? "Garantia" : typeLabel(selectedAccount.account_type))}
+      className="max-w-5xl"
       footer={<div className="flex justify-end gap-2">
         {canManage && <AdminButton variant="tertiary" onClick={() => { setSelectedAccountId(null); openEdit(selectedAccount); }}><Pencil size={16} /> Editar conta</AdminButton>}
         <AdminButton variant="secondary" onClick={() => setSelectedAccountId(null)}>Fechar</AdminButton>
@@ -363,14 +364,14 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
             : !statement?.items.length ? <div className="p-6"><EmptyState icon={Landmark} title="Nenhuma movimentação nesta conta" /></div>
             : <div className="overflow-x-auto"><TopTableScrollbar />
                 <div className="max-h-[264px] min-w-[620px] overflow-y-auto overscroll-contain">
-                  <table className="w-full">
-                    <thead className="sticky top-0 z-10 bg-card"><tr>
+                  <table className="w-full [&_th]:border-b [&_th]:border-border [&_th]:bg-muted [&_th]:px-4 [&_th]:py-3 [&_th]:text-[10px] [&_th]:font-bold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground [&_td]:px-4 [&_td]:py-2.5">
+                    <thead className="sticky top-0 z-10 bg-muted"><tr>
                       <th className="text-left">Data</th>
                       <th className="text-left">Movimentação</th>
                       <th className="text-left">Descrição</th>
                       <th className="text-right">Valor</th>
                     </tr></thead>
-                    <tbody>{statement.items.map(item => <tr key={item.id} className="h-[54px] border-t border-border/70">
+                    <tbody>{statement.items.map(item => <tr key={item.id} className="border-b border-border transition-colors hover:bg-muted/30">
                       <td className="whitespace-nowrap text-xs text-muted-foreground">{new Date(item.occurred_at).toLocaleString("pt-BR")}</td>
                       <td className="whitespace-nowrap text-xs font-semibold text-foreground">{MOVEMENT_LABELS[item.movement_type] || item.movement_type}</td>
                       <td className="max-w-[220px] text-xs text-muted-foreground"><div className="truncate" title={item.description_snapshot}>{item.description_snapshot || "—"}</div>{item.origin_order_id && <div className="mt-1"><FinanceServiceOrderLink orderId={item.origin_order_id} label={item.origin_label || "Ordem de Serviço"} /></div>}</td>
@@ -397,13 +398,14 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
       open
       onClose={closeForm}
       title={form.id ? "Editar conta" : "Nova conta"}
-      description="O saldo não é editável aqui; ele é formado pelo livro financeiro."
-      className="max-w-2xl"
-      footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AdminButton variant="secondary" onClick={closeForm} disabled={finance.saveAccount.isPending}>Cancelar</AdminButton><AdminButton onClick={submit} loading={finance.saveAccount.isPending} loadingText="Salvando...">Salvar conta</AdminButton></div>}
+      description={editingWarrantyAccount?"Conta vinculada ao cadastro do parceiro.":"O saldo não é editável aqui; ele é formado pelo livro financeiro."}
+      className={editingWarrantyAccount?"max-w-lg":"max-w-2xl"}
+      footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AdminButton variant="secondary" onClick={closeForm} disabled={finance.saveAccount.isPending}>Cancelar</AdminButton><AdminButton onClick={submit} loading={finance.saveAccount.isPending} loadingText="Salvando...">Salvar</AdminButton></div>}
     ><div className="space-y-4">
+          {!editingWarrantyAccount&&<>
           <div className="grid gap-4 sm:grid-cols-2">
-            <FInput label="Nome" required error={nameError} value={form.name} onChange={(event: any) => { setNameError(""); setForm(current => ({ ...current, name: event.target.value })); }} placeholder="Ex.: Banco principal" />
-            <FSelect label="Tipo" required value={form.account_type} onChange={(event: any) => {
+            <FInput label="Nome" required disabled={accounts.some(account=>account.id===form.id && Boolean(account.warranty_partner_id))} error={nameError} value={form.name} onChange={(event: any) => { setNameError(""); setForm(current => ({ ...current, name: event.target.value })); }} placeholder="Ex.: Banco principal" />
+            <FSelect label="Tipo" required disabled={accounts.some(account=>account.id===form.id && Boolean(account.warranty_partner_id))} value={form.account_type} onChange={(event: any) => {
               const accountType = event.target.value as FinancialAccountType;
               setForm(current => ({ ...current, account_type: accountType, bank_name: accountType === "bank" ? current.bank_name : "", agency: accountType === "bank" ? current.agency : "", account_number: accountType === "bank" ? current.account_number : "", pix_key: accountType === "pix" ? current.pix_key : "", allows_cash_session: accountType === "cash" ? current.allows_cash_session : false }));
             }} options={ACCOUNT_TYPES} />
@@ -411,6 +413,7 @@ export function FinanceAccountsSection({ createSignal = 0, onInitialReady }: { c
           {form.account_type === "bank" && <div className="grid gap-4 sm:grid-cols-3"><FInput label="Banco" value={form.bank_name} onChange={(event: any) => setForm(current => ({ ...current, bank_name: event.target.value }))} /><FInput label="Agência" value={form.agency} onChange={(event: any) => setForm(current => ({ ...current, agency: event.target.value }))} /><FInput label="Conta" value={form.account_number} onChange={(event: any) => setForm(current => ({ ...current, account_number: event.target.value }))} /></div>}
           {form.account_type === "pix" && <FInput label="Chave PIX" value={form.pix_key} onChange={(event: any) => setForm(current => ({ ...current, pix_key: event.target.value }))} placeholder="Chave associada à conta" />}
           {form.account_type === "cash" && <FToggle label="Permitir sessão de caixa" description="Habilita esta conta para o fluxo de abertura e fechamento de caixa." checked={form.allows_cash_session} onChange={value => setForm(current => ({ ...current, allows_cash_session: value }))} />}
+          </>}
           <FTextarea label="Descrição" value={form.description} onChange={(event: any) => setForm(current => ({ ...current, description: event.target.value }))} placeholder="Observações opcionais sobre a conta" />
           {errorMessage && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{errorMessage}</div>}
 </div></AdminDialog>}

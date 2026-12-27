@@ -1,0 +1,23 @@
+name: Validate TomTom integration
+on:
+  pull_request:
+    paths:
+      - 'src/features/field-tracking/**'
+      - 'supabase/functions/logistics-heigit/**'
+      - 'package.json'
+  push:
+    branches: [feature/tomtom-logistics-integration]
+permissions:
+  contents: read
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run test:regressions
+      - run: npm run build:crm

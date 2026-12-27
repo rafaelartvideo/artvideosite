@@ -1,3 +1,4 @@
+import { completeServiceAddress } from "../domain/order-automatic-flow.mjs";
 import {
   useEffect,
   useRef,
@@ -54,6 +55,7 @@ export function useOrderServiceAddress({
   const ibgeStatesLoading = false;
   const [ibgeCities, setIbgeCities] = useState<IbgeCity[]>([]);
   const [ibgeCitiesLoading, setIbgeCitiesLoading] = useState(false);
+  const [serviceZipLoading, setServiceZipLoading] = useState(false);
   const citiesCacheRef = useRef<Record<string, IbgeCity[]>>({});
   const citiesRequestRef = useRef(0);
   const zipRequestRef = useRef(0);
@@ -65,6 +67,8 @@ export function useOrderServiceAddress({
   const customerAddresses = ((selectedCustomer?.addresses || []) as Address[]).filter(Boolean);
   const selectedServiceAddress =
     customerAddresses.find(address => address.id && address.id === form.service_customer_address_id) ||
+    customerAddresses.find(address => address.is_default && completeServiceAddress(address)) ||
+    customerAddresses.find(completeServiceAddress) ||
     customerAddresses.find(address => address.is_default) ||
     customerAddresses[0] ||
     null;
@@ -99,15 +103,16 @@ export function useOrderServiceAddress({
 
   const loadIbgeCities = async (state: string, preferredCity?: string) => {
     const uf = state.trim().toUpperCase();
+    const requestId = ++citiesRequestRef.current;
     if (!uf) {
       setIbgeCities([]);
+      setIbgeCitiesLoading(false);
       return [];
     }
-
-    const requestId = ++citiesRequestRef.current;
     const cached = citiesCacheRef.current[uf];
     if (cached) {
       setIbgeCities(cached);
+      setIbgeCitiesLoading(false);
       if (preferredCity) {
         const officialCity = cached.find(city => normalizeLookup(city.nome) === normalizeLookup(preferredCity));
         if (officialCity) updateFields({ service_city: officialCity.nome });
@@ -115,9 +120,10 @@ export function useOrderServiceAddress({
       return cached;
     }
 
+    setIbgeCities([]);
     setIbgeCitiesLoading(true);
     try {
-      const response = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios?orderBy=nome`);
+      const response = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios?orderBy=nome`, { signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error("Falha ao carregar cidades.");
       const cities = await response.json() as IbgeCity[];
       if (requestId !== citiesRequestRef.current) return [];
@@ -198,35 +204,44 @@ export function useOrderServiceAddress({
   }, []);
 
   useEffect(() => {
-    if (form.order_type !== "external" || serviceUseCustomerAddress || normalizeDigits(form.service_zip_code).length !== 8) return;
+    if (form.order_type !== "external" || serviceUseCustomerAddress || normalizeDigits(form.service_zip_code).length !== 8) { setServiceZipLoading(false); return; }
 
     const requestId = ++zipRequestRef.current;
     setServiceAddressMessage("");
     const zipCode = formatZipCode(form.service_zip_code);
-    setIbgeCitiesLoading(true);
+    setServiceZipLoading(true);
     fetchAddressByZipCode(zipCode)
       .then(async address => {
         if (requestId !== zipRequestRef.current) return;
+        setServiceZipLoading(false);
         if (!address) {
           setServiceAddressMessage("CEP não encontrado. Verifique ou preencha o endereço manualmente.");
           return;
         }
+        const uf = String(address.state || "").trim().toUpperCase();
+        const city = String(address.city || "").trim();
+        // ViaCEP identifies municipality and UF independently of logradouro.
+        // The IBGE list is a convenience, not a prerequisite for filling them.
         updateFields({
-          service_state: address.state || "",
-          service_neighborhood: address.neighborhood || "",
-          service_street: address.street || "",
+          ...(uf ? {service_state:uf} : {}),
+          ...(city ? {service_city:city} : {}),
+          ...(address.neighborhood ? {service_neighborhood:address.neighborhood} : {}),
+          ...(address.street ? {service_street:address.street} : {}),
         });
-        const cities = await loadIbgeCities(address.state || "", address.city || "");
+        const cities = uf ? await loadIbgeCities(uf) : [];
         if (requestId !== zipRequestRef.current) return;
-        if (!cities.some(city => normalizeLookup(city.nome) === normalizeLookup(address.city))) {
-          updateFields({ service_city: address.city || "" });
+        const officialCity = cities.find(item => normalizeLookup(item.nome) === normalizeLookup(city));
+        if (officialCity && officialCity.nome !== city) {
+          setForm((current:any) => current.service_state===uf && current.service_city===city &&
+            normalizeDigits(current.service_zip_code)===normalizeDigits(zipCode)
+            ? {...current,service_city:officialCity.nome} : current);
         }
         setServiceAddressMessage("");
       })
       .catch(() => {
         if (requestId === zipRequestRef.current) setServiceAddressMessage("Não foi possível consultar o CEP agora. Preencha o endereço manualmente.");
       })
-      .finally(() => { if (requestId === zipRequestRef.current) setIbgeCitiesLoading(false); });
+      .finally(() => { if (requestId === zipRequestRef.current) setServiceZipLoading(false); });
 
     return () => { zipRequestRef.current += 1; };
   }, [form.order_type, form.service_zip_code, serviceUseCustomerAddress]);
@@ -242,6 +257,7 @@ export function useOrderServiceAddress({
     ibgeStatesLoading,
     ibgeCities,
     ibgeCitiesLoading,
+    serviceZipLoading,
     customerAddresses,
     selectedServiceAddress,
     serviceAddressPreview,

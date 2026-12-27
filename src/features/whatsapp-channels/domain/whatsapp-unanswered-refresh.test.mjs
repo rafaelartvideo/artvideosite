@@ -31,3 +31,39 @@ test('hidden tabs do not poll and a failed count can retry on the next interval'
   await new Promise(resolve=>setImmediate(resolve));h.tick();assert.equal(h.calls(),2);
   h.cleanup();h.pending[1](0);
 });
+
+test('conversation list loads progressively, preserves totals and has a bounded retry',async()=>{
+  const source=readFileSync('src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx','utf8');
+  const list=source.slice(source.indexOf('ref={conversationListRef}'),source.indexOf('</aside>',source.indexOf('ref={conversationListRef}')));
+  assert.match(source,/title=\{\x60\$\{counts.total\} conversa\(s\).*conversationTotal/);
+  assert.match(list,/onScroll=\{onConversationListScroll\}/);
+  assert.match(source,/if\(append && conversationRequestPendingRef.current\)return/);
+  assert.match(source,/if\(area && conversationHasMore && !conversationLoadMoreFailed &&\s*!conversationPageLoading && area.scrollHeight-area.scrollTop-area.clientHeight<160\)/);
+  assert.match(list,/<ConversationListSkeleton count=\{3\} more\/>/);
+  assert.match(list,/conversationLoadMoreFailed && <button[^>]*>/);
+  assert.match(list,/Tentar carregar mais conversas/);
+  assert.match(list,/!conversationPageLoading && conversationHasMore && !conversationLoadMoreFailed/);
+  assert.match(list,/pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t/);
+  assert.doesNotMatch(list,/Página anterior de conversas|Próxima página de conversas|nesta página/);
+  assert.ok((await transform(source,{loader:'tsx'})).code);
+});
+
+test('conversation skeleton replaces centered loading on initial open, filter and append',()=>{
+  const source=readFileSync('src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx','utf8');
+  const loading=readFileSync('src/features/whatsapp-channels/presentation/WhatsAppInboxLoading.tsx','utf8');
+  const skeleton=loading.slice(loading.indexOf('function ConversationListSkeleton'),loading.indexOf('export function SelectConversationPlaceholder'));
+  const boot=source.slice(source.indexOf('{bootLoading && embedded'),source.indexOf('channelReady === false ?'));
+  const list=source.slice(source.indexOf('ref={conversationListRef}'),source.indexOf('</aside>',source.indexOf('ref={conversationListRef}')));
+  assert.ok(skeleton.includes('Carregando mais conversas'));
+  assert.ok(skeleton.includes('aria-busy="true"'));
+  assert.ok(skeleton.includes('rounded-full'));
+  assert.ok(skeleton.includes('motion-reduce:animate-none'));
+  assert.ok(loading.includes('<ConversationListSkeleton count={12}/>'));
+  assert.ok(loading.includes('<SelectConversationPlaceholder/>'));
+  assert.doesNotMatch(boot,/animate-pulse|ConversationListSkeleton/);
+  assert.match(source,/<SelectConversationPlaceholder\/>/);
+  assert.ok(boot.includes('embedded'));
+  assert.match(list,/\(bootLoading \|\| conversationPageLoading\) && visible.length===0 \?\s*<ConversationListSkeleton count=\{12\}\/>/);
+  assert.match(list,/visible.length>0 && conversationPageLoading && <ConversationListSkeleton count=\{3\} more\/>/);
+  assert.doesNotMatch(list,/LoadingState|animate-spin/);
+});

@@ -5,11 +5,11 @@ import { transformWithEsbuild } from "vite";
 
 const read = path => readFileSync(path, "utf8");
 
-test("preferência de paginação é lida antes da primeira consulta de OS", () => {
+test("lista usa lotes de 30 e Kanban preserva a preferência de paginação", () => {
   const filters = read("src/features/orders/application/useOrderFilters.ts");
   const pagination = read("src/shared/ui/admin/AdminPagination.tsx");
   const helpers = read("src/shared/domain/pagination-preferences.ts");
-  assert.match(filters, /useState\(\(\) => initialPageSize\(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE\)\)/);
+  assert.match(filters, /const listPageSize = 30;/);
   assert.match(filters, /useState\(\(\) => initialPageSize\(\[30, 50, 100\], "union-kanban-page-size-v1", 30\)\)/);
   assert.doesNotMatch(filters, /setListPageSize\] = useState\(5\)/);
   assert.match(pagination, /import \{[\s\S]*readPersistedPageSize[\s\S]*persistPageSize[\s\S]*\} from "@\/shared\/domain\/pagination-preferences"/);
@@ -51,11 +51,12 @@ test("preferência inválida, bloqueada ou ausente usa fallback sem quebrar a li
 test("skeleton de OS é cinza e usa a quantidade de linhas da página selecionada", async () => {
   const primitive = read("src/shared/ui/primitives/skeleton.tsx");
   const skeletons = read("src/features/orders/presentation/OrdersSkeletons.tsx");
-  const table = read("src/features/orders/presentation/OrdersTable.tsx");
+  const workspace = read("src/features/orders/presentation/OrdersListWorkspace.tsx");
   assert.match(primitive, /bg-neutral-200/);
   assert.match(primitive, /dark:bg-neutral-700/);
   assert.doesNotMatch(primitive, /bg-accent/);
-  assert.match(table, /<OrdersTableSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
+  assert.match(workspace, /<OrdersTable[\s\S]*?pageSize=\{pageSize\}/);
+  assert.match(skeletons, /<OrdersTableSkeleton[^>]*pageSize=\{pageSize\}[^>]*totalItems=\{totalItems\}/);
   assert.match(skeletons, /const rows = Array\.from\(\{ length: count \}/);
   assert.match(skeletons, /Math\.min\(100, totalItems > 0 \? Math\.min\(pageSize, totalItems\) : pageSize\)/);
   assert.match(skeletons, /rows\.map\(index => <div key=\{index\}/);

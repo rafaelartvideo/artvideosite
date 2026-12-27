@@ -1,3 +1,4 @@
+import { useDelayedLoading } from "./useDelayedLoading";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 type PageVariant = "home" | "dashboard" | "finance" | "sales";
@@ -68,9 +69,6 @@ function FinanceTableSkeleton({ rows, columns }: { rows: number; columns: number
         </div>)}
     </div>
     <div className="hidden overflow-x-auto md:block">
-      <div className="grid min-w-[940px] gap-3 px-4 py-3" style={{ gridTemplateColumns }}>
-        {columnIndices.map(index => <Skeleton key={index} className="h-3 w-4/5" />)}
-      </div>
       <div className="min-w-[940px] divide-y divide-border/35">
         {indices.map(row => <div key={row} className="grid min-h-[57px] items-center gap-3 px-4 py-2" style={{ gridTemplateColumns }}>
           {columnIndices.map(column =>
@@ -94,6 +92,8 @@ function FinanceTableSkeleton({ rows, columns }: { rows: number; columns: number
 
 /** Carregamento inicial único, sem títulos, abas, saudação ou contagens reais vazando para a página. */
 export function AdminOverviewPageSkeleton({ variant, tabs = 6, shortcuts = 8, rows = 5, financeSurface = "overview", financeColumns = 9, salesSection = "storefront", contentOnly = false }: Props) {
+  const visible = useDelayedLoading();
+  if (!visible) return null;
   const tabCount = Math.max(0, Math.min(tabs, 12));
   const rowCount = Math.max(1, Math.min(rows, 100));
   const columnCount = Math.max(1, Math.min(financeColumns, 14));

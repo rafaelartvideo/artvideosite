@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {transformWithEsbuild} from "vite";
+const read=path=>readFileSync(path,"utf8");
+test("consultas de campos preservam rótulos, usam indicador único à direita e não exibem vazios durante a busca",async()=>{
+  const shared=read("src/shared/ui/admin/AdminFormControls.tsx");
+  const select=read("src/shared/ui/primitives/select.tsx");
+  const multi=read("src/shared/ui/admin/AdminFilterMultiSelect.tsx");
+  const search=read("src/shared/ui/admin/AdminSearchPanel.tsx");
+  const address=read("src/features/orders/presentation/OrderServiceLocationSection.tsx");
+  const registration=read("src/features/registrations/presentation/RegistrationEditor.tsx");
+  const finance=read("src/features/finance/presentation/FinanceEntryEditorDialog.tsx");
+  const supplier=read("src/features/products/presentation/VariantSupplierPicker.tsx");
+  const technical=read("src/features/technician-panel/presentation/TechnicianOrderItemsSection.tsx");
+  const sales=read("src/features/sales/presentation/SalesProposalEditorDialog.tsx");
+  const pdv=read("src/features/pdv/presentation/PdvSaleWorkspace.tsx");
+  const journey=read("src/features/field-tracking/presentation/JourneyLocations.tsx");
+  const fiscal=read("src/features/fiscal/presentation/FiscalTenantWorkspace.tsx");
+  assert.match(shared,/loading=\{loading\}/);
+  assert.match(select,/loading \? <LoaderCircle/);
+  assert.match(multi,/selectedValues.length \? selectedLabel : placeholder/);
+  assert.match(multi,/loading \? <LoaderCircle/);
+  assert.doesNotMatch(multi,/>Carregando\.\.\.</);
+  assert.match(search,/aria-busy=\{loading \|\| undefined\}/);
+  assert.match(address,/loading=\{ibgeStatesLoading\}/);
+  assert.match(address,/loading=\{ibgeCitiesLoading\}/);
+  assert.match(address,/loading=\{serviceZipLoading\}/);
+  assert.doesNotMatch(address,/Consultando endereço|Carregando estados|Carregando cidades/);
+  assert.match(registration,/<FCpfInput required loading=\{lookups.cpfLoading\}/);
+  assert.match(registration,/<FCnpjInput required loading=\{lookups.cnpjLoading\}/);
+  assert.doesNotMatch(finance,/Buscando cadastros\.\.\./);
+  assert.match(finance,/!counterpartyLoading && visibleCounterparties.map/);
+  assert.doesNotMatch(supplier,/Carregando fornecedores\.\.\./);
+  assert.match(supplier,/loading && <span role="status"/);
+  assert.match(technical,/loading=\{serviceLoading\}/);
+  assert.doesNotMatch(technical,/Buscando serviços\.\.\.|Buscando produtos\.\.\./);
+  assert.match(sales,/productQuery.isFetching && <span role="status"/);
+  assert.match(pdv,/productsQuery.isFetching \? <span role="status"/);
+  assert.match(journey,/loading=\{q.isFetching\}/);
+  assert.match(fiscal,/ariaLabel="Série de homologação" loading=\{q.isFetching\}/);
+  for(const [name,code] of Object.entries({shared,select,multi,search,address,registration,finance,supplier,technical,sales,pdv,journey,fiscal})){
+    assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code.length>100,name);
+  }
+});

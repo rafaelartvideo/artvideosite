@@ -40,6 +40,7 @@ export function TabContact() {
     if (!canUpdate) return;
     const zipCode = (settings.zip_code || "").replace(/\D/g, "");
     if (zipCode.length !== 8) {
+      setLoadingZip(false);
       setZipError("");
       return;
     }
@@ -58,11 +59,7 @@ export function TabContact() {
 
         setSettings(current => ({
           ...current,
-          zip_code: address.zip_code || current.zip_code || "",
-          street: address.street || "",
-          neighborhood: address.neighborhood || "",
-          city: address.city || "",
-          state: address.state || "",
+          ...address,
         }));
       })
       .catch(() => {
@@ -125,14 +122,14 @@ export function TabContact() {
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <FInput
-                label="CEP"
+                label="CEP" loading={loadingZip}
                 value={settings.zip_code || ""}
                 disabled={!canUpdate}
                 maxLength={9}
                 onChange={(event: any) => updateSetting("zip_code", formatZipCode(event.target.value))}
                 placeholder="00000-000"
               />
-              {loadingZip && <p className="mt-1 text-[10px] text-[#5a6a82]">Consultando CEP...</p>}
+              
               {zipError && <p className="mt-1 text-[10px] text-amber-700">{zipError}</p>}
             </div>
             <div className="sm:col-span-2"><FInput label="Rua" value={settings.street || ""} disabled={!canUpdate} onChange={(event: any) => updateSetting("street", event.target.value)} placeholder="Rua da empresa" /></div>

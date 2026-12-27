@@ -44,15 +44,15 @@ test("cards e gráficos possuem tamanho fixo inclusive pizza e situação SLA", 
 });
 
 test("agregação protege a empresa, agrupa as decisões e não baixa lista de OS", async () => {
-  const rpc=read("supabase/migrations/20261117160000_dashboard_orders_charts_aggregates.sql");
-  const prefs=read("supabase/migrations/20261117160500_dashboard_widget_preferences_per_user.sql");
+  const rpc=read("supabase/migrations-archive/20261117160000_dashboard_orders_charts_aggregates.sql");
+  const prefs=read("supabase/migrations-archive/20261117160500_dashboard_widget_preferences_per_user.sql");
   const repository=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
   await compile("src/features/dashboard/infrastructure/dashboard.repository.ts","ts");
   assert.match(rpc,/SECURITY INVOKER/);
   assert.ok(rpc.includes("private.has_tenant_module_permission"));
   assert.match(rpc,/service_order_quote_proposals/);
   assert.match(rpc,/equipment_models/);
-  assert.match(repository,/load_dashboard_orders_charts_v1/);
+  assert.match(repository,/load_dashboard_orders_charts_scoped_v1/);
   assert.match(prefs,/ENABLE ROW LEVEL SECURITY/);
   assert.ok(prefs.includes("user_id=(select auth.uid())"));
 });
@@ -111,8 +111,8 @@ test("gráfico temporal utiliza o valor de cada dia real, sem agrupar datas dist
     {name:"2026-11-11",value:0},
   ],30);
   assert.deepEqual(result,[
-    {name:"09/11",value:31},
-    {name:"10/11",value:37},
+    {name:"09/11",value:31,key:"2026-11-09"},
+    {name:"10/11",value:37,key:"2026-11-10"},
   ]);
   assert.equal(result.reduce((sum,item)=>sum+item.value,0),68);
   assert.equal(result.some(item=>item.name==="08/11"),false);
@@ -142,8 +142,8 @@ test("Dashboard > Atendimentos carrega sob demanda, com cache e isolamento por e
   const ui=read("src/features/dashboard/presentation/DashboardAttendances.tsx");
   const repo=read("src/features/dashboard/infrastructure/dashboard-attendances.repository.ts");
   const widgets=read("src/features/dashboard/domain/dashboard-widgets.ts");
-  const schema=read("supabase/migrations/20261119212000_dashboard_attendances_private_optimized.sql");
-  const latest=read("supabase/migrations/20261119214000_dashboard_attendances_unanswered_filter.sql");
+  const schema=read("supabase/migrations-archive/20261119212000_dashboard_attendances_private_optimized.sql");
+  const latest=read("supabase/migrations-archive/20261119214000_dashboard_attendances_unanswered_filter.sql");
   const admin=read("src/app/Admin.tsx");
   const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
   await compile("src/features/dashboard/presentation/DashboardAttendances.tsx");
@@ -169,10 +169,10 @@ test("Dashboard > Atendimentos carrega sob demanda, com cache e isolamento por e
   assert.match(ui,/value=\{number\(m.closed_total\)\}/);
   assert.match(ui,/value=\{number\(m.finished\)\}/);
   assert.match(repo,/closed_total:number/);
-  assert.match(read("supabase/migrations/20261119221000_dashboard_attendances_finished_snapshot.sql"),/'closed_total',coalesce\(cs.closed_total,0\)/);
+  assert.match(read("supabase/migrations-archive/20261119221000_dashboard_attendances_finished_snapshot.sql"),/'closed_total',coalesce\(cs.closed_total,0\)/);
   assert.match(dashboard,/activeModule==="attendances"\?attendancePeriodOptions:periodOptions/);
-  assert.match(ui,/aria-label="Painéis de atendimentos"/);
-  assert.match(ui,/role="tab"/);
+  assert.match(ui,/ariaLabel="Painéis de atendimentos"/);
+  assert.match(ui,/<AdminSegmentedControl tabs ariaLabel="Painéis de atendimentos"/);
   assert.match(admin,/params.set\("dashboardFilter",filter\)/);
   assert.match(inbox,/validFilters:Filter\[\]=\["waiting","in_att","unanswered","unread","forwarded","finished"\]/);
   assert.match(schema,/private.load_dashboard_attendances_internal_v1/);
@@ -180,8 +180,92 @@ test("Dashboard > Atendimentos carrega sob demanda, com cache e isolamento por e
   assert.match(schema,/private.has_tenant_module_permission/);
   assert.match(schema,/REVOKE SELECT ON TABLE/);
   assert.match(latest,/unanswered_priority_minutes/);
-  assert.match(read("supabase/migrations/20261119215000_dashboard_attendances_view_all_acl.sql"),/private.union_whatsapp_allowed\(p_organization_id,'view_all'\)/);
+  assert.match(read("supabase/migrations-archive/20261119215000_dashboard_attendances_view_all_acl.sql"),/private.union_whatsapp_allowed\(p_organization_id,'view_all'\)/);
   assert.match(latest,/make_interval\(mins=>v_unanswered_limit\)/);
   assert.doesNotMatch(latest,/FROM public.union_whatsapp_messages/);
   assert.doesNotMatch(latest,/FROM public.sac_digital_messages/);
+});
+
+
+test("todos os gráficos e indicadores de OS atualizam uma única janela flutuante e destacável",async()=>{
+  const tab=read("src/features/dashboard/presentation/TabDashboard.tsx");
+  const dialog=read("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+  const repo=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
+  const widgets=read("src/features/dashboard/domain/dashboard-widgets.ts");
+  const rpc=read("supabase/migrations-archive/20261124122929_dashboard_order_selection_page.sql");
+  await compile("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+  await compile("src/features/dashboard/presentation/TabDashboard.tsx");
+  await compile("src/features/dashboard/infrastructure/dashboard.repository.ts","ts");
+  assert.match(tab,/onSelect=\{selectDistribution\(key\)\}/);
+  assert.match(tab,/onSlaSelect=\{selectSituationSla\}/);
+  assert.match(tab,/point.key\|\|point.name/);
+  assert.match(tab,/const DASHBOARD_ORDER_PAGE_SIZE = 25/);
+  assert.match(tab,/enabled: orderSelectionActive/);
+  assert.match(tab,/queryFn: \(\{signal, pageParam\}\)/);
+  assert.match(tab,/useInfiniteQuery\(/);
+  assert.match(tab,/getNextPageParam:/);
+  assert.match(tab,/fetchNextPage\(\{cancelRefetch:false\}\)/);
+  assert.match(tab,/isFetchNextPageError/);
+  assert.match(tab,/row\.row_key \|\| row\.id/);
+  assert.doesNotMatch(tab,/keepPreviousData/);
+  assert.equal((tab.match(/<DashboardOrderSelectionDialog/g)||[]).length,1);
+  assert.doesNotMatch(widgets,/id: "selection"/);
+  assert.match(dialog,/draggable floating/);
+  assert.match(dialog,/if \(detached\) return createPortal/);
+  assert.match(dialog,/href=\{new URL\(adminPath\("orders",order.id\),window.location.origin\).href\}/);
+  assert.match(dialog,/<AdminProgressiveTable key=\{scopeKey\} \{\.\.\.progressive\} fadeBottom/);
+  assert.doesNotMatch(dialog,/PaginationBar|onPageChange/);
+  assert.match(dialog,/scrollRef\.current\.scrollTop = 0/);
+  assert.match(dialog,/order.row_key \|\| order.id/);
+  assert.match(repo,/request.abortSignal\(signal\)/);
+  assert.match(rpc,/security invoker/);
+  assert.match(rpc,/private.dashboard_order_selection_ids_v1/);
+  assert.match(rpc,/v_actor uuid := auth.uid\(\)/);
+  assert.match(rpc,/private.is_current_user_service_order_staff/);
+  assert.match(rpc,/q.status='approved' then q.approved_at else q.updated_at/);
+  assert.match(rpc,/order by event_at desc,row_key desc limit v_size offset v_offset/);
+});
+
+
+test("detalhes dos indicadores do Dashboard usam lista progressiva e janela destacada usa seu próprio scroll", async()=>{
+  const tab=read("src/features/dashboard/presentation/TabDashboard.tsx");
+  const platform=read("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  const metric=read("src/shared/ui/admin/AdminMetricDetailDialog.tsx");
+  const table=read("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  await compile("src/shared/ui/admin/AdminMetricDetailDialog.tsx");
+  await compile("src/shared/ui/admin/AdminProgressiveTable.tsx");
+  await compile("src/features/dashboard/presentation/UnionPlatformDashboard.tsx");
+  assert.match(tab,/rows=\{metricSelection.rows\} continuous/);
+  assert.match(platform,/rows=\{detailRows\} continuous/);
+  assert.match(metric,/localContinuous \? 0 :/);
+  assert.match(metric,/!progressive && !localContinuous && !loading/);
+  assert.match(table,/node.ownerDocument.defaultView/);
+  assert.match(table,/new view.IntersectionObserver/);
+});
+
+
+test("gráficos de OS iniciam em abertas e detalhes herdam o filtro, sem consultas por card",async()=>{
+ const tab=read("src/features/dashboard/presentation/TabDashboard.tsx");
+ const panel=read("src/features/dashboard/presentation/DashboardOrderChartPanel.tsx");
+ const dialog=read("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+ const repository=read("src/features/dashboard/infrastructure/dashboard.repository.ts");
+ const sql=read("supabase/migrations-archive/20261216205227_dashboard_order_chart_closure_filters.sql");
+ assert.match(tab,/orderCardFilters\[key\]\|\|"open"/);
+ assert.match(tab,/setOrderDistributionSelection\(\{\.\.\.next,closureFilter:filter\}\)/);
+ assert.match(tab,/setOrderClosureFilter\(filter\)/);
+ assert.match(tab,/next.kind==="metric_completed"\?"closed"/);
+ assert.match(tab,/orderCardFilter\(key\)===scope/);
+ assert.match(tab,/activeOrganizationId,user\?\.id,periodDays,scope/);
+ assert.match(tab,/closureFilter: orderClosureFilter, periodDays/);
+ assert.match(panel,/<DashboardOrderClosureControl value=\{closureFilter\} onChange=\{onClosureFilterChange\}\/>\{controls\}/);
+ assert.match(dialog,/<DashboardOrderClosureControl value=\{closureFilter\} onChange=\{onClosureFilterChange\}\/>/);
+ assert.match(repository,/load_dashboard_orders_summary_scoped_v1/);
+ assert.match(repository,/load_dashboard_orders_charts_scoped_v1/);
+ assert.equal((sql.match(/p_closure_filter='all'/g)||[]).length,4);
+ assert.match(sql,/private.is_current_user_service_order_staff/);
+ assert.match(sql,/REVOKE ALL ON FUNCTION public.load_dashboard_orders_summary_scoped_v1\(uuid,integer,text\) FROM PUBLIC,anon/);
+ await compile("src/features/dashboard/presentation/TabDashboard.tsx");
+ await compile("src/features/dashboard/presentation/DashboardOrderChartPanel.tsx");
+ await compile("src/features/dashboard/presentation/DashboardOrderSelectionDialog.tsx");
+ await compile("src/features/dashboard/infrastructure/dashboard.repository.ts","ts");
 });

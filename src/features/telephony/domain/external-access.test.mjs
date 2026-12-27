@@ -12,3 +12,13 @@ test('external permission is bound to both company and authenticated assigned en
  assert.equal(allowed(true,true,'platform','union-301',null),true);
  assert.equal(allowed(false,true,'platform','union-301',grant),false);
 });
+
+test('partner line label displays the configured DID independent of SIP registration and preserves external authorization',()=>{
+ const source=readFileSync('src/features/telephony/presentation/UnionPbxToolPage.tsx','utf8');
+ assert.ok(source.includes("supabase.rpc('pbx_operator_line_numbers'"));
+ assert.ok(source.includes('p_organization_id:activeOrganizationId'));
+ assert.ok(source.includes('lineNumbers?.organizationId===activeOrganizationId'));
+ assert.ok(source.includes('.map(formatPbxNumber)'));
+ assert.ok(source.includes('lineLabel={configuredLineLabel || (isPlatformOperatorOrganization'));
+ assert.match(source,/showIdleDialer && canUseExternal && <div role="group" aria-label="Tipo de ligação"/);
+});

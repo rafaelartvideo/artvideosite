@@ -34,6 +34,10 @@ export function useSaveCompanySettingsMutation() {
     onSuccess: (saved, variables) => {
       queryClient.setQueryData(["company-settings", variables.organizationId], saved);
       void queryClient.invalidateQueries({ queryKey: ["orders", variables.organizationId, "payment-proof-required"] });
+      if (variables.scope === "orders") {
+        void queryClient.invalidateQueries({queryKey:["order-situations"]});
+        void queryClient.invalidateQueries({queryKey:["orders"]});
+      }
     },
   });
 }

@@ -28,6 +28,7 @@ type ChannelRow = {
   id: string;
   organization_id: string;
   display_name: string;
+  purpose: "service" | "operational";
   state: string;
   phone: string | null;
   last_checked_at: string | null;
@@ -67,6 +68,12 @@ async function signedBridge(action: string, channel: ChannelRow) {
     });
     const result = await response.json().catch(() => ({})) as Record<string, unknown>;
     if (!response.ok || result.ok !== true) {
+      // Only accept stable error codes from the signed bridge response.
+      // A QR pending/expired is not a transport outage.
+      if ((action === "qr" || action === "connect" || action === "status") &&
+          ["qr_unavailable", "session_not_ready", "session_missing", "session_mismatch", "provider_error", "provider_unavailable"].includes(String(result.code))) {
+        throw new Error("bridge_pairing_" + String(result.code));
+      }
       if (action === "delete") {
         // Only surface stable, non-sensitive codes returned by our signed bridge.
         // Never expose raw provider responses, connection tokens or URLs.
@@ -132,7 +139,7 @@ Deno.serve(async request => {
     if (!canRead || (action === "delete" ? !canDelete : action !== "list" && action !== "status" && !canManage)) {
       return json({ success: false, error: "Sem permissão para gerenciar canais nesta empresa." }, 403);
     }
-    const fields="id,organization_id,display_name,state,phone,last_checked_at,last_connected_at,webhook_ready,created_at";
+    const fields="id,organization_id,display_name,purpose,state,phone,last_checked_at,last_connected_at,webhook_ready,created_at";
     const listQuery=()=>privileged.from("whatsapp_channel_connections")
       .select(fields).eq("organization_id",org).eq("provider","wuzapi").order("created_at",{ascending:true});
     const getAll=async()=>{
@@ -140,7 +147,7 @@ Deno.serve(async request => {
       if(error)throw error;
       return (data||[]) as ChannelRow[];
     };
-    const primary=(rows:ChannelRow[])=>rows.find(c=>c.state==="connected" || c.state==="connecting")||rows[0]||null;
+    const primary=(rows:ChannelRow[])=>rows.find(c=>c.purpose==="service"&&(c.state==="connected" || c.state==="connecting"))||rows.find(c=>c.purpose==="service")||null;
 
     if(action==="list"){
       const rows=await getAll();
@@ -149,14 +156,16 @@ Deno.serve(async request => {
 
     if(action==="activate" || action==="register"){
       const rows=await getAll();
-      if(action==="activate" && rows.length){
+      if(action==="activate" && primary(rows)){
         return json({success:true,channel:primary(rows),channels:rows,existed:true});
       }
       if(rows.length>=3)return json({success:false,error:"Limite de 3 números cadastrados por empresa."},409);
+      const purpose=action==="activate"?"service":String(input.purpose??"service");
+      if(!["service","operational"].includes(purpose))return json({success:false,error:"Finalidade inválida."},400);
       const label=String(input.display_name||("WhatsApp "+(rows.length+1))).trim().slice(0,80);
       if(!label)return json({success:false,error:"Informe o nome da conexão."},400);
       const {data:created,error:createError}=await privileged.from("whatsapp_channel_connections")
-        .insert({organization_id:org,provider:"wuzapi",display_name:label,
+        .insert({organization_id:org,provider:"wuzapi",display_name:label,purpose,
           state:"disconnected",created_by:auth.user.id})
         .select(fields).single();
       if(createError){
@@ -164,6 +173,8 @@ Deno.serve(async request => {
           return json({success:false,error:"Limite de conexões atingido ou outra conexão em preparação."},409);
         throw createError;
       }
+      // Reserve operational metadata only until the isolated receiver is released.
+      if(purpose==="operational")return json({success:true,channel:created,channels:await getAll(),activation_pending:true});
       // Each saved connection has its own persistent WuzAPI user and VPS credentials.
       try {
         await signedBridge("provision",created as ChannelRow);
@@ -183,6 +194,17 @@ Deno.serve(async request => {
       .eq("id",id).maybeSingle();
     if(readError)throw readError;
     if(!channel)return json({success:false,error:"Conexão não pertence a esta empresa."},404);
+    if(channel.purpose==="operational") {
+      if(action==="status")return json({success:true,channel,activation_pending:true});
+      if(action==="delete"){
+        // An operational reservation has never been provisioned remotely.
+        if(channel.phone || channel.webhook_ready || channel.last_connected_at)return json({success:false,error:"Sessão operacional requer remoção assistida."},409);
+        const {error}=await privileged.from("whatsapp_channel_connections").delete().eq("organization_id",org).eq("id",id).eq("purpose","operational");
+        if(error)throw error;
+        const rows=await getAll();return json({success:true,deleted:true,channels:rows,channel:primary(rows)});
+      }
+      return json({success:false,code:"operational_pending",error:"Canal operacional reservado. A ativação depende da liberação do recebimento isolado."},409);
+    }
     if (action === "delete") {
       // Never delete DB rows before the VPS confirms remote credentials were
       // removed. The FK cascade then cleans messages/contacts/protocols only
@@ -239,6 +261,20 @@ Deno.serve(async request => {
         }).eq("id",id).eq("organization_id",org).eq("state","connecting");
       }
       const reason=String((err as Error)?.message||"");
+      const pairingErrors: Record<string, { status: number; message: string }> = {
+        bridge_pairing_qr_unavailable: { status: 409, message: "O WuzAPI ainda não disponibilizou o QR Code." },
+        bridge_pairing_session_not_ready: { status: 409, message: "A sessão do WhatsApp ainda não está pronta." },
+        bridge_pairing_session_missing: { status: 409, message: "A sessão salva não foi localizada na VPS. Solicite a verificação do administrador; não exclua a conexão." },
+        bridge_pairing_session_mismatch: { status: 409, message: "A sessão da VPS não corresponde a esta empresa. Solicite a verificação do administrador." },
+        bridge_pairing_provider_error: { status: 502, message: "O WuzAPI recusou a operação de conexão ou QR Code." },
+        bridge_pairing_provider_unavailable: { status: 503, message: "O WuzAPI está indisponível na VPS." },
+      };
+      const pairingError = pairingErrors[reason];
+      if (pairingError) {
+        // No payload, phone, URLs or credentials in the log.
+        console.warn("whatsapp-channels: pairing", action, reason);
+        return json({ success: false, code: reason, error: pairingError.message }, pairingError.status);
+      }
       return json({success:false,code:"bridge_unavailable",
         error:reason.includes("ainda não foi configurada.")?reason:
           "A comunicação segura com a VPS está indisponível."},503);
@@ -258,7 +294,7 @@ Deno.serve(async request => {
       const { data: updated, error: updateError } = await privileged.from("whatsapp_channel_connections")
         .update({ webhook_ready: true, updated_at: new Date().toISOString() })
         .eq("id", channel.id).eq("organization_id", org)
-        .select("id,organization_id,display_name,state,phone,last_checked_at,last_connected_at,webhook_ready").single();
+        .select("id,organization_id,display_name,purpose,state,phone,last_checked_at,last_connected_at,webhook_ready").single();
       if (updateError) throw updateError;
       return updated;
     };
@@ -288,13 +324,22 @@ Deno.serve(async request => {
     };
     const phone = String(remote.phone || "").trim();
     if (loggedIn && /^[0-9]{10,15}$/.test(phone)) patch.phone = phone;
-    if (loggedIn && (previous !== "connected" || (/^[0-9]{10,15}$/.test(phone) && phone!==channel.phone))) patch.last_connected_at = new Date().toISOString();
+    // The webhook uses last_connected_at as the account-pairing boundary.
+    // A transport reconnect must not move that boundary or pending messages
+    // from the same account will be permanently discarded as old-account data.
+    const verifiedPhone = /^[0-9]{10,15}$/.test(phone);
+    const samePairing = verifiedPhone && phone === channel.phone &&
+      channel.webhook_ready === true && Boolean(channel.last_connected_at);
+    if (loggedIn && verifiedPhone && !samePairing &&
+      (previous !== "connected" || phone !== channel.phone || !channel.last_connected_at)) {
+      patch.last_connected_at = new Date().toISOString();
+    }
     // A full logout invalidates the paired session. On the next pairing,
     // configure the authenticated webhook again. Simple disconnect keeps it.
     if (action === "logout") patch.webhook_ready = false;
     const { data: updated, error: updateError } = await privileged.from("whatsapp_channel_connections")
       .update(patch).eq("id", channel.id).eq("organization_id", org)
-      .select("id,organization_id,display_name,state,phone,last_checked_at,last_connected_at,webhook_ready")
+      .select("id,organization_id,display_name,purpose,state,phone,last_checked_at,last_connected_at,webhook_ready")
       .single();
     if (updateError) throw updateError;
     // Pairing a number automatically configures authenticated message delivery.

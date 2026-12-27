@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
+import { InternalChat } from "@/features/internal-chat/presentation/InternalChat";
 import { useNavigate } from "react-router";
 import {
   ArrowLeft,
@@ -14,6 +15,7 @@ import {
   Mail,
   Menu,
   Moon,
+  Printer,
   Settings,
   ScrollText,
   Sun,
@@ -41,6 +43,8 @@ import {
 } from "@/features/notifications/presentation/AdminNotifications";
 import type { AdminNotification } from "@/features/notifications/infrastructure/notifications.repository";
 
+const QuickPrintDialog = lazy(() => import("@/features/print-center/presentation/PrintCenterPage").then(({QuickPrintDialog})=>({default:QuickPrintDialog})));
+
 type AdminHeaderProps = {
   page: AdminPageState;
   sidebarOpen: boolean;
@@ -52,6 +56,7 @@ type AdminHeaderProps = {
   username: string;
   roleName: string;
   canViewPlanUsage: boolean;
+  canQuickPrint?: boolean;
   onOrganizationChange: (organizationId: string) => void | Promise<void>;
   onSignOut: () => void | Promise<void>;
   onToggleSidebar: () => void;
@@ -135,22 +140,22 @@ function ThemeToggle({
     title={dark ? "Tema escuro" : "Tema claro"}
     onClick={() => onChange(dark ? "light" : "dark")}
     className={cn(
-      "relative inline-flex shrink-0 items-center rounded-full border border-border bg-muted/80 shadow-inner transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+      "relative inline-flex shrink-0 items-center rounded-full border border-border bg-muted/80 shadow-inner motion-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
       compact ? "h-8 w-[62px]" : "h-9 w-[68px]",
     )}
   >
     <span
       aria-hidden="true"
       className={cn(
-        "absolute top-1 rounded-full border border-border/70 bg-card shadow-sm transition-all duration-200 ease-out",
+        "absolute left-1 top-1 rounded-full border border-border/70 bg-card shadow-sm motion-state",
         circleSize,
-        dark ? "right-1" : "left-1",
+        dark ? (compact ? "translate-x-[30px]" : "translate-x-[32px]") : "translate-x-0",
       )}
     />
     <span
       aria-hidden="true"
       className={cn(
-        "absolute left-1 top-1 z-10 flex items-center justify-center transition-colors",
+        "absolute left-1 top-1 z-10 flex items-center justify-center motion-state",
         circleSize,
         !dark ? "text-primary" : "text-muted-foreground",
       )}
@@ -160,7 +165,7 @@ function ThemeToggle({
     <span
       aria-hidden="true"
       className={cn(
-        "absolute right-1 top-1 z-10 flex items-center justify-center transition-colors",
+        "absolute right-1 top-1 z-10 flex items-center justify-center motion-state",
         circleSize,
         dark ? "text-primary" : "text-muted-foreground",
       )}
@@ -241,6 +246,7 @@ export function AdminHeader({
   username,
   roleName,
   canViewPlanUsage,
+  canQuickPrint,
   onOrganizationChange,
   onSignOut,
   onToggleSidebar,
@@ -249,6 +255,7 @@ export function AdminHeader({
   const navigate = useNavigate();
   const notifications = useAdminNotifications(activeOrganizationId, userId);
   const workItemsHeader = useWorkItemsHeader(activeOrganizationId, userId);
+  const [quickPrintOrg,setQuickPrintOrg]=useState<string|null>(null);
   const [openMenu, setOpenMenu] = useState<HeaderMenu>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [termsMenuOpen, setTermsMenuOpen] = useState(false);
@@ -530,6 +537,9 @@ export function AdminHeader({
               </HeaderDropdown>}
             </div>
 
+            <span id="internal-chat-desktop" className="inline-flex shrink-0" />
+            <span id="pbx-connection-desktop" className="inline-flex shrink-0" />
+            {canQuickPrint && activeOrganizationId && <HeaderAction label="Impressão rápida" active={quickPrintOrg===activeOrganizationId} onClick={()=>{setOpenMenu(null);setQuickPrintOrg(activeOrganizationId);}}><Printer size={17}/></HeaderAction>}
             <div className="relative">
               <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
                 <Bell size={17} strokeWidth={2} />
@@ -604,6 +614,9 @@ export function AdminHeader({
           </div>
 
           <div className="flex shrink-0 items-center gap-0">
+            <span id="internal-chat-mobile" className="inline-flex shrink-0" />
+            <span id="pbx-connection-mobile" className="inline-flex shrink-0" />
+            {canQuickPrint && activeOrganizationId && <HeaderAction label="Impressão rápida" active={quickPrintOrg===activeOrganizationId} onClick={()=>{setOpenMenu(null);setQuickPrintOrg(activeOrganizationId);}}><Printer size={16}/></HeaderAction>}
             <HeaderAction label="Notificações" active={openMenu === "notifications"} onClick={() => toggleMenu("notifications")}>
               <Bell size={16} />
               <NotificationBadge count={notifications.unreadCount} />
@@ -658,7 +671,9 @@ export function AdminHeader({
         </header>
       )}
 
+      <InternalChat />
       <WorkItemsHeaderDialog controller={workItemsHeader} />
+       {canQuickPrint && activeOrganizationId && quickPrintOrg===activeOrganizationId && <Suspense fallback={null}><QuickPrintDialog key={activeOrganizationId} onClose={()=>setQuickPrintOrg(null)}/></Suspense>}
 
       <AdminDialog open={Boolean(viewingTerm)} onClose={() => setViewingTerm(null)}
         title={viewingTerm?.title || "Termos"}

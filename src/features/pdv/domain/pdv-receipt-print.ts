@@ -81,9 +81,9 @@ export function printPdvReceipt(sale: PdvSaleDetail, organizationName: string) {
   <div class="rule"></div>
   <div class="row"><span>Venda</span><strong>#${escapeHtml(sale.sale_number)}</strong></div>
   <div class="row"><span>Data</span><span>${escapeHtml(dateTime(sale.sold_at))}</span></div>
-  <div class="row"><span>Operador</span><span class="wrap">${escapeHtml(sale.sold_by_name || "—")}</span></div>
-  ${sale.customer_name ? `<div class="row"><span>Cliente</span><span class="wrap">${escapeHtml(sale.customer_name)}</span></div>` : ""}
-  ${sale.customer_document ? `<div class="row"><span>Documento</span><span>${escapeHtml(sale.customer_document)}</span></div>` : ""}
+  <div class="row"><span>Operador</span><span class="wrap">${escapeHtml(sale.sold_by_name?.trim() || "Não informado")}</span></div>
+  ${sale.customer_name?.trim() ? `<div class="row"><span>Cliente</span><span class="wrap">${escapeHtml(sale.customer_name)}</span></div>` : ""}
+  ${sale.customer_document?.trim() ? `<div class="row"><span>Documento</span><span>${escapeHtml(sale.customer_document)}</span></div>` : ""}
   <div class="rule"></div>
   ${itemRows}
   <div class="rule"></div>
@@ -95,8 +95,8 @@ export function printPdvReceipt(sale: PdvSaleDetail, organizationName: string) {
   <div class="muted">Pagamentos</div>
   ${paymentRows}
   ${Number(sale.change_amount || 0) > 0 ? `<div class="row"><span>Troco total</span><strong>${escapeHtml(formatCurrency(sale.change_amount))}</strong></div>` : ""}
-  ${sale.notes ? `<div class="rule"></div><div class="wrap"><strong>Observação:</strong> ${escapeHtml(sale.notes)}</div>` : ""}
-  ${cancelled ? `<div class="rule"></div><div class="wrap"><strong>Cancelada em:</strong> ${escapeHtml(sale.cancelled_at ? dateTime(sale.cancelled_at) : "—")}</div><div class="wrap"><strong>Motivo:</strong> ${escapeHtml(sale.cancellation_reason || "—")}</div>` : ""}
+  ${sale.notes?.trim() ? `<div class="rule"></div><div class="wrap"><strong>Observação:</strong> ${escapeHtml(sale.notes)}</div>` : ""}
+  ${cancelled ? `<div class="rule"></div><div class="wrap"><strong>Cancelada em:</strong> ${escapeHtml(sale.cancelled_at ? dateTime(sale.cancelled_at) : "Não informado")}</div><div class="wrap"><strong>Motivo:</strong> ${escapeHtml(sale.cancellation_reason?.trim() || "Não informado")}</div>` : ""}
   <div class="rule"></div>
   <div class="center muted">Documento não fiscal.</div>
   <script>

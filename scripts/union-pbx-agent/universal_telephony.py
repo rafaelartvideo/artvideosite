@@ -12,6 +12,15 @@ def uuid(value):
 def token(value,pattern=r'[A-Za-z0-9_.+-]{1,128}'):
     if not isinstance(value,str) or not re.fullmatch(pattern,value):fail()
     return value
+def credential(value):
+    if not isinstance(value,str) or not 1<=len(value)<=256 or re.search(r'[\s\x00-\x1f\x7f-\x9f\ufeff]',value):fail('invalid_credential')
+    return value
+
+def credential_config_value(value):
+    # Asterisk strips the backslash immediately preceding a semicolon.
+    # Prevent the leading '>' from turning the assignment into '=>'.
+    return (' ' if value.startswith('>') else '')+value.replace(';',r'\;')
+
 def fields(row,keys):
     if not isinstance(row,dict) or set(row)!=set(keys.split()):fail()
 def names(org,cid):
@@ -44,7 +53,7 @@ def validate_document(d,org):
             elif key=='dtmf_mode':
                 if value not in ('rfc4733','info','auto'):fail()
             elif key=='did_source':
-                if value not in ('request_uri','to_header'):fail()
+                if value not in ('request_uri','to_header','registered_account'):fail()
             elif key=='cost_unit':token(value,r'[A-Za-z][A-Za-z0-9_]{0,31}')
             elif key=='destination_rates':
                 if not isinstance(value,list) or len(value)>1000 or not p['options'].get('cost_unit'):fail()
@@ -114,6 +123,10 @@ def validate_document(d,org):
         pair=(did['connection_id'],did['number'])
         if pair in seen_dids:fail()
         seen_dids.add(pair)
+    for c in d['connections']:
+        provider=maps['providers'][c['provider_id']]
+        if c['enabled'] and c['inbound_enabled'] and provider['options'].get('did_source')=='registered_account':
+            if c['auth_mode']!='registration' or len([did for did in d['dids'] if did['connection_id']==c['id'] and did['enabled']])!=1:fail('registered_account_requires_one_did')
     for r in d['outbound_routes']:
         fields(r,'id name group_id priority destination_pattern prefix caller_id max_cost options enabled')
         if r['group_id'] not in maps['groups'] or type(r['priority']) is not int or not 1<=r['priority']<=10000 or r['destination_pattern'] not in ('br_national','e164_prefix') or r['options']!={}:fail()
@@ -137,7 +150,7 @@ def validate_document(d,org):
             if pool is None or pool['confidence']=='unknown':fail('capacity_unknown')
             for direction in directions:
                 key='shared_limit' if pool['mode']=='shared' else direction+'_limit'
-                if pool[key] is None:fail('capacity_unknown')
+                if pool[key] is None and not (direction=='inbound' and pool['mode']=='independent'):fail('capacity_unknown')
         directions=set()
         for connection in d['connections']:
             if not connection['enabled']:continue
@@ -169,7 +182,7 @@ def compile_document(d,org,extensions,credentials,transports,*,legacy_coverage=F
     for item in credentials:
         fields(item,'connection_id password')
         if item['connection_id'] in creds or item['connection_id'] not in maps['connections']:fail()
-        creds[item['connection_id']]=token(item['password'],r'[A-Za-z0-9_!@%+.,:/?&*(){}~-]{1,256}')
+        creds[item['connection_id']]=credential(item['password'])
     extids={uuid(e['id']) for e in extensions if e['enabled']}
     if any(e not in extids for g in d['groups'] if g['enabled'] for e in g['extension_ids']):fail('extension_binding_required')
     sip=[];routes=[];eps=[]
@@ -194,7 +207,7 @@ def compile_document(d,org,extensions,credentials,transports,*,legacy_coverage=F
             if k in options:ep+=k+'='+('yes' if options[k] is True else 'no' if options[k] is False else options[k])+'\n'
         if c['auth_mode']!='ip':
             if c['id'] not in creds:fail('credential_required')
-            sip.append('['+n['auth']+']\ntype=auth\nauth_type=userpass\nusername='+c['username']+'\npassword='+creds[c['id']]+'\nrealm='+c['realm']+'\n')
+            sip.append('['+n['auth']+']\ntype=auth\nauth_type=userpass\nusername='+c['username']+'\npassword='+credential_config_value(creds[c['id']])+'\nrealm='+c['realm']+'\n')
             ep+='outbound_auth='+n['auth']+'\n'
         sip.extend([ep,'['+n['aor']+']\ntype=aor\ncontact='+uri+'\n'])
         if c['auth_mode']=='registration':sip.append('['+n['registration']+']\ntype=registration\ntransport='+transport+'\noutbound_auth='+n['auth']+'\nserver_uri='+uri+'\nclient_uri=sip:'+c['username']+'@'+c['host']+':'+str(c['port'])+'\ncontact_user='+n['endpoint']+'\nline=yes\nendpoint='+n['endpoint']+'\n')
@@ -204,11 +217,11 @@ def compile_document(d,org,extensions,credentials,transports,*,legacy_coverage=F
         did_source=options.get('did_source','request_uri')
         # To-header routing admits only the exact private registration contact
         # token or a configured DID as Request-URI; never a catch-all context.
-        if c['inbound_enabled'] and did_source=='to_header':
+        if c['inbound_enabled'] and did_source in ('to_header','registered_account'):
             lines+=['exten => '+n['endpoint']+',1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,inbound,'+org+','+c['id']+',${EXTEN})',' same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed:denied)',' same => n(allowed),Set(__UWCM_EXTERNAL=1)',' same => n,Goto(${UWUT_DEST_CONTEXT},${UWUT_DEST_EXTEN},1)',' same => n(denied),Hangup(21)']
         for did in d['dids']:
             if c['inbound_enabled'] and did['enabled'] and did['connection_id']==c['id']:
                 lines+=['exten => '+did['number']+',1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,inbound,'+org+','+c['id']+',${EXTEN})',' same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed:denied)',' same => n(allowed),Set(__UWCM_EXTERNAL=1)',' same => n,Goto(${UWUT_DEST_CONTEXT},${UWUT_DEST_EXTEN},1)',' same => n(denied),Hangup(21)']
         lines+=['exten => _.,1,Hangup(21)','exten => s,1,Hangup(21)'];routes.append('\n'.join(lines))
-    routes.append('['+context(org)+']\nexten => _X.,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,outbound,'+org+',${EXTEN})\n same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed:denied)\n same => n(allowed),Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},30,b('+context(org)+'-bind^s^1))\n same => n,Hangup()\n same => n(denied),Hangup(21)\n['+context(org)+'-bind]\nexten => s,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,bind,'+org+',${UWUT_TOKEN})\n same => n,Return()\n['+context(org)+'-end]\nexten => s,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,end,'+org+',${UWUT_TOKEN})\n same => n,Return()')
+    routes.append('['+context(org)+']\nexten => _X.,1,Set(UWUT_ALLOWED=0)\n same => n,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,outbound,'+org+',${EXTEN})\n same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed:denied)\n same => n(allowed),HangupCauseClear()\n same => n,Set(RINGTIME_MS=)\n same => n,Set(PROGRESSTIME_MS=)\n same => n,Set(ANSWEREDTIME_MS=)\n same => n,Set(DIALEDTIME_MS=)\n same => n,Dial(PJSIP/${EXTEN}@${UWUT_ENDPOINT},,b('+context(org)+'-bind^s^1))\n same => n,GotoIf($["${DIALSTATUS}"="CONGESTION" | "${DIALSTATUS}"="CHANUNAVAIL"]?retry:done)\n same => n(retry),Set(UWUT_ALLOWED=0)\n same => n,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,retry,'+org+',${EXTEN})\n same => n,GotoIf($["${UWUT_ALLOWED}"="1"]?allowed)\n same => n(done),Hangup()\n same => n(denied),Hangup(21)\n['+context(org)+'-bind]\nexten => s,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,bind,'+org+',${UWUT_TOKEN})\n same => n,Return()\n['+context(org)+'-end]\nexten => s,1,AGI(/opt/union-pbx-agent/universal_capacity_agi.py,end,'+org+',${UWUT_TOKEN})\n same => n,Return()')
     return Bundle(('\n'.join(sip)+'\n').encode(),('\n'.join(routes)+'\n').encode(),tuple(eps))

@@ -111,7 +111,9 @@ def exact_event(unique_id, allowed, path=None):
         if len(line) > 16384 or not line.endswith(b'\n'):
             continue
         record = call_history.parse_record(line, allowed)
-        if record and record['event_id'].split(':', 1)[0] == unique_id:
+        # Queue retries can emit later NO ANSWER/BUSY CDRs for the same channel.
+        # Only a completed answered leg can satisfy recording admission.
+        if record and record['event_id'].split(':', 1)[0] == unique_id and record['disposition'] == 'ANSWERED' and record['answered_at'] is not None:
             if selected is None or int(record['event_id'].rsplit(':', 1)[1]) > int(selected['event_id'].rsplit(':', 1)[1]):
                 selected = record
     return selected

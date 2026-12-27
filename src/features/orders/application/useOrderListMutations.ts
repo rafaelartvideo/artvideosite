@@ -1,4 +1,3 @@
-import { isOrderSituationLocked } from "../domain/order-situation-lock";
 import { useRef, useState, type Dispatch, type DragEvent, type SetStateAction } from "react";
 import { useAuth } from "@/lib/auth";
 import { insertServiceOrderStatusHistory, updateServiceOrderSituation, updateServiceOrderStatus } from "../infrastructure/orders.repository";
@@ -7,8 +6,9 @@ import { cancelServiceOrder } from "../infrastructure/order-cancellation.reposit
 
 type ToastMessage = { msg: string; type: "success" | "error" };
 
-export function useOrderListMutations({ orders, setOrders, statuses, situations, detail, setDetail, userId, hasPermission, showToast, formatError, syncRelatedCaches, organizationIdOverride }: {
+export function useOrderListMutations({ orders, setOrders, statuses, situations, detail, setDetail, syncConfirmedOrderPatch, userId, hasPermission, showToast, formatError, syncRelatedCaches, organizationIdOverride }: {
   orders: any[]; setOrders: Dispatch<SetStateAction<any[]>>; statuses: any[]; situations: any[]; detail: any; setDetail: Dispatch<SetStateAction<any>>;
+  syncConfirmedOrderPatch:(id:string,patch:Record<string,unknown>)=>Promise<void>;
   userId?: string; hasPermission: (permission: string) => boolean; showToast: (toast: ToastMessage) => void; formatError: (error: unknown) => string; syncRelatedCaches: () => Promise<void>;
   organizationIdOverride?: string | null;
 }) {
@@ -36,6 +36,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
     setDetail((current: any) => current?.id === order.id ? { ...current, status_id: statusId, order_status: nextStatus || current.order_status } : current);
     const { error } = await updateServiceOrderStatus(organizationId, order.id, statusId);
     if (error) { setOrders(previousOrders); setDetail(previousDetail); showToast({ msg: `Erro: ${error.message}`, type: "error" }); return; }
+    void syncConfirmedOrderPatch(order.id,{status_id:statusId,order_status:nextStatus||order.order_status});
     await insertServiceOrderStatusHistory(order.id, statusId, userId || null);
     await syncRelatedCaches();
   };
@@ -79,6 +80,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
     try {
       const { error } = await cancelServiceOrder(order.id, reason);
       if (error) throw error;
+      void syncConfirmedOrderPatch(order.id,{status_id:cancelledStatus?.id||order.status_id,order_status:cancelledStatus||order.order_status,cancelled_at:cancelledAt,cancelled_by:userId||null,cancellation_reason:reason.trim()});
       showToast({ msg: `OS ${order.os_number || ""} cancelada.`, type: "success" });
       await syncRelatedCaches();
       return true;
@@ -95,7 +97,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
   const updateOrderSituation = async (order: any, situationId: string) => {
     if (!situationId) { showToast({ msg: "A situação é obrigatória. Selecione uma situação para a OS.", type: "error" }); return false; }
     if (!hasPermission("orders.situation.change")) { showToast({ msg: "Você não possui permissão para alterar a situação.", type: "error" }); return false; }
-    if (isOrderSituationLocked(order)) { showToast({ msg: "A situação de uma OS fechada ou cancelada não pode ser alterada.", type: "error" }); return false; }
+    if (isOrderSituationLocked(order)) { showToast({ msg: "A situação desta OS é controlada automaticamente pela etapa atual e não pode ser alterada.", type: "error" }); return false; }
     const organizationId = requireTargetOrganization();
     if (!organizationId || order.organization_id !== organizationId) return false;
     const previousOrders = orders; const previousDetail = detail; const optimisticSituation = situations.find(item => item.id === situationId);
@@ -105,7 +107,7 @@ export function useOrderListMutations({ orders, setOrders, statuses, situations,
     if (error) { setOrders(previousOrders); setDetail(previousDetail); showToast({ msg: `Erro ao alterar situação: ${formatError(error)}`, type: "error" }); return false; }
     const nextSituationId = data?.situation_id || situationId; const situation = situations.find(item => item.id === nextSituationId);
     setOrders(current => current.map(item => item.id === order.id ? { ...item, situation_id: nextSituationId || null, situation: situation || null } : item));
-    setDetail((current: any) => current?.id === order.id ? { ...current, situation_id: nextSituationId || null, situation: situation || null } : current);
+    void syncConfirmedOrderPatch(order.id,{situation_id:nextSituationId||null,situation:situation||null});
     await syncRelatedCaches();
     return true;
   };

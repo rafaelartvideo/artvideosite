@@ -1,18 +1,20 @@
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit2, Mail, Phone, Plus, UserRound } from "lucide-react";
+import { Edit2, Mail, Phone, Plus, Trash2, UserRound } from "lucide-react";
 import { queryKeys } from "@/infrastructure/query/query-keys";
 import { cn, formatPhone, isValidBrazilianMobile, isValidBrazilianPhone, isValidEmail, normalizeDigits } from "@/shared/domain/formatters";
-import { AdminCard, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { AdminActiveStateButton } from "@/shared/ui/admin/AdminActiveStateButton";
 import { EmptyState, LoadingState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { FEmailInput, FInput, FPhoneInput } from "@/shared/ui/admin/AdminFormControls";
 import type { Registration } from "../infrastructure/registrations.repository";
+import { brazilianWhatsAppNumber, VerifiedWhatsAppPhoneInput } from "@/features/whatsapp-channels/presentation/WhatsAppNumberVerification";
 import { WhatsAppContactAction } from "@/features/whatsapp-channels/presentation/WhatsAppContactAction";
 import {
   createRegistrationContact,
+  deleteRegistrationContact,
   listRegistrationContacts,
   setRegistrationContactActive,
   updateRegistrationContact,
@@ -114,9 +116,18 @@ export function RegistrationContactsPage({
   const contacts = contactsQuery.data ?? [];
   const loading = contactsQuery.isPending && !contactsQuery.data;
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<RegistrationContact | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const deleteGate = useRef(false);
   const [editing, setEditing] = useState<RegistrationContact | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState<ContactForm>(emptyContactForm());
+  const contactNameEdited = useRef(false);
+  const onVerifiedContactName = useCallback((name: string) => {
+    if (!formOpen || editing || saving || contactNameEdited.current) return;
+    setForm(current => current.name === name ? current : { ...current, name });
+    if (name) setFieldErrors(current => current.name ? { ...current, name: undefined } : current);
+  }, [formOpen, editing, saving]);
   const [fieldErrors, setFieldErrors] = useState<ContactFormErrors>({});
 
   useEffect(() => {
@@ -132,6 +143,7 @@ export function RegistrationContactsPage({
   };
 
   const openNew = () => {
+    contactNameEdited.current = false;
     setEditing(null);
     setForm(emptyContactForm());
     setFieldErrors({});
@@ -139,6 +151,7 @@ export function RegistrationContactsPage({
   };
 
   const openEdit = (contact: RegistrationContact) => {
+    contactNameEdited.current = true;
     setEditing(contact);
     setForm(contactFormFromRecord(contact));
     setFieldErrors({});
@@ -166,6 +179,7 @@ export function RegistrationContactsPage({
       return;
     }
     updateContactCache(result.data);
+    window.dispatchEvent(new CustomEvent("union:registration-contacts-changed", { detail: { organizationId } }));
     setFormOpen(false);
     notifyAdmin(editing ? "Contato atualizado." : "Contato adicionado.");
   };
@@ -178,7 +192,29 @@ export function RegistrationContactsPage({
       return;
     }
     updateContactCache(result.data);
+    window.dispatchEvent(new CustomEvent("union:registration-contacts-changed", { detail: { organizationId } }));
     notifyAdmin(next ? "Contato ativado." : "Contato inativado.");
+  };
+
+  const confirmDelete = async () => {
+    if (!canManage || !deleteTarget || deleteTarget.is_primary || deleteGate.current) return;
+    deleteGate.current = true;
+    setDeleting(true);
+    const contactId = deleteTarget.id;
+    try {
+      const result = await deleteRegistrationContact(organizationId, registration.id, contactId);
+      if (result.error) throw result.error;
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData<RegistrationContact[]>(queryKey, current => (current || []).filter(item => item.id !== contactId));
+      window.dispatchEvent(new CustomEvent("union:registration-contacts-changed", { detail: { organizationId } }));
+      setDeleteTarget(null);
+      notifyAdmin("Contato excluído.");
+    } catch (error) {
+      notifyAdmin(`Erro ao excluir contato: ${systemErrorMessage(error)}`, "error");
+    } finally {
+      deleteGate.current = false;
+      setDeleting(false);
+    }
   };
 
   const hasPrimaryChannels = Boolean(registration.phone || registration.whatsapp || registration.email);
@@ -211,6 +247,7 @@ export function RegistrationContactsPage({
             {canManage && <div className="flex shrink-0 items-center gap-1.5">
               <AdminIconButton ariaLabel="Editar contato" title="Editar contato" onClick={() => openEdit(contact)}><Edit2 size={14} /></AdminIconButton>
               <AdminActiveStateButton active={contact.is_active} entityLabel="contato" onClick={() => void toggleActive(contact)} iconSize={14} />
+              {!contact.is_primary && <AdminIconButton ariaLabel="Excluir contato" title="Excluir contato" variant="danger" onClick={() => setDeleteTarget(contact)}><Trash2 size={14} /></AdminIconButton>}
             </div>}
           </div>
           <ContactChannels phone={contact.phone} whatsapp={contact.whatsapp} email={contact.email} organizationId={organizationId} contactName={contact.name} entityId={registration.id} entityContactId={contact.id} />
@@ -223,6 +260,18 @@ export function RegistrationContactsPage({
       </AdminStickyToolbar>
     </AdminPage>
 
+    {deleteTarget && <AdminDialog open onClose={() => { if (!deleting) setDeleteTarget(null); }}
+      title="Excluir contato" description="Esta ação é permanente." className="max-w-md" minimizable={false}
+      footer={<div className="flex w-full justify-end gap-2">
+        <BtnSecondary disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancelar</BtnSecondary>
+        <AdminButton variant="danger" disabled={deleting} onClick={() => void confirmDelete()}>
+          <Trash2 size={15} />{deleting ? "Excluindo..." : "Excluir contato"}
+        </AdminButton>
+      </div>}>
+      <p className="text-sm text-foreground">Deseja excluir o contato adicional <strong>{deleteTarget.name}</strong> deste cadastro?</p>
+      <p className="mt-2 text-xs text-muted-foreground">O número deixará de aparecer entre os contatos adicionais. O cadastro principal, as ordens de serviço e o histórico de conversas não serão excluídos.</p>
+    </AdminDialog>}
+
     <AdminDialog
       open={formOpen}
       onClose={() => { if (!saving) setFormOpen(false); }}
@@ -232,10 +281,10 @@ export function RegistrationContactsPage({
       footer={<div className="flex w-full gap-2 sm:justify-end"><BtnSecondary onClick={() => setFormOpen(false)} disabled={saving} className="min-w-0 flex-1 sm:flex-none">Cancelar</BtnSecondary><BtnPrimary onClick={() => void save()} loading={saving} loadingText="Salvando..." className="min-w-0 flex-1 sm:flex-none">Salvar contato</BtnPrimary></div>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="sm:col-span-2"><FInput label="Nome" required error={fieldErrors.name} value={form.name} onChange={(event: any) => { setFieldErrors(current => ({ ...current, name: undefined })); setForm(current => ({ ...current, name: event.target.value })); }} /></div>
+        <div className="sm:col-span-2"><FInput label="Nome" required error={fieldErrors.name} value={form.name} onChange={(event: any) => { contactNameEdited.current = true; setFieldErrors(current => ({ ...current, name: undefined })); setForm(current => ({ ...current, name: event.target.value })); }} /></div>
         <div className="sm:col-span-2"><FInput label="Cargo / identificação" value={form.job_title} onChange={(event: any) => setForm(current => ({ ...current, job_title: event.target.value }))} placeholder="Ex.: Financeiro, responsável técnico" /></div>
         <FPhoneInput label="Telefone" copyFromWhatsapp={form.whatsapp} onCopyWhatsapp={phone => { setFieldErrors(current => ({...current, phone: undefined})); setForm(current => ({...current, phone})); }} error={fieldErrors.phone} value={form.phone} onChange={(event: any) => { setFieldErrors(current => ({ ...current, phone: undefined })); setForm(current => ({ ...current, phone: event.target.value })); }} />
-        <FPhoneInput label="WhatsApp" mobile copyFromPhone={form.phone} onCopyPhone={phone => { setFieldErrors(current => ({...current, whatsapp: undefined})); setForm(current => ({...current, whatsapp: phone})); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(event: any) => { setFieldErrors(current => ({ ...current, whatsapp: undefined, phone: undefined })); setForm(current => ({ ...current, whatsapp: event.target.value })); }} />
+        <VerifiedWhatsAppPhoneInput verificationMode={editing ? "edit" : "create"} label="WhatsApp" mobile onVerifiedName={onVerifiedContactName} copyFromPhone={form.phone} onCopyPhone={phone => { setFieldErrors(current => ({...current, whatsapp: undefined})); setForm(current => ({...current, whatsapp: phone, name: !editing && !contactNameEdited.current && brazilianWhatsAppNumber(current.whatsapp) !== brazilianWhatsAppNumber(phone) ? "" : current.name})); }} error={fieldErrors.whatsapp} value={form.whatsapp} onChange={(event: any) => { setFieldErrors(current => ({ ...current, whatsapp: undefined, phone: undefined })); setForm(current => ({ ...current, whatsapp: event.target.value, name: !editing && !contactNameEdited.current && brazilianWhatsAppNumber(current.whatsapp) !== brazilianWhatsAppNumber(event.target.value) ? "" : current.name })); }} />
         <div className="sm:col-span-2"><FEmailInput label="E-mail" error={fieldErrors.email} value={form.email} onChange={(event: any) => { setFieldErrors(current => ({ ...current, email: undefined, phone: undefined })); setForm(current => ({ ...current, email: event.target.value })); }} /></div>
       </div>
     </AdminDialog>

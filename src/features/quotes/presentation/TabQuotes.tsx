@@ -1,3 +1,6 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePageQuery";
 import { initialPageSize, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -12,9 +15,8 @@ import { AdminCard,AdminRowActionsTrigger,PageHeader } from "@/shared/ui/admin/A
 import { AdminSearchPanel,AdminSearchClearButton,AdminSearchSortMenu,AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
 import { formatCnpj,formatCpf,formatPhone,formatDateTime } from "@/shared/domain/formatters";
-import { EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState, StatusBadge } from "@/shared/ui/admin/AdminFeedback";
 import { AdminFieldLabel,AdminSelect,INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/shared/ui/primitives/dropdown-menu";
@@ -54,7 +56,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
   const [status,setStatus]=useState("");
   const [sort,setSort]=useState<QuoteSort>("");
   const [page,setPage]=useState(1);
-  const [pageSize,setPageSize]=useState(() => initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10));
+  const [pageSize,setPageSize]=useState(() => Math.max(30, initialPageSize(DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, ADMIN_PAGE_SIZE_STORAGE_KEY, 10)));
   const readyCustomer=useDebounced(customer);
   const readyDocument=useDebounced(document);
   const readyProtocol=useDebounced(protocol);
@@ -67,9 +69,9 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
     enabled:Boolean(org&&canView),
     queryFn:async()=>{const r=await listRequestStatuses(org);if(r.error)throw r.error;return r.data||[];},
   });
-  const quotesQuery=useQuery({
+  const quotesQuery = useProgressiveItemsQuery({pageSize,
     queryKey:[...queryKeys.quotes.lists(),org,filters],
-    enabled:Boolean(org&&canView),queryFn:()=>listQuotesPage(org,filters),
+    enabled:Boolean(org&&canView),queryFn:(page)=>listQuotesPage(org,{...filters,page}),
     placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === org ? previous : undefined,
   });
   const rows=quotesQuery.data?.items||[];
@@ -95,8 +97,8 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
     </DropdownMenuContent>
   </DropdownMenu>;
   return <div className="min-w-0 space-y-5">
-    {canView && quotesQuery.isPending ? <AdminWorkspaceSkeleton pageHeader={!embedded} searchFields={4} columns={7} rows={pageSize} /> : <>
-    {!embedded&&<PageHeader title="Orçamentos" subtitle={total+" solicitações recebidas pelo site"}/>}
+    
+    {!embedded&&<PageHeader title="Orçamentos" subtitle={<StableQuerySubtitle loading={quotesQuery.isPending} text="Consultando quantidade de orçamentos...">{total+" solicitações recebidas pelo site"}</StableQuerySubtitle>}/>}
     {canView&&<><AdminSearchPanel title="Buscar orçamentos" headerActions={<>
       {hasAdjustments&&<AdminSearchClearButton onClick={clear}/>}
       <AdminSearchSortMenu value={sort} onChange={v=>setSort(v as QuoteSort)}
@@ -105,7 +107,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
       <AdminMobileSearchSwitch
         value={mobileCriterion}
         options={[{value:"customer",label:"Cliente"},{value:"document",label:"CPF / CNPJ"},{value:"protocol",label:"Protocolo"},{value:"status",label:"Situação"}]}
-        onChange={value=>{setMobileCriterion(value);setCustomer("");setDocument("");setProtocol("");setStatus("");setPage(1);}}
+        onChange={setMobileCriterion}
       >
         {mobileCriterion==="status" ? <AdminSelect className="h-[42px] w-full min-w-0" value={status} onValueChange={value=>{setStatus(value);setPage(1);}}
           options={[{value:"",label:"Todas as situações"},...(statusesQuery.data||[]).map(item=>({value:item.id,label:item.name}))]} ariaLabel="Filtrar orçamentos por situação"/> : <div className="relative min-w-0">
@@ -128,8 +130,8 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
             ariaLabel="Filtrar por situação"/></div>
       </div>
     </AdminSearchPanel>
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-      {quotesQuery.isError?
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...quotesQuery.progressive} countLabel="orçamentos" hasActiveFilters={hasActiveFilters}>
+      {quotesQuery.isPending ? <AdminWorkspaceSkeleton columns={7} rows={pageSize} /> : quotesQuery.isError?
         <p role="alert" className="p-5 text-sm text-destructive">Não foi possível carregar os orçamentos.</p>:
        !rows.length?<EmptyState icon={FileText} title="Nenhum orçamento encontrado" message="Ajuste os filtros ou aguarde novas solicitações."/>:
        <>
@@ -181,7 +183,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
                {showDocument&&<td className="text-xs text-muted-foreground"><DocumentValue customer={person}/></td>}
                {showService&&<td className="text-xs text-muted-foreground">{(quote.service as any)?.title||"Serviço solicitado"} · {(quote.brand as any)?.name||"—"}</td>}
                {showStatus&&<td><StatusBadge status={statusName(quote)} color={quote.request_status?.color}/></td>}
-               {showDate&&<td className="text-xs">{formatDateTime(quote.created_at)}</td>}
+               {showDate&&<td className="text-xs"><TableDateTime value={formatDateTime(quote.created_at)} /></td>}
                <td onClick={event=>event.stopPropagation()} onKeyDown={event=>event.stopPropagation()}
                  className="text-right">
                  <div className="flex justify-end">{quickActions(quote)}</div>
@@ -190,9 +192,7 @@ export function TabQuotes({embedded=false,onRouteChange}:Props){
            })}</tbody></table>
          </div>
        </>}
-      <PaginationBar page={safePage} pageSize={pageSize} totalItems={total} showFilteredTotal={hasActiveFilters}
-        onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1);}}/>
-    </AdminCard></>}
-    </>}
+      
+    </AdminProgressiveTable></>}
   </div>;
 }

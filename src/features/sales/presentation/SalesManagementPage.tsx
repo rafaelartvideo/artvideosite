@@ -282,7 +282,7 @@ export function SalesManagementPage({ onInitialReady }: { onInitialReady?: (sect
       className="max-w-md"
       footer={<div className="flex justify-end gap-2">
         <AdminButton variant="secondary" size="sm" disabled={saveMutation.isPending}
-          onClick={()=>setEditing(null)}>Voltar</AdminButton>
+          onClick={()=>setEditing(null)}>Fechar</AdminButton>
         <AdminButton size="sm" loading={saveMutation.isPending}
           disabled={saveMutation.isPending||!(editing.seller_id||sellerId)||
             !Number.isFinite(parseSalesMoney(target))||parseSalesMoney(target)<0||

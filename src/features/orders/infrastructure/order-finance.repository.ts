@@ -38,6 +38,7 @@ export async function listOrderWarrantyPartners(organizationId:string):Promise<O
 }
 
 export type OrderCompletionFinancePayload = {
+  warranty?: {option_id:string; amount:number};
   installments: Array<{ installment_number: number; due_date: string; amount: number }>;
   // A conclusão da OS apenas informa recebimentos. Nunca realiza baixas financeiras.
   payments: [];

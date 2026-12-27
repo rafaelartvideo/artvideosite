@@ -24,6 +24,7 @@ test("configuração do comprovante fica no modal de OS e é persistida isoladam
   assert.match(workspace, /OrderSettingsDialog/);
   assert.match(dialog, /Exigir comprovante de pagamento para concluir a OS/);
   assert.match(dialog, /checked=\{requireProof\}/);
+  assert.match(dialog, /setRequireProof\(value===true\)/);
   assert.match(dialog, /scope: "orders"/);
   assert.match(dialog, /OrderRulesSettings/);
   assert.match(repository, /require_payment_proof_on_completion: row\.require_payment_proof_on_completion === true/);
@@ -33,7 +34,7 @@ test("configuração do comprovante fica no modal de OS e é persistida isoladam
 });
 
 test("Artvideo exige comprovante e outras empresas podem alterar sem mudar regras globais", () => {
-  const migration = read("supabase/migrations/20261103180000_require_order_payment_proof_per_company.sql");
+  const migration = read("supabase/migrations-archive/20261103180000_require_order_payment_proof_per_company.sql");
   assert.match(migration, /default false/);
   assert.match(migration, /organization\.slug = 'artvideo'/);
   assert.match(migration, /require_payment_proof_on_completion = true/);
@@ -42,7 +43,7 @@ test("Artvideo exige comprovante e outras empresas podem alterar sem mudar regra
   assert.match(migration, /comprovante de pagamento/);
   assert.match(migration, /raise exception 'Anexe o comprovante de pagamento/);
   assert.match(migration, /orders\.complete/);
-  const ensureType = read("supabase/migrations/20261103181000_ensure_payment_receipt_type_when_required.sql");
+  const ensureType = read("supabase/migrations-archive/20261103181000_ensure_payment_receipt_type_when_required.sql");
   assert.match(ensureType, /organization_company_settings_ensure_payment_proof_type/);
   assert.match(ensureType, /new.require_payment_proof_on_completion/);
   assert.match(ensureType, /on conflict do nothing/);
@@ -65,7 +66,9 @@ test("conclusão bloqueia apenas quando obrigatório e não existe comprovante",
   assert.match(hook, /getOrderCompletionEvidenceConfig\(organizationId, serviceOrderId\)/);
   assert.match(hook, /setPaymentProofAlreadyOnOrder\(config\.payment_attached\)/);
   assert.match(hook, /paymentProofRequired && !paymentProofFile && !paymentProofAttached && !paymentProofAlreadyOnOrder/);
-  assert.match(modal, /completion\.paymentProofRequired && !completion\.paymentProofFile/);
+  // A exigência continua no submit e no banco; o botão permite tentar concluir para exibir as validações.
+  assert.match(modal, /onClick=\{\(\) => void completion\.submit\(\)\}/);
+  assert.match(hook, /Anexe o comprovante de pagamento antes de concluir a OS/);
   assert.match(payment, /\(obrigatório\)/);
   assert.match(payment, /paymentProofAlreadyOnOrder/);
   assert.match(payment, /deliveryEvidenceAlreadyOnOrder/);

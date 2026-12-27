@@ -210,7 +210,7 @@ export function SalesReturnsDialog({organizationId,order,onClose,onChanged}:{
       className="w-[calc(100vw-1.25rem)] max-w-xl"
       bodyClassName="max-h-[min(70dvh,640px)] overflow-y-auto"
       footer={<div className="flex justify-end gap-2">
-        <AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>setCreateOpen(false)}>Voltar</AdminButton>
+        <AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>setCreateOpen(false)}>Fechar</AdminButton>
         <AdminButton size="sm" disabled={invalid||busy} loading={busy}
           onClick={()=>{setError(null);requestMutation.mutate();}}>Solicitar análise</AdminButton>
       </div>}>
@@ -265,7 +265,7 @@ export function SalesReturnsDialog({organizationId,order,onClose,onChanged}:{
       description="A ação ficará registrada no histórico do pedido."
       className="max-w-lg"
       footer={<div className="flex justify-end gap-2">
-        <AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>setAction(null)}>Voltar</AdminButton>
+        <AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>setAction(null)}>Fechar</AdminButton>
         <AdminButton size="sm" disabled={busy||
           (action.kind==="reconcile"&&resolution.trim().length<10)||
           (action.kind!=="receive"&&action.kind!=="reconcile"&&resolution.trim().length<5)} loading={busy}

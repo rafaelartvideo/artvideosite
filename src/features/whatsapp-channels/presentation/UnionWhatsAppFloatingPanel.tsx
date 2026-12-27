@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
-import { WhatsAppContactAvatar, waitingClasses, waitingLabel, waitingMinutes } from "./WhatsAppInboxVisuals";
+import { WhatsAppContactAvatar, WhatsAppFormattedText, waitingClasses, waitingLabel, waitingMinutes } from "./WhatsAppInboxVisuals";
 import { ChevronDown, ChevronUp, CornerDownRight, ExternalLink, GripHorizontal, X } from "lucide-react";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useFloatingToolbarClearance } from "@/shared/ui/admin/useFloatingToolbarClearance";
+import { useFloatingHomeLayout } from "@/shared/ui/admin/useFloatingHomeLayout";
 import type { UnionWhatsAppConversation, UnionWhatsAppConversationCounts } from "../infrastructure/union-whatsapp-inbox.repository";
 
 type Filter="in_att"|"waiting";
@@ -52,10 +53,11 @@ function previewDate(value:string|null){
 function safeCount(value:number){return value>99?"99+":String(Math.max(0,value));}
 
 export function UnionWhatsAppFloatingPanel({
-  expanded,onToggle,counts,filter,onFilter,rows,loading,loaded,error,hidden,onSelect,onOpenFull,alert,onDismissAlert,
+  expanded,onToggle,onClose,counts,filter,onFilter,rows,loading,loaded,error,hidden,onSelect,onOpenFull,alert,onDismissAlert,
 }:{
   expanded:boolean;
   onToggle:()=>void;
+  onClose:()=>void;
   counts:UnionWhatsAppConversationCounts;
   filter:Filter;
   onFilter:(value:Filter)=>void;
@@ -79,6 +81,7 @@ export function UnionWhatsAppFloatingPanel({
   },[expanded]);
   const nodeRef=useRef<HTMLElement|null>(null);
   const toolbarClearance=useFloatingToolbarClearance(nodeRef,position,expanded);
+  const home=useFloatingHomeLayout("attendance",nodeRef,!position&&!hidden,expanded,toolbarClearance);
   const whatsappIconRef=useRef<HTMLSpanElement|null>(null);
   const alertRef=useRef<HTMLDivElement|null>(null);
   const [alertGeometry,setAlertGeometry]=useState<AlertGeometry|null>(null);
@@ -152,6 +155,7 @@ export function UnionWhatsAppFloatingPanel({
        right:"auto",bottom:"auto"}
     : {right:16,bottom:toolbarClearance>0?`${toolbarClearance}px`:"calc(1rem + env(safe-area-inset-bottom,0px))"};
   if(toolbarClearance>0)style.maxHeight=`max(140px, calc(100dvh - ${toolbarClearance+EDGE}px))`;
+  if(home){style.right=home.right;style.bottom=home.bottom;style.maxHeight=home.maxHeight;}
   const hasAlert=Boolean(alert)&&!expanded&&!hidden;
   // A notificação acompanha o ícone mesmo depois de arrastar, encaixar,
   // redimensionar ou restaurar o mini-Atendimentos. O aviso fica fora da
@@ -184,7 +188,7 @@ export function UnionWhatsAppFloatingPanel({
       window.removeEventListener("resize",update);
       window.removeEventListener("scroll",update,true);
     };
-  },[hasAlert,position,alert?.messageId,toolbarClearance]);
+  },[hasAlert,position,alert?.messageId,toolbarClearance,home?.right,home?.bottom]);
   return <>
     {hasAlert&&alert&&<div ref={alertRef} role="status" aria-live="polite"
       data-whatsapp-anchored-alert="true"
@@ -202,7 +206,7 @@ export function UnionWhatsAppFloatingPanel({
       <button type="button" onClick={()=>onSelect(alert.id)}
         className="min-w-0 flex-1 text-left">
         <p className="truncate text-xs font-bold text-primary">{alert.name}</p>
-        <p className="mt-1 line-clamp-2 text-xs text-foreground">{alert.preview}</p>
+        <p className="mt-1 line-clamp-2 text-xs text-foreground"><WhatsAppFormattedText text={alert.preview}/></p>
       </button>
       <button type="button" aria-label="Dispensar aviso de mensagem" onClick={onDismissAlert}
         className="rounded p-1 text-muted-foreground hover:bg-muted"><X size={15}/></button>
@@ -251,6 +255,10 @@ export function UnionWhatsAppFloatingPanel({
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary hover:bg-primary/10">
           {expanded?<ChevronDown size={19}/>:<ChevronUp size={19}/>}
         </button>
+        <button type="button" title="Fechar" aria-label="Fechar mini-Atendimentos" onClick={onClose}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50">
+          <X size={17}/>
+        </button>
       </div>
       {expanded&&<div className="flex min-h-0 flex-1 flex-col px-3 pb-3 pt-3">
         <div className="grid shrink-0 grid-cols-2 gap-2">
@@ -296,8 +304,8 @@ export function UnionWhatsAppFloatingPanel({
                   <span className="shrink-0 text-[10px] text-muted-foreground">{previewDate(item.last_message_at)}</span>
                 </span>
                 <span className="mt-1 flex min-w-0 items-center justify-between gap-2">
-                  <span className={"min-w-0 flex-1 truncate text-[11px] "+(unread?"font-semibold text-foreground":"text-muted-foreground")}>
-                    {item.last_message||"Conversa recebida"}
+                  <span className={"min-w-0 flex-1 truncate text-[11px] [&>span]:!whitespace-nowrap "+(unread?"font-semibold text-foreground":"text-muted-foreground")}>
+                    <WhatsAppFormattedText text={item.last_message||"Conversa recebida"}/>
                   </span>
                   {unread&&<span aria-label={item.unread_count+" mensagens não lidas"}
                     className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">

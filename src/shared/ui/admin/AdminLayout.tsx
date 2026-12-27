@@ -1,7 +1,9 @@
+import { LoadingSpinner } from "./AdminLoadingSpinner";
 import React, { useEffect } from "react";
-import { AlertCircle, ArrowLeft, GripHorizontal, LoaderCircle, MoreVertical, Pause, Play, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, ChevronLeft, GripHorizontal, MoreVertical, Pause, Play, X } from "lucide-react";
 import { AdminBackContext, AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import { cn } from "@/shared/domain/formatters";
+import { SlidingIndicator, useSlidingIndicator } from "@/shared/ui/motion/sliding-indicator";
 import { activateAdminFloatingDialog, clampAdminDialogPosition, preventAdminDialogOutsideInteraction, resolveAdminBrowserBottomInset } from "@/shared/ui/admin/admin-dialog-behavior.mjs";
 import {
   Dialog,
@@ -17,6 +19,16 @@ export type AdminButtonSize = "sm" | "md" | "lg";
 const AdminPageCloseContext = React.createContext<{ onClose: () => void; requestClose: () => void } | null>(null);
 // Ações de retorno ficam compactas apenas nas toolbars mobile de todos os módulos.
 const AdminStickyToolbarContext = React.createContext(false);
+// Um fechamento de modal não é navegação para a etapa anterior.
+const AdminDialogDismissContext = React.createContext<(() => void) | null>(null);
+
+/** Estado visual de uma ação assíncrona. `idle` é o padrão; `loading` vem de `loading` ou do retorno de Promise. */
+// Sem aviso de SSR (renderToString nos testes) e sem custo no navegador: layout effect só com DOM.
+const useIsomorphicLayoutEffect = typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
+export type AdminActionStatus = "idle" | "success" | "error";
+/** Tempo em que o "Salvo"/"Erro" permanece antes de voltar ao rótulo normal. */
+export const ADMIN_ACTION_FEEDBACK_MS = 1600;
 
 type AdminButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "type"> & {
   variant?: AdminButtonVariant;
@@ -25,19 +37,36 @@ type AdminButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "typ
   ariaLabel?: string;
   loading?: boolean;
   loadingText?: React.ReactNode;
+  /**
+   * Confirma o resultado de uma ação assíncrona no próprio botão (ex.: Salvar → Salvando → Salvo).
+   * Opt-in: só use quando o `onClick` rejeita a Promise em caso de falha. Se a função captura o
+   * erro e resolve, o botão mostraria sucesso falso. O sucesso só aparece depois de a Promise concluir.
+   */
+  feedback?: boolean;
+  /** Estado controlado (alternativa a `feedback`), para fluxos com mutation própria. */
+  status?: AdminActionStatus;
+  successText?: React.ReactNode;
+  errorText?: React.ReactNode;
 };
 
 /** Nos botões, mantém o indicador circular compacto — os três pontos são reservados para conteúdo. */
 function ButtonLoadingSpinner() {
-  return <span aria-hidden="true"
-    className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />;
+  return <LoadingSpinner size="sm" />;
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return Boolean(value && typeof (value as PromiseLike<unknown>).then === "function");
 }
 
-export function AdminButton({
+// Pausar/inativar preserva os dados, ao contrário de excluir. Use a cor de
+// atenção nos controles compartilhados, sem interferir em switches de configuração.
+function pauseOrDeactivateAction(label: string): "pause" | "deactivate" | null {
+  if (/^(pausar|pausando)(?:\s|[.…]|$)/i.test(label)) return "pause";
+  if (/^(inativar|desativar)(?:\s|$)/i.test(label)) return "deactivate";
+  return null;
+}
+
+export const AdminButton = React.forwardRef<HTMLButtonElement, AdminButtonProps>(function AdminButton({
   children,
   variant = "primary",
   size = "md",
@@ -46,24 +75,57 @@ export function AdminButton({
   ariaLabel,
   loading = false,
   loadingText,
+  feedback = false,
+  status,
+  successText,
+  errorText,
   disabled,
   onClick,
+  style,
   ...buttonProps
-}: AdminButtonProps) {
+}, forwardedRef) {
   const pageClose = React.useContext(AdminPageCloseContext);
   const inStickyToolbar = React.useContext(AdminStickyToolbarContext);
+  const dialogDismiss = React.useContext(AdminDialogDismissContext);
   // UI centralizada para ações de retorno em todos os módulos do CRM.
   // Botões com ícone próprio já possuem JSX como filhos e não recebem ícone duplicado.
-  const isBackAction = typeof children === "string" && /^voltar(?:\s|$)/i.test(children.trim());
+  const isCloseAction = typeof children === "string" && (/^fechar$/i.test(children.trim()) || (/^voltar$/i.test(children.trim()) && Boolean(dialogDismiss && onClick === dialogDismiss)));
+  const isBackAction = typeof children === "string" && !isCloseAction && /^voltar(?:\s|$)/i.test(children.trim());
   const mobileBackOnly = inStickyToolbar && isBackAction;
-  const renderedChildren = isBackAction
+  const renderedChildren = isCloseAction
+    ? <><X size={17} className="shrink-0" aria-hidden="true" /><span>Fechar</span></>
+    : isBackAction
     ? <><ArrowLeft size={17} className="shrink-0" aria-hidden="true" /><span className={mobileBackOnly ? "hidden sm:inline" : undefined}>{children}</span></>
     : children;
   const resolvedOnClick = pageClose && onClick && onClick === (pageClose.onClose as unknown as typeof onClick)
     ? (pageClose.requestClose as unknown as typeof onClick)
     : onClick;
+  const innerRef = React.useRef<HTMLButtonElement | null>(null);
+  const setRefs = React.useCallback((node: HTMLButtonElement | null) => {
+    innerRef.current = node;
+    if (typeof forwardedRef === "function") forwardedRef(node);
+    else if (forwardedRef) forwardedRef.current = node;
+  }, [forwardedRef]);
   const [actionLoading, setActionLoading] = React.useState(false);
+  const [localStatus, setLocalStatus] = React.useState<AdminActionStatus>("idle");
+  const [lockedWidth, setLockedWidth] = React.useState<number | null>(null);
+  const resetTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => { if (resetTimer.current) clearTimeout(resetTimer.current); }, []);
   const resolvedLoading = loading || actionLoading;
+  const resolvedStatus: AdminActionStatus = resolvedLoading ? "idle" : status ?? localStatus;
+  const showStatus = resolvedStatus !== "idle";
+  // Trava a largura do estado normal enquanto carrega ou confirma, evitando salto de layout.
+  useIsomorphicLayoutEffect(() => {
+    if (resolvedLoading || showStatus) {
+      setLockedWidth(current => current ?? innerRef.current?.offsetWidth ?? null);
+    } else {
+      setLockedWidth(null);
+    }
+  }, [resolvedLoading, showStatus]);
+  const visibleLabel = React.Children.toArray(children).filter(child => typeof child === "string").join(" ");
+  const actionLabel = String(buttonProps["aria-label"] ?? ariaLabel ?? buttonProps.title ?? visibleLabel).trim();
+  const pauseOrDeactivate = buttonProps["aria-pressed"] === undefined && buttonProps.role !== "switch" ? pauseOrDeactivateAction(actionLabel) : null;
+  const effectiveVariant = pauseOrDeactivate ? "warning" : variant;
   const variants: Record<AdminButtonVariant, string> = {
     primary: "admin-primary-gradient border border-primary/30 text-white",
     secondary: "border border-border bg-card text-card-foreground hover:bg-muted",
@@ -77,45 +139,90 @@ export function AdminButton({
   };
 
   const sizes: Record<AdminButtonSize, string> = {
-    sm: "gap-1.5 px-3 py-2 text-xs",
-    md: "gap-2 px-4 py-2.5 text-sm",
-    lg: "gap-2 px-5 py-3 text-sm",
+    sm: "min-h-9 gap-1.5 px-3 py-1.5 text-xs",
+    md: "min-h-10 gap-2 px-4 py-2 text-sm",
+    lg: "min-h-11 gap-2 px-5 py-2.5 text-sm",
+  };
+
+  const scheduleReset = () => {
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => setLocalStatus("idle"), ADMIN_ACTION_FEEDBACK_MS);
   };
 
   const handleClick: React.MouseEventHandler<HTMLButtonElement> = event => {
     if (!resolvedOnClick || resolvedLoading) return;
     const result = (resolvedOnClick as (event: React.MouseEvent<HTMLButtonElement>) => unknown)(event);
     if (!isPromiseLike(result)) return;
+    setLockedWidth(innerRef.current?.offsetWidth ?? null);
+    setLocalStatus("idle");
     setActionLoading(true);
     result.then(
-      () => setActionLoading(false),
-      () => setActionLoading(false),
+      () => {
+        setActionLoading(false);
+        if (feedback) { setLocalStatus("success"); scheduleReset(); }
+      },
+      () => {
+        setActionLoading(false);
+        if (feedback) { setLocalStatus("error"); scheduleReset(); }
+      },
     );
   };
 
+  // Reserva a largura do maior estado (normal, carregando, confirmado): empilha os
+  // conteúdos na mesma célula do grid e deixa só o ativo visível, sem salto de layout.
+  const reserveStates = loadingText != null || feedback || status !== undefined;
+  const statusContent = resolvedStatus === "success"
+    ? <><Check size={16} aria-hidden="true" className="shrink-0 [animation:uw-check-pop_var(--motion-duration-state)_var(--motion-ease-out)_both]" /><span>{successText ?? "Concluído"}</span></>
+    : resolvedStatus === "error"
+    ? <><AlertCircle size={16} aria-hidden="true" className="shrink-0 [animation:uw-check-pop_var(--motion-duration-state)_var(--motion-ease-out)_both]" /><span>{errorText ?? "Não concluído"}</span></>
+    : null;
+
   return <button
     {...buttonProps}
+    ref={setRefs}
     type={type}
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
-    aria-label={buttonProps["aria-label"] ?? ariaLabel ?? (mobileBackOnly ? String(children).trim() : undefined)}
+    title={buttonProps.title ?? buttonProps["aria-label"] ?? ariaLabel ?? (isCloseAction ? "Fechar" : mobileBackOnly ? String(children).trim() : undefined)}
+    aria-label={buttonProps["aria-label"] ?? ariaLabel ?? (isCloseAction ? "Fechar" : mobileBackOnly ? String(children).trim() : undefined)}
     data-admin-back-action={mobileBackOnly ? "true" : undefined}
-    data-admin-button-variant={variant}
+    data-admin-button-variant={effectiveVariant}
+    data-admin-state-action={pauseOrDeactivate ?? undefined}
     data-admin-loading={resolvedLoading ? "true" : undefined}
     data-admin-has-spinner={resolvedLoading ? "true" : undefined}
+    data-admin-status={showStatus ? resolvedStatus : undefined}
+    style={lockedWidth ? { ...style, minWidth: lockedWidth } : style}
     className={cn(
-      "inline-flex min-w-0 max-w-full cursor-default items-center justify-center overflow-hidden whitespace-nowrap rounded-lg bg-clip-padding font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-50",
-      variants[variant],
+      "inline-flex min-w-0 max-w-full cursor-default items-center justify-center overflow-hidden whitespace-nowrap rounded-lg bg-clip-padding font-bold motion-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-50",
+      variants[effectiveVariant],
       sizes[size],
       mobileBackOnly && "max-sm:!h-10 max-sm:!w-[72px] max-sm:!min-w-[72px] max-sm:!shrink-0 max-sm:!px-0",
       resolvedLoading && "[&_svg]:hidden",
+      resolvedStatus === "success" && "!border-[var(--admin-success-border)] !bg-[var(--admin-success-surface)] !bg-none !text-[var(--admin-success-text)]",
+      resolvedStatus === "error" && "!border-[var(--admin-error-border)] !bg-[var(--admin-error-surface)] !bg-none !text-[var(--admin-error-text)]",
       className,
     )}
   >
-    {resolvedLoading ? <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</> : renderedChildren}
+    {reserveStates
+      ? (() => {
+        const activeState = resolvedLoading ? "loading" : resolvedStatus === "idle" ? "idle" : resolvedStatus;
+        const cells: Array<[string, React.ReactNode]> = [
+          ["idle", renderedChildren],
+          ["loading", <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</>],
+        ];
+        if (feedback || status !== undefined) cells.push(["success", <><Check size={16} aria-hidden="true" className="shrink-0" /><span>{successText ?? "Concluído"}</span></>]);
+        if (activeState === "error") cells.push(["error", statusContent]);
+        return <span className="inline-grid min-w-0 items-center justify-items-center gap-[inherit]">
+          {cells.map(([key, node]) => <span key={key} aria-hidden={activeState === key ? undefined : true}
+            className={cn("col-start-1 row-start-1 inline-flex min-w-0 items-center justify-center gap-[inherit]", activeState !== key && "invisible")}>
+            {activeState === key && key !== "idle" && key !== "loading" ? statusContent : node}
+          </span>)}
+        </span>;
+      })()
+      : resolvedLoading ? <><ButtonLoadingSpinner />{loadingText ?? renderedChildren}</> : statusContent ?? renderedChildren}
   </button>;
-}
+});
 
 /** Gatilho de ações rápidas compartilhado pelas listas do CRM (OS, pedidos e orçamentos). */
 export const AdminRowActionsTrigger = React.forwardRef<HTMLButtonElement,
@@ -125,7 +232,7 @@ export const AdminRowActionsTrigger = React.forwardRef<HTMLButtonElement,
     aria-label={label} title="Ações rápidas"
     onClick={event => { event.stopPropagation(); onClick?.(event); }}
     className={cn(
-      "inline-flex h-9 w-9 shrink-0 items-center justify-center bg-transparent text-foreground transition-opacity hover:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
+      "inline-flex h-9 w-9 shrink-0 items-center justify-center bg-transparent text-foreground motion-press hover:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30",
       className,
     )}>
     <MoreVertical size={17}/>
@@ -171,22 +278,19 @@ export function AdminIconButton({
   // Ações de edição usam o terceiro estilo do CRM em todas as telas que
   // compartilham o botão de ícone, independentemente do módulo.
   const editAction = /^editar(?:\s|$)/i.test(normalizedLabel);
-  const effectiveVariant = editAction ? "tertiary" : variant;
   const activeStateAction = normalizedLabel.startsWith("inativar") || normalizedLabel.startsWith("desativar")
     ? "deactivate"
     : normalizedLabel.startsWith("ativar")
       ? "activate"
       : null;
+  const pauseAction = pauseOrDeactivateAction(normalizedLabel) === "pause" ? "pause" : null;
+  const effectiveVariant = activeStateAction === "deactivate" ? "warning" : activeStateAction === "activate" ? "success" : pauseAction ? "warning" : editAction ? "tertiary" : variant;
   const resolvedLabel = activeStateAction === "deactivate"
     ? rawLabel.replace(/^(desativar|inativar)/i, "Inativar")
     : activeStateAction === "activate"
       ? rawLabel.replace(/^ativar/i, "Ativar")
       : rawLabel;
-  const activeStateClass = activeStateAction === "deactivate"
-    ? "border border-red-500/35 bg-card text-red-500 hover:border-red-500/55 hover:bg-red-500/10 hover:text-red-500"
-    : activeStateAction === "activate"
-      ? "border border-emerald-500/35 bg-card text-emerald-500 hover:border-emerald-500/55 hover:bg-emerald-500/10 hover:text-emerald-500"
-      : "";
+
 
   const handleClick: React.MouseEventHandler<HTMLButtonElement> = event => {
     if (!resolvedOnClick || resolvedLoading) return;
@@ -205,14 +309,15 @@ export function AdminIconButton({
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
     aria-busy={resolvedLoading || buttonProps["aria-busy"] === true ? true : undefined}
-    aria-label={activeStateAction ? resolvedLabel : (buttonProps["aria-label"] ?? ariaLabel)}
+    aria-label={activeStateAction ? resolvedLabel : (buttonProps["aria-label"] ?? ariaLabel ?? title)}
     title={activeStateAction ? resolvedLabel : (title ?? buttonProps["aria-label"] ?? ariaLabel)}
     data-admin-loading={resolvedLoading ? "true" : undefined}
     data-admin-icon-button-variant={effectiveVariant}
+    data-admin-state-action={activeStateAction ?? pauseAction ?? undefined}
     data-admin-has-spinner={resolvedLoading ? "true" : undefined}
     className={cn(
-      "inline-flex h-8 w-8 cursor-default items-center justify-center overflow-hidden rounded-lg bg-clip-padding transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-40",
-      activeStateAction ? activeStateClass : variants[effectiveVariant],
+      "inline-flex h-9 w-9 cursor-default items-center justify-center overflow-hidden rounded-lg bg-clip-padding motion-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-default disabled:opacity-40",
+      variants[effectiveVariant],
       className,
     )}
   >
@@ -269,24 +374,32 @@ export function AdminSegmentedControl<T extends string>({
   onChange,
   disabled,
   className,
+  ariaLabel,
+  tabs = false,
 }: {
   value: T;
   options: { value: T; label: string }[];
   onChange: (nextValue: T) => void;
   disabled?: boolean;
   className?: string;
+  ariaLabel?: string;
+  /** Troca a semântica de botões alternados (aria-pressed) por abas (tablist/tab). */
+  tabs?: boolean;
 }) {
-  return <div className={cn("grid min-w-0 overflow-hidden rounded-lg border border-border bg-card", className)}>
+  const indicator = useSlidingIndicator<HTMLDivElement>(value);
+  return <div ref={indicator.containerRef} data-segmented-sliding="true" role={tabs ? "tablist" : "group"} aria-label={ariaLabel} className={cn("relative grid min-w-0 gap-0.5 rounded-lg border border-border bg-card p-0.5", className)}>
+    <SlidingIndicator rect={indicator.rect} ready={indicator.ready} axis="box" className="rounded-lg border border-[var(--admin-selected-border,var(--primary))] bg-[var(--admin-selected-surface,var(--primary-soft))]" />
     {options.map((option) => (
       <button
         key={option.value}
         type="button"
         disabled={disabled}
-        aria-pressed={value === option.value}
+        {...(tabs ? { role: "tab", "aria-selected": value === option.value } : { "aria-pressed": value === option.value })}
+        data-indicator-active={value === option.value ? "true" : undefined}
         onClick={() => onChange(option.value)}
         className={cn(
-          "cursor-default rounded-md border border-transparent px-3 py-2.5 text-xs font-black tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset",
-          value === option.value ? "bg-primary-soft text-primary ring-1 ring-inset ring-primary" : "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+          "admin-segment-control cursor-default rounded-lg border border-transparent relative z-[1] px-3 py-2 text-xs font-semibold tracking-wide motion-press focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset",
+          value === option.value ? "bg-primary-soft text-primary border-primary" : "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
           disabled && "cursor-default opacity-70",
         )}
       >
@@ -300,6 +413,7 @@ export function AdminDialog({
   open,
   onClose,
   title,
+  titleAccessory,
   description,
   children,
   footer,
@@ -309,6 +423,7 @@ export function AdminDialog({
   draggable = false,
   floating = false,
   showOverlay = true,
+  coverShell = false,
   modal,
   footerClassName,
   nestedScrollAssist = false,
@@ -320,7 +435,6 @@ export function AdminDialog({
   hideHeader = false,
   preparing = false,
   preparingKey,
-  transitionKey,
   preparingText = "Preparando informações...",
   preparingError,
   onRetryPreparing,
@@ -328,6 +442,7 @@ export function AdminDialog({
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  titleAccessory?: React.ReactNode;
   description?: React.ReactNode;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -340,6 +455,8 @@ export function AdminDialog({
   floating?: boolean;
   /** Para janelas sobre outra já aberta, sem uma segunda camada escura. */
   showOverlay?: boolean;
+  /** Escurece também o cabeçalho global, quando a janela exige foco integral. */
+  coverShell?: boolean;
   /** Janelas secundárias dentro de outro diálogo não instalam outro bloqueio de scroll. */
   modal?: boolean;
   footerClassName?: string;
@@ -355,8 +472,10 @@ export function AdminDialog({
   preparing?: boolean;
   /** Identifica o registro para repetir a preparação apenas ao trocar de entidade. */
   preparingKey?: string | number | null;
-  /** Identifica uma etapa interna: anima o mesmo modal quando o conteúdo muda. */
+  /** Compatibilidade com chamadas existentes; mudanças de etapa são instantâneas. */
   transitionKey?: string | number | null;
+  /** Compatibilidade: todos os AdminDialog já são instantâneos. */
+  disableAnimation?: boolean;
   preparingText?: string;
   preparingError?: string | null;
   onRetryPreparing?: () => void;
@@ -479,6 +598,9 @@ export function AdminDialog({
     if (!nestedScrollAssist) return;
     const body = event.currentTarget;
     if (body.scrollHeight <= body.clientHeight + 1 || !event.deltaY) return;
+    // Visualizadores consomem a roda para zoom; nunca antecipar a rolagem
+    // do modal sobre esses gestos, inclusive em uma janela aninhada.
+    if (event.target instanceof Element && event.target.closest("[data-wheel-zoom]")) return;
     // Campos com rolagem propria devem continuar recebendo o gesto.
     let target = event.target instanceof HTMLElement ? event.target : null;
     while (target && target !== body) {
@@ -492,99 +614,34 @@ export function AdminDialog({
     if (event.cancelable) event.preventDefault();
     body.scrollTop += event.deltaY;
   };
-  const preparedSizeRef = React.useRef<{ width: number; height: number } | null>(null);
-  const resizeAnimationRef = React.useRef<Animation | null>(null);
-  const previousPanelSizeRef = React.useRef<{key:string|number|null|undefined;width:number;height:number}|null>(null);
-
-  // Uma única instância do DialogContent: enquanto prepara, guarda seu tamanho
-  // real; quando os dados ficam prontos, anima até o tamanho final do conteúdo.
-  React.useLayoutEffect(() => {
-    const node = contentRef.current;
-    if (!open || !node) {
-      resizeAnimationRef.current?.cancel();
-      resizeAnimationRef.current = null;
-      preparedSizeRef.current = null;
-      return;
-    }
-    if (showPreparation) {
-      resizeAnimationRef.current?.cancel();
-      resizeAnimationRef.current = null;
-      const bounds = node.getBoundingClientRect();
-      preparedSizeRef.current = { width: bounds.width, height: bounds.height };
-      return;
-    }
-    const before = preparedSizeRef.current;
-    if (!before) return;
-    preparedSizeRef.current = null;
-    if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const after = node.getBoundingClientRect();
-    if (!before.width || !before.height || (before.width === after.width && before.height === after.height)) return;
-    resizeAnimationRef.current?.cancel();
-    resizeAnimationRef.current = node.animate([
-      { width: `${before.width}px`, height: `${before.height}px` },
-      { width: `${after.width}px`, height: `${after.height}px` },
-    ], { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-  }, [open, showPreparation, preparingKey]);
-
-  // Etapas do mesmo modal (formulário, confirmação, QR etc.) não remontam o
-  // Dialog. Interpolamos o tamanho real da mesma janela, sem outro overlay.
-  React.useLayoutEffect(() => {
-    const node=contentRef.current;
-    if (!open || !node || showPreparation) {
-      previousPanelSizeRef.current=null;
-      return;
-    }
-    const bounds=node.getBoundingClientRect();
-    const previous=previousPanelSizeRef.current;
-    if (previous && previous.key!==transitionKey && transitionKey!=null &&
-        previous.width>0 && previous.height>0 && bounds.width>0 && bounds.height>0 &&
-        (Math.abs(previous.width-bounds.width)>1 || Math.abs(previous.height-bounds.height)>1) &&
-        !(typeof window.matchMedia==="function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) {
-      resizeAnimationRef.current?.cancel();
-      resizeAnimationRef.current=node.animate([
-        {width:`${previous.width}px`,maxWidth:`${previous.width}px`,height:`${previous.height}px`},
-        {width:`${bounds.width}px`,maxWidth:`${bounds.width}px`,height:`${bounds.height}px`},
-      ],{duration:260,easing:"cubic-bezier(0.22, 1, 0.36, 1)"});
-    }
-    previousPanelSizeRef.current={key:transitionKey,width:bounds.width,height:bounds.height};
-  },[open,showPreparation,transitionKey]);
-
-  // Cacheia o tamanho real após consultas e carregamentos internos. Assim a
-  // próxima etapa anima a partir da medida atual, e não do skeleton inicial.
-  React.useEffect(() => {
-    const node=contentRef.current;
-    if(!open || !node || typeof ResizeObserver==="undefined")return;
-    const observer=new ResizeObserver(()=>{
-      if(resizeAnimationRef.current?.playState==="running")return;
-      const bounds=node.getBoundingClientRect();
-      if(bounds.width>0 && bounds.height>0){
-        previousPanelSizeRef.current={key:transitionKey,width:bounds.width,height:bounds.height};
-      }
-    });
-    observer.observe(node);
-    return()=>observer.disconnect();
-  },[open,transitionKey]);
-
-  React.useEffect(() => () => resizeAnimationRef.current?.cancel(), []);
+  // O conteúdo mantém a mesma janela, sem interpolação de tamanho entre etapas.
 
   React.useEffect(() => {
     if (!open) return;
     const viewport = window.visualViewport;
+    const mobile = window.matchMedia("(max-width: 767px)");
+    const touch = window.matchMedia("(pointer: coarse)");
     const update = () => {
-      const measuredInset = viewport
+      // The mobile keyboard overlays the dialog. Do not use its height
+      // or viewport pan as a layout inset: this shrinks the body and
+      // pulls the footer up. Let the browser pan to the focused field.
+      const measuredInset = !mobile.matches && !touch.matches && viewport
         ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
         : 0;
-      const isMobile = window.matchMedia("(max-width: 767px)").matches;
-      setBrowserBottomInset(resolveAdminBrowserBottomInset(measuredInset, isMobile));
+      setBrowserBottomInset(resolveAdminBrowserBottomInset(measuredInset, mobile.matches));
     };
     update();
     viewport?.addEventListener("resize", update);
     viewport?.addEventListener("scroll", update);
     window.addEventListener("resize", update);
+    mobile.addEventListener("change", update);
+    touch.addEventListener("change", update);
     return () => {
       viewport?.removeEventListener("resize", update);
       viewport?.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
+      mobile.removeEventListener("change", update);
+      touch.removeEventListener("change", update);
     };
   }, [open]);
 
@@ -602,9 +659,13 @@ export function AdminDialog({
       minimizable={minimizable}
       minimizedTitle={minimizedTitle}
       minimizedDescription={effectiveMinimizedDescription}
-      overlayClassName="admin-dialog-overlay"
+      overlayClassName={cn("admin-dialog-overlay", "admin-dialog-motion", coverShell && "admin-dialog-cover-shell")}
       onPointerDownOutside={preventAdminDialogOutsideInteraction}
       onInteractOutside={preventAdminDialogOutsideInteraction}
+      onEscapeKeyDown={event => {
+        // An inline media layer owns Escape until it closes; do not also close its parent.
+        if (contentRef.current?.querySelector('[data-crm-media-overlay="true"]')) event.preventDefault();
+      }}
       data-admin-dialog-content="true"
       data-admin-dialog-state={showPreparation ? "preparing" : "ready"}
       data-admin-dialog-draggable={draggable ? "true" : undefined}
@@ -616,8 +677,9 @@ export function AdminDialog({
         "--admin-browser-bottom-half-inset": `${Math.round(browserBottomInset / 2)}px`,
       } as React.CSSProperties}
       className={cn(
-        "admin-crm z-[150] flex max-h-[calc(100dvh-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl",
+        "admin-crm z-[150] flex max-h-[calc(100dvh-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden rounded-2xl border-border bg-card p-0 shadow-2xl [&:has([data-crm-media-overlay])]:!outline-none [&:has([data-crm-media-overlay])]:!ring-0",
         showPreparation ? "w-[min(32rem,calc(100vw-1.5rem))] max-w-xl" : className,
+        "admin-dialog-motion",
       )}
     >
       {hideHeader
@@ -633,13 +695,14 @@ export function AdminDialog({
             {draggable && <GripHorizontal size={17} aria-hidden="true"
               className="pointer-events-none shrink-0 text-muted-foreground" />}
             <DialogTitle className="break-words text-base font-bold text-foreground">{title}</DialogTitle>
+            {!showPreparation && titleAccessory}
           </div> : <DialogTitle className="sr-only">Janela administrativa</DialogTitle>}
           {description && <DialogDescription className="mt-1 break-words text-sm leading-relaxed text-muted-foreground">{description}</DialogDescription>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {!showPreparation && headerActions}
           {minimizable && <DialogMinimizeButton title={minimizedTitle} description={effectiveMinimizedDescription} />}
-          {closable && <AdminIconButton ariaLabel="Fechar" onClick={onClose} className="shrink-0" variant="ghost"><X size={15} /></AdminIconButton>}
+          {closable && <AdminIconButton ariaLabel="Fechar" onClick={onClose} className="shrink-0" variant="secondary" data-admin-modal-control="true"><X size={15} /></AdminIconButton>}
         </div>
       </div>}
       {!description && <DialogDescription className="sr-only">Conteúdo e ações da janela {minimizedTitle}.</DialogDescription>}
@@ -668,7 +731,7 @@ export function AdminDialog({
               </>
             : <>
                 <p className="text-sm font-semibold text-muted-foreground">{preparingText}</p>
-                <LoaderCircle size={24} className="animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+                <span className="text-primary"><LoadingSpinner size="md" /></span>
               </>}
         </div>}
         {/* Não remonta os filhos: consultas e formulários permanecem na mesma árvore. */}
@@ -676,9 +739,40 @@ export function AdminDialog({
           {children}
         </div>
       </div>
-      {!showPreparation && footer && <div className={cn("shrink-0 border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}>{footer}</div>}
+      {!showPreparation && footer && <div data-admin-dialog-footer="true" className={cn("flex shrink-0 flex-wrap items-center justify-end gap-2 [&>div]:max-w-full [&>div.flex:not(.flex-col):not(.flex-col-reverse)]:justify-end border-t border-border bg-muted/60 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:py-4", footerClassName)}><AdminDialogDismissContext.Provider value={onClose}>{footer}</AdminDialogDismissContext.Provider></div>}
     </DialogContent>
   </Dialog>;
+}
+
+/**
+ * Modal Menu: navegação entre telas na mesma janela, retorno no título.
+ * O consumidor reinicia o fluxo ao abrir, nunca durante o fechamento.
+ */
+export function AdminModalMenu({ viewKey, onBack, navigationBusy = false, title, open, bodyRef, onClose, ...props }:
+  React.ComponentProps<typeof AdminDialog> & {
+    viewKey: string; onBack?: () => void; navigationBusy?: boolean;
+  }) {
+  const localBody = React.useRef<HTMLDivElement | null>(null);
+  const attachBody = React.useCallback((node: HTMLDivElement | null) => {
+    localBody.current = node;
+    if (typeof bodyRef === "function") bodyRef(node);
+    else if (bodyRef) (bodyRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+  }, [bodyRef]);
+  useIsomorphicLayoutEffect(() => {
+    if (open && localBody.current) localBody.current.scrollTop = 0;
+  }, [open, viewKey]);
+  const current = { props, title, onBack, navigationBusy };
+  const lastOpenView = React.useRef(current);
+  useIsomorphicLayoutEffect(() => { if (open) lastOpenView.current = current; });
+  // Radix retains content during exit animation. Freeze the last committed screen
+  // even if a caller resets its navigation in the same event as onClose.
+  const view = open ? current : lastOpenView.current;
+  return <AdminDialog {...view.props} open={open} onClose={onClose} bodyRef={attachBody}
+    minimizedTitle={view.props.minimizedTitle ?? (typeof view.title === "string" ? view.title : undefined)}
+    title={<span className="flex min-w-0 items-center gap-2">
+      {view.onBack && <AdminIconButton variant="secondary" ariaLabel="Voltar" disabled={view.navigationBusy} onClick={view.onBack}><ChevronLeft size={18}/></AdminIconButton>}
+      <span className="min-w-0 break-words">{view.title}</span>
+    </span>} />;
 }
 
 export function AdminPage({ open, onClose, title, subtitle, titleVariant = "default", breadcrumb, children, maxW = "max-w-6xl", fullPage = false, closing = false, smoothMotion = false, disableAnimation = false }: {
@@ -858,7 +952,7 @@ export function Section({
   </AdminCard>;
 }
 
-export function PageHeader({ title, subtitle, eyebrow, actions, className = "" }: { title: React.ReactNode; subtitle?: string; eyebrow?: string; actions?: React.ReactNode; className?: string }) {
+export function PageHeader({ title, subtitle, eyebrow, actions, className = "" }: { title: React.ReactNode; subtitle?: React.ReactNode; eyebrow?: string; actions?: React.ReactNode; className?: string }) {
   const onBack = React.useContext(AdminBackContext);
   return (
     <header className={cn("flex min-w-0 flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between", className)}>
@@ -879,6 +973,27 @@ export function PageHeader({ title, subtitle, eyebrow, actions, className = "" }
       )}
     </header>
   );
+}
+
+/** Cabeçalho das páginas de Operação: navegação e ação principal na mesma linha. */
+export function OperationPageHeader({title, subtitle, actions, onBack, className = ""}: {
+  title: React.ReactNode; subtitle?: string; actions?: React.ReactNode; onBack?: () => void; className?: string;
+}) {
+  const contextualBack = React.useContext(AdminBackContext);
+  const back = onBack ?? contextualBack;
+  return <header className={cn("flex min-w-0 items-start gap-3 border-b border-border pb-5", className)}>
+    {back && <button type="button" onClick={back} aria-label="Voltar" title="Voltar" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><ChevronLeft size={20} aria-hidden="true" /></button>}
+    <div className="min-w-0 flex-1">
+      <h1 className="break-words text-xl font-bold leading-tight tracking-[-0.025em] text-foreground sm:text-2xl">{title}</h1>
+      {subtitle && <p className="mt-1 max-w-3xl break-words text-sm leading-relaxed text-muted-foreground">{subtitle}</p>}
+    </div>
+    {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
+  </header>;
+}
+
+/** Formulários mantêm as ações de confirmação, em fluxo normal, sem sobrepor conteúdo. */
+export function OperationActionFooter({className = "", children, ...props}: React.HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} className={cn("flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-4 sm:px-5",className)}>{children}</div>;
 }
 
 export function BtnPrimary({ children, onClick, disabled, loading = false, loadingText, type = "button", className = "" }: {
@@ -912,5 +1027,6 @@ export function InternalBackButton({ onBack, inHeader = false }: { onBack: () =>
   if (!inHeader && contextualBack === onBack) return null;
   return <button type="button" onClick={resolvedBack} className="inline-flex cursor-default items-center gap-1.5 text-xs font-bold text-muted-foreground transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"><ArrowLeft size={14} /> Voltar</button>;
 }
+
 
 

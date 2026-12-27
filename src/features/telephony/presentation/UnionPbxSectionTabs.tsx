@@ -26,8 +26,8 @@ export function UnionPbxSectionTabs({
       { id: "fluxos" as const, label: "URA e horários", Icon: Network },
       { id: "troncos" as const, label: "Troncos SIP", Icon: PhoneCall },
     ] : []),
-    ...(canManageInbound ? [
-      { id: "entrada" as const, label: "Entrada FVX", Icon: PhoneCall },
+    ...(canManageInbound && !canManage ? [
+      { id: "entrada" as const, label: "Troncos SIP", Icon: PhoneCall },
     ] : []),
   ];
 
@@ -38,3 +38,4 @@ export function UnionPbxSectionTabs({
     onChange={onSelect}
   />;
 }
+

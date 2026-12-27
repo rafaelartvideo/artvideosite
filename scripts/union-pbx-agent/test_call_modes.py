@@ -18,6 +18,20 @@ class CompilerTests(unittest.TestCase):
   self.assertIn(b'U(record-notice)b(',result);self.assertIn(b'Queue(own,rb(',result);self.assertIn(b',,,30,,record-notice)',result)
   self.assertEqual(cm.decorate_routes(result,ORG),result)
   with self.assertRaises(cm.CallModeError):cm.decorate_routes(raw.replace(b'U(record-notice)',b'b(foreign^s^1)'),ORG)
+ def test_queue_offer_header_is_opt_in_and_only_after_receive_permission(self):
+  for scoped in (False,True):
+   s=snapshot()
+   if scoped:
+    for row in s['extensions']:row.update(internal_mode=row['mode'],external_mode=row['mode'])
+   base=cm.compile_context(s,ORG,BASE)
+   self.assertNotIn(b'X-Union-Queue-Offer',base)
+   marked=cm.compile_context(s,ORG,BASE,queue_offer=True)
+   self.assertIn(b'exten => queue,1,Gosub(s,1)\n same => n,Set(PJSIP_HEADER(add,X-Union-Queue-Offer)=1)\n same => n,Return()',marked)
+   raw=b'[own]\nexten => 301,1,Dial(PJSIP/uw-11111111111111111111111111111111,25)\n same => n,Queue(own,r,,,30)\n'
+   decorated=cm.decorate_routes(raw,ORG,queue_offer=True)
+   self.assertIn(b'Dial(PJSIP/uw-11111111111111111111111111111111,25,b('+cm.receive_context(ORG).encode()+b'^s^1))',decorated)
+   self.assertIn(b'Queue(own,rb('+cm.receive_context(ORG).encode()+b'^queue^1),,,30)',decorated)
+   self.assertEqual(cm.decorate_routes(decorated,ORG,queue_offer=True),decorated)
  def test_foreign_invalid_reserved_duplicate_and_oversized_catalogs_rejected(self):
   for change in ('foreign','mode','reserved','duplicate','oversized'):
    s=snapshot()

@@ -50,6 +50,11 @@ REVISION_RE = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$")
 PROFILE_ID = None
 OPERATION_LOCK = Path('/var/lib/union-pbx-agent/asterisk-config.lock')
 BACKUP_DIR = Path('/var/lib/union-pbx-agent/config-backups')
+# Backups dos arquivos do Asterisk feitos pelo agente. Ficam dentro de /var/lib/union-pbx-agent (gravavel nas
+# duas units do systemd, que usam ProtectHome/ProtectSystem=strict), nunca em /root. Compartilhado por todos os
+# perfis: nao depende do perfil selecionado.
+LOCAL_BACKUP_DIR = Path('/var/lib/union-pbx-agent/backups')
+LOCAL_BACKUP_KEEP = 100
 LOCAL_MANAGER_CONFIG = Path('/etc/union-pbx-agent/local-manager.json')
 TENANT_CONFIG_ROOT = Path('/etc/union-pbx-agent/tenants')
 
@@ -58,6 +63,9 @@ class AgentError(Exception):
 
 class Busy(AgentError):
     pass
+
+class OperationLockBusy(Busy):
+    """Only local lock contention; not a failed isolation check."""
 
 
 def runtime_api():
@@ -156,7 +164,16 @@ def universal_capabilities(capabilities,config):
                 capabilities['universal_revision']=applied['revision']
                 capabilities['universal_hash']=applied['hash']
             if type(pending.get('revision')) is int and pending['revision']>0 and pending.get('status') in ('applied','failed'):
-                if _should_send_report('universal',universal_report_state(pending),60):capabilities['universal_report']=pending
+                if _should_send_report('universal',universal_report_state(pending),60):
+                    try:
+                        refresh=getattr(runtime,'fresh_report',None)
+                        if callable(refresh):
+                            with operation_lock():pending=refresh(runtime_api())
+                        capabilities['universal_report']=pending
+                    except Exception:
+                        # Omit stale observations without losing snapshot/lease
+                        # polling. Never re-date cached registration observations.
+                        pass
         return runtime
     except Exception:return None
 
@@ -174,6 +191,16 @@ def universal_verify_bundle(bundle,snapshot):
 def universal_observe(org,snapshot=None):
     from universal_runtime_adapter import observe
     return observe(runtime_api(),org,snapshot)
+
+
+def universal_observe_operational(org,snapshot):
+    from universal_runtime_adapter import observe
+    return observe(runtime_api(),org,snapshot,operational=True)
+
+
+def universal_observe_capacity(org,snapshot):
+    from universal_runtime_adapter import observe
+    return observe(runtime_api(),org,snapshot,operational='capacity')
 
 
 def universal_context_bindings(snapshot):
@@ -213,7 +240,7 @@ def operation_lock():
         with exclusive(OPERATION_LOCK):
             yield
     except LockBusy as exc:
-        raise Busy(str(exc)) from None
+        raise OperationLockBusy(str(exc)) from None
 
 
 def guarded_reload(command_name):
@@ -260,11 +287,34 @@ def require_root():
     if os.geteuid() != 0:
         raise AgentError("Execute o agente como root na VPS.")
 
+_PEM_RE = re.compile(r"-----BEGIN [A-Z ]*-----.*?(?:-----END [A-Z ]*-----|\Z)", re.S)
+_SECRET_ASSIGN_RE = re.compile(
+    r"(?i)\b(password|passwd|secret|token|api[-_ ]?key|apikey|authorization|bearer|credential|md5_cred|auth_token|signature)s?\b"
+    r"(\s*[=:]\s*|\s+)(\"[^\"]*\"|'[^']*'|\S+)")
+_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")
+_OPAQUE_RE = re.compile(r"[A-Za-z0-9+_=-]{32,}")
+_SAFE_IDENTIFIER_RE = re.compile(
+    r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|uw-[0-9a-f]{32}|uwi-[0-9a-f]{32})$")
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]|\x1b\[[0-9;]*[A-Za-z]")
+
+def sanitize_diagnostic(text, limit=200, lines=1):
+    """Resume a saida de um comando para log/erro sem segredos (chaves, senhas, tokens, assinaturas)."""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    text = _CONTROL_RE.sub("", str(text or ""))
+    text = _PEM_RE.sub("[chave removida]", text)
+    text = _JWT_RE.sub("[token removido]", text)
+    text = _SECRET_ASSIGN_RE.sub(lambda found: found.group(1) + "=[removido]", text)
+    text = _OPAQUE_RE.sub(lambda found: found.group(0) if _SAFE_IDENTIFIER_RE.match(found.group(0)) else "[removido]", text)
+    kept = [line.strip() for line in text.splitlines() if line.strip()][-max(lines, 1):]
+    return " | ".join(kept)[-limit:]
+
 def command(*args, input_data=None):
     result = subprocess.run(args, input=input_data, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, check=False, timeout=20)
     if result.returncode != 0:
-        raise AgentError("Falha no comando permitido: " + str(args[0:2]))
+        detail = sanitize_diagnostic(result.stderr, 160)
+        raise AgentError("Falha no comando permitido: " + str(args[0:2]) + (" (" + detail + ")" if detail else ""))
     return result.stdout
 
 def write_atomic(path, content, mode=0o600, gid=None):
@@ -287,8 +337,58 @@ def write_atomic(path, content, mode=0o600, gid=None):
         if temporary.exists():
             temporary.unlink()
 
+def ensure_local_backup_dir():
+    """Garante o diretorio de backups (0700) e confirma que ele aceita escrita antes de qualquer alteracao."""
+    directory = LOCAL_BACKUP_DIR
+    try:
+        if directory.is_symlink():
+            raise AgentError("O diretorio de backups nao pode ser um link simbolico: " + str(directory))
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(directory, 0o700)
+        probe = directory / (".escrita-" + secrets.token_hex(6))
+        os.close(os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        probe.unlink()
+    except OSError as error:
+        raise AgentError("Nao foi possivel gravar backups em " + str(directory) + ": "
+                         + (error.strerror or type(error).__name__)) from None
+    return directory
+
+_BACKUP_NAME_RE = re.compile(r"^(?P<group>.+)-\d{8}-\d{6}(?:-[0-9a-f]{8})?$")
+
+def save_local_backup(name, content):
+    """Grava um backup em LOCAL_BACKUP_DIR (0700, arquivo 0600) e limita o acumulo por tipo de arquivo."""
+    directory = ensure_local_backup_dir()
+    if "/" in name or name.startswith("."):
+        raise AgentError("Nome de backup invalido.")
+    try:
+        write_atomic(directory / name, content, 0o600)
+    except OSError as error:
+        raise AgentError("Nao foi possivel gravar o backup " + name + ": " + (error.strerror or type(error).__name__)) from None
+    found = _BACKUP_NAME_RE.match(name)
+    if found:
+        siblings = sorted(path for path in directory.iterdir()
+                          if path.is_file() and not path.is_symlink()
+                          and (match := _BACKUP_NAME_RE.match(path.name)) and match.group("group") == found.group("group"))
+        for old in siblings[:-LOCAL_BACKUP_KEEP]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    return directory / name
+
 def json_bytes(value):
     return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+def generate_private_key():
+    """Gera a chave Ed25519 em arquivo temporario e so entao a publica no lugar (nunca fica chave pela metade)."""
+    temporary = PRIVATE_KEY.with_name("." + PRIVATE_KEY.name + "." + secrets.token_hex(6))
+    try:
+        command("openssl", "genpkey", "-algorithm", "ED25519", "-out", str(temporary))
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, PRIVATE_KEY)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
 
 def init():
     require_root()
@@ -299,10 +399,21 @@ def init():
         os.chmod(path, 0o700)
     if not PJSIP_FILE.exists():
         raise AgentError("pjsip.conf não encontrado.")
+    # Falha antes de criar qualquer chave ou arquivo se o local de backups nao aceitar escrita.
+    ensure_local_backup_dir()
     if not PRIVATE_KEY.exists():
-        command("openssl", "genpkey", "-algorithm", "ED25519", "-out", str(PRIVATE_KEY))
-        os.chmod(PRIVATE_KEY, 0o600)
-    der = command("openssl", "pkey", "-in", str(PRIVATE_KEY), "-pubout", "-outform", "DER")
+        generate_private_key()
+    try:
+        der = command("openssl", "pkey", "-in", str(PRIVATE_KEY), "-pubout", "-outform", "DER")
+    except AgentError:
+        # Chave truncada por uma interrupcao: so e refeita se este perfil nunca foi registrado.
+        # Um perfil ja configurado (agent.json) jamais troca de identidade por aqui.
+        if AGENT_CONFIG.exists():
+            raise
+        invalid = PRIVATE_KEY.with_name(PRIVATE_KEY.name + ".invalida-" + time.strftime("%Y%m%d-%H%M%S"))
+        os.replace(PRIVATE_KEY, invalid)
+        generate_private_key()
+        der = command("openssl", "pkey", "-in", str(PRIVATE_KEY), "-pubout", "-outform", "DER")
     if not der.startswith(bytes.fromhex("302a300506032b6570032100")) or len(der) != 44:
         raise AgentError("Formato de chave Ed25519 inesperado.")
     public = base64.b64encode(der[12:]).decode()
@@ -313,8 +424,8 @@ def init():
         write_atomic(MASTER_FILE, initial, 0o640, asterisk_group)
     existing = PJSIP_FILE.read_text()
     if INCLUDE not in existing.splitlines():
-        backup = Path("/root") / ("pjsip.conf.antes-union-agent-" + time.strftime("%Y%m%d-%H%M%S")+'-'+secrets.token_hex(4))
-        write_atomic(backup, existing.encode(), 0o600)
+        save_local_backup("pjsip.conf.antes-union-agent-" + time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(4),
+                          existing.encode())
         with PJSIP_FILE.open("a") as stream:
             stream.write(("\n" if not existing.endswith("\n") else "") + "\n" + INCLUDE + "\n")
         print("Inclusão criada com backup. As configurações FVX e union-301 permaneceram intactas.")
@@ -520,7 +631,7 @@ def install_internal_routes():
     # Backups outside the Asterisk include directory are never parsed as live dialplans.
     stamp = time.strftime("%Y%m%d-%H%M%S")
     for path, old in ((DIALPLAN_MAIN,main_before),(DIALPLAN_BROWSER,browser_before)):
-        write_atomic(Path("/root") / f"{path.name}.before-local-pbx-{stamp}",old)
+        save_local_backup(f"{path.name}.before-local-pbx-{stamp}",old)
     try:
         write_atomic(DIALPLAN_MANAGED,generated,0o640,group)
         if main_text.encode() != main_before:
@@ -579,7 +690,7 @@ def validate_queue_job(job, org_id):
     wait_seconds = job.get("max_wait_seconds")
     if type(ring_seconds) is not int or not 10 <= ring_seconds <= 40:
         raise AgentError("Tempo de toque invalido.")
-    if type(wait_seconds) is not int or not 30 <= wait_seconds <= 300:
+    if type(wait_seconds) is not int or not (wait_seconds == 0 or 30 <= wait_seconds <= 300):
         raise AgentError("Tempo maximo de espera invalido.")
     if type(job.get("enabled")) is not bool:
         raise AgentError("Situacao da fila invalida.")
@@ -637,6 +748,85 @@ def queue_states(overrides=None):
     return data
 
 
+def queue_reception(state):
+    """Local, opt-in queue reception; never inherit another tenant's audio."""
+    path=CONFIG_DIR / 'queue-reception.json'
+    if not path.exists():
+        return None
+    if path.is_symlink() or not path.is_file() or path.stat().st_uid != 0 or path.stat().st_mode & 0o022:
+        raise AgentError('Configuracao local de recepcao insegura.')
+    document=json.loads(path.read_text())
+    if not isinstance(document,dict):
+        raise AgentError('Configuracao local de recepcao invalida.')
+    config=document.get(state['id'])
+    if config is None:
+        return None
+    if not isinstance(config,dict) or set(config)-{'welcome','wait','periodic','periodic_sequence','timeout','interval','busy','timeout_action','timeout_target_id','transfer'}:
+        raise AgentError('Configuracao de recepcao invalida.')
+    prefix='union/'+uuid.UUID(state['organization_id']).hex+'/'
+    sequence=config.get('periodic_sequence',[])
+    if not isinstance(sequence,list) or len(sequence)>2 or any(not isinstance(x,str) for x in sequence):raise AgentError('Sequencia local de avisos invalida.')
+    for value in [config.get(key) for key in ('welcome','wait','periodic','timeout','busy','transfer')]+sequence:
+        if value is not None:
+            if not isinstance(value,str) or not re.fullmatch(re.escape(prefix)+r'[a-f0-9]{32}-[a-f0-9]{64}',value):
+                raise AgentError('Aviso de recepcao fora desta empresa.')
+            audio=Path('/var/lib/asterisk/sounds')/(value+'.wav')
+            if not audio.is_file() or audio.is_symlink():
+                raise AgentError('Aviso de recepcao nao instalado.')
+    interval=config.get('interval',30)
+    if type(interval) is not int or not 15<=interval<=120:
+        raise AgentError('Intervalo de aviso invalido.')
+    validate_timeout_policy(config)
+    return {**config,'interval':interval}
+
+
+def validate_timeout_policy(config):
+    action=config.get('timeout_action','hangup')
+    target=config.get('timeout_target_id')
+    if action not in ('hangup','queue','extension') or ((action in ('queue','extension')) != (target is not None)):
+        raise AgentError('Destino apos espera invalido.')
+    if target is not None:
+        try:
+            if str(uuid.UUID(target))!=target:raise ValueError()
+        except (ValueError,TypeError,AttributeError):
+            raise AgentError('Destino apos espera invalido.') from None
+
+
+def timeout_destination(state,reception,states):
+    """Resolve only locally provisioned tenant destinations; missing means hangup."""
+    action=reception.get('timeout_action','hangup')
+    target=reception.get('timeout_target_id')
+    org=state['organization_id']
+    if action=='queue':
+        item=states.get(target)
+        if item and target!=state['id'] and item.get('enabled') is True and item.get('organization_id')==org:
+            return (QUEUE_TEST_CONTEXT,item['test_extension'],'UW_Q_'+uuid.UUID(target).hex)
+    elif action=='extension':
+        path=STATE_DIR/'extensions'/(target+'.json')
+        if path.is_file() and not path.is_symlink():
+            try:
+                item=json.loads(path.read_text())
+                from call_flows import target_number
+                number=target_number({'kind':'extension','id':target},org,{target:item},{},PROFILE_ID is None)
+                return ('union-internal' if PROFILE_ID is None else DIALPLAN_CONTEXT,number,None)
+            except (OSError,ValueError,KeyError,TypeError):
+                pass
+    return None
+
+
+def guard_timeout_destination(kind,target_id,enabled,number):
+    # Do not let a stale generated Goto acquire a different destination.
+    # Edit the source queue's timeout policy first.
+    states=queue_states()
+    for queue in states.values():
+        if not queue['enabled']:continue
+        reception=queue_reception(queue)
+        if not reception or reception.get('timeout_action')!=kind or reception.get('timeout_target_id')!=target_id:continue
+        dest=timeout_destination(queue,reception,states)
+        if dest and (not enabled or dest[1]!=number):
+            raise Busy('Remova o destino apos espera da fila antes de desativar ou renumerar.')
+
+
 def render_queue_configs(overrides=None, recording_override=None):
     states=queue_states(overrides)
     queue_lines=["; Filas internas gerenciadas pela Union. Nao modificar manualmente.\n"]
@@ -655,11 +845,15 @@ def render_queue_configs(overrides=None, recording_override=None):
         used_numbers.add(test_number)
         name=queue_identity(queue_id)
         active_names.append(name)
+        reception=queue_reception(state)
         queue_lines.extend([
             "\n["+name+"]\n",
             "strategy="+state["strategy"]+"\n",
-            "timeout="+str(state["ring_seconds"])+"\n",
-            "retry=5\n",
+            # Ring-all must not cancel and recreate every offered SIP dialog.
+            # Queue() still enforces its own total wait (including shorter route limits).
+            "timeout="+str(state["max_wait_seconds"] if state["strategy"]=="ringall" else state["ring_seconds"])+"\n",
+            "timeoutpriority=app\n",
+            "retry=1\n",
             "autofill=yes\n",
             "joinempty=yes\n",
             "leavewhenempty=no\n",
@@ -668,15 +862,57 @@ def render_queue_configs(overrides=None, recording_override=None):
             "autopause=no\n",
             "musicclass=default\n",
         ])
+        if reception is not None and (reception.get("periodic_sequence") or reception.get("periodic")):
+            sequence=reception.get("periodic_sequence") or [reception["periodic"]]
+            queue_lines.extend(["periodic-announce="+",".join(sequence)+"\n",
+                                "periodic-announce-frequency="+str(reception["interval"])+"\n"])
         for member in sorted(state["members"], key=lambda m:m["position"]):
             queue_lines.append("member => PJSIP/"+member["endpoint_name"]+
                                ",0,Ramal "+str(member["number"])+"\n")
-        dial_lines.extend([
-            "exten => "+str(test_number)+",1,Answer()\n",
-            " same => n,Queue("+name+",,,,"
-               +str(state["max_wait_seconds"])+")\n",
-            " same => n,Hangup()\n",
-        ])
+        dial_lines.append("exten => "+str(test_number)+",1,NoOp(Aguardando atendimento)\n")
+        if reception is not None:
+            # Preserve the installed dialplan byte-for-byte for unconfigured policies.
+            # Only a queue with an outgoing timeout transfer can participate in a cycle.
+            if reception.get('timeout_action')=='queue' and state["max_wait_seconds"]:
+                dial_lines.append(" same => n,Set(UW_Q_"+uuid.UUID(queue_id).hex+"=1)\n")
+            # Metadata only: a hangup during the greeting is an unanswered queue call.
+            dial_lines.append(" same => n,Set(CDR(userfield)=uw:queue)\n")
+            dial_lines.append(" same => n,Answer()\n")
+            if reception.get("welcome"):
+                if reception.get("wait") or reception.get("busy"):
+                    dial_lines.append(' same => n,GotoIf($["${UW_FLOW_GREETED}"="1"]?queue_wait)\n')
+                dial_lines.append(" same => n,Playback("+reception["welcome"]+")\n")
+            if reception.get("busy"):
+                # Only announce unavailability when no member can immediately answer.
+                # The periodic announcement is generic, even if members later become free.
+                dial_lines.append(" same => n(queue_wait),GotoIf($[${QUEUE_MEMBER("+name+",ready)} > 0]?queue_available)\n")
+                dial_lines.append(" same => n,GotoIf($[${QUEUE_MEMBER("+name+",logged)} = 0]?queue_available)\n")
+                dial_lines.append(" same => n,Playback("+reception["busy"]+")\n")
+                dial_lines.append(" same => n,Goto(queue_ready)\n")
+                if reception.get("wait"):
+                    dial_lines.append(" same => n(queue_available),Playback("+reception["wait"]+")\n")
+                else:
+                    dial_lines.append(" same => n(queue_available),NoOp(Encaminhando atendimento)\n")
+                dial_lines.append(" same => n(queue_ready),Set(UW_FLOW_GREETED=0)\n")
+            elif reception.get("wait"):
+                dial_lines.append(" same => n(queue_wait),Playback("+reception["wait"]+")\n")
+                dial_lines.append(" same => n,Set(UW_FLOW_GREETED=0)\n")
+        dial_lines.append(" same => n,Queue("+name+("," if reception is not None else ",r")+",,,"+
+                          (str(state["max_wait_seconds"]) if state["max_wait_seconds"] else "")+")\n")
+        if reception is not None and reception.get("timeout"):
+            dial_lines.extend([' same => n,GotoIf($["${QUEUESTATUS}"="TIMEOUT"]?queue_timeout)\n',
+                               " same => n,Hangup()\n"])
+            dest=timeout_destination(state,reception,states) if state["max_wait_seconds"] else None
+            if dest and reception.get('transfer'):
+                context,number,visited=dest
+                dial_lines.append(" same => n(queue_timeout),NoOp(Encaminhamento apos espera)\n")
+                if visited:dial_lines.append(' same => n,GotoIf($["${'+visited+'}"="1"]?queue_end)\n')
+                dial_lines.extend([" same => n,Playback("+reception['transfer']+")\n",
+                                   " same => n,Set(UW_FLOW_GREETED=1)\n",
+                                   " same => n,Goto("+context+","+str(number)+",1)\n",
+                                   " same => n(queue_end),Playback("+reception["timeout"]+")\n"])
+            else:dial_lines.append(" same => n(queue_timeout),Playback("+reception["timeout"]+")\n")
+        dial_lines.append(" same => n,Hangup()\n")
     routes="".join(dial_lines).encode()
     modes=call_mode_support()
     if modes is not None:routes=modes.decorate(runtime_api(),routes)
@@ -922,8 +1158,8 @@ def install_queues():
         include_text+=("" if include_text.endswith("\n") else "\n")+"\n"+QUEUE_MAIN_INCLUDE+"\n"
     queues_content,test_content,names,numbers=render_queue_configs()
     stamp=time.strftime("%Y%m%d-%H%M%S")
-    write_atomic(Path("/root")/("queues.conf.before-union-queues-"+stamp),queue_main_before)
-    write_atomic(Path("/root")/("union-internal-managed.conf.before-queues-"+stamp),dialplan_before)
+    save_local_backup("queues.conf.before-union-queues-"+stamp,queue_main_before)
+    save_local_backup("union-internal-managed.conf.before-queues-"+stamp,dialplan_before)
     try:
         write_atomic(QUEUE_FILE,queues_content,0o640,group)
         write_atomic(QUEUE_TEST_FILE,test_content,0o640,group)
@@ -958,8 +1194,67 @@ def install_queues():
     print("Motor de filas habilitado para testes internos. Linha FVX e ramais preservados.")
 
 
+def apply_managed_queue_job(job,org_id):
+    # No new preference means the pre-existing local queue-reception.json
+    # stays untouched. Strip transport-only signed URLs before saving state.
+    if 'reception' not in job:
+        return apply_queue_job(job,org_id)
+    queue_id=validate_queue_job(job,org_id)
+    clean={k:v for k,v in job.items() if k!='reception'}
+    config=job['reception']
+    if not isinstance(config,dict) or set(config) not in ({'enabled','voice','welcome','interval'},{'enabled','voice','welcome','interval','periodic_enabled','periodic_sequence'},{'enabled','voice','welcome','interval','periodic_enabled','periodic_sequence','timeout_action','timeout_target_id'}) or type(config.get('periodic_enabled',True)) is not bool or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
+        raise AgentError('Recepcao gerenciada invalida.')
+    validate_timeout_policy(config)
+    if not config['enabled'] and config.get('timeout_action','hangup')!='hangup':raise AgentError('Recepcao desativada.')
+    sequence=config.get('periodic_sequence',['periodic'])
+    if not isinstance(sequence,list) or not 1<=len(sequence)<=2 or any(x not in ('periodic','wait') for x in sequence) or len(set(sequence))!=len(sequence):raise AgentError('Sequencia de avisos invalida.')
+    if not config['enabled'] and config['welcome'] is not None:
+        raise AgentError('Recepcao desabilitada nao aceita avisos.')
+    assert_no_calls()
+    local={'interval':config['interval']}
+    if config['enabled']:
+        meta=config['welcome']
+        if meta is not None:
+            if not isinstance(meta,dict) or meta.get('organization_id')!=org_id or meta.get('storage_path')!=org_id+'/'+str(meta.get('id'))+'.wav':
+                raise AgentError('Aviso de outra empresa.')
+        from standard_reception import standard_assets
+        group=grp.getgrnam('asterisk').gr_gid
+        local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
+        if config.get('timeout_action','hangup') in ('queue','extension'):
+            from standard_reception import transfer_asset
+            local.update(timeout_action=config['timeout_action'],timeout_target_id=config['timeout_target_id'],transfer=transfer_asset(org_id,config['voice'],group))
+            if not timeout_destination(job,local,queue_states()):raise AgentError('Destino apos espera indisponivel na central.')
+        if not config.get('periodic_enabled',True):local.pop('periodic',None)
+        elif sequence!=['periodic']:
+            if any(not local.get(key) for key in sequence):raise AgentError('Aviso indisponivel.')
+            if len({local[key] for key in sequence})!=len(sequence):raise AgentError('Avisos identicos na sequencia.')
+            local['periodic_sequence']=[local[key] for key in sequence]
+        if meta is not None:
+            from flow_runtime import prepare_asset,SOUNDS_ROOT
+            from call_flows import prompt_stem
+            local['welcome']=prompt_stem(meta['id'],org_id,{meta['id']:meta})
+            prepare_asset(SOUNDS_ROOT,meta,meta.get('url'),group)
+    path=CONFIG_DIR/'queue-reception.json'
+    if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_uid!=0 or path.stat().st_mode&0o022)):
+        raise AgentError('Configuracao local de recepcao insegura.')
+    previous=path.read_bytes() if path.exists() else None
+    document=json.loads(previous) if previous is not None else {}
+    if not isinstance(document,dict):raise AgentError('Configuracao de recepcao invalida.')
+    if config['enabled']:document[queue_id]=local
+    else:document.pop(queue_id,None)
+    assert_no_calls()
+    try:
+        write_atomic(path,json_bytes(document),0o600)
+        apply_queue_job(clean,org_id)
+    except BaseException:
+        if previous is None:path.unlink(missing_ok=True)
+        else:write_atomic(path,previous,0o600)
+        raise
+
+
 def apply_queue_job(job,org_id):
     queue_id=validate_queue_job(job,org_id)
+    guard_timeout_destination('queue',queue_id,job['enabled'],job['test_extension'])
     flow_runtime=flow_support()
     if flow_runtime is not None:flow_runtime.guard_target_update(runtime_api(),'queue',queue_id,job['enabled'],job['test_extension'])
     validate_queue_member_ownership(job,org_id)
@@ -1032,6 +1327,7 @@ def assert_fvx(previous):
 
 def apply_job(job, org_id):
     job_id = validate_job(job, org_id)
+    guard_timeout_destination('extension',job_id,job['desired_enabled'],job['number'])
     flow_runtime=flow_support()
     if flow_runtime is not None:flow_runtime.guard_target_update(runtime_api(),'extension',job_id,job['desired_enabled'],job['number'])
     endpoint, number = job["endpoint_name"], job["number"]
@@ -1216,6 +1512,56 @@ def gather_queue_telemetry():
     return result
 
 
+def parse_extension_presence(raw, endpoints):
+    """Observe only server-assigned endpoints. A malformed snapshot never means offline."""
+    if not isinstance(raw, str):
+        raise AgentError("Snapshot de ramais inválido.")
+    rows = {}
+    count = 0
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line.startswith("Contact:"):
+            continue
+        body = line[len("Contact:"):].strip()
+        if body.startswith("<Aor/"):
+            continue
+        match = re.fullmatch(r"([^/\s]+)/\S+\s+\S+\s+(\S+)\s+\S+", body)
+        if not match:
+            raise AgentError("Estado PJSIP inesperado.")
+        endpoint, status = match.groups()
+        count += 1
+        if endpoint not in endpoints:
+            continue
+        state = {"avail": "online", "unavail": "offline",
+                 "nonqual": "unknown", "unknown": "unknown"}.get(status.lower(), "unknown")
+        # An endpoint with more than one contact is online if any is reachable.
+        previous = rows.get(endpoint, "offline")
+        rank = {"offline": 0, "unknown": 1, "online": 2}
+        rows[endpoint] = max((previous, state), key=rank.__getitem__)
+    summary = re.search(r"(?m)^\s*Objects found:\s*(\d+)\s*$", raw)
+    empty = bool(re.search(r"(?m)^\s*No objects found\.?\s*$", raw))
+    if not ((summary and int(summary.group(1)) == count) or (empty and count == 0)):
+        raise AgentError("Lista de contatos PJSIP incompleta.")
+    return [{"endpoint_name": endpoint, "state": rows.get(endpoint, "offline")}
+            for endpoint in sorted(endpoints)]
+
+
+# Server inventory is from the last authenticated poll, never from other tenants' contacts.
+_PRESENCE_ENDPOINTS = {}
+
+
+
+def remember_presence_inventory(config, payload):
+    endpoints = payload.get("history_endpoints")
+    if not isinstance(endpoints, list) or len(endpoints) > 1200:
+        _PRESENCE_ENDPOINTS.pop(config["organization_id"], None)
+        return
+    _PRESENCE_ENDPOINTS[config["organization_id"]] = {
+        value for value in endpoints if isinstance(value, str) and
+        (ENDPOINT_RE.fullmatch(value) or value == "union-301")
+    }
+
+
 def availability_capability():
     try:
         from queue_availability import process_jobs
@@ -1299,6 +1645,11 @@ def _verify_profile_runtime_locked():
         if any(path.exists() or path.is_symlink() for path in trunk_paths[:3]):
             if trunk_file.is_file():includes.append(trunk_context)
             trunk_runtime.verify(runtime_api(),PROFILE_ID)
+    if universal_support() is not None:
+        from universal_runtime_adapter import internal_attachment
+        if internal_attachment(runtime_api()):
+            from universal_telephony import context as universal_context
+            includes.append(universal_context(PROFILE_ID))
     _verify_loaded_context(DIALPLAN_CONTEXT,internal,numbers+[900],includes)
     if flow_file is not None and flow_file.is_file():flow_runtime.verify(runtime_api(),PROFILE_ID)
     _verify_loaded_context(QUEUE_TEST_CONTEXT,routes,sorted(queue_numbers),[])
@@ -1319,11 +1670,20 @@ def _verify_profile_runtime_locked():
 def runtime_capability(protocol):
     if PROFILE_ID is None:return {'protocol_version':protocol}
     if protocol!=2:return {'protocol_version':1}
-    try:
-        verify_profile_runtime()
-    except Exception as exc:
-        print('Admissao isolada indisponivel: '+type(exc).__name__,file=sys.stderr)
-        return {'protocol_version':1}
+    deadline=time.monotonic()+8.0
+    while True:
+        try:
+            verify_profile_runtime()
+            break
+        except OperationLockBusy:
+            # The observer and other organizations may hold the shared lock.
+            # Retry only contention, never reuse a cached isolation proof.
+            remaining=deadline-time.monotonic()
+            if remaining<=0:raise
+            time.sleep(min(remaining,0.15+secrets.randbelow(200)/1000))
+        except Exception as exc:
+            print('Admissao isolada indisponivel: '+type(exc).__name__,file=sys.stderr)
+            return {'protocol_version':1}
     return {'protocol_version':3,'profile_id':PROFILE_ID,'profile_context':DIALPLAN_CONTEXT}
 
 
@@ -1361,7 +1721,14 @@ def cycle(dry_run=False):
         print("Telemetria indisponivel: "+type(exc).__name__, file=sys.stderr)
         telemetry = []
     protocol, availability_processor = availability_capability()
-    capabilities=runtime_capability(protocol)
+    try:
+        capabilities=runtime_capability(protocol)
+    except OperationLockBusy:
+        # No poll this cycle: the previous verified proof expires naturally.
+        # Never advertise protocol 3 without a new check, or revoke it for
+        # momentary contention. Real validation failures still send protocol 1.
+        print('Admissao adiada: bloqueio local ocupado',file=sys.stderr)
+        return
     if capabilities['protocol_version']==1:availability_processor=None
     try:
         from flow_runtime import capability as flow_capability
@@ -1405,7 +1772,16 @@ def cycle(dry_run=False):
         except Exception:
             modes=None
     universal=universal_capabilities(capabilities,config)
+    if capabilities["protocol_version"] in (2,3) and "flows-v1" in capabilities["features"] and len(capabilities["features"])<32:
+        try:
+            from standard_reception import pack_ready
+            if pack_ready():
+                capabilities["features"].append("queue-reception-v1")
+                if len(capabilities["features"])<32:capabilities["features"].append("queue-routing-v1")
+        except (ImportError,OSError):
+            pass  # Incomplete installation must not interrupt existing calls or login.
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
+    remember_presence_inventory(config, payload)
     if "universal_report" in capabilities:_mark_report_sent("universal",universal_report_state(capabilities["universal_report"]))
     for kind, field in (('recording', 'recording_report'), ('call_modes', 'call_modes_report')):
         if field in capabilities:
@@ -1452,7 +1828,8 @@ def cycle(dry_run=False):
                   str(queue["test_extension"])+" com "+str(len(queue["members"]))+" ramais.")
                 continue
             with operation_lock():
-                apply_queue_job(queue,config["organization_id"])
+                if "reception" in queue and "queue-reception-v1" not in capabilities["features"]:raise AgentError("Recepcao indisponivel.")
+                apply_managed_queue_job(queue,config["organization_id"])
             status,error="applied",None
         except Busy as exc:
             print(str(exc))
@@ -1576,6 +1953,11 @@ def cycle(dry_run=False):
             continue
         except Exception as exc:
             status,error='failed','Nao foi possivel aplicar o fluxo: '+type(exc).__name__
+            # Keep cloud errors generic; only bounded, known validation messages in local logs.
+            from call_flows import FlowError
+            from flow_runtime import FlowRuntimeError
+            detail=str(exc)[:240] if isinstance(exc,(FlowError,FlowRuntimeError,AgentError)) else type(exc).__name__
+            print('Fluxo nao aplicado: '+detail,file=sys.stderr,flush=True)
         if not dry_run:
             flow=state.get('flow',{}) if isinstance(state,dict) else {}
             result=signed_request({'action':'report_flow','id':flow.get('id'),
@@ -1681,12 +2063,38 @@ def main():
                 elif args.action=="once":
                     cycle(args.dry_run)
                 elif args.action=="run":
-                    while True:
-                        try:
-                            cycle()
-                        except Exception as exc:
-                            print("Agente: " + str(exc),file=sys.stderr,flush=True)
-                        time.sleep(30)
+                    try:
+                        from extension_presence import Watcher
+                        watcher=Watcher()
+                    except Exception:
+                        watcher=None
+                        print('Observador de ramais indisponivel; operacao normal preservada.',file=sys.stderr)
+                    try:
+                        while True:
+                            try:
+                                cycle()
+                            except Exception as exc:
+                                print("Agente: " + str(exc),file=sys.stderr,flush=True)
+                            if watcher is None:
+                                time.sleep(30)
+                                continue
+                            try:
+                                config=json.loads(AGENT_CONFIG.read_text())
+                                watcher.sync_inventory(_PRESENCE_ENDPOINTS.get(config["organization_id"],set()))
+                            except Exception:
+                                time.sleep(30)
+                                continue
+                            until=time.monotonic()+30
+                            def report_presence(items):
+                                if not items:return
+                                reply=signed_request({"action":"report_extension_presence","extension_presence":items})
+                                if reply.get("accepted") is not True:
+                                    raise AgentError("Presença não confirmada.")
+                            while time.monotonic()<until:
+                                watcher.step(lambda endpoints:parse_extension_presence(strip_ansi(asterisk("pjsip show contacts")),endpoints),
+                                             report_presence,min(0.25,until-time.monotonic()))
+                    finally:
+                        if watcher is not None:watcher.close()
     except Exception as exc:
         print("Erro: " + str(exc),file=sys.stderr)
         return 1

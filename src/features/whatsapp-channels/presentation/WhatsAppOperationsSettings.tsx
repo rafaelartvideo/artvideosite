@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminCard, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState, StatusBadge, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { TeamDailyNotesButton } from "./AttendanceDailyNotes";
 import { WhatsAppQueueSettings } from "./WhatsAppQueueSettings";
 import type { WhatsAppSettingsInlinePaneChange } from "./WhatsAppSettingsInlinePane";
 import { operateUnionWhatsAppInbox } from "../infrastructure/union-whatsapp-inbox.repository";
@@ -252,6 +253,7 @@ export function WhatsAppOperationsSettings({ section, createRequest = 0, onCanCr
                   </td>
                   <td><StatusBadge status={person.is_active ? "Ativo" : "Inativo"}/></td>
                   <td><div className="flex justify-end gap-2">
+                    {activeOrganizationId&&<TeamDailyNotesButton organizationId={activeOrganizationId} operatorId={person.id} operatorName={person.name}/>}
                     {person.is_active && changedRole && <AdminButton size="sm" disabled={!allowed || Boolean(busy)}
                       loading={busy===person.id} onClick={()=>void toggleOperator(person,true)}>Salvar perfil</AdminButton>}
                     <AdminButton size="sm" variant="secondary" disabled={!allowed || Boolean(busy)}

@@ -1,8 +1,8 @@
 import { OrdersFilters } from "./OrdersFilters";
 import { OrdersHeader } from "./OrdersHeader";
-import { Skeleton } from "@/shared/ui/primitives/skeleton";
 import { OrderSettingsDialog } from "./OrderSettingsDialog";
 import { useState } from "react";
+import { useOrderTableColumns } from "../application/useOrderTableColumns";
 import { OrdersKanban } from "./OrdersKanban";
 import { OrdersTable } from "./OrdersTable";
 import { PartnerOrdersFilters } from "./PartnerOrdersFilters";
@@ -13,7 +13,7 @@ import type { useOrderServiceAddress } from "../application/useOrderServiceAddre
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { systemErrorMessage } from "@/shared/domain/error-message";
-import { OrdersKanbanSkeleton, OrdersWorkspaceSkeleton } from "./OrdersSkeletons";
+import { OrdersKanbanSkeleton } from "./OrdersSkeletons";
 
 type PermissionCheck = (permission: string) => boolean;
 
@@ -53,7 +53,7 @@ export function OrdersListWorkspace(props: Props) {
     selectedSituationIds, setSelectedSituationIds, selectedServiceTypeIds, setSelectedServiceTypeIds, orderSort, setOrderSort, selectedStates, setSelectedStates,
     selectedCities, setSelectedCities, cityFilterOptions, cityFiltersLoading,
     selectedNeighborhoods, setSelectedNeighborhoods, neighborhoodFilterOptions, neighborhoodsLoading, dateFrom, setDateFrom, dateTo, setDateTo,
-    page, setPage, pageSize, setPageSize, invalidPeriod, filteredOrders, pagedOrders, totalItems, generalTotalItems, totalPages, safePage,
+    page, setPage, pageSize, setPageSize, invalidPeriod, filteredOrders, pagedOrders, totalItems, generalTotalItems, safePage,
     clearFilters, loading: listLoading,
   } = filters;
   const {
@@ -62,12 +62,12 @@ export function OrdersListWorkspace(props: Props) {
   } = mutations;
   const { ibgeStates, ibgeStatesLoading } = serviceAddress;
   const sharedView = compactSharedView || isOrganizationOverride;
+  const tableColumns = useOrderTableColumns(workspace.organizationId, visible && !sharedView && (hasPermission("orders.table.view") || hasPermission("settings.update") || hasPermission("settings.view")));
   const resolvedDisplayMode: "list" | "kanban" = sharedView ? "list" : displayMode;
   // A tabela depende apenas da consulta paginada. Os dados auxiliares (catálogos,
   // situações, funcionários) carregam em paralelo e não bloqueiam as OS já prontas.
   const loading = listLoading;
-  // Busca e resultados entram juntos na primeira carga; refetch com cache não desmonta filtros.
-  const screenLoading = loading || (resolvedDisplayMode === "kanban" && workspace.loading);
+  // Cabeçalho, busca e legenda não dependem da primeira resposta da lista.
   const changeKanbanServiceType = (serviceTypeId: string) => {
     // O quadro tem um único atendimento ativo; situações incompatíveis são limpas.
     setFilterSituation("");
@@ -84,24 +84,19 @@ export function OrdersListWorkspace(props: Props) {
     (hasPermission("settings.update") || (hasPermission("settings.view") && hasPermission("settings.details.view")));
 
   return <>
-    {screenLoading ? <div className="flex min-w-0 flex-wrap items-center justify-between gap-3" role="status" aria-label="Preparando ordens de serviço">
-      <div className="min-w-0 flex-1 space-y-2">
-        <Skeleton className="h-7 w-48 max-w-full" />
-        <Skeleton className="h-3.5 w-36 max-w-full" />
-      </div>
-      <div className="flex items-center gap-2">
-        <Skeleton className="h-9 w-20 rounded-lg" />
-        <Skeleton className="h-9 w-28 rounded-lg" />
-      </div>
-    </div> : <OrdersHeader total={generalTotalItems} loading={screenLoading} displayMode={resolvedDisplayMode} canCreate={canCreate} canConfigure={canConfigure} onConfigure={() => setSettingsOpen(true)} onDisplayModeChange={setViewMode} onCreate={openNew} showViewToggle={!sharedView} />}
+    <OrdersHeader total={generalTotalItems} loading={loading && generalTotalItems === 0} displayMode={resolvedDisplayMode} canCreate={canCreate} canConfigure={canConfigure} onConfigure={() => setSettingsOpen(true)} onDisplayModeChange={setViewMode} onCreate={openNew} showViewToggle={!sharedView} />
     {settingsOpen && workspace.organizationId && <OrderSettingsDialog
       open={settingsOpen}
       onClose={() => setSettingsOpen(false)}
       organizationId={workspace.organizationId}
       canEdit={hasPermission("settings.update")}
+      tableColumns={tableColumns.columns}
+      columnsLoading={tableColumns.loading}
+      columnsError={tableColumns.error}
+      onRetryColumns={() => void tableColumns.retry()}
+      onSaveColumns={tableColumns.save}
     />}
 
-    {screenLoading ? <OrdersWorkspaceSkeleton displayMode={resolvedDisplayMode} sharedView={sharedView} hasPermission={hasPermission} hasActiveFilters={hasActiveFilters} pageSize={pageSize} totalItems={totalItems} /> : <>
     {sharedView ? <PartnerOrdersFilters
       numberSearch={osNumberSearch}
       documentSearch={documentSearch}
@@ -196,7 +191,11 @@ export function OrdersListWorkspace(props: Props) {
       pagedOrders={pagedOrders}
       totalItems={totalItems}
       hasActiveFilters={hasActiveFilters}
+      legendStatuses={statuses}
+      selectedStatusIds={selectedStatusIds}
+      onStatusToggle={sharedView?undefined:value=>{setSelectedStatusIds(current=>current.includes(value)?current.filter(id=>id!==value):[...current,value]);setPage(1);}}
       hasPermission={hasPermission}
+      visibleColumns={sharedView ? undefined : tableColumns.columns}
       onOpen={openDetail}
       onSituationChange={updateOrderSituation}
       getSituations={getSituationsForType}
@@ -205,11 +204,12 @@ export function OrdersListWorkspace(props: Props) {
       onComplete={completeOrder}
       formatDate={fmtDate}
       equipmentSummary={equipmentSummary}
-      page={safePage}
       pageSize={pageSize}
-      totalPages={totalPages}
-      onPageChange={(nextPage) => setPage(Math.max(1, Math.min(nextPage, totalPages)))}
-      onPageSizeChange={(nextPageSize) => { setPageSize(nextPageSize); setPage(1); }}
+      hasMore={filters.hasMore}
+      loadingMore={filters.loadingMore}
+      loadMoreError={filters.loadMoreError}
+      onLoadMore={filters.loadMore}
+      onRetryLoadMore={filters.retryLoadMore}
     /> : workspace.loading ? <OrdersKanbanSkeleton /> : <>
       <OrdersKanban
         filteredOrders={filteredOrders}
@@ -256,7 +256,6 @@ export function OrdersListWorkspace(props: Props) {
         onPageChange={setPage}
         onPageSizeChange={nextPageSize => { setPageSize(nextPageSize); setPage(1); }}
       />}
-    </>}
     </>}
   </>;
 }

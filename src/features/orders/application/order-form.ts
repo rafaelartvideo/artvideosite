@@ -1,3 +1,4 @@
+import { orderNeedsServiceAddress } from "../domain/order-automatic-flow.mjs";
 import type { Address } from "@/lib/address";
 import type { EquipmentTypeTechnicalField } from "@/features/equipment/domain/equipment";
 
@@ -20,6 +21,7 @@ export type PreparedOrderForm = {
 export function prepareOrderForm({
   form,
   editingOrder,
+  receiptOnly = false,
   userId,
   selectedCustomerId,
   serviceUseCustomerAddress,
@@ -33,6 +35,7 @@ export function prepareOrderForm({
 }: {
   form: OrderForm;
   editingOrder: any;
+  receiptOnly?: boolean;
   userId?: string;
   selectedCustomerId?: string;
   serviceUseCustomerAddress: boolean;
@@ -55,10 +58,13 @@ export function prepareOrderForm({
     return { error: "Selecione o tipo de atendimento da OS." };
   }
 
-  if (!String(form.situation_id || "").trim()) {
+  if (!receiptOnly && !String(form.situation_id || "").trim() && !(!editingOrder && form.automatic_initial_situation === true)) {
     return { error: "Selecione a situação da OS." };
   }
 
+  if (!editingOrder && form.order_type === "external" && !["pickup","dropoff","onsite"].includes(form.order_intake_mode)) return {error:"Selecione a forma de atendimento."};
+  if (form.equipment_type_search?.trim()) return {error:"Selecione o equipamento cadastrado ou use Cadastrar equipamento no campo para registrar o nome sugerido pela nota fiscal."};
+  if (form.equipment_brand_search?.trim() || form.equipment_model_search?.trim()) return {error:"Selecione a marca e o modelo cadastrados ou clique em Criar equipamento para cadastrar os nomes digitados."};
   const customerId = selectedCustomerId || form.customer_id;
   if (!customerId) return { error: "Selecione um cliente." };
 
@@ -89,7 +95,7 @@ export function prepareOrderForm({
   };
 
   if (
-    form.order_type === "external" &&
+    !receiptOnly && orderNeedsServiceAddress(form) &&
     serviceUseCustomerAddress &&
     !selectedAddress
   ) {
@@ -98,7 +104,7 @@ export function prepareOrderForm({
     };
   }
   if (
-    form.order_type === "external" &&
+    !receiptOnly && orderNeedsServiceAddress(form) &&
     (
       !serviceAddress.zipCode ||
       !serviceAddress.state ||
@@ -140,8 +146,10 @@ export function prepareOrderForm({
 
   for (const relation of technicalFields) {
     const field = relation.technical_field;
-    const value = String(technicalValues[relation.technical_field_id] ?? "").trim();
-    if (relation.required && !value) {
+    if (!field || field.is_active === false) continue;
+    const value = String(field.field_key === "numero_serie" ? form.serial_number ?? "" : technicalValues[relation.technical_field_id] ?? "").trim();
+    const deferred = !editingOrder && Array.isArray(form.equipment_provisional_fields) && (form.equipment_provisional_fields.includes("technical:"+relation.technical_field_id) || (field?.field_key === "numero_serie" && form.equipment_provisional_fields.includes("serial_number")));
+    if (relation.required && !value && !deferred && !(editingOrder?.equipment_provisional_fields?.length && !editingOrder.equipment_received_at && !form.confirm_equipment_receipt)) {
       return { error: `Informe ${field?.label || "o campo técnico"}.` };
     }
   }
@@ -165,6 +173,7 @@ export function buildOrderPayload({
   selectedSellerIds,
   needsScheduling,
   serviceUseCustomerAddress,
+  canCorrectSerial = false,
 }: {
   form: OrderForm;
   editingOrder: any;
@@ -175,8 +184,9 @@ export function buildOrderPayload({
   selectedSellerIds: string[];
   needsScheduling: boolean;
   serviceUseCustomerAddress: boolean;
+  canCorrectSerial?: boolean;
 }) {
-  const external = form.order_type === "external";
+  const external = orderNeedsServiceAddress(form);
   return {
     service_id: editingOrder ? form.service_id || null : null,
     general_service_id: form.general_service_id || null,
@@ -197,7 +207,8 @@ export function buildOrderPayload({
     brand_id: form.brand_id || null,
     product_id: form.product_id || null,
     model: form.model || null,
-    ...(!editingOrder ? {
+    ...(!editingOrder ? { equipment_provisional_fields: form.equipment_provisional_fields || [] } : {}),
+    ...(!editingOrder || (canCorrectSerial && String(form.serial_number || "").trim() !== String(editingOrder.serial_number || "").trim()) || (editingOrder.equipment_provisional_fields?.length && !editingOrder.equipment_received_at && !editingOrder.serial_number) ? {
       serial_number: String(form.serial_number || "").trim() || null,
     } : {}),
     external_os_number: String(form.external_os_number || "").trim() || null,
@@ -216,6 +227,7 @@ export function buildOrderPayload({
     customer_notes: form.customer_notes || null,
     custom_field_values: form.custom_field_values || {},
     order_type: form.order_type,
+    ...(!editingOrder ? { order_intake_mode: form.order_intake_mode || null } : {}),
     service_zip_code: external ? prepared.serviceAddress.zipCode : null,
     service_state: external ? prepared.serviceAddress.state : null,
     service_city: external ? prepared.serviceAddress.city : null,
@@ -235,6 +247,23 @@ export function buildOrderPayload({
         ? prepared.selectedAddress?.id || null
         : null,
   };
+}
+
+// The physical receipt must never overwrite general OS, scheduling or financial data.
+export function buildEquipmentReceiptPayload(payload: Record<string, unknown>) {
+  const equipmentKeys = ["equipment_type_id", "equipment_brand_id", "equipment_model_id",
+    "serial_number", "accessories", "equipment_condition"];
+  return Object.fromEntries(equipmentKeys.filter(key=>key in payload).map(key=>[key,payload[key]]));
+}
+
+// Durante a pendência, salvar somente campos gerais explicitamente permitidos.
+export function buildPendingGeneralOrderPayload(payload: Record<string, unknown>) {
+  const generalKeys = ["service_id", "general_service_id", "service_type_id", "seller_id", "estimated_price",
+    "situation_id", "customer_id", "technician_id", "external_os_number", "priority",
+    "scheduled_at", "scheduled_end_at", "internal_notes", "customer_notes", "custom_field_values", "order_type",
+    "service_zip_code", "service_state", "service_city", "service_neighborhood", "service_street",
+    "service_number", "service_complement", "service_address_source", "service_customer_address_id"];
+  return Object.fromEntries(generalKeys.filter(key=>key in payload).map(key=>[key,payload[key]]));
 }
 
 export function buildTechnicalValuesPayload({

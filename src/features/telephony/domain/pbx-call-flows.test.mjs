@@ -81,8 +81,10 @@ test('save/list/retry sempre usam a empresa e parâmetros reais da migração', 
 test('página completa oferece rascunho, revisão de falhas, retry/cleanup e parser TSX válido', async () => {
   const path='src/features/telephony/presentation/UnionPbxFlowsPage.tsx'; const source=readFileSync(path,'utf8');
   assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
-  for (const text of ['preparePbxPrompt','reservePrompt','uploadPrompt','finishPrompt','deletePrompt','validateCallFlow','saveFlow','retryFlow','Não altera a entrada da operadora','Concluir envio','Tentar envio novamente','Feriados','Fora do horário','Salvar fluxo']) assert.ok(source.includes(text),text);
+  for (const text of ['preparePbxPrompt','reservePrompt','uploadPrompt','finishPrompt','deletePrompt','validateCallFlow','saveFlow','retryFlow','Concluir envio','Tentar envio novamente','Feriados','Fora do horário','Salvar fluxo']) assert.ok(source.includes(text),text);
   assert.match(source,/\.eq\('organization_id', activeOrganizationId\)/);
+  // The explanatory copy was removed from the UI; verify isolation by behavior, not obsolete wording.
+  assert.doesNotMatch(source,/pbx_inbound_route_plans|pbx_save_inbound_route/);
   assert.match(source,/scope\.abort\(\)/); assert.match(source,/hasPermission\('pbx.manage'\)/);
 });
 
@@ -95,4 +97,121 @@ test('fluxos têm navegação protegida e só destinos aplicados entram no telef
   assert.match(phone,/\.\.\.testFlows.map\(item=>item.number\)/);
   assert.match(phone,/onManageFlows/);
   assert.doesNotMatch(phone,/A discagem externa por este telefone ainda não foi habilitada/);
+});
+
+test('native menu persists voice, per-key phrases and only Union-approved greeting', async()=>{
+ const {nativeCallFlow,newCallFlow,validateCallFlow}=await load();
+ const f=nativeCallFlow(newCallFlow());f.name='URA nativa';f.config.mode='menu';
+ f.config.voice='masculino';f.config.options=[{digit:'1',target:{kind:'extension',id:targetId}}];f.config.phrases={'1':'menu_atendente'};
+ const scope={extensionIds:[targetId],queueIds:[],promptIds:[id]};
+ assert.doesNotThrow(()=>validateCallFlow(f,scope));
+ assert.equal(nativeCallFlow(f).config.phrases['1'],'menu_atendente');
+ f.config.welcome_id=id;assert.doesNotThrow(()=>validateCallFlow(f,scope));
+ for(const change of [c=>c.welcome_id=targetId,c=>c.phrases={'2':'menu_atendente'},c=>c.phrases={'1':'../audio'},c=>c.voice='other',c=>c.prompt_id=id,c=>c.closed_prompt_id=id]){
+  const copy=structuredClone(f);change(copy.config);assert.throws(()=>validateCallFlow(copy,scope));
+ }
+});
+test('preview component only plays two immutable original WAVs; no upload controls',async()=>{
+ const path='src/features/telephony/presentation/PbxStandardVoicePreview.tsx',source=readFileSync(path,'utf8');
+ assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
+ assert.match(source,/boas_vindas_feminino\.wav/);assert.match(source,/boas_vindas_masculino\.wav/);
+ assert.match(source,/crypto\.subtle\.digest\('SHA-256'/);
+ assert.doesNotMatch(source,/getPublicUrl|speechSynthesis|allowUpload|\.upload\(|type="file"/);
+ const edge=readFileSync('supabase/functions/union-pbx-voice-bootstrap/index.ts','utf8');
+ assert.match(edge,/Ed25519/);assert.match(edge,/is_platform_operator/);assert.match(edge,/upsert:false/);
+ assert.match(edge,/digest\(raw\)!==sample.sha/);
+});
+
+test('URA uses a single compact synchronization window and waits for confirmed routing', async()=>{
+ const base='src/features/telephony/presentation/';
+ const page=readFileSync(base+'UnionPbxFlowsPage.tsx','utf8');
+ const modal=readFileSync(base+'UnionPbxSettingsDialog.tsx','utf8');
+ assert.match(page,/if\(syncState\)return/);
+ assert.match(page,/animate-spin text-amber-500/);
+ assert.match(page,/Sincronizando com a central/);
+ assert.match(page,/await waitForFlow\(api,current,id,draft.enabled\)/);
+ assert.match(page,/await saveInboundDestination[\s\S]*?await waitForRoute\(current,org,number,kind,id\)/);
+ assert.match(page,/await routeNumbers\(current,numbers,'flow',id,telephony\?\.revision\)[\s\S]*?finishSync\('Fluxo sincronizado com sucesso\.'\)/);
+ assert.match(page,/snapshot.status==='applied'[\s\S]*?matching.every/);
+ assert.match(page,/Revisar e tentar novamente/);
+ assert.doesNotMatch(page,/Fluxo salvo\. Confirmando/);
+ assert.match(modal,/compactFlow\?"!w-\[calc\(100vw-1.5rem\)\] !max-w-\[460px\]"/);
+ assert.match(modal,/closable=\{!flowSyncing&&!blockClose\}/);
+ assert.match(modal,/if\(!flowSyncing&&!blockClose\)onClose\(\)/);
+ assert.match(modal,/onSyncStateChange=\{setFlowSyncState\}/);
+ for(const [path,source] of [[base+'UnionPbxFlowsPage.tsx',page],[base+'UnionPbxSettingsDialog.tsx',modal]]){
+  assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
+ }
+});
+
+test('URA stages linked edits, keeps original numbers and separates activation from settings', async()=>{
+ const path='src/features/telephony/presentation/UnionPbxFlowsPage.tsx';
+ const source=readFileSync(path,'utf8');
+ assert.match(source,/setMaintenanceNumbers\(numbers\);setEntryNumber\(numbers\[0\]\|\|''\)/);
+ assert.match(source,/\{routingStage\?<section/);
+ assert.match(source,/await routeNumbers\(current,linked,target.kind,target.id,telephony.revision\)/);
+ assert.match(source,/maintenanceNumbers.length\?maintenanceNumbers/);
+ assert.match(source,/Restaurar vínculo e sair/);
+ assert.match(source,/onClick=\{\(\)=>beginEdit\(flow,flow.enabled\?'deactivate':'activate'\)\}/);
+ assert.doesNotMatch(source,/<FToggle label="Ativar fluxo"/);
+ assert.match(source,/<table className=/);
+ assert.match(source,/phoneLabel\(number\)/);
+ assert.match(source,/syncSteps.map/);
+ assert.ok((await transformWithEsbuild(source,path,{loader:'tsx'})).code);
+});
+
+test('URA uses the shared foreground scheduler for both recurring reads', () => {
+ const source = readFileSync('src/features/telephony/presentation/UnionPbxFlowsPage.tsx', 'utf8');
+ assert.match(source, /hasPendingFlows[\s\S]*?startForegroundPolling\(5000,/);
+ assert.match(source, /startForegroundPolling\(10000,/);
+ assert.doesNotMatch(source, /setInterval\(/);
+});
+
+test('shared polling skips hidden ticks, coalesces requests and cancels on teardown', async () => {
+ const { startForegroundPolling } = await import(await moduleUrl('src/infrastructure/query/foreground-polling.ts'));
+ let tick, request, visibilityListener;
+ let calls = 0;
+ let blocked = false;
+ const doc = {
+  visibilityState: 'hidden',
+  addEventListener(event, listener) { assert.equal(event, 'visibilitychange'); visibilityListener = listener; },
+  removeEventListener(event, listener) { assert.equal(event, 'visibilitychange'); assert.equal(listener, visibilityListener); visibilityListener = undefined; },
+ };
+ const stop = startForegroundPolling(5000, signal => {
+  calls++;
+  return new Promise(resolve => { request = { signal, resolve }; });
+ }, {
+  canRun: () => !blocked,
+  document: doc,
+  setInterval(callback, delay) { assert.equal(delay, 5000); tick = callback; return 1; },
+  clearInterval(id) { assert.equal(id, 1); tick = undefined; },
+ });
+ assert.equal(tick, undefined, 'a hidden document should not have an active timer');
+ assert.equal(calls, 0);
+ doc.visibilityState = 'visible';
+ visibilityListener();
+ tick();
+ assert.equal(calls, 1);
+ request.resolve();
+ await new Promise(setImmediate);
+ doc.visibilityState = 'hidden';
+ visibilityListener();
+ assert.equal(tick, undefined);
+ doc.visibilityState = 'visible';
+ visibilityListener();
+ assert.equal(calls, 2);
+ request.resolve();
+ await new Promise(setImmediate);
+ blocked = true;
+ tick();
+ assert.equal(calls, 2);
+ blocked = false;
+ tick();
+ assert.equal(calls, 3);
+ stop();
+ assert.equal(request.signal.aborted, true);
+ request.resolve();
+ await new Promise(setImmediate);
+ assert.equal(tick, undefined);
+ assert.equal(visibilityListener, undefined);
 });

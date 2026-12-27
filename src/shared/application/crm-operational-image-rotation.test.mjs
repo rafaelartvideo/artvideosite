@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { transformWithEsbuild } from "vite";
+const read=path=>readFileSync(path,"utf8");
+test("rotação de imagens operacionais reutiliza o visualizador, sem editar avatares e assinaturas",async()=>{
+ const viewer=read("src/features/orders/presentation/OrderImages.tsx");
+ const store=read("src/shared/application/useCrmImageRotation.ts");
+ const profile=read("src/features/registrations/presentation/RegistrationPhotoField.tsx");
+ const evidence=read("src/features/field-tracking/presentation/LogisticsEvidence.tsx");
+ const vehicle=read("src/features/field-tracking/presentation/VehicleWorkspace.tsx");
+ const quotes=read("src/features/orders/presentation/OrderQuotePhotosSection.tsx");
+ const comments=read("src/features/orders/presentation/OrderQuoteComments.tsx");
+ const checklist=read("src/features/checklists/presentation/OrderChecklistsPage.tsx");
+ const sales=read("src/features/sales/presentation/SalesProductDetailsDialog.tsx");
+ const migration=read("supabase/migrations-archive/20261208144244_crm_logistics_image_rotation.sql");
+ assert.match(viewer,/useCrmStorageRotation\(image.storageImage\)/);
+ assert.match(store,/crm_storage_image_rotations/);
+ assert.match(store,/field_tracking.manage/);
+ assert.match(evidence,/row.kind!=="signature"\?/);
+ assert.match(vehicle,/onSaveRotation=\{rotation.canSave\?rotation.save/);
+ assert.match(quotes,/onSaveRotation=\{onReplace\?/);
+ assert.match(comments,/mediaId:viewing.mediaId/);
+ assert.match(checklist,/<OrderImageLightbox image=\{image\}/);
+ assert.match(sales,/<OrderImageLightbox image=\{\{key:visibleMediaId/);
+ assert.doesNotMatch(profile,/onSaveRotation=|onSaveOrientation=/);
+ assert.match(migration,/enable row level security/);
+ assert.match(migration,/not like 'signature-%'/);
+ for(const [name,source] of Object.entries({viewer,profile,evidence,vehicle,quotes,comments,checklist,sales}))
+   assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code.length>100,name);
+});
+
+test("fotos restantes do CRM usam o mesmo visualizador sem abrir abas ou modais antigos",async()=>{
+ const avatar=read("src/features/customers/presentation/CustomerSavedAvatar.tsx");
+ const details=read("src/features/orders/presentation/OrderDetailsContent.tsx");
+ const service=read("src/features/orders/presentation/OrderProductsServicesSection.tsx");
+ const mobile=read("src/features/device-capture/presentation/MobileEntryChecklist.tsx");
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const viewer=read("src/features/orders/presentation/OrderImages.tsx");
+ assert.match(details,/<CustomerSavedAvatar/);
+ assert.match(avatar,/<ContactPhotoPreview url=\{url&&failed!==url\?url:null\}/);
+ assert.match(service,/onClick=\{\(\)=>setViewTaskPhoto\(photo.id\)\}/);
+ assert.match(service,/<OrderImageLightbox image=\{\{key:selectedTaskPhoto.id/);
+ assert.doesNotMatch(service,/<a key=\{photo.id\} href=\{photoUrls/);
+ assert.match(mobile,/<UnionWhatsAppMediaViewer url=\{viewPhoto.url\}/);
+ assert.doesNotMatch(mobile,/<a key=\{photo.id\} href=\{photo.signedUrl\}/);
+ assert.match(inbox,/stickerZoom && mediaUrl && <UnionWhatsAppMediaViewer/);
+ assert.doesNotMatch(inbox,/aria-label="Figurinha ampliada"/);
+ assert.match(viewer,/<UnionWhatsAppMediaViewer/);
+ assert.doesNotMatch(viewer,/openOrderImageWindow|data-order-image-detached|const rotatedPhoto =|const rotationActions/);
+ for(const [name,source] of Object.entries({avatar,details,service,mobile,inbox,viewer}))assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
+});

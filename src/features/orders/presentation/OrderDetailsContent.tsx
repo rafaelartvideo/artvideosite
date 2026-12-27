@@ -1,9 +1,16 @@
+import type { ReactNode } from "react";
+import { ProvisionalEquipmentPhoto } from "./OrderProvisionalEquipment";
+import { hasPendingEquipment, fieldIsProvisional, PROVISIONAL_TEXT } from "../domain/order-provisional-equipment";
+import { CustomerRecordings } from "@/features/customers/presentation/CustomerRecordings";
+import { CustomerSavedAvatar } from "@/features/customers/presentation/CustomerSavedAvatar";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
-import { FilePenLine, MapPin, Phone } from "lucide-react";
+import { CircleHelp, FilePenLine, MapPin, PackageCheck } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import { formatCnpj, formatCpf, formatPhone } from "@/shared/domain/formatters";
-import { AdminSectionEmpty, Section } from "@/shared/ui/admin/AdminLayout";
-import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-contact-actions";
+import { AdminSectionEmpty, AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
+import { phoneContactLinks } from "../domain/order-contact-actions";
+import { OrderCallAction } from "./OrderCallAction";
 import {
   getPriorityLabel,
   getResponsibleName,
@@ -31,25 +38,44 @@ export function InfoRow({
 
 /** Seção completa compartilhada entre os detalhes da OS e o diagnóstico do retorno. */
 export function OrderEquipmentDetailsSection({
-  detail, hasPermission, orderImages, onViewImage,
+  detail, hasPermission, orderImages, onViewImage, onReceiveEquipment, receivingLoading = false,
 }: {
   detail: any;
   hasPermission: (permission: string) => boolean;
   orderImages: OrderImage[];
   onViewImage: (image: OrderImage) => void;
+  onReceiveEquipment?: () => void;
+  receivingLoading?: boolean;
 }) {
   const technicalValues = Array.isArray(detail.technical_values) ? detail.technical_values : [];
+  // The serial is a conditional technical field mirrored in the legacy OS column.
+  const isSerialField = (value: any) => value.field_key_snapshot === "numero_serie"
+    || (!value.field_key_snapshot && String(value.label_snapshot || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase() === "numero de serie");
+  const serialField = technicalValues.find((value: any) => isSerialField(value) && String(value.value_text ?? value.value_number ?? "").trim());
+  const serialValue = detail.serial_number || (serialField ? String(serialField.value_text ?? serialField.value_number) : undefined);
   const labelImages = orderImages.filter(image => image.kind === "label");
   const equipmentImages = orderImages.filter(image => image.kind !== "label" && image.kind !== "solution");
   return hasPermission("orders.section.equipment") ? (
-<Section title="Equipamento">
+<Section title={hasPendingEquipment(detail) ? <span className="inline-flex items-center gap-1.5">Preenchimento do equipamento
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" aria-label="Informações sobre o preenchimento do equipamento" className="inline-flex shrink-0 items-center rounded-full text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                <CircleHelp size={15} aria-hidden="true"/>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" sideOffset={6} className="z-[280] w-72 max-w-[calc(100vw-2rem)] text-sm font-normal normal-case leading-relaxed tracking-normal text-foreground">
+              Use Preencher equipamento para registrar os dados, as fotos e o recebimento físico.
+            </PopoverContent>
+          </Popover>
+        </span> : "Equipamento"} actions={hasPendingEquipment(detail) && onReceiveEquipment ? <AdminButton variant="tertiary" onClick={onReceiveEquipment} loading={receivingLoading}><PackageCheck size={16}/> Preencher equipamento</AdminButton> : undefined}>
+          {detail.equipment_received_at && <p className="mb-3 text-xs text-muted-foreground">Recebimento registrado em {new Date(detail.equipment_received_at).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</p>}
           <div className="grid gap-5 lg:grid-cols-2">
             <div className="grid min-w-0 content-start gap-3 sm:grid-cols-2">
-            <InfoRow label="Equipamento" value={(detail.equipment_type as any)?.name || undefined} />
-            <InfoRow label="Marca" value={(detail.equipment_brand as any)?.name || undefined} />
-            <InfoRow label="Modelo" value={(detail.equipment_model as any)?.name || detail.model || undefined} />
-            <InfoRow label="Número de série" value={detail.serial_number || undefined} />
-            {technicalValues.map((value: any) => <InfoRow key={value.id || value.technical_field_id} label={value.label_snapshot} value={value.value_text ?? (value.value_number == null ? undefined : String(value.value_number))} />)}
+            <InfoRow label="Equipamento" value={(detail.equipment_type as any)?.name || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_type_id") ? PROVISIONAL_TEXT : undefined)} />
+            <InfoRow label="Marca" value={(detail.equipment_brand as any)?.name || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_brand_id") ? PROVISIONAL_TEXT : undefined)} />
+            <InfoRow label="Modelo" value={(detail.equipment_model as any)?.name || detail.model || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"equipment_model_id") ? PROVISIONAL_TEXT : undefined)} />
+            <InfoRow label="Número de série" value={serialValue || (hasPendingEquipment(detail) && fieldIsProvisional(detail,"serial_number") ? PROVISIONAL_TEXT : undefined)} />
+            {technicalValues.filter((value: any) => !isSerialField(value)).map((value: any) => <InfoRow key={value.id || value.technical_field_id} label={value.label_snapshot} value={value.value_text ?? (value.value_number == null ? undefined : String(value.value_number))} />)}
             {isMobileDeviceType((detail.equipment_type as any)?.name) && hasPermission("orders.unlock.view") && <OrderDeviceUnlockReadOnly orderId={detail.id} />}
             </div>
           {hasPermission("orders.section.images") && (
@@ -59,14 +85,14 @@ export function OrderEquipmentDetailsSection({
                   <p className="text-[10px] font-black uppercase tracking-wider text-[#0057e7]">Foto da etiqueta</p>
                   <OrderImageDownloadMenu images={labelImages} label="foto da etiqueta" />
                 </div>
-                {labelImages.length > 0 ? <div className="flex flex-wrap gap-3">{labelImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : <AdminSectionEmpty compact>Nenhuma foto da etiqueta cadastrada.</AdminSectionEmpty>}
+                {labelImages.length > 0 ? <div className="flex flex-wrap gap-3">{labelImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_label") ? <ProvisionalEquipmentPhoto kind="label" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhuma foto da etiqueta cadastrada.</AdminSectionEmpty>}
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Fotos do equipamento</p>
-                  <OrderImageDownloadMenu images={equipmentImages} label="fotos do equipamento" />
+                  <p className="text-[10px] font-black uppercase tracking-wider text-[#5a6a82]">Registros do sintoma</p>
+                  <OrderImageDownloadMenu images={equipmentImages} label="registros do sintoma" />
                 </div>
-                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : <AdminSectionEmpty compact>Nenhuma foto do equipamento cadastrada.</AdminSectionEmpty>}
+                {equipmentImages.length > 0 ? <div className="flex flex-wrap gap-3">{equipmentImages.map(image => <OrderImageThumb key={image.key} image={image} onView={() => onViewImage(image)} />)}</div> : hasPendingEquipment(detail) && fieldIsProvisional(detail,"photo_equipment") ? <ProvisionalEquipmentPhoto kind="equipment" onView={onViewImage}/> : <AdminSectionEmpty compact>Nenhum registro do sintoma cadastrado.</AdminSectionEmpty>}
               </div>
             </div>
           )}
@@ -77,54 +103,40 @@ export function OrderEquipmentDetailsSection({
 
 /** Seção Cliente única: mesmas informações e ações nos detalhes comuns e no diagnóstico do retorno. */
 export function OrderCustomerDetailsSection({
-  detail, hasPermission, onWhatsApp, onSendSignature,
+  detail, hasPermission, onWhatsApp, onSendSignature, onOpenQuote,
 }: {
   detail: any;
   hasPermission: (permission: string) => boolean;
   onWhatsApp?: () => void;
+  onOpenQuote?: () => void;
   onSendSignature?: () => void;
 }) {
   const customer = detail.customer as any;
-  const callContact = phoneContactLinks(customer?.phone || customer?.whatsapp);
   const whatsappContact = phoneContactLinks(customer?.whatsapp || customer?.phone);
   const customerAddress = (customer?.addresses || []).find((item: Address) => item.is_default) || customer?.addresses?.[0];
   const customerMapUrl = detail.service_type?.is_disposal ? null : getAddressMapUrl(customerAddress);
-  const contactActionClass = "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[11px] font-bold normal-case tracking-normal transition-colors sm:h-auto sm:w-auto sm:gap-1.5 sm:px-2.5 sm:py-1.5";
+  const contactActionClass = "inline-flex !h-9 !min-h-9 w-9 shrink-0 items-center justify-center rounded-lg border !leading-none text-xs font-bold normal-case tracking-normal transition-colors sm:w-28 sm:gap-1.5 sm:px-2";
   const actionLabelClass = "hidden sm:inline";
   return hasPermission("orders.section.customer") ? (
         <Section
           title="Cliente"
           actions={<>
-            {onSendSignature && <button type="button" onClick={onSendSignature} aria-label="Enviar documento para assinatura" title="Enviar documento para assinatura" className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff]`}><FilePenLine size={14} /><span className={actionLabelClass}>Assinatura</span></button>}
+            {onSendSignature && <button type="button" onClick={onSendSignature} aria-label="Enviar documento para assinatura" title="Enviar documento para assinatura" className={`${contactActionClass} admin-action-blue-outline`}><FilePenLine size={14} /><span className={actionLabelClass}>Assinatura</span></button>}
             {customerMapUrl && (
               <a
                 href={customerMapUrl}
                 target="_blank"
                 rel="noreferrer"
                 aria-label="Abrir endereço no mapa"
-                className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff]`}
+                className={`${contactActionClass} admin-action-blue-outline`}
                 title={customerAddress?.shared_map_url ? "Abrir localização enviada pelo cliente" : "Abrir endereço no mapa"}
               >
                 <MapPin size={14} /><span className={actionLabelClass}>Mapa</span>
               </a>
             )}
-            {callContact.tel ? (
-              <a
-                href={callContact.tel}
-                data-phone-number={`+${callContact.phone}`}
-                data-service-order-id={detail.id}
-                onClick={event => { if (notifyPhoneCallIntegration(callContact.phone, detail.id, detail.organization_id)) event.preventDefault(); }}
-                aria-label="Ligar para o cliente"
-                className={`${contactActionClass} border-[#0057e7]/20 bg-white text-[#0057e7] hover:bg-[#eef5ff]`}
-                title="Abrir no telefone ou aplicativo de telefonia"
-              >
-                <Phone size={14} /><span className={actionLabelClass}>Ligar</span>
-              </a>
-            ) : (
-              <button type="button" disabled aria-label="Telefone não disponível" title="Telefone não disponível" className={`${contactActionClass} cursor-not-allowed border-[#0d1b2e]/10 text-[#94a0b0] opacity-60`}>
-                <Phone size={14} /><span className={actionLabelClass}>Ligar</span>
-              </button>
-            )}
+            <CustomerRecordings organizationId={detail.organization_id} customerId={detail.customer_id} asButton className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
+            <OrderCallAction customer={customer} orderId={detail.id} organizationId={detail.organization_id} onOpenQuote={onOpenQuote}
+              className={`${contactActionClass} admin-action-blue-outline`} labelClassName={actionLabelClass}/>
             {whatsappContact.whatsapp ? (
               onWhatsApp ? (
                 <button
@@ -132,7 +144,7 @@ export function OrderCustomerDetailsSection({
                   onClick={onWhatsApp}
                   data-phone-number={`+${whatsappContact.phone}`}
                   aria-label="Abrir WhatsApp do cliente"
-                  className={`${contactActionClass} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}
+                  className={`${contactActionClass} admin-action-success`}
                   title="Abrir conversa no WhatsApp"
                 >
                   <WhatsAppBrandIcon size={14} /><span className={actionLabelClass}>WhatsApp</span>
@@ -142,21 +154,21 @@ export function OrderCustomerDetailsSection({
                   phone={customer?.whatsapp || customer?.phone}
                   name={customer?.full_name || customer?.trade_name || customer?.legal_name}
                   organizationId={detail.organization_id}
-                  className={`${contactActionClass} border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}
+                  className={`${contactActionClass} admin-action-success`}
                   title="Abrir conversa no WhatsApp"
                 >
                   <WhatsAppBrandIcon size={14} /><span className={actionLabelClass}>WhatsApp</span>
                 </CompanyWhatsAppAction>
               )
             ) : (
-              <button type="button" disabled aria-label="WhatsApp não disponível" title="WhatsApp não disponível" className={`${contactActionClass} cursor-not-allowed border-[#0d1b2e]/10 text-[#94a0b0] opacity-60`}>
+              <button type="button" disabled aria-label="WhatsApp não disponível" title="WhatsApp não disponível" className={`${contactActionClass} admin-action-neutral-outline cursor-not-allowed opacity-50`}>
                 <WhatsAppBrandIcon size={14} /><span className={actionLabelClass}>WhatsApp</span>
               </button>
             )}
           </>}
         >
           <div className="grid sm:grid-cols-2 gap-3">
-            <InfoRow label="Nome" value={(detail.customer as any)?.full_name} />
+            <div className="flex items-center gap-2"><CustomerSavedAvatar organizationId={detail.organization_id} customerId={detail.customer_id} name={String(customer?.full_name||customer?.trade_name||"")}/><InfoRow label="Nome" value={(detail.customer as any)?.full_name} /></div>
             {(detail.customer as any)?.customer_type === "PJ" ? <>
               <InfoRow label="Tipo" value="Pessoa Jurídica" />
               <InfoRow label="CNPJ" value={formatCnpj((detail.customer as any)?.cnpj || "")} />
@@ -179,7 +191,11 @@ export function OrderDetailsContent({
   orderImages,
   onViewImage,
   onWhatsApp,
+  onOpenQuote,
   onSendSignature,
+  equipmentEditor,
+  onReceiveEquipment,
+  receivingLoading,
 }: {
   detail: any;
   formatDate: (value?: string | null, time?: boolean) => string;
@@ -193,13 +209,19 @@ export function OrderDetailsContent({
   orderImages: OrderImage[];
   onViewImage: (image: OrderImage) => void;
   onWhatsApp?: () => void;
+  onOpenQuote?: () => void;
   onSendSignature?: () => void;
+  equipmentEditor?: ReactNode;
+  onReceiveEquipment?: () => void;
+  receivingLoading?: boolean;
 }) {
   const fmtDate = formatDate;
   const stateLabel = formatState;
   const isReturnOrder = Boolean(detail.return_root_id);
   const isDisposal = detail.service_type?.is_disposal === true;
   const reportedProblem = isReturnOrder ? (detail.return_reason || detail.customer_notes) : detail.customer_notes;
+  const showServiceLocation = !isReturnOrder && !isDisposal && hasPermission("orders.section.service_location");
+  const showProblem = !isDisposal && Boolean(reportedProblem) && hasPermission("orders.section.problem");
   const getSlaForOrder = getSla;
   void getSlaForOrder;
   const customer = detail.customer as any;
@@ -208,7 +230,7 @@ export function OrderDetailsContent({
   return (
     <>
       <OrderCustomerDetailsSection detail={detail} hasPermission={hasPermission}
-        onWhatsApp={onWhatsApp} onSendSignature={onSendSignature} />
+        onWhatsApp={onWhatsApp} onSendSignature={onSendSignature} onOpenQuote={onOpenQuote} />
 
       {/* A seção de endereço da OS comum é independente do local do atendimento.
           A ordem de retorno mantém o layout próprio do diagnóstico. */}
@@ -228,8 +250,8 @@ export function OrderDetailsContent({
         </Section>
       )}
 
-      <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
-        orderImages={orderImages} onViewImage={onViewImage} />
+      {equipmentEditor || <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
+        orderImages={orderImages} onViewImage={onViewImage} onReceiveEquipment={onReceiveEquipment} receivingLoading={receivingLoading} />}
 
 
       {detail.quote_request_id && detail.organization_id && hasPermission("orders.section.images") && (
@@ -245,8 +267,9 @@ export function OrderDetailsContent({
             {detail.queue_ticket_number && <InfoRow label="Senha da fila" value={detail.queue_ticket_number} />}
             {detail.queue_override_reason && <InfoRow label="Contingência da fila" value={detail.queue_override_reason} />}
             <InfoRow label="Tipo de atendimento" value={(detail.service_type as any)?.title} />
+            {isReturnOrder && <InfoRow label="Classificação do retorno" value={detail.return_classification === "covered" ? "Mesma peça · Garantia" : detail.return_classification === "unrelated" ? "Outra peça · Novo orçamento" : detail.return_classification === "courtesy" ? "Cortesia" : detail.return_classification === "not_covered" ? "Fora da garantia" : "Em análise"} />}
             {isDisposal && <InfoRow label="Instituição destinatária" value={detail.disposal_partner?.name || "Não definida"} />}
-            {!isDisposal && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
+            {!isDisposal && !hasPendingEquipment(detail) && (!isReturnOrder || !["covered","courtesy"].includes(detail.return_classification)) && <InfoRow label="Serviço" value={(detail.general_service as any)?.name || (detail.service as any)?.title} />}
             {!isDisposal && <InfoRow label="Responsável" value={getResponsibleName(detail as ServiceOrderWithRelations)} />}
             {!isDisposal && <InfoRow label="Vendedores" value={(detail.seller_links || []).length ? (detail.seller_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.seller as any)?.full_name || "Nenhum vendedor atribuído"} />}
             {!isDisposal && <InfoRow label="Técnicos" value={(detail.technician_links || []).length ? (detail.technician_links || []).map((link: any) => link.employee?.full_name).filter(Boolean).join(", ") : (detail.technician as any)?.full_name || "Nenhum técnico atribuído"} />}
@@ -262,32 +285,31 @@ export function OrderDetailsContent({
       )}
 
       {detail.internal_notes && hasPermission("orders.section.internal_notes") && (
-        <Section title="Observações internas"><p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{detail.internal_notes}</p></Section>
+        <Section title="Observações internas"><p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{detail.internal_notes}</p><p className="mt-2 text-xs text-muted-foreground">{detail.internal_notes_saved_at ? `Salvo por: ${detail.internal_notes_saved_by_name || "Usuário não identificado"} · ${fmtDate(detail.internal_notes_saved_at,true)}` : "Autor e data do registro anterior não identificados."}</p></Section>
       )}
 
-      <div className={isReturnOrder ? "grid min-w-0 gap-4" : "grid min-w-0 items-stretch gap-4 lg:grid-cols-2"}>
-        {!isDisposal && reportedProblem && hasPermission("orders.section.problem") && (
+      {(showProblem || showServiceLocation) && <div className={`grid min-w-0 gap-5 ${showProblem && showServiceLocation ? "lg:grid-cols-2" : "grid-cols-1"}`}>
+        {showProblem && (
           <Section title={isReturnOrder ? "Motivo do retorno" : "Descrição do problema"}>
             <p className="text-sm text-[#0d1b2e] whitespace-pre-line break-words">{reportedProblem}</p>
           </Section>
         )}
-
-      {!isReturnOrder && !isDisposal && hasPermission("orders.section.service_location") && (
-        <Section title="Local do atendimento">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <InfoRow label="Tipo da OS" value={detail.order_type === "external" ? "Externa" : "Interna"} />
-            {detail.order_type === "external" && <InfoRow label="Origem do endereço" value={detail.service_address_source === "customer" ? "Endereço cadastrado do cliente" : "Endereço informado para esta OS"} />}
-            {detail.order_type === "external" && <InfoRow label="CEP" value={detail.service_zip_code} />}
-            {detail.order_type === "external" && <InfoRow label="Estado" value={stateLabel(detail.service_state)} />}
-            {detail.order_type === "external" && <InfoRow label="Cidade" value={detail.service_city} />}
-            {detail.order_type === "external" && <InfoRow label="Bairro" value={detail.service_neighborhood} />}
-            {detail.order_type === "external" && <InfoRow label="Rua" value={detail.service_street} />}
-            {detail.order_type === "external" && <InfoRow label="Número" value={detail.service_number} />}
-            {detail.order_type === "external" && <InfoRow label="Complemento" value={detail.service_complement} />}
-          </div>
-        </Section>
-      )}
-      </div>
+        {showServiceLocation && (
+          <Section title={detail.order_intake_mode ? "Posse do equipamento" : "Local do atendimento"}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <InfoRow label={detail.order_intake_mode ? "Posse" : "Tipo da OS"} value={detail.equipment_received_at || detail.order_intake_received_at || (detail.order_intake_mode==="store" && !hasPendingEquipment(detail)) ? "Na assistência" : detail.order_intake_mode==="pickup" ? "Coleta / recebimento pendente" : detail.order_intake_mode==="dropoff" ? "Aguardando recebimento" : detail.order_type === "external" ? "Externa" : "Interna"} />
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Origem do endereço" value={detail.service_address_source === "customer" ? "Endereço cadastrado do cliente" : "Endereço informado para esta OS"} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="CEP" value={detail.service_zip_code} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Estado" value={stateLabel(detail.service_state)} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Cidade" value={detail.service_city} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Bairro" value={detail.service_neighborhood} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Rua" value={detail.service_street} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Número" value={detail.service_number} />}
+              {detail.order_type === "external" && detail.order_intake_mode !== "dropoff" && <InfoRow label="Complemento" value={detail.service_complement} />}
+            </div>
+          </Section>
+        )}
+      </div>}
     </>
   );
 }

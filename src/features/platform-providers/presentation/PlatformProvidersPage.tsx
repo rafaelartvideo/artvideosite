@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Check, ChevronDown, MapPin, Paperclip, Pencil, Phone, Plus, Search, Trash2, UserRound, Wrench, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
-import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import {
   addPlatformServices, addProviderAttachment, draftFromProvider,
@@ -353,7 +353,7 @@ export function PlatformProvidersPage() {
 
   return <div className="space-y-5">
     <PageHeader title="Prestadores de Serviços"
-      subtitle={`${totalCountQuery.data ?? 0} cadastrado${totalCountQuery.data === 1 ? "" : "s"}`}
+      subtitle={<StableQuerySubtitle loading={totalCountQuery.isPending} text="Consultando quantidade de prestadores...">{`${totalCountQuery.data ?? 0} cadastrado${totalCountQuery.data === 1 ? "" : "s"}`}</StableQuerySubtitle>}
       actions={canManage ? (section === "services"
         ? <AdminButton onClick={() => openServiceModal()}><Plus size={16} /> Novo serviço</AdminButton>
         : <AdminButton onClick={openNew}><Plus size={16} /> Novo prestador</AdminButton>) : undefined} />

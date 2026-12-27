@@ -4,7 +4,8 @@ import { pbxRequest } from './pbx-request';
 export type FlowTarget = { kind: 'hangup' } | { kind: 'extension' | 'queue'; id: string };
 export type FlowWindow = { days: number[]; start: string; end: string };
 export type CallFlowConfig = {
-  version: 1; mode: 'menu' | 'direct'; prompt_id: string | null; closed_prompt_id: string | null;
+  version: 1 | 2; mode: 'menu' | 'direct'; prompt_id: string | null; closed_prompt_id: string | null;
+  voice?: 'feminino'|'masculino'; phrases?: Record<string,string>; welcome_id?: string|null;
   options: { digit: string; target: FlowTarget }[]; fallback: FlowTarget; closed_target: FlowTarget;
   timezone: string; schedule_enabled: boolean; windows: FlowWindow[]; holidays: string[];
   timeout_seconds: number; repeats: number;
@@ -23,13 +24,25 @@ export function newCallFlow(): CallFlowDraft {
   } };
 }
 
+export const nativeMenuPhrases = {
+  menu_assistencia:'Assistência técnica',menu_atendente:'Atendente',menu_comercial:'Comercial',menu_financeiro:'Financeiro',
+  menu_garantia:'Garantia',menu_orcamento:'Orçamentos',menu_ordem_servico:'Ordem de serviço',menu_recepcao:'Recepção',
+  menu_suporte:'Suporte técnico',menu_vendas:'Vendas'
+} as const;
+export function nativeCallFlow(flow:CallFlowDraft):CallFlowDraft{
+ if(flow.config.version===2)return structuredClone(flow);
+ return {...flow,config:{...flow.config,version:2,voice:'feminino',phrases:{},welcome_id:null,prompt_id:null,closed_prompt_id:null}};
+}
+
 export function validateCallFlow(flow: CallFlowDraft, scope: FlowScope): void {
   if (flow.name.trim().length < 2 || flow.name.trim().length > 80 || /[\x00-\x1f\x7f]/.test(flow.name)) throw new Error('Informe um nome de 2 a 80 caracteres.');
   if (!Number.isInteger(flow.test_extension) || flow.test_extension < 100 || flow.test_extension > 9999 || flow.test_extension >= 850 && flow.test_extension <= 900) throw new Error('Use um número interno entre 100 e 9999, fora da faixa 850 a 900.');
   const c = flow.config;
   const keys = ['version','mode','prompt_id','closed_prompt_id','options','fallback','closed_target','timezone','schedule_enabled','windows','holidays','timeout_seconds','repeats'];
+  const native=c.version===2;
+  if(native)keys.push('voice','phrases','welcome_id');
   if (Object.keys(c).length !== keys.length || keys.some(key => !(key in c)) || typeof c.schedule_enabled !== 'boolean') throw new Error('Configuração do fluxo inválida.');
-  if (c.version !== 1 || !['direct', 'menu'].includes(c.mode)) throw new Error('Modo do fluxo inválido.');
+  if (![1,2].includes(c.version) || !['direct', 'menu'].includes(c.mode)) throw new Error('Modo do fluxo inválido.');
   if (!Number.isInteger(c.timeout_seconds) || c.timeout_seconds < 5 || c.timeout_seconds > 30 || !Number.isInteger(c.repeats) || c.repeats < 0 || c.repeats > 3) throw new Error('Use espera de 5 a 30 segundos e 0 a 3 repetições.');
   try {
     if (c.timezone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z][A-Za-z0-9_+-]*){0,2}$/.test(c.timezone)) throw new Error();
@@ -42,7 +55,12 @@ export function validateCallFlow(flow: CallFlowDraft, scope: FlowScope): void {
   };
   target(c.fallback); target(c.closed_target);
   for (const prompt of [c.prompt_id, c.closed_prompt_id]) if (prompt && !scope.promptIds.includes(prompt)) throw new Error('Selecione um aviso enviado pela sua empresa.');
-  if (c.options.length > 10 || c.mode === 'menu' && (!c.prompt_id || !c.options.length) || c.mode === 'direct' && (c.prompt_id !== null || c.options.length)) throw new Error('O menu precisa de um aviso e ao menos uma opção. O modo direto não utiliza menu.');
+  if (native) {
+    if(!['feminino','masculino'].includes(c.voice||'')||!c.phrases||typeof c.phrases!=='object'||Array.isArray(c.phrases)||c.prompt_id!==null||c.closed_prompt_id!==null||c.mode==='direct'&&c.welcome_id!==null)throw new Error('Configuração de voz nativa inválida.');
+    if(c.welcome_id&&!scope.promptIds.includes(c.welcome_id))throw new Error('Selecione uma saudação liberada pela Union.');
+    if(Object.keys(c.phrases).length!==c.options.length||c.options.some(o=>!Object.prototype.hasOwnProperty.call(nativeMenuPhrases,c.phrases?.[o.digit]||'')))throw new Error('Escolha a frase de cada tecla.');
+  }
+  if (c.options.length > 10 || c.mode === 'menu' && ((!native&&!c.prompt_id) || !c.options.length) || c.mode === 'direct' && (c.prompt_id !== null || c.options.length)) throw new Error('O menu precisa de um aviso e ao menos uma opção. O modo direto não utiliza menu.');
   const digits = new Set<string>();
   for (const option of c.options) {
     if (option.digit.length !== 1 || !/^[0-9]$/.test(option.digit) || digits.has(option.digit)) throw new Error('Use teclas diferentes de 0 a 9.');

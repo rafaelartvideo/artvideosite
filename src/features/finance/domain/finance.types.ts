@@ -1,4 +1,4 @@
-export type FinanceSection = "overview" | "receivables" | "payables" | "movements" | "accounts" | "losses" | "reports" | "registries";
+export type FinanceSection = "overview" | "receivables" | "payables" | "cancelled" | "movements" | "accounts" | "losses" | "reports" | "registries";
 export type FinanceRegistrySection = "categories" | "cost-centers" | "payment-methods" | "settings";
 export type FinancialAccountType = "cash" | "bank" | "pix" | "other";
 export type FinancialCategoryNature = "revenue" | "expense";
@@ -17,6 +17,7 @@ export type FinancialTransferStatus = "posted" | "reversed";
 
 export interface FinancialAccount {
   id: string;
+  warranty_partner_id?: string | null;
   organization_id: string;
   name: string;
   account_type: FinancialAccountType;
@@ -198,8 +199,11 @@ export interface FinancialMovement {
   origin_entry_id?: string | null;
   /** Funcionário que concluiu a OS vinculada, se identificável. */
   completed_by_name?: string | null;
+  completed_at?: string | null;
+  is_warranty?: boolean;
   /** Funcionário que registrou a baixa financeira. */
   settlement_by_name?: string | null;
+  settlement_status?: FinancialSettlementStatus | null;
   reversal_of_movement_id: string | null;
   cash_session_id?: string | null;
   description_snapshot: string;
@@ -280,13 +284,14 @@ export interface FinancialRecurringRule {
 
 export interface FinancialAttachment {
   id: string;
+  rotation_degrees?: number;
   organization_id: string;
   financial_entry_id: string;
   financial_settlement_id: string | null;
   attachment_type: FinancialAttachmentType;
   file_name: string;
   storage_path: string;
-  storage_bucket?: "financial-documents" | "service-images";
+  storage_bucket?: "financial-documents" | "service-images" | "logistics-evidence";
   source_media_id?: string | null;
   /** Classificação do anexo compartilhado com a OS, sem duplicar o arquivo. */
   source_document_kind?: "payment_proof" | "delivery_evidence" | null;
@@ -375,6 +380,7 @@ export interface FinancialDecisionResult {
 export interface FinancialSettlementDraft {
   entry_id: string;
   settle_all?: boolean;
+  settlement_parts?: Array<Omit<FinancialSettlementDraft, "entry_id" | "settle_all" | "settlement_parts">>;
   installment_id: string;
   principal_amount: number;
   interest_amount: number;
@@ -492,4 +498,12 @@ export interface FinancialCashFlowReport {
     realized_out: number;
     realized_net: number;
   };
+}
+
+export interface FinancialPaymentCorrectionDraft {
+ entryId:string;
+ expectedUpdatedAt:string;
+ lockedCount:number;
+ reason:string;
+ rows:Array<{amount:number;due_date:string;payment_method_id:string;financial_account_id:string;received:boolean;occurred_at:string|null}>;
 }

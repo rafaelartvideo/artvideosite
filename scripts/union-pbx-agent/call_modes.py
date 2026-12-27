@@ -35,10 +35,10 @@ def validate_snapshot(snapshot, org, legacy=False):
     if rows and any(('internal_mode' in row)!=('internal_mode' in rows[0]) for row in rows): raise CallModeError('Mixed policy versions')
     return snapshot
 
-def compile_context(snapshot, org, base_context, legacy=False):
+def compile_context(snapshot, org, base_context, legacy=False, queue_offer=False):
     validate_snapshot(snapshot,org,legacy)
     if base_context!=('union-internal' if legacy else 'uwi-'+uuid.UUID(org).hex): raise CallModeError('Invalid base context')
-    if snapshot['extensions'] and 'internal_mode' in snapshot['extensions'][0]:return compile_scoped_context(snapshot,org,base_context,legacy)
+    if snapshot['extensions'] and 'internal_mode' in snapshot['extensions'][0]:return compile_scoped_context(snapshot,org,base_context,legacy,queue_offer)
     name=context_name(org)
     def rules(rows):
         return [' same => n,GotoIf($["${CHANNEL(endpoint)}"="'+r['endpoint_name']+'"]?allow)' for r in rows if r['enabled']]
@@ -51,9 +51,15 @@ def compile_context(snapshot, org, base_context, legacy=False):
     receive=['['+name+'-receive]','exten => s,1,NoOp(Private receiving admission)']
     receive+=rules([r for r in snapshot['extensions'] if r['mode'] in ('both','receive_only')])+common
     receive+=[' same => n,Hangup(21)',' same => n(allow),Return()']
-    return ('\n'.join(source+receive)+'\n').encode()
+    return ('\n'.join(source+receive+queue_offer_extension(queue_offer))+'\n').encode()
 
-def compile_scoped_context(snapshot,org,base_context,legacy):
+def queue_offer_extension(enabled):
+    # Tag only the called SIP leg, after the existing receiving permission check.
+    return ['exten => queue,1,Gosub(s,1)',
+            ' same => n,Set(PJSIP_HEADER(add,X-Union-Queue-Offer)=1)',
+            ' same => n,Return()'] if enabled else []
+
+def compile_scoped_context(snapshot,org,base_context,legacy,queue_offer=False):
     name=context_name(org)
     def rules(scope,direction):
         allowed=('both','make_only') if direction=='source' else ('both','receive_only')
@@ -72,16 +78,16 @@ def compile_scoped_context(snapshot,org,base_context,legacy):
         ' same => n(internal_receive),NoOp(Internal receiving)']+rules('internal','receive')+[
         ' same => n,Hangup(21)',' same => n(external_receive),NoOp(External receiving)']+rules('external','receive')+[
         ' same => n,Hangup(21)',' same => n(allow),Return()']
-    return ('\n'.join(source+receive)+'\n').encode()
+    return ('\n'.join(source+receive+queue_offer_extension(queue_offer))+'\n').encode()
 
-def decorate_routes(raw, org, external=False):
-    option='b('+context_name(org)+'-receive^s^1)'
+def decorate_routes(raw, org, external=False, queue_offer=False):
     output=[]
     for line in raw.decode().splitlines():
         match=re.fullmatch(r'((?:exten => [^,]+,[0-9]+| same => n(?:\([A-Za-z0-9_-]+\))?),)(Dial|Queue)\(([^\r\n]*)\)',line)
         if not match:
             output.append(line); continue
         prefix,app,arguments=match.groups(); args=arguments.split(','); slot=2 if app=='Dial' else 1
+        option='b('+context_name(org)+'-receive^'+('queue' if app=='Queue' and queue_offer else 's')+'^1)'
         if (app=='Dial' and (not args[0].startswith('PJSIP/') or len(args)>3)) or (app=='Queue' and len(args)>7): raise CallModeError('Unreviewed route model')
         args+=['']*max(0,slot+1-len(args))
         hooks=re.findall(r'b\([^)]*\)',args[slot])

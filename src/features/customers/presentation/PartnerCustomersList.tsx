@@ -1,3 +1,5 @@
+import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
+import type { ProgressiveTableState } from "@/shared/application/useProgressivePageQuery";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useState } from "react";
 import { ArrowDownWideNarrow, ArrowUpDown, ArrowUpNarrowWide, Check, Eraser, Search, Users } from "lucide-react";
@@ -6,10 +8,9 @@ import { cn, formatCnpj, formatCpf, formatDateOnly, formatPhone, normalizeDigits
 import { AdminButton, AdminCard, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { AdminSearchPanel, AdminSearchClearButton, AdminSearchSortMenu, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { AdminMobileSearchSwitch } from "@/shared/ui/admin/AdminMobileSearchSwitch";
-import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
+import { StableQuerySubtitle, EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { INPUT } from "@/shared/ui/admin/AdminFormControls";
-import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import type { CustomerSort } from "../application/useCustomersList";
 
@@ -17,6 +18,7 @@ type Props = {
   customers: any[];
   filtered: any[];
   pagedCustomers: any[];
+  progressive: ProgressiveTableState;
   totalItems: number;
   loading: boolean;
   nameSearch: string;
@@ -47,6 +49,7 @@ export function PartnerCustomersList({
   customers,
   filtered,
   pagedCustomers,
+  progressive,
   totalItems,
   loading,
   nameSearch,
@@ -101,10 +104,10 @@ export function PartnerCustomersList({
   </DropdownMenu>;
 
   return <>
-    {loading ? <AdminWorkspaceSkeleton pageHeader searchFields={2} columns={6} rows={pageSize} /> : <>
+
     <PageHeader
       title="Clientes"
-      subtitle={`${totalItems} cliente${totalItems !== 1 ? "s" : ""} cadastrado${totalItems !== 1 ? "s" : ""}`}
+      subtitle={<StableQuerySubtitle loading={loading} text="Consultando quantidade de clientes...">{`${totalItems} cliente${totalItems !== 1 ? "s" : ""} cadastrado${totalItems !== 1 ? "s" : ""}`}</StableQuerySubtitle>}
     />
 
     <AdminSearchPanel title="Buscar clientes" headerActions={<>
@@ -140,8 +143,8 @@ export function PartnerCustomersList({
       </div>
     </AdminSearchPanel>
 
-    <AdminCard className="[&_th]:md:py-2 [&_td]:md:py-2.5">
-      {filtered.length === 0 ? (
+    <AdminProgressiveTable className="[&_th]:md:py-2 [&_td]:md:py-2.5" {...progressive} countLabel="clientes" hasActiveFilters={Boolean(nameSearch || documentSearch || orderSort)}>
+      {loading ? <AdminWorkspaceSkeleton columns={6} rows={pageSize} /> : filtered.length === 0 ? (
         <EmptyState icon={Users} title="Nenhum cliente encontrado" message="Ajuste os filtros para localizar o cliente desejado." />
       ) : <>
         <div className="divide-y divide-[#0d1b2e]/8 md:hidden">
@@ -196,15 +199,8 @@ export function PartnerCustomersList({
           </table>
         </div>
       </>}
-      <PaginationBar
-        page={safePage}
-        pageSize={pageSize}
-        totalItems={totalItems}
-        onPageChange={nextPage => onPageChange(Math.max(1, Math.min(nextPage, totalPages)))}
-        onPageSizeChange={nextPageSize => { onPageSizeChange(nextPageSize); onPageChange(1); }}
-      />
-    </AdminCard>
-    </>}
+      
+    </AdminProgressiveTable>
   </>;
 }
 

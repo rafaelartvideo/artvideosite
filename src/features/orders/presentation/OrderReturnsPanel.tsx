@@ -1,9 +1,10 @@
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { ArrowLeftRight } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { adminPath } from "@/features/admin-shell/admin-routes";
+import { orderDetailWorkspaceOptions } from "../application/useOrderDetails";
 import { getServiceOrderForRoute } from "../infrastructure/orders-list.repository";
 
 const CLASSIFICATIONS = [
@@ -57,9 +58,16 @@ export function OrderReturnSwitcher({ order }: { order: any }) {
     void queryClient.prefetchQuery({
       queryKey: ["orders", "route-preview", organizationId, id],
       queryFn: () => getServiceOrderForRoute(organizationId, id),
-      staleTime: 30_000,
+      staleTime: 5 * 60_000,
     });
+    void queryClient.prefetchQuery(orderDetailWorkspaceOptions(organizationId,id));
   };
+  useEffect(()=>{
+    if(!organizationId||chain.length<2)return;
+    const current=chain.findIndex(item=>item.id===order?.id);
+    const neighbors=[chain[current-1],chain[current+1]].filter(Boolean);
+    for(const cycle of neighbors)prefetchCycle(cycle.id);
+  },[organizationId,order?.id,chain]);
   const title = "OS " + String(order?.os_number || "—");
 
   if (chain.length < 2) {

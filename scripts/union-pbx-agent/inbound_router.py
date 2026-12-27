@@ -70,7 +70,7 @@ def queue_route(queue):
         raise pbx.AgentError("Fila de destino invalida.")
     name = pbx.queue_identity(uid)
     limit = queue["max_wait_seconds"]
-    if type(limit) is not int or not 30 <= limit <= 300:
+    if type(limit) is not int or not (limit == 0 or 30 <= limit <= 300):
         raise pbx.AgentError("Tempo de espera fora dos limites.")
     return (
         "; Union FVX: fila com fallback no ramal 301.\n"
@@ -79,7 +79,7 @@ def queue_route(queue):
         " same => n,GotoIf($[${QUEUE_MEMBER(" + name + ",count)} > 0]?fila:reserva)\n"
         # Queue(r) sends its own ringing indication, without answering.
         # A separate Ringing()/Progress() here duplicates provisional responses.
-        " same => n(fila),Queue(" + name + ",r,,," + str(limit) + ")\n"
+        " same => n(fila),Queue(" + name + ",r,,," + (str(limit) if limit else "") + ")\n"
         " same => n,NoOp(Resultado fila: ${QUEUESTATUS})\n"
         " same => n(reserva),Dial(PJSIP/union-301,25)\n"
         " same => n,Return()\n"

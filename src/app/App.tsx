@@ -9,6 +9,7 @@ import type { PublicPage as Page } from "@/features/public-shell/domain/navigati
 // A estrutura completa do site público não entra no bundle inicial do CRM.
 const PublicShell = lazy(() => import("@/features/public-shell/presentation/PublicShell").then(({ PublicShell }) => ({ default: PublicShell })));
 import { QueryRealtimeSync } from "@/infrastructure/query/QueryRealtimeSync";
+import { OrderIntakeRealtime } from "@/features/orders/intake/OrderIntakeRealtime";
 import { LocalPerformanceObserver } from "@/infrastructure/query/LocalPerformanceObserver";
 import { AdminCodeWarmup } from "@/features/admin-shell/application/AdminCodeWarmup";
 import { LocalPerformancePanel } from "@/infrastructure/query/LocalPerformancePanel";
@@ -20,8 +21,19 @@ declare const __APP_TARGET__: "site" | "crm" | "combined";
 declare const __PUBLIC_SITE_URL__: string;
 
 const APP_TARGET = __APP_TARGET__;
+const DRIVER_HOST = window.location.hostname === "motorista.unionworld.com.br" && APP_TARGET !== "site";
 const PUBLIC_SITE_URL = __PUBLIC_SITE_URL__.replace(/\/+$/, "");
 
+// Catálogo interno do Design System: existe só em desenvolvimento. Em produção
+// import.meta.env.DEV vira `false` e o chunk inteiro é eliminado do build.
+const DesignSystemCatalog = import.meta.env.DEV
+  ? lazy(() => import("@/features/design-system/presentation/DesignSystemCatalog"))
+  : null;
+const DesignSystemShellPreview = import.meta.env.DEV
+  ? lazy(() => import("@/features/design-system/presentation/DesignSystemShellPreview"))
+  : null;
+const DriverPortal = lazy(() => import("@/features/field-tracking/presentation/DriverPortal").then(m=>({default:m.DriverPortal})));
+const DriverTermsGate = lazy(() => import("@/features/terms/presentation/TermsAcceptanceGate").then(m=>({default:m.TermsAcceptanceGate})));
 const AdminLogin = lazy(() =>
   import("@/features/auth/presentation/AdminLogin").then(({ AdminLogin }) => ({ default: AdminLogin })),
 );
@@ -48,6 +60,7 @@ const TechnicalAssistancePage = lazy(() => import("@/features/technical-assistan
 const ServiceTrackingSection = lazy(() => import("@/features/service-tracking/presentation/ServiceTrackingSection").then(module => ({ default: module.ServiceTrackingSection })));
 const PublicQuotePage = lazy(() => import("@/features/public-quotes/presentation/PublicQuotePage").then(module => ({ default: module.PublicQuotePage })));
 
+const PublicOrderIntakePage = lazy(() => import("@/features/orders/intake/PublicOrderIntakePage").then(m => ({ default: m.PublicOrderIntakePage })));
 const MobileDeviceCapturePage = lazy(() => import("@/features/device-capture/presentation/MobileDeviceCapturePage").then(module => ({ default: module.MobileDeviceCapturePage })));
 const MobileOrderEditPage = lazy(() => import("@/features/device-capture/presentation/MobileOrderEditPage").then(module => ({ default: module.MobileOrderEditPage })));
 const MobileOrderChecklistPage = lazy(() => import("@/features/checklists/presentation/MobileOrderChecklistPage").then(module => ({ default: module.MobileOrderChecklistPage })));
@@ -112,6 +125,13 @@ function PublicPageFallback({ withinShell = false }: { withinShell?: boolean }) 
 
 function StandaloneFallback({ text }: { text: string }) {
   return <div className="flex min-h-dvh items-center justify-center bg-[#f5f7fa]"><LoadingState text={text} /></div>;
+}
+
+function MobileOrderAccessFallback(){
+  const {search}=useLocation();
+  const mode=new URLSearchParams(search).get("mode");
+  const label=mode==="payment-proof"?"evidências de conclusão":mode==="terminal-return"?"evidência de devolução":mode==="terminal-disposal"?"evidência de descarte":mode==="documents"?"documentos":null;
+  return <div className="flex min-h-dvh items-center justify-center bg-[#f4f7fb] px-4"><LoadingState text={label?`Preparando ${label}...`:"Preparando acesso à OS..."} delayMs={0}/></div>;
 }
 
 function CaptureFallback() {
@@ -202,12 +222,14 @@ function ScrollToTop() {
 function AuthenticatedAdminRealtimeSync() {
   const { session, accessWindow } = useAuth();
   const { pathname } = useLocation();
-  if (!session || !accessWindow?.allowed || !pathname.startsWith("/admin")) return null;
-  return <QueryRealtimeSync />;
+  if (!session || !accessWindow?.allowed || !pathname.startsWith("/admin") || /^\/admin\/motorista\/?$/.test(pathname)) return null;
+  return <><QueryRealtimeSync /><OrderIntakeRealtime /></>;
 }
 
 export default function App() {
   const { pathname } = useLocation();
+  if (DRIVER_HOST) return <AuthProvider key="crm" scope="crm"><AdminEntry /></AuthProvider>;
+  if (pathname === "/solicitacao") return <Suspense fallback={<StandaloneFallback text="Carregando solicitação..." />}><PublicOrderIntakePage /></Suspense>;
   const scope = APP_TARGET === "site" || (APP_TARGET === "combined" && !pathname.startsWith("/admin"))
     ? "customer"
     : "crm";
@@ -216,7 +238,7 @@ export default function App() {
     <AuthProvider key={scope} scope={scope}>
       <ScrollToTop />
       <LocalPerformanceObserver />
-      {scope === "crm" && pathname === "/admin" && <AdminCodeWarmup />}
+      {scope === "crm" && pathname.startsWith("/admin") && <AdminCodeWarmup />}
       {scope === "crm" && <LocalPerformancePanel />}
       <AuthenticatedAdminRealtimeSync />
       {APP_TARGET === "site" ? (
@@ -257,7 +279,7 @@ function CrmApplication() {
       <Route path="/captura" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/captura/:sessionId" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/editar-os-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo edição da OS..." />}><MobileOrderEditPage /></Suspense>} />
-      <Route path="/checklist-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo checklist da OS..." />}><MobileOrderChecklistPage /></Suspense>} />
+      <Route path="/checklist-mobile" element={<Suspense fallback={<MobileOrderAccessFallback />}><MobileOrderChecklistPage /></Suspense>} />
       <Route path="/assinatura/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando assinatura..." />}><PublicDocumentSignaturePage /></Suspense>} />
       <Route path="/verificar-documento/:verificationCode" element={<Suspense fallback={<StandaloneFallback text="Verificando documento..." />}><PublicDocumentVerificationPage /></Suspense>} />
       <Route path="/vendas/aprovar/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando proposta comercial..." />}><PublicSalesProposalApprovalPage /></Suspense>} />
@@ -270,6 +292,8 @@ function CrmApplication() {
       <Route path="/marketplace/solicitar" element={<MarketplaceRouteContent />} />
       <Route path="/marketplace/conta" element={<MarketplaceRouteContent />} />
       <Route path="/marketplace/*" element={<Navigate to="/marketplace" replace />} />
+      {DesignSystemCatalog && <Route path="/design-system" element={<Suspense fallback={null}><DesignSystemCatalog /></Suspense>} />}
+      {DesignSystemShellPreview && <Route path="/design-system/shell" element={<Suspense fallback={null}><DesignSystemShellPreview /></Suspense>} />}
       <Route path="/admin/*" element={<AdminEntry />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Routes>
@@ -282,7 +306,7 @@ function CombinedApplication() {
       <Route path="/captura" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/captura/:sessionId" element={<Suspense fallback={<CaptureFallback />}><MobileDeviceCapturePage /></Suspense>} />
       <Route path="/editar-os-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo edição da OS..." />}><MobileOrderEditPage /></Suspense>} />
-      <Route path="/checklist-mobile" element={<Suspense fallback={<StandaloneFallback text="Abrindo checklist da OS..." />}><MobileOrderChecklistPage /></Suspense>} />
+      <Route path="/checklist-mobile" element={<Suspense fallback={<MobileOrderAccessFallback />}><MobileOrderChecklistPage /></Suspense>} />
       <Route path="/assinatura/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando assinatura..." />}><PublicDocumentSignaturePage /></Suspense>} />
       <Route path="/verificar-documento/:verificationCode" element={<Suspense fallback={<StandaloneFallback text="Verificando documento..." />}><PublicDocumentVerificationPage /></Suspense>} />
       <Route path="/vendas/aprovar/:token" element={<Suspense fallback={<StandaloneFallback text="Carregando proposta comercial..." />}><PublicSalesProposalApprovalPage /></Suspense>} />
@@ -307,6 +331,7 @@ function AdminEntry() {
     loading,
     loadingProgress,
     activeOrganization,
+    role,
     organizations,
     accessError,
     accessWindow,
@@ -321,6 +346,8 @@ function AdminEntry() {
   // replaces protected deep links when a visitor opens them while signed out.
   useEffect(() => {
     if (loading || session || (location.pathname === "/admin" && !location.search && !location.hash)) return;
+    // The operational portal must retain its own login URL after logout.
+    if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) return;
     navigate("/admin", { replace: true });
   }, [loading, session, location.pathname, location.search, location.hash, navigate]);
   const requestedOrganizationId = new URLSearchParams(location.search).get("org");
@@ -341,6 +368,15 @@ function AdminEntry() {
     if (!shouldSwitchOrganization || !requestedOrganizationId) return;
     void setActiveOrganization(requestedOrganizationId);
   }, [shouldSwitchOrganization, requestedOrganizationId, setActiveOrganization]);
+
+  // Resolve the authenticated organization's role before mounting any CRM page.
+  const driverOnly = role?.driver_portal_only === true || String(role?.name || "").trim().toLocaleLowerCase("pt-BR") === "motorista";
+  const redirectDriver = Boolean(session && !loading && !accessError && activeOrganization && !shouldSwitchOrganization && driverOnly && !DRIVER_HOST);
+  useEffect(() => {
+    if (redirectDriver) window.location.replace("https://motorista.unionworld.com.br/");
+  }, [redirectDriver]);
+
+  if (redirectDriver) return <AdminFallback progress={99} status="Abrindo aplicativo do motorista" />;
 
   if ((loading && session) || shouldSwitchOrganization) {
     return (
@@ -408,6 +444,15 @@ function AdminEntry() {
         onSignOut={signOut}
       />
     );
+  }
+
+  // The driver portal shares CRM authentication, company, schedule and term gates.
+  if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) {
+    return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
+      <AdminDialogManagerProvider key={activeOrganization.organization_id}>
+        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <DriverPortal/>}
+      </AdminDialogManagerProvider>
+    </Suspense>;
   }
 
   // The detached OS window passes through exactly the same authentication,

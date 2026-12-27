@@ -41,7 +41,7 @@ function booleanOrNull(value: unknown) {
   return null;
 }
 
-function timestampOrNow(value: unknown) {
+function timestampOrNow(value: unknown): string | null {
   if (value === null || value === undefined || value === "") return new Date().toISOString();
 
   if (typeof value === "number" || /^\d+$/.test(String(value))) {
@@ -55,7 +55,7 @@ function timestampOrNow(value: unknown) {
 
   const parsed = new Date(String(value));
   if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
-  return new Date().toISOString();
+  return null;
 }
 
 function bounded(value: number | null, min: number, max: number) {
@@ -92,6 +92,7 @@ function extractDirectPosition(params: URLSearchParams) {
 
   return {
     uniqueId: text(params.get("id") || params.get("deviceid"), 180),
+    valid: booleanOrNull(params.get("valid")),
     latitude,
     longitude,
     accuracy: numberOrNull(params.get("accuracy")),
@@ -112,9 +113,10 @@ function extractForwardedPosition(body: any) {
   const attributes = position?.attributes ?? {};
 
   return {
-    uniqueId: text(device?.uniqueId ?? body?.uniqueId ?? position?.uniqueId, 180),
-    latitude: numberOrNull(position?.latitude ?? body?.latitude),
-    longitude: numberOrNull(position?.longitude ?? body?.longitude),
+    uniqueId: text(device?.uniqueId ?? body?.uniqueId ?? position?.uniqueId ?? body?.id ?? body?.deviceid, 180),
+    valid: booleanOrNull(position?.valid ?? body?.valid),
+    latitude: numberOrNull(position?.latitude ?? body?.latitude ?? body?.lat),
+    longitude: numberOrNull(position?.longitude ?? body?.longitude ?? body?.lon),
     accuracy: numberOrNull(position?.accuracy ?? body?.accuracy),
     speedKnots: numberOrNull(position?.speed ?? body?.speed),
     heading: numberOrNull(position?.course ?? position?.bearing ?? body?.course ?? body?.bearing),
@@ -192,6 +194,9 @@ Deno.serve(async (request: Request) => {
     if (!incoming.uniqueId) {
       return json({ success: false, error: "Identificador do dispositivo não informado." }, 400);
     }
+    // Acknowledge unusable fixes so offline buffering does not get stuck on a bad position.
+    // Still require a registered device in the RPC for any stored position.
+    if (incoming.valid === false || incoming.recordedAt === null) return ok();
     if (incoming.latitude === null || incoming.longitude === null) {
       return json({ success: false, error: "Coordenadas não informadas." }, 400);
     }
@@ -199,7 +204,7 @@ Deno.serve(async (request: Request) => {
       return json({ success: false, error: "Coordenadas inválidas." }, 400);
     }
 
-    const speedMps = incoming.speedKnots === null ? null : Math.max(0, incoming.speedKnots * 0.514444);
+    const speedMps = incoming.speedKnots === null ? null : bounded(incoming.speedKnots * 0.514444, 0, 100);
     const accuracy = incoming.accuracy === null ? null : Math.max(0, incoming.accuracy);
     const battery = bounded(incoming.battery, 0, 100);
     const heading = bounded(incoming.heading, 0, 360);
@@ -242,10 +247,10 @@ Deno.serve(async (request: Request) => {
 
     return ok();
   } catch (error) {
-    console.error("field-tracking-traccar", error);
+    console.error("field-tracking-traccar: ingest failed", (error as {code?:string})?.code ?? "unknown");
     return json({
       success: false,
-      error: error instanceof Error ? error.message : "Falha ao processar a posição.",
+      error: "Falha ao processar a posição.",
     }, 500);
   }
 });

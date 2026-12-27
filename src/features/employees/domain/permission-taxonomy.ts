@@ -11,8 +11,9 @@ export type PermissionSectionGroup = { name: string; permissions: PermissionReco
 export type PermissionModuleGroup = { name: string; sections: PermissionSectionGroup[]; permissions: PermissionRecord[] };
 
 const MODULE_LABELS: Record<string, string> = {
+  internal_chat: "Chat interno", applications: "Aplicativos", workstations: "Estações de trabalho",
   dashboard: "Dashboard", site: "Site", operation: "Operação", quotes: "Orçamentos", orders: "Ordens de Serviço", technician_panel: "Painel do Técnico",
-  customers: "Cadastros", customer_requests: "Pedidos Avulsos", registrations: "Cadastros", agenda: "Agenda", work_items: "Compromissos e Tarefas", field_tracking: "Mapa de Campo", inventory: "Estoque", products: "Estoque", sales: "Vendas", pdv: "PDV", finance: "Financeiro", nfse: "Notas Fiscais de Serviço", tools: "Ferramentas", queue: "Union Fila", pbx: "PABX Union", marketplace: "Marketplace Union", ai: "Union IA", sac_digital: "SAC Digital", categories: "Categorias",
+  customers: "Cadastros", customer_requests: "Pedidos Avulsos", registrations: "Cadastros", agenda: "Agenda", work_items: "Compromissos e Tarefas", field_tracking: "Logística", inventory: "Estoque", products: "Estoque", sales: "Vendas", pdv: "PDV", finance: "Financeiro", fiscal: "Fiscal", nfse: "Notas de serviço", tools: "Ferramentas", queue: "Union Fila", pbx: "PABX Union", marketplace: "Marketplace Union", ai: "Union IA", sac_digital: "SAC Digital", categories: "Categorias",
   brands: "Marcas", services: "Serviços do Site", site_settings: "Configurações do Site", settings: "Dados da Empresa",
   contact: "Contato", equipment: "Equipamentos", checklists: "Checklists", general_services: "Serviços Gerais", service_types: "Tipos de Atendimento",
   situations: "Situações da OS", terms: "Termos/Garantia", employees: "Cadastros — Acesso ao sistema", roles: "Funções e Permissões", documents: "Documentos", organizations: "Empresas Parceiras",
@@ -21,8 +22,7 @@ const MODULE_LABELS: Record<string, string> = {
 // Todos os recursos da central de Ferramentas usam o mesmo grupo visual,
 // sem compartilhar autorização entre integrações diferentes.
 const TOOL_MODULE_SECTIONS: Record<string, string> = {
-  field_tracking: "Mapa de Campo",
-  queue: "Union Fila",
+  queue: "Union Senhas",
   pbx: "PABX Union",
   marketplace: "Marketplace Union",
   ai: "Union IA",
@@ -30,7 +30,7 @@ const TOOL_MODULE_SECTIONS: Record<string, string> = {
 };
 
 const ORDER_PART_KEYS = new Set(["orders.request_parts", "orders.manage_part_requests", "orders.dispatch_parts", "orders.confirm_part_delivery", "orders.register_part_return", "orders.receive_returned_parts", "orders.record_test_results"]);
-const ORDER_FLOW_KEYS = new Set(["orders.create", "orders.edit", "orders.delete", "orders.view_all", "orders.status", "orders.situation.change", "orders.solve", "orders.complete", "orders.cancel"]);
+const ORDER_FLOW_KEYS = new Set(["orders.create", "orders.edit", "orders.delete", "orders.view_all", "orders.status", "orders.situation.change", "orders.solve", "orders.complete", "orders.warranty.price.edit", "orders.cancel"]);
 const ACTION_SUFFIXES = [".create", ".edit", ".update", ".delete", ".toggle_active", ".toggle_featured", ".status.change", ".refresh", ".convert_to_order", ".lookup_cnpj"];
 const HIDDEN_LEGACY_PERMISSIONS = new Set([
   // O financeiro não utiliza mais etapas de aprovação; preserva as chaves somente como histórico.
@@ -81,13 +81,14 @@ const HIDDEN_LEGACY_PERMISSIONS = new Set([
 
 export function permissionModuleName(permission: PermissionRecord) {
   const key = String(permission.key || "");
+  if (key === "documents.print_center.manage" || key === "documents.quick_print.use") return "Ferramentas";
   if (key.startsWith("notifications.")) return "Notificações";
   if (key === "organizations.audit.view") return "Auditoria";
   if (key.startsWith("orders.monitor.")) return "Monitoramento de OS";
   if (key.startsWith("customer_requests.")) return "Pedidos Avulsos";
   if (key.startsWith("platform.announcements.")) return "Avisos";
   if (key.startsWith("platform.billing.")) return "Financeiro";
-  if (key.startsWith("platform.catalog.")) return "Ferramentas";
+  if (key.startsWith("platform.catalog.") || key === "whatsapp.inbox.menu.view" || key.startsWith("settings.channels.")) return "Ferramentas";
   const prefix = key.split(".")[0];
   if (prefix === "tools" || TOOL_MODULE_SECTIONS[prefix]) return "Ferramentas";
   if (MODULE_LABELS[prefix]) return MODULE_LABELS[prefix];
@@ -98,6 +99,13 @@ export function permissionModuleName(permission: PermissionRecord) {
 export function permissionSectionName(permission: PermissionRecord) {
   const key = String(permission.key || "");
   const module = key.split(".")[0];
+  if (key === "documents.print_center.manage" || key === "documents.quick_print.use") return "Impressão";
+  if (module === "field_tracking") {
+    if (key.startsWith("field_tracking.jobs.")) return "Coletas e entregas";
+    if (key === "field_tracking.view") return "Acesso";
+    if (key === "field_tracking.share") return "Motoristas";
+    return "Gestão";
+  }
   if (key.startsWith("notifications.")) {
     const scope = key.split(".")[1];
     const labels: Record<string, string> = {
@@ -111,10 +119,13 @@ export function permissionSectionName(permission: PermissionRecord) {
   }
   if (key.startsWith("platform.catalog.")) return "Catálogo Inteligente";
   if (key.startsWith("customer_requests.")) return key.endsWith(".view") ? "Acesso" : "Ações";
-  if (key.startsWith("settings.channels.")) return "Canais de Atendimento";
-  if (key === "agenda.menu.view" || key === "whatsapp.inbox.menu.view") return "Navegação";
+  if (key.startsWith("settings.channels.") || key === "whatsapp.inbox.menu.view") return "Atendimentos";
+  if (key === "agenda.menu.view" || key === "whatsapp.inbox.menu.view" || key === "customers.menu.view" || key === "customers.module.create") return "Navegação";
+  if (key.startsWith("fiscal.order_documents.")) return "Documentos da OS";
+  if (module === "internal_chat") return key === "internal_chat.use" ? "Acesso" : key.includes(".settings.") || key.includes(".metrics.") ? "Administração" : "Ações";
   if (module === "tools") {
     if (key === "tools.sac_digital.use") return "SAC Digital";
+    if (key === "tools.anatel.view") return "Anatel";
     return "Acesso geral";
   }
   if (TOOL_MODULE_SECTIONS[module]) return TOOL_MODULE_SECTIONS[module];
@@ -129,6 +140,7 @@ export function permissionSectionName(permission: PermissionRecord) {
   }
   if (module === "orders") {
     if (key.startsWith("orders.unlock.")) return "Desbloqueio do aparelho";
+    if (key.startsWith("orders.opening_metrics.")) return "Métricas de abertura";
     if (key === "orders.view") return "Acesso";
     if (key.includes(".kanban.")) return "Kanban";
     if (key.startsWith("orders.section.sla") || key === "orders.section.sla_cards") return "SLA";
@@ -253,9 +265,15 @@ export function buildPermissionGroups(permissions: PermissionRecord[]) {
 }
 
 const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
+  "workstations.manage": ["workstations.view"], "workstations.monitoring.view": ["workstations.view"],
+  "workstations.settings.manage": ["workstations.view"], "workstations.audit.view": ["workstations.monitoring.view", "workstations.view"],
+  "workstations.screens.live": ["workstations.view"], "workstations.captures.view": ["workstations.view"],
+  "workstations.captures.delete": ["workstations.captures.view", "workstations.view"],
+  "workstations.stream.manage": ["workstations.view"], "workstations.updates.manage": ["workstations.view"],
   "customer_requests.create": ["customer_requests.view"],
   "customer_requests.update": ["customer_requests.view"],
   "orders.monitor.manage": ["orders.monitor.view"],
+  "tools.anatel.view": ["tools.view"],
   "field_tracking.view": ["tools.view"],
   "technician_panel.data.customer": ["technician_panel.view"],
   "technician_panel.data.customer_document": ["technician_panel.data.customer", "technician_panel.view"],
@@ -294,6 +312,9 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
   "tools.sac_digital.use": ["tools.view"],
   "orders.view_all": ["orders.view"], "orders.table.view": ["orders.view"], "orders.kanban.view": ["orders.view"], "orders.details.view": ["orders.view"],
   "orders.unlock.view": ["orders.details.view", "orders.view"], "orders.unlock.manage": ["orders.unlock.view", "orders.edit", "orders.view"],
+  "orders.opening_metrics.dashboard": ["orders.view"], "orders.opening_metrics.users": ["orders.opening_metrics.dashboard", "orders.view"],
+  "orders.opening_metrics.order_view": ["orders.details.view", "orders.view"], "orders.opening_metrics.manage": ["orders.opening_metrics.dashboard", "orders.view"],
+  "orders.warranty.price.edit": ["orders.complete", "orders.details.view", "orders.view"],
   "orders.situation.change": ["orders.edit", "orders.view"], "orders.cancel": ["orders.edit", "orders.view"],
   "orders.request_parts": ["orders.section.parts", "orders.view"], "orders.manage_part_requests": ["orders.section.parts", "orders.view_all", "orders.view"],
   "orders.dispatch_parts": ["orders.section.parts", "orders.view"], "orders.confirm_part_delivery": ["orders.section.parts", "orders.view"],
@@ -349,8 +370,24 @@ const EXPLICIT_DEPENDENCIES: Record<string, string[]> = {
 };
 
 export function permissionDependencies(key: string) {
+  if (key === "documents.print_center.manage" || key === "documents.quick_print.use") return [];
+  if (key === "fiscal.order_documents.print") return ["orders.view","orders.details.view"];
+  if (key === "fiscal.order_documents.send") return ["orders.view","orders.details.view","whatsapp.inbox.view","whatsapp.inbox.send"];
+  if (["fiscal.drafts.create","fiscal.drafts.edit","fiscal.drafts.discard"].includes(key)) return ["fiscal.documents.view","fiscal.drafts.manage"];
+  if (["fiscal.issue.product","fiscal.issue.service","fiscal.recovery.manage"].includes(key)) return ["fiscal.documents.view","fiscal.homologation.issue"];
+  if (["fiscal.events.cancel","fiscal.events.correct"].includes(key)) return ["fiscal.documents.view","fiscal.homologation.issue","fiscal.homologation.events"];
+  if (key === "fiscal.homologation.events") return ["fiscal.documents.view","fiscal.homologation.issue"];
+  if (key.startsWith("fiscal.")) return key === "fiscal.documents.view" ? [] : ["fiscal.documents.view"];
+  if (key.startsWith("internal_chat.")) return key === "internal_chat.use" ? [] : ["internal_chat.use"];
   // WhatsApp não possui chave whatsapp.view: exige a leitura da caixa de entrada.
   if (key === "whatsapp.inbox.menu.view") return ["whatsapp.inbox.view"];
+  // Sharing GPS (driver portal/reporter) is not permission to see other locations.
+  if (key === "field_tracking.share") return ["tools.view"];
+  if (key === "field_tracking.jobs.view") return ["orders.view"];
+  if (key === "field_tracking.jobs.request_pickup" || key === "field_tracking.jobs.request_delivery") return ["field_tracking.jobs.view", "orders.view"];
+  if (key === "field_tracking.manage") return ["field_tracking.view", "tools.view"];
+  if (key === "customers.menu.view") return ["customers.view"];
+  if (key === "customers.module.create") return ["customers.menu.view", "customers.create", "customers.view"];
   if (key === "platform.catalog.view") return ["tools.view"];
   if (key === "platform.catalog.manage") return ["platform.catalog.view", "tools.view"];
   if (key.startsWith("notifications.")) {
@@ -400,6 +437,7 @@ export type PermissionPresentationKind = "visual" | "actions";
 // editar/excluir. TODAS as colunas pertencem a Visualização > [Módulo] > Tabela.
 export function permissionPresentationKind(permission: PermissionRecord): PermissionPresentationKind {
   const key = String(permission.key || "");
+  if (key === "internal_chat.use" || key === "documents.quick_print.use") return "visual";
   if (key.includes(".table.") || key.includes(".column.")) return "visual";
   if (key.endsWith(".view") || key.endsWith(".view_all") || key.endsWith(".view_others")
     || key.endsWith(".read") || key.startsWith("orders.section.")
@@ -415,6 +453,8 @@ export function permissionPresentationKind(permission: PermissionRecord): Permis
 export function permissionLabelForEditor(permission: PermissionRecord) {
   const key = String(permission.key || "");
   const label = permissionLabel(permission);
+  if (key === "customers.view") return "Visualizar perfil do cadastro";
+  if (key === "customers.create") return "Cadastrar cliente (OS, atendimentos e outros fluxos)";
   if (key.endsWith(".table.actions") || key.endsWith(".column.actions")) return "Coluna Ações";
   if (key.includes(".table.") && !key.endsWith(".table.view")) return "Coluna " + label;
   if (key.includes(".column.")) return "Coluna " + label;
@@ -423,4 +463,11 @@ export function permissionLabelForEditor(permission: PermissionRecord) {
 
 export function permissionLabel(permission: PermissionRecord) {
   return String(permission.label || permission.description || permission.key);
+}
+
+// Detailed column visibility remains independently configurable, but is collapsed
+// by default. Never remove these keys from the catalogue or persisted ACLs.
+export function permissionEditorAdvanced(permission: PermissionRecord) {
+  const key=String(permission.key||"");
+  return (key.includes(".table.") && !key.endsWith(".table.view")) || key.includes(".column.");
 }

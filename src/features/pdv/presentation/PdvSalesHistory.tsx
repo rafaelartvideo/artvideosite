@@ -1,3 +1,4 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -161,7 +162,7 @@ export function PdvSalesHistory({
   return <div className="min-w-0 space-y-5">
     {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-    {salesQuery.isPending ? <AdminWorkspaceSkeleton pageHeader={!embedded} searchFields={2} columns={8} rows={pageSize} /> : <>
+
     {!embedded && <PageHeader
       title="Vendas do PDV"
       subtitle="Consulte vendas concluídas e canceladas, abra o comprovante e faça estornos quando necessário."
@@ -226,7 +227,7 @@ export function PdvSalesHistory({
     </AdminSearchPanel>
 
     <AdminCard>
-      {sales.length === 0 ? (
+      {salesQuery.isPending ? <AdminWorkspaceSkeleton columns={8} rows={pageSize} /> : sales.length === 0 ? (
         <EmptyState
           icon={ReceiptText}
           title={debouncedSearch || status ? "Nenhuma venda encontrada" : "Nenhuma venda registrada"}
@@ -250,7 +251,7 @@ export function PdvSalesHistory({
             <tbody>
               {sales.map(sale => <tr key={sale.id}>
                 <td className="font-black text-[#0d1b2e]">#{sale.sale_number}</td>
-                <td className="text-sm text-[#5a6a82]">{formatDateTime(sale.sold_at)}</td>
+                <td className="text-sm text-[#5a6a82]"><TableDateTime value={formatDateTime(sale.sold_at)} /></td>
                 <td>
                   <p className="max-w-[220px] truncate text-sm font-bold text-[#0d1b2e]">{sale.customer_name || "Consumidor não identificado"}</p>
                   {sale.customer_document && <p className="mt-0.5 text-xs text-[#7a8aa0]">{formatPdvDocument(sale.customer_document)}</p>}
@@ -280,7 +281,6 @@ export function PdvSalesHistory({
         />
       </>}
     </AdminCard>
-    </>}
 
     <AdminDialog
       open={Boolean(selectedSaleId)}
@@ -295,11 +295,11 @@ export function PdvSalesHistory({
       title={detail ? "Venda #" + detail.sale_number : "Detalhes da venda"}
       description={detail ? formatDateTime(detail.sold_at) : "Carregando informações da venda..."}
       className="max-w-4xl"
-      footer={detail ? <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+      footer={detail ? <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <div className="mr-auto">
           {detail.status === "cancelled" && <span className="text-sm font-bold text-red-700">Venda cancelada em {formatDateTime(detail.cancelled_at)}</span>}
         </div>
-        <div className="flex flex-col-reverse gap-2 sm:flex-row">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           {canCancel && detail.status === "completed" && <AdminButton variant="danger" onClick={openCancel}><Ban size={14} /> Cancelar venda</AdminButton>}
           {detail.status === "completed" && <AdminButton variant="secondary" onClick={() => handlePrint("a4")}><ReceiptText size={14} /> Recibo A4 / PDF</AdminButton>}
           <AdminButton variant="secondary" onClick={() => handlePrint("80mm")}><Printer size={14} /> Comprovante 80mm</AdminButton>
@@ -319,7 +319,7 @@ export function PdvSalesHistory({
       description="Esta ação devolve os produtos ao estoque e estorna todos os recebimentos vinculados à venda."
       className="max-w-lg"
       footer={<div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <AdminButton variant="secondary" disabled={cancelMutation.isPending} onClick={() => setCancelOpen(false)}>Voltar</AdminButton>
+        <AdminButton variant="secondary" disabled={cancelMutation.isPending} onClick={() => setCancelOpen(false)}>Fechar</AdminButton>
         <AdminButton
           variant="danger"
           disabled={!cancelReason.trim()}

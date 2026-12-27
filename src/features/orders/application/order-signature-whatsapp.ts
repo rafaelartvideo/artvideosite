@@ -41,13 +41,33 @@ export async function sendOrderSignatureViaUnionWhatsApp(input: {
   const joined = await operateUnionWhatsAppInbox(
     organizationId, crypto.randomUUID(), "os_join", {
       service_order_id: orderId,
+      signature_invite: true,
       ...(recipient.kind === "linked"
         ? { linked_conversation_id: recipient.conversation_id }
-        : { registered_phone_field: recipient.field || "whatsapp" }),
+        : { registered_phone_field: recipient.field || "whatsapp", entity_contact_id: recipient.entity_contact_id }),
     },
   );
   const clientMessageId = crypto.randomUUID();
   if (joined.found && joined.conversation_id) {
+    if (joined.signature_next_action === "restart") {
+      // start sends the first message, opens the new protocol only after
+      // confirmation, and assigns it to the current operator.
+      const restarted = await operateUnionWhatsAppInbox(
+        organizationId, crypto.randomUUID(), "start", {
+          phone: recipient.phone, contact_name: signerName || recipient.name,
+          first_message: message.trim(), client_message_id: clientMessageId,
+          linked_conversation_id: joined.conversation_id,shortcut_token:joined.shortcut_token,
+        },
+      );
+      if (!restarted.first_message_sent || restarted.conversation_id !== joined.conversation_id)
+        throw new Error("Não foi possível confirmar o novo atendimento.");
+      return;
+    }
+    if (joined.signature_next_action === "assume") {
+      // Claim through the standard queue action, preserving the open protocol
+      // and enforcing operator permissions and department membership.
+      await operateUnionWhatsAppInbox(organizationId, joined.conversation_id, "assume");
+    }
     const sent = await operateUnionWhatsAppInbox(
       organizationId, joined.conversation_id, "send_text", {
         text: message, client_message_id: clientMessageId,
@@ -60,13 +80,14 @@ export async function sendOrderSignatureViaUnionWhatsApp(input: {
     throw new Error("O atendimento não permite enviar para este contato. Consulte a conversa no módulo Atendimentos.");
   }
   await startUnionWhatsAppWithFirstMessage(
-    organizationId, recipient.phone, signerName || recipient.name, message, clientMessageId,
+    organizationId, recipient.phone, signerName || recipient.name, message, clientMessageId,undefined,undefined,joined.shortcut_token,
   );
 }
 
-/** Aproveita exatamente o texto personalizado já produzido pelo convite padrão. */
+/** Atendimentos já identifica o operador; não duplicar o prefixo do convite externo. */
 export function signatureInviteText(whatsAppUrl: string): string {
-  const text = new URL(whatsAppUrl).searchParams.get("text")?.trim();
+  const text = new URL(whatsAppUrl).searchParams.get("text")?.trim()
+    .replace(/^\*[^*\r\n]+\*\r?\n\r?\n(?=Olá, )/, "");
   if (!text) throw new Error("Não foi possível preparar a mensagem do convite.");
   return text;
 }

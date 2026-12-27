@@ -11,6 +11,23 @@ const QUOTE_STATUSES: Record<NonNullable<OrderQuoteStatus>, { label: string; ton
   renegotiation: { label: "Em renegociação", tone: "progress" },
 };
 
+const normalizeSituation = (value: unknown) => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+const equivalentSituations: Record<NonNullable<OrderQuoteStatus>, readonly string[]> = {
+  draft: ["orcamento-em-elaboracao", "em-elaboracao-do-orcamento"],
+  awaiting_approval: ["aguardando-aprovacao-do-orcamento", "aguardando-aprovacao-do-orcamento-2", "orcamento-aguardando-aprovacao"],
+  approved: ["orcamento-aprovado"],
+  rejected: ["orcamento-rejeitado"],
+  renegotiation: ["orcamento-em-renegociacao", "em-renegociacao-do-orcamento"],
+};
+
+/** Keep the operational situation when it already communicates the same quote status. */
+export function situationMatchesQuoteStatus(situation: {name?: string | null; slug?: string | null} | null | undefined, status: OrderQuoteStatus) {
+  if (!situation) return false;
+  const equivalent = equivalentSituations[status || "draft"];
+  return equivalent.includes(normalizeSituation(situation.name)) || equivalent.includes(normalizeSituation(situation.slug));
+}
+
 export function OrderQuoteStatusBadge({ status, className = "" }: { status: OrderQuoteStatus; className?: string }) {
   const meta = QUOTE_STATUSES[status || "draft"];
   return <span

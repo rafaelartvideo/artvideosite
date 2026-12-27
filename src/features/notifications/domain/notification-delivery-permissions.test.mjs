@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = path => readFileSync(path, "utf8");
-const migration = read("supabase/migrations/20261107212000_notifications_meaningful_events_and_permissions.sql");
+const migration = read("supabase/migrations-archive/20261107212000_notifications_meaningful_events_and_permissions.sql");
 const taxonomy = read("src/features/employees/domain/permission-taxonomy.ts");
 const matrix = read("src/features/roles/presentation/PermissionMatrix.tsx");
 const hook = read("src/features/notifications/application/useAdminNotifications.ts");
@@ -47,8 +47,8 @@ test("realtime nao promove avisos sem direito de recebimento e agrupa rajadas", 
 });
 
 test("tarefas e servicos pessoais continuam individuais", () => {
-  const workItems = read("supabase/migrations/20261016120000_work_items_module.sql");
-  const technician = read("supabase/migrations/20261014234500_technician_assignment_schedule_notifications.sql");
+  const workItems = read("supabase/migrations-archive/20261016120000_work_items_module.sql");
+  const technician = read("supabase/migrations-archive/20261014234500_technician_assignment_schedule_notifications.sql");
   assert.match(workItems, /recipient_user_id/);
   assert.match(technician, /recipient_user_id/);
   assert.match(migration, /p_recipient is not null/);
@@ -66,7 +66,7 @@ test("central oferece filtros de avisos pessoais, tarefas e modulos", () => {
 });
 
 test("RPC de notificações preserva RLS e resolve permissões por escopo, sem chamadas em rajada", () => {
-  const migration = read("supabase/migrations/20261108194500_optimize_notification_scope_delivery.sql");
+  const migration = read("supabase/migrations-archive/20261108194500_optimize_notification_scope_delivery.sql");
   const repository = read("src/features/notifications/infrastructure/notifications.repository.ts");
   const home = read("src/features/admin-home/presentation/AdminHomePage.tsx");
 

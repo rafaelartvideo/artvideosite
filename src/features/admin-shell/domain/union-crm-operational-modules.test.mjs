@@ -5,6 +5,35 @@ import { transformWithEsbuild } from "vite";
 
 const read=path=>readFileSync(path,"utf8");
 
+/** Only a scoped, non-secret reconnect flag may survive a page reload. */
+function assertPbxIntentStorageOnly(source) {
+  assert.doesNotMatch(source, /localStorage|service_role|SUPABASE_SERVICE_ROLE_KEY/i);
+  const allowed = [
+    'sessionStorage.getItem(key)',
+    'sessionStorage.setItem(key, "1")',
+    'sessionStorage.removeItem(key)',
+  ];
+  let remainder = source;
+  for (const call of allowed) {
+    assert.equal(remainder.split(call).length, 2, "Expected exactly one scoped flag operation: " + call);
+    remainder = remainder.replace(call, "");
+  }
+  assert.doesNotMatch(remainder, /sessionStorage/);
+  assert.ok(source.includes('return Boolean(key && sessionStorage.getItem(key) === "1")'));
+  assert.ok(source.includes('if (enabled) sessionStorage.setItem(key, "1"); else sessionStorage.removeItem(key)'));
+  assert.ok(source.includes('if (!key) return;'));
+  assert.ok(source.includes('if (!token || !userId || !organizationId) return null;'));
+  assert.ok(source.includes(').session_id;'));
+  assert.ok(source.includes('`union-pbx:intent:${userId}:${organizationId}:${sessionId}`'));
+  assert.ok(source.includes('pbxSessionKey(authSession?.access_token, user?.id, activeOrganizationId)'));
+  assert.ok(source.includes('writePbxIntent(intentKey, false)'));
+  assert.ok(source.includes('if (username !== SIP_USER && navigator.locks) writePbxIntent(intentKey, true)'));
+  assert.ok(source.includes('!navigator.locks || !readPbxIntent(intentKey)'));
+  assert.ok(source.includes('acquireManagedPbxCredentials('));
+  assert.ok(source.includes('await startSip(sip.username,sip.password,generation)'));
+}
+
+
 test("Pedidos Avulsos e Painel do Técnico ficam no hub CRM da Union",async()=>{
   const hub=read("src/features/admin-shell/presentation/PlatformCrmHub.tsx");
   const sidebar=read("src/features/admin-shell/presentation/AdminSidebar.tsx");
@@ -44,7 +73,9 @@ test("PABX Union permanece montado ao navegar e encerra em troca de empresa ou u
   assert.match(app, /key=\{\`\$\{user.id\}:\$\{activeOrganizationId\}\`\}/);
   assert.match(app, /isPageOpen=\{activeTab === "tools" && route.resourceId === "union-pbx"\}/);
   assert.match(phone, /<audio ref=\{remoteAudioRef\}/);
-  assert.match(phone, /!isPageOpen && \(registration !== "offline" \|\| callState !== "idle"\)/);
+  assert.match(phone, /!isPageOpen && \(displayRegistration !== "offline" \|\| callState !== "idle"\)/);
+  assert.match(phone, /const displayRegistration:RegistrationState=connectedElsewhere\?"registered"/);
+  assert.match(phone, /const registeredAndIdle = registration === "registered"/);
   const floating=read("src/features/telephony/presentation/UnionPbxFloatingPhone.tsx");
   assert.match(phone, /<UnionPbxFloatingPhone/);
   assert.match(phone, /\{dialerContent\}<\/UnionPbxFloatingPhone>/);
@@ -53,7 +84,7 @@ test("PABX Union permanece montado ao navegar e encerra em troca de empresa ou u
   assert.doesNotMatch(floating, />Desconectar</);
   assert.match(phone, /sessionRef.current\?\.terminate\(\)/);
   assert.match(phone, /uaRef.current\?\.stop\(\)/);
-  assert.doesNotMatch(phone, /localStorage|sessionStorage|service_role/);
+  assertPbxIntentStorageOnly(phone);
   assert.ok((await transformWithEsbuild(phone, "UnionPbxToolPage.tsx", {loader:"tsx"})).code.length>200);
 });
 
@@ -75,7 +106,8 @@ test("gerenciador de ramais é isolado da telefonia ativa e protegido por permis
 
 
 test("a ponte assinada do PABX não exige portas públicas, credenciais FVX ou service role no navegador", async () => {
-  const panel=read("src/features/telephony/presentation/UnionPbxAgentPanel.tsx");
+  const panel=read("src/features/telephony/presentation/PbxManualRecoveryPanel.tsx");
+  const statusPanel=read("src/features/telephony/presentation/UnionPbxAgentPanel.tsx");
   const manager=read("src/features/telephony/presentation/UnionPbxExtensionsPage.tsx");
   const edge=read("supabase/functions/union-pbx-agent/index.ts");
   const worker=read("scripts/union-pbx-agent/agent.py");
@@ -92,7 +124,9 @@ test("a ponte assinada do PABX não exige portas públicas, credenciais FVX ou s
   assert.match(worker, /module reload res_pjsip\.so/);
   assert.doesNotMatch(worker, /extensions\.d\/union-fvx\.conf/);
   assert.doesNotMatch(panel, /SUPABASE_SERVICE_ROLE_KEY|password=|private\.pem/);
-  assert.ok((await transformWithEsbuild(panel,"UnionPbxAgentPanel.tsx",{loader:"tsx"})).code.length>200);
+  assert.doesNotMatch(statusPanel, /SUPABASE_SERVICE_ROLE_KEY|password=|private\.pem|pbx_register_agent/);
+  assert.ok((await transformWithEsbuild(panel,"PbxManualRecoveryPanel.tsx",{loader:"tsx"})).code.length>200);
+  assert.ok((await transformWithEsbuild(statusPanel,"UnionPbxAgentPanel.tsx",{loader:"tsx"})).code.length>200);
 });
 
 
@@ -106,7 +140,10 @@ test("PABX vinculado ao funcionário usa segredo efêmero e preserva ramal 301",
   assert.match(screen,/findMyManagedPbxExtension\(activeOrganizationId, controller.signal\)/);
   assert.match(screen,/acquireManagedPbxCredentials\(/);
   assert.match(screen,/startSip\(SIP_USER,password,generation\)/);
-  assert.match(screen,/Conectar meu ramal/);
+  // The managed extension connects through the simplified CRM dialog.
+  assert.match(screen,/managedExtension&&!manualMode&&<AdminButton[\s\S]*?onClick=\{connectForPendingDial\}/);
+  assert.match(screen,/const connectForPendingDial=\(\)=>\{[\s\S]*?armedDialRef.current=pendingDialRequest;\s*connectDirectly\(\);/);
+  assert.match(screen,/if \(managedExtension && !manualMode && managedExtension.provisioning_status === "applied"\) \{\s*void connectManaged\(\); return;/);
   assert.match(handoff,/pbx_request_browser_login/);
   assert.match(handoff,/pbx_take_browser_login/);
   assert.match(handoff,/modulusLength:2048/);
@@ -117,7 +154,7 @@ test("PABX vinculado ao funcionário usa segredo efêmero e preserva ramal 301",
   assert.match(agent,/rsa_padding_mode:oaep/);
   assert.match(agent,/encrypt_login_for_browser/);
   assert.doesNotMatch(handoff,/localStorage|sessionStorage|SUPABASE_SERVICE_ROLE_KEY/);
-  assert.doesNotMatch(screen,/localStorage|sessionStorage|SUPABASE_SERVICE_ROLE_KEY/);
+  assertPbxIntentStorageOnly(screen);
   assert.ok((await transformWithEsbuild(screen,"UnionPbxToolPage.tsx",{loader:"tsx"})).code.length>200);
   assert.ok((await transformWithEsbuild(handoff,"managed-browser-credentials.ts",{loader:"ts"})).code.length>200);
 });
@@ -160,7 +197,13 @@ test("PABX Union: filas da empresa nunca redirecionam FVX automaticamente",async
   assert.match(page,/\.eq\("organization_id",activeOrganizationId\)/);
   assert.match(page,/\.rpc\("pbx_save_queue"/);
   assert.match(page,/\.rpc\("pbx_retry_queue"/);
-  assert.match(page,/O número|número \(11\) 4290-1575 continua direcionado|número \(11\) 4290-1575/);
+  assert.match(page,/teste as filas antes de configurar a linha externa/);
+  assert.doesNotMatch(page,/\.rpc\("pbx_(?:save|apply|activate)_(?:inbound|universal|sip_trunk)/);
+  assert.match(agent,/Testes internos das filas; a linha FVX nao e encaminhada aqui/);
+  const queueJob=agent.split("def apply_queue_job(job,org_id):")[1].split("\ndef asterisk(")[0];
+  assert.match(queueJob,/validate_queue_member_ownership\(job,org_id\)/);
+  assert.match(queueJob,/_check_queue_reload\(names,numbers,old_fvx,changed_queue=job\)/);
+  assert.doesNotMatch(queueJob,/write_atomic\((?:PJSIP_FILE|DIALPLAN_MAIN),|inbound_router\.|universal_apply_bundle\(/);
   assert.match(edge,/queue_jobs:queueJobs/);
   assert.match(edge,/body.action==="report_queue"/);
   assert.match(edge,/\.eq\("organization_id",agent.organization_id\)/);
@@ -199,15 +242,17 @@ test("entrada FVX: planejar destino sem acionar Asterisk ou publicar troca autom
   const app=read("src/app/Admin.tsx");
   const phone=read("src/features/telephony/presentation/UnionPbxToolPage.tsx");
   const page=read("src/features/telephony/presentation/UnionPbxInboundPage.tsx");
-  const sql=read("supabase/migrations/20261104141218_pbx_inbound_route_plan_inert.sql");
+  const sql=read("supabase/migrations-archive/20261104141218_pbx_inbound_route_plan_inert.sql");
   const agent=read("scripts/union-pbx-agent/agent.py");
   const edge=read("supabase/functions/union-pbx-agent/index.ts");
   assert.match(app,/route.subpage === "entrada"/);
   assert.match(app,/canManagePbxTool && isPlatformOperatorOrganization \? <UnionPbxInboundPage/);
   assert.match(app,/onManageInbound=\{canManagePbxTool/);
   const tabs=read("src/features/telephony/presentation/UnionPbxSectionTabs.tsx");
-  assert.match(tabs,/label: "Entrada FVX"/);
-  assert.match(tabs,/canManageInbound \?/);
+  assert.doesNotMatch(tabs,/label: "Entrada FVX"/);
+  const settings=read("src/features/telephony/presentation/UnionPbxSettingsDialog.tsx");
+  assert.match(settings,/onOpenInbound=\{canManageInbound\?/);
+  assert.match(settings,/label:"Entrada FVX"/);
   assert.match(phone,/onManageInbound\?\.\(\)/);
   assert.match(page,/hasPermission\("pbx.manage"\)/);
   assert.match(page,/\.eq\("organization_id",activeOrganizationId\)/);
@@ -223,3 +268,4 @@ test("entrada FVX: planejar destino sem acionar Asterisk ou publicar troca autom
   assert.doesNotMatch(page,/SUPABASE_SERVICE_ROLE_KEY|localStorage|sessionStorage/);
   assert.ok((await transformWithEsbuild(page,"UnionPbxInboundPage.tsx",{loader:"tsx"})).code.length>200);
 });
+

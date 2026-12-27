@@ -5,16 +5,20 @@ import { transformWithEsbuild } from "vite";
 
 const read = file => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
-test("atributos e códigos relacionados seguem Section do CRM", async () => {
+test("atributos e códigos relacionados seguem Section do CRM na aba Geral", async () => {
   const page = read("src/features/products/presentation/TabProducts.tsx");
   const matrix = read("src/features/products/presentation/ProductVariationMatrix.tsx");
   for (const [name, source] of [["TabProducts.tsx", page], ["ProductVariationMatrix.tsx", matrix]]) {
     assert.ok((await transformWithEsbuild(source, name, { loader: "tsx" })).code);
   }
-  const relations = page.slice(
-    page.indexOf('<TabsContent value="relationships"'),
-    page.indexOf('<TabsContent value="commercial"'),
-  );
+  const generalStart = page.indexOf('<TabsContent value="general"');
+  const commercialStart = page.indexOf('<TabsContent value="commercial"');
+  assert.ok(generalStart >= 0 && commercialStart > generalStart);
+  const general = page.slice(generalStart, commercialStart);
+  assert.ok(!page.includes('<TabsContent value="relationships"'));
+  const relations = general.slice(general.indexOf('Criar atributos e variações'));
+  assert.ok(general.indexOf('Criar atributos e variações') > general.indexOf('label="Nome do item"'));
+  assert.ok(relations.indexOf('Códigos relacionados') > relations.indexOf('<ProductVariationMatrix'));
   assert.ok(relations.includes('Criar atributos e variações'));
   assert.ok(relations.includes('aria-label="Ajuda sobre criar atributos e variações"'));
   assert.ok(relations.includes('{variantOptions.length}/{MAX_VARIATION_ATTRIBUTES} atributos'));
@@ -31,31 +35,47 @@ test("atributos e códigos relacionados seguem Section do CRM", async () => {
   assert.ok(!matrix.includes('>Criar variações</h3>'), "O cabeçalho da Section substitui o título duplicado");
 });
 
-test("Categoria, Marca, Modelo e Condição ficam em linhas individuais no celular", () => {
+test("Categoria, Subcategoria, Marca, Modelo e Condição ficam em linhas individuais no celular", () => {
   const page = read("src/features/products/presentation/TabProducts.tsx");
   const general = page.slice(
     page.indexOf('<TabsContent value="general"'),
     page.indexOf('<TabsContent value="commercial"'),
   );
   assert.ok(general.includes('grid min-w-0 grid-cols-1 gap-3 sm:col-span-2 sm:grid-cols-2 sm:gap-4'));
-  const labels = ["Categoria", "Marca", "Modelo", "Condição do produto"];
+  const labels = ["Categoria", "Subcategoria", "Marca", "Modelo", "Condição do produto"];
   const positions = labels.map(label => general.indexOf(`label="${label}"`));
   assert.ok(positions.every(position => position >= 0));
   assert.ok(positions.every((p, i) => i === 0 || p > positions[i - 1]));
   assert.ok(!general.includes('grid min-w-0 grid-cols-2 gap-3 sm:col-span-2 sm:gap-4'));
 });
 
-test("foto de capa mostra Câmera ao lado de Adicionar com o mesmo upload", async () => {
+test("fotos do produto ficam em Geral, com câmera, capa e limite compartilhado com loja", async () => {
   const page = read("src/features/products/presentation/TabProducts.tsx");
-  const media = read("src/shared/ui/admin/AdminMedia.tsx");
-  assert.ok((await transformWithEsbuild(media, "AdminMedia.tsx", { loader: "tsx" })).code);
-  assert.ok(page.includes('removeIconOnly\n                      photoActions\n                      coverFill\n                      label="Foto de capa"'));
-  assert.ok(media.includes('photoActions && <AdminButton'));
-  assert.ok(media.includes('onClick={() => cameraInputRef.current?.click()}'));
-  assert.ok(media.includes('capture="environment"'));
-  assert.ok(media.includes('onChange={handleFile}'));
-  assert.ok(media.includes('uploadMediaFile(bucket, file, organizationId)'));
-  assert.ok(media.includes('<Camera size={14} /> Câmera'));
+  assert.ok((await transformWithEsbuild(page, "TabProducts.tsx", { loader: "tsx" })).code);
+  const general = page.slice(page.indexOf('<TabsContent value="general"'), page.indexOf('<TabsContent value="commercial"'));
+  const store = page.slice(page.indexOf('<TabsContent value="store"'));
+  assert.ok(general.includes('title="Fotos do produto"'));
+  assert.ok(!store.includes('title="Fotos da loja"'));
+  assert.ok(!store.includes('ref={galleryFileInputRef}'));
+  assert.ok(!general.includes('<ImageUpload'));
+  assert.ok(general.includes('galleryCameraInputRef.current?.click()'));
+  assert.ok(general.includes('capture="environment"'));
+  assert.ok(general.includes('onChange={handleGalleryUpload}'));
+  assert.ok(page.includes('uploadMediaFile("product-images", file, activeOrganizationId)'));
+  assert.ok(general.includes('4 - storePhotos.length'));
+  assert.ok(general.includes('form.cover_media_id === image.media_id'));
+  assert.ok(general.includes('cover_media_id: next?.media_id || ""'));
+  assert.ok(page.includes('galleryPhotoCount < 4'));
+  assert.ok(page.includes('gallery_media_ids: Array.from(new Set([form.cover_media_id, ...galleryMedia.map(image => image.media_id)].filter(Boolean))).slice(0, 4)'));
+  assert.ok(store.includes('coverPreviewUrl'));
+  assert.ok(page.includes('request !== galleryRequestRef.current'));
+  assert.ok(page.includes('galleryLoadState !== "ready"'));
+  assert.ok(general.includes('Tentar novamente'));
+  const advanced = general.indexOf("Características avançadas (opcional)");
+  assert.ok(advanced > general.indexOf("Códigos relacionados"));
+  assert.ok(advanced > general.indexOf("Modelos de aparelhos compatíveis"));
+  assert.ok(advanced > general.indexOf("Fotos do produto"));
+  assert.ok(general.trimEnd().endsWith("</TabsContent>"));
 });
 
 test("ajuda contextual substitui mensagens redundantes e avisa atributo duplicado sob seu input", async () => {

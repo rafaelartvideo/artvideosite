@@ -26,6 +26,42 @@ class RuntimeAdmissionTests(unittest.TestCase):
             self.assertEqual(self.agent.runtime_capability(1),{'protocol_version':1})
             verify.assert_not_called()
 
+    def test_transient_lock_contention_retries_real_verification(self):
+        a=self.agent;org=str(uuid.uuid4());a.select_profile(org)
+        with patch.object(a,'verify_profile_runtime',side_effect=[a.OperationLockBusy('busy'),None]) as verify,patch.object(a.time,'sleep') as sleep:
+            self.assertEqual(a.runtime_capability(2),{'protocol_version':3,'profile_id':org,'profile_context':a.DIALPLAN_CONTEXT})
+            self.assertEqual(verify.call_count,2)
+            sleep.assert_called_once()
+
+    def test_persistent_lock_contention_does_not_publish_unverified_poll(self):
+        a=self.agent;org=str(uuid.uuid4());a.select_profile(org)
+        with tempfile.TemporaryDirectory() as folder:
+            config=Path(folder)/'agent.json';config.write_text(json.dumps({'organization_id':org}))
+            with patch.object(a,'AGENT_CONFIG',config),patch.object(a,'gather_queue_telemetry',return_value=[]),patch.object(a,'availability_capability',return_value=(2,None)),patch.object(a,'verify_profile_runtime',side_effect=a.OperationLockBusy('busy')),patch.object(a.time,'monotonic',side_effect=[0,9]),patch.object(a,'signed_request') as signed:
+                a.cycle()
+                signed.assert_not_called()
+
+    def test_full_telephony_profile_advertises_queue_routing_as_eleventh_feature(self):
+        a=self.agent;org=str(uuid.uuid4());a.select_profile(org)
+        existing=['flows-v1','sip_trunks_v1','recordings_v1','call_modes_v2',
+                  'universal_telephony_v1','universal_hot_groups_v1','universal_hot_capacity_v1',
+                  'universal_optional_inbound_v1','universal_hot_inbound_v1']
+        class PollCaptured(Exception): pass
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
+            config=Path(folder)/'agent.json'
+            config.write_text(json.dumps({'organization_id':org}))
+            stack.enter_context(patch.object(a,'AGENT_CONFIG',config))
+            stack.enter_context(patch.object(a,'runtime_capability',return_value={'protocol_version':3}))
+            stack.enter_context(patch.object(a,'availability_capability',return_value=(2,None)))
+            stack.enter_context(patch('flow_runtime.capability',return_value=existing.copy()))
+            for name in ('trunk_support','recording_support','call_mode_support'):
+                stack.enter_context(patch.object(a,name,return_value=None))
+            stack.enter_context(patch.object(a,'universal_capabilities',return_value=None))
+            stack.enter_context(patch('standard_reception.pack_ready',return_value=True))
+            signed=stack.enter_context(patch.object(a,'signed_request',side_effect=PollCaptured))
+            with self.assertRaises(PollCaptured): a.cycle(dry_run=True)
+            self.assertEqual(signed.call_args.args[0]['features'],existing+['queue-reception-v1','queue-routing-v1'])
+
     def test_endpoint_requires_unique_own_context_and_transfer_in_both_cli_formats(self):
         a=self.agent;a.select_profile(str(uuid.uuid4()));ctx=a.DIALPLAN_CONTEXT
         for transfer in (' set_var : TRANSFER_CONTEXT='+ctx+'\n',' TRANSFER_CONTEXT : '+ctx+'\n'):
@@ -95,6 +131,7 @@ class RuntimeAdmissionTests(unittest.TestCase):
             self.assertEqual(a.runtime_capability(2),{'protocol_version':3,'profile_id':org,'profile_context':a.DIALPLAN_CONTEXT})
             original=a.MASTER_FILE.read_bytes();a.MASTER_FILE.write_bytes(original+b'; external edit\n')
             self.assertEqual(a.runtime_capability(2),{'protocol_version':1})
+
             a.MASTER_FILE.write_bytes(original)
             for command,suffix in (
                 ('dialplan show '+a.DIALPLAN_CONTEXT," Include => 'union-internal' [pbx_config]\n"),
@@ -104,6 +141,19 @@ class RuntimeAdmissionTests(unittest.TestCase):
                 self.assertEqual(a.runtime_capability(2),{'protocol_version':1})
                 outputs[command]=before
             command='pjsip show endpoint '+endpoint;outputs[command]=outputs[command].replace('context : '+a.DIALPLAN_CONTEXT,'context : union-internal')
+            self.assertEqual(a.runtime_capability(2),{'protocol_version':1})
+
+    def test_active_universal_routes_preserve_isolated_admission(self):
+        from universal_telephony import context
+        with tempfile.TemporaryDirectory() as folder,ExitStack() as stack:
+            org,outputs,endpoint=self.fixture(Path(folder),stack);a=self.agent
+            own_context=context(org)
+            stack.enter_context(patch('universal_runtime_adapter.internal_attachment',return_value='include => '+own_context+'\n'))
+            a.DIALPLAN_MANAGED.write_bytes(a.render_internal_routes()[0])
+            command='dialplan show '+a.DIALPLAN_CONTEXT
+            outputs[command]+=" Include => '"+own_context+"' [pbx_config]\n"
+            self.assertEqual(a.runtime_capability(2)['protocol_version'],3)
+            outputs[command]+=" Include => 'uwu-foreign-out' [pbx_config]\n"
             self.assertEqual(a.runtime_capability(2),{'protocol_version':1})
 
     def test_reserved_extension_numbers_are_rejected_before_writes(self):
@@ -118,14 +168,14 @@ class RuntimeAdmissionTests(unittest.TestCase):
         a=self.agent;a.select_profile(str(uuid.uuid4()))
         with tempfile.TemporaryDirectory() as folder,ExitStack() as stack:
             root=Path(folder)
-            for name in ('CONFIG_DIR','STATE_DIR','MASTER_FILE','PJSIP_FILE','PRIVATE_KEY','PUBLIC_KEY'):
+            for name in ('CONFIG_DIR','STATE_DIR','MASTER_FILE','PJSIP_FILE','PRIVATE_KEY','PUBLIC_KEY','LOCAL_BACKUP_DIR'):
                 stack.enter_context(patch.object(a,name,root/name))
             a.PJSIP_FILE.write_text(a.INCLUDE+'\n')
             stack.enter_context(patch.object(a,'require_root'))
             stack.enter_context(patch.object(a.grp,'getgrnam',create=True,return_value=SimpleNamespace(gr_gid=17)))
             stack.enter_context(patch.object(a.os,'chown',create=True))
             def command(*args):
-                if 'genpkey' in args:a.PRIVATE_KEY.write_bytes(b'fixture private key, not a credential')
+                if 'genpkey' in args:Path(args[args.index('-out')+1]).write_bytes(b'fixture private key, not a credential')
                 return bytes.fromhex('302a300506032b6570032100')+bytes(32)
             stack.enter_context(patch.object(a,'command',side_effect=command))
             a.init()

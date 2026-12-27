@@ -6,7 +6,7 @@ import { transformWithEsbuild } from "vite";
 const read = path => readFileSync(path, "utf8");
 
 test("evidência da OS é referenciada no A receber sem copiar mídia nem misturar comprovante", () => {
-  const migration = read("supabase/migrations/20261113121000_link_order_delivery_evidence_to_finance.sql");
+  const migration = read("supabase/migrations-archive/20261113121000_link_order_delivery_evidence_to_finance.sql");
   assert.match(migration, /ADD COLUMN IF NOT EXISTS source_document_kind/);
   assert.match(migration, /'delivery_evidence'/);
   assert.match(migration, /'payment_proof'/);
@@ -23,7 +23,7 @@ test("evidência da OS é referenciada no A receber sem copiar mídia nem mistur
   assert.doesNotMatch(migration, /\.upload\(/);
 });
 
-test("Contas a Receber mostra foto da entrega no resumo e nos documentos", async () => {
+test("Contas a Receber mostra comprovante e entrega lado a lado no resumo e nos documentos", async () => {
   const details = read("src/features/finance/presentation/FinanceEntryDetail.tsx");
   const documents = read("src/features/finance/presentation/FinanceDocumentsPanel.tsx");
   const gallery = read("src/features/finance/presentation/FinanceOrderEvidenceGallery.tsx");
@@ -35,7 +35,17 @@ test("Contas a Receber mostra foto da entrega no resumo e nos documentos", async
     ["FinanceOrderEvidenceGallery.tsx", gallery],
   ]) assert.ok((await transformWithEsbuild(source, filename, { loader: "tsx" })).code.length > 200);
   assert.match(details, /isReceivable && detail\.origin_type === "service_order"/);
+  assert.match(details, /kind="payment_proof"/);
   assert.match(details, /kind="delivery_evidence"/);
+  assert.match(details, /md:grid-cols-2/);
+  assert.match(gallery, /queryKeys\.finance\.attachments\(organizationId\|\|"none",entryId\)/);
+  assert.doesNotMatch(gallery, /queryKeys\.finance\.attachments\([^\n]*,kind\)/);
+  assert.match(gallery, /if\(!evidence\.length\)return null/);
+  assert.match(gallery, /loading="lazy"/);
+  assert.match(gallery, /createFinancialAttachmentSignedUrl\(/);
+  assert.equal((gallery.match(/"evidence-original"/g) || []).length, 2);
+  assert.doesNotMatch(gallery, /<AdminDialog/);
+  assert.match(gallery, /UnionWhatsAppMediaViewer/);
   assert.match(documents, /Evidência de entrega/);
   assert.match(documents, /typeLabel\(item\.attachment_type, item\.source_document_kind\)/);
   assert.match(repository, /source_document_kind/);

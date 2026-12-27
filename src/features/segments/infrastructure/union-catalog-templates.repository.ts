@@ -7,6 +7,7 @@ export type CatalogTechnicalTemplate = {
   label: string;
   field_type: "text" | "number";
   required: boolean;
+  is_identifier?: boolean;
   sort_order: number;
   is_active: boolean;
 };

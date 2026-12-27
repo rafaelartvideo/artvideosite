@@ -33,7 +33,7 @@ PINS = {
     'call_mode_runtime.py': 'c02683b2127bab18de73a3348c9fb9f87d69d750320782692c97915cdae6e9db',
     'sip_trunk_runtime.py': 'd271c5298363b81f3dd569c8fc99ba72efb324b2a03e79c73452a5085a6ecfdc',
     'recording_runtime.py': 'db34625006356a40045b1a92e74329e9bcb70ffec86f4459100895ffff1e76e3',
-    'inbound_router.py': '25b6631785ceb4304f28d484a699a5725b6c8ca87c66aa356e29c490ab2ace0d',
+    'inbound_router.py': '3054231aaf18891817463f21c3e2a2347a4d1ce5fe1f44fa9724b5a1c29adf6d',
 }
 DROPIN_NAME = '80-union-recordings.conf'
 POLICY_DIR = Path('/etc/asterisk/union-recording-policies')

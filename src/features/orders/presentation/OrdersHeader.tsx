@@ -1,7 +1,7 @@
-import { LayoutDashboard, List, Plus, Settings2 } from "lucide-react";
+import { DelayedLoadingText } from "@/shared/ui/admin/AdminFeedback";
+import { LayoutDashboard, List, Plus, Settings } from "lucide-react";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { filteredTotalLabel } from "../domain/order-list-display.mjs";
-import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 export function OrdersHeader({
   total,
@@ -34,19 +34,19 @@ export function OrdersHeader({
           onClick={onConfigure}
           aria-label="Configurações das Ordens de Serviço"
           title="Configurações das Ordens de Serviço"
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        ><Settings2 size={18} /></button>}
+          className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border admin-action-neutral-outline bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        ><Settings size={20} strokeWidth={2}/></button>}
       </span>}
-      subtitle={loading ? <span role="status" aria-label="Carregando quantidade de OS"><Skeleton aria-hidden="true" className="h-3.5 w-36 motion-reduce:animate-none" /></span> : filteredTotalLabel(total, false)}
+      subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite">{loading ? <DelayedLoadingText text="Consultando quantidade de OS..." /> : filteredTotalLabel(total, false)}</span>}
       actions={hasActions ? (
         <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
-          {showViewToggle && <div className="flex items-center rounded-lg border border-[#0d1b2e]/15 bg-white p-1">
+          {showViewToggle && <div className="flex items-center rounded-lg border border-border bg-card p-1">
             <button
               type="button"
               onClick={() => onDisplayModeChange("list")}
               aria-label="Visualizar em lista"
               title="Lista"
-              className={`flex h-10 min-w-10 items-center justify-center rounded-md px-3 transition-colors ${displayMode === "list" ? "bg-primary text-white" : "text-[#5a6a82] hover:bg-[#f5f7fa]"}`}
+              className={`flex h-10 min-w-10 items-center justify-center rounded-md px-3 transition-colors ${displayMode === "list" ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted"}`}
             >
               <List size={17} />
               <span className="ml-2 hidden sm:inline text-xs font-bold">Lista</span>
@@ -56,7 +56,7 @@ export function OrdersHeader({
               onClick={() => onDisplayModeChange("kanban")}
               aria-label="Visualizar em Kanban"
               title="Kanban"
-              className={`flex h-10 min-w-10 items-center justify-center rounded-md px-3 transition-colors ${displayMode === "kanban" ? "bg-primary text-white" : "text-[#5a6a82] hover:bg-[#f5f7fa]"}`}
+              className={`flex h-10 min-w-10 items-center justify-center rounded-md px-3 transition-colors ${displayMode === "kanban" ? "bg-primary text-white" : "text-muted-foreground hover:bg-muted"}`}
             >
               <LayoutDashboard size={17} />
               <span className="ml-2 hidden sm:inline text-xs font-bold">Kanban</span>

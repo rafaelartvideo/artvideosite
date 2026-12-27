@@ -1,88 +1,36 @@
 import { Plus, Trash2 } from "lucide-react";
+import { AdminFieldLabel, AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
+import { AdminIconButton, Section } from "@/shared/ui/admin/AdminLayout";
+import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import type { CustomField } from "../domain/order-rules";
 
-const input = "w-full min-w-0 rounded-lg border border-border bg-card px-2 py-2 text-sm text-foreground";
-const iconButton = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card transition-colors disabled:opacity-50";
+const types = [{value:"text",label:"Texto"},{value:"number",label:"Número"},{value:"date",label:"Data"},{value:"select",label:"Seleção"},{value:"checkbox",label:"Checkbox"},{value:"file",label:"Arquivo"}];
+const modes = [{value:"required",label:"Obrigatório"},{value:"optional",label:"Opcional"},{value:"hidden",label:"Oculto"}];
+const stages = [{value:"create",label:"Criar OS"},{value:"start",label:"Iniciar serviço"},{value:"finish",label:"Concluir OS"}];
 
-export function OrderCustomFieldsEditor({
-  fields, onChange, disabled,
-}: {
+export function OrderCustomFieldsEditor({fields,onChange,disabled}: {
   fields: CustomField[];
   onChange: (fields: CustomField[]) => void;
   disabled: boolean;
 }) {
   const change = (index: number, patch: Partial<CustomField>) =>
     onChange(fields.map((field, i) => i === index ? { ...field, ...patch } : field));
-
-  return <section className="space-y-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h4 className="text-sm font-semibold text-foreground">Campos extras</h4>
-      <button type="button" disabled={disabled || fields.length >= 30}
-        aria-label="Adicionar campo extra" title="Adicionar campo"
-        className={iconButton + " text-primary hover:bg-primary/10"}
-        onClick={() => onChange([...fields, {
-          key: "campo_" + crypto.randomUUID().slice(0, 8),
-          label: "Novo campo", type: "text", mode: "optional", stage: "create",
-        }])}
-      ><Plus size={17} /></button>
-    </div>
-    <p className="text-xs text-muted-foreground">Até 30 campos por regra. Arquivos podem ser exigidos ao iniciar ou concluir a OS.</p>
-    <div className="divide-y divide-border border-y border-border">
-      {fields.map((field, i) => <div key={field.key} className="space-y-3 py-3">
-        <div className="grid min-w-0 gap-3 md:grid-cols-3">
-          <label className="min-w-0 space-y-1">
-            <span className="block text-[11px] font-semibold text-muted-foreground">Nome do campo</span>
-            <span className="flex min-w-0 items-center gap-2">
-              <input className={input} disabled={disabled} maxLength={80} aria-label="Nome do campo" value={field.label}
-                onChange={event => change(i, { label: event.target.value })} />
-              <button type="button" disabled={disabled}
-                aria-label={`Excluir campo ${field.label}`} title="Excluir campo"
-                className={iconButton + " text-red-600 hover:border-red-500/30 hover:bg-red-500/10"}
-                onClick={() => onChange(fields.filter((_, index) => index !== i))}
-              ><Trash2 size={16} /></button>
-            </span>
-          </label>
-          <label className="min-w-0 space-y-1">
-            <span className="block text-[11px] font-semibold text-muted-foreground">Tipo</span>
-            <select className={input} disabled={disabled} value={field.type}
-              onChange={event => change(i, {
-                type: event.target.value as CustomField["type"],
-                stage: event.target.value === "file" && field.stage === "create" ? "start" : field.stage,
-              })}>
-              {([["text", "Texto"], ["number", "Número"], ["date", "Data"], ["select", "Seleção"], ["checkbox", "Checkbox"], ["file", "Arquivo"]] as const)
-                .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-          <label className="min-w-0 space-y-1">
-            <span className="block text-[11px] font-semibold text-muted-foreground">Exigência</span>
-            <select className={input} disabled={disabled} value={field.mode}
-              onChange={event => change(i, { mode: event.target.value as CustomField["mode"] })}>
-              <option value="required">Obrigatório</option>
-              <option value="optional">Opcional</option>
-              <option value="hidden">Oculto</option>
-            </select>
-          </label>
+  return <Section title={<span className="inline-flex items-center gap-1">Campos extras<CrmHelp label="Campos extras">Até 30 campos por regra. Arquivos podem ser exigidos ao iniciar ou concluir a OS.</CrmHelp></span>}
+    actions={<AdminIconButton disabled={disabled || fields.length >= 30} ariaLabel="Adicionar campo extra" title="Adicionar campo" onClick={() => onChange([...fields,{key:"campo_"+crypto.randomUUID().slice(0,8),label:"Novo campo",type:"text",mode:"optional",stage:"create"}])}><Plus size={17}/></AdminIconButton>}
+    emptyMessage={!fields.length?"Nenhum campo extra cadastrado.":undefined}>
+    <div className="space-y-3">
+      {fields.map((field,i)=><div key={field.key} className="space-y-3 rounded-lg border border-border p-3">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1"><FInput label="Nome do campo" disabled={disabled} maxLength={80} aria-label="Nome do campo" value={field.label} onChange={event=>change(i,{label:event.target.value})}/></div>
+          <div className="pt-5"><AdminIconButton disabled={disabled} ariaLabel={"Excluir campo "+field.label} title="Excluir campo" variant="danger" onClick={()=>onChange(fields.filter((_,index)=>index!==i))}><Trash2 size={16}/></AdminIconButton></div>
         </div>
-        <div className="grid min-w-0 gap-3 md:grid-cols-3">
-          <label className="min-w-0 space-y-1">
-            <span className="block text-[11px] font-semibold text-muted-foreground">Quando exigir</span>
-            <select className={input} disabled={disabled} value={field.stage}
-              onChange={event => change(i, { stage: event.target.value as CustomField["stage"] })}>
-              {field.type !== "file" && <option value="create">Criar OS</option>}
-              <option value="start">Iniciar serviço</option>
-              <option value="finish">Concluir OS</option>
-            </select>
-          </label>
-          {field.type === "select" && <label className="min-w-0 space-y-1 md:col-span-2">
-            <span className="block text-[11px] font-semibold text-muted-foreground">Opções (separadas por vírgula)</span>
-            <input className={input} disabled={disabled} placeholder="Opção 1, Opção 2"
-              value={(field.options || []).join(", ")}
-              onChange={event => change(i, {
-                options: event.target.value.split(",").map(option => option.trim()).filter(Boolean).slice(0, 30),
-              })} />
-          </label>}
+        <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+          <div className="min-w-0"><AdminFieldLabel label="Tipo"/><AdminSelect ariaLabel="Tipo" disabled={disabled} value={field.type} options={types} onValueChange={value=>change(i,{type:value as CustomField["type"],stage:value==="file"&&field.stage==="create"?"start":field.stage})}/></div>
+          <div className="min-w-0"><AdminFieldLabel label="Exigência"/><AdminSelect ariaLabel="Exigência" disabled={disabled} value={field.mode} options={modes} onValueChange={value=>change(i,{mode:value as CustomField["mode"]})}/></div>
+          <div className="min-w-0"><AdminFieldLabel label="Etapa"/><AdminSelect ariaLabel="Etapa" disabled={disabled} value={field.stage} options={field.type==="file"?stages.slice(1):stages} onValueChange={value=>change(i,{stage:value as CustomField["stage"]})}/></div>
         </div>
+        {field.type==="select"&&<FInput label="Opções (separadas por vírgula)" disabled={disabled} placeholder="Opção 1, Opção 2" value={(field.options||[]).join(", ")} onChange={event=>change(i,{options:event.target.value.split(",").map((option:string)=>option.trim()).filter(Boolean).slice(0,30)})}/>}
       </div>)}
     </div>
-  </section>;
+  </Section>;
 }

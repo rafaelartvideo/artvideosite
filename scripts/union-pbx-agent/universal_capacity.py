@@ -7,6 +7,7 @@ operations in flight. An incomplete CLI listing is never terminal evidence.
 from contextlib import contextmanager,nullcontext
 import json
 import math
+import re
 import sqlite3
 import time
 
@@ -37,7 +38,14 @@ def pools_json(pools):
     return json.dumps(sorted(pools,key=lambda p:p['id']),sort_keys=True,separators=(',',':'))
 
 
+def capacity_shape(pools):
+    # The reservation records contain immutable pool IDs and call direction.
+    # A mode or limit change is safe only when every existing pool retains its identity.
+    return sorted((p['id'],p.get('scope'),p.get('scope_id')) for p in pools)
+
 class Ledger:
+    supports_live_capacity = True
+    supports_optional_inbound = True
     def __init__(self,path):
         self.path=str(path)
         with self.transaction() as db:
@@ -51,7 +59,8 @@ class Ledger:
               origin_uniqueid TEXT);
               CREATE UNIQUE INDEX IF NOT EXISTS universal_leg_unique ON universal_legs(boot,uniqueid);
               CREATE INDEX IF NOT EXISTS universal_leg_org ON universal_legs(org);
-              CREATE TABLE IF NOT EXISTS universal_cursors (org TEXT NOT NULL, group_id TEXT NOT NULL, connection TEXT NOT NULL, PRIMARY KEY(org,group_id));''')
+              CREATE TABLE IF NOT EXISTS universal_cursors (org TEXT NOT NULL, group_id TEXT NOT NULL, connection TEXT NOT NULL, PRIMARY KEY(org,group_id));
+              CREATE TABLE IF NOT EXISTS universal_inbound_merges (org TEXT NOT NULL, boot TEXT NOT NULL, fingerprint TEXT NOT NULL, token TEXT NOT NULL, PRIMARY KEY(org,boot,fingerprint));''')
 
     @contextmanager
     def transaction(self):
@@ -65,14 +74,20 @@ class Ledger:
             raise
         finally: db.close()
 
-    def admit(self,org,revision,boot,lease_until,pools,*,complete=False):
+    def admit(self,org,revision,boot,lease_until,pools,*,complete=False,operational=False):
         finite(lease_until)
         if not complete or type(revision) is not int or revision<1 or not boot: fail('reconciliation_required')
         raw=pools_json(pools)
         with self.transaction() as db:
             old=db.execute('SELECT * FROM universal_state WHERE org=?',(org,)).fetchone()
             if old and revision<old['revision']: fail('revision_stale')
-            if old and db.execute('SELECT 1 FROM universal_legs WHERE org=? LIMIT 1',(org,)).fetchone() and (old['pools']!=raw or old['revision']!=revision or old['boot']!=boot): fail('active_legs')
+            same_catalog=bool(old and old['pools']==raw)
+            if operational=='capacity':
+                same_catalog=bool(old and capacity_shape(json.loads(old['pools']))==capacity_shape(pools))
+                if not same_catalog or old['boot']!=boot:fail('operational_catalog_changed')
+            if old and db.execute('SELECT 1 FROM universal_legs WHERE org=? LIMIT 1',(org,)).fetchone():
+                if not same_catalog or old['boot']!=boot or (old['revision']!=revision and not operational):fail('active_legs')
+            if operational and (not old or not same_catalog or old['boot']!=boot):fail('operational_catalog_changed')
             db.execute('INSERT INTO universal_state VALUES (?,?,?,?,1,?) ON CONFLICT(org) DO UPDATE SET revision=excluded.revision,boot=excluded.boot,lease=excluded.lease,ready=1,pools=excluded.pools',(org,revision,boot,lease_until,raw))
 
     def block(self,org):
@@ -102,10 +117,32 @@ class Ledger:
                 p=pools[pid]
                 count=sum(pid in json.loads(leg['pools']) and (p['mode']=='shared' or leg['direction']==direction) for leg in legs)
                 limit=p['shared_limit'] if p['mode']=='shared' else p[direction+'_limit']
+                # An independent unset inbound ceiling does not cap incoming calls.
+                # The leg is still recorded and counts towards every applicable shared pool.
+                if direction=='inbound' and p['mode']=='independent' and limit is None:continue
                 if type(limit) is not int or limit<1:fail('capacity_unknown')
                 if count>=limit: fail('capacity_exhausted')
             db.execute('INSERT INTO universal_legs(token,org,revision,boot,connection,direction,pools,origin_uniqueid) VALUES (?,?,?,?,?,?,?,?)',(token,org,revision,boot,connection_id,direction,raw,origin_uniqueid))
             return dict(db.execute('SELECT * FROM universal_legs WHERE token=?',(token,)).fetchone())
+
+    def reserve_inbound(self,org,revision,boot,token,connection_id,pool_ids,now,*,origin_uniqueid,fingerprint=None,enforce=False):
+        """One transaction checks an exact SIP identity and reserves/binds the leg.
+        Never deduplicate by phone, time, or across tenants. Only a live admitted
+        leg on another connection qualifies. Observe mode preserves both legs."""
+        if fingerprint is not None and not re.fullmatch(r'[a-f0-9]{64}',fingerprint):fail('invalid_merge_key')
+        with self.transaction() as db:
+            db.execute('DELETE FROM universal_inbound_merges WHERE org=? AND NOT EXISTS (SELECT 1 FROM universal_legs l WHERE l.token=universal_inbound_merges.token AND l.org=universal_inbound_merges.org AND l.boot=universal_inbound_merges.boot)',(org,))
+            previous=None
+            if fingerprint:
+                previous=db.execute('SELECT l.connection,l.uniqueid FROM universal_inbound_merges m JOIN universal_legs l ON l.token=m.token AND l.org=m.org AND l.boot=m.boot WHERE m.org=? AND m.boot=? AND m.fingerprint=? AND l.direction=?',(org,boot,fingerprint,'inbound')).fetchone()
+            duplicate=bool(previous and previous['uniqueid'] and previous['connection']!=connection_id)
+            if duplicate and enforce:return True
+            self.reserve(org,revision,boot,token,connection_id,'inbound',pool_ids,now,origin_uniqueid=origin_uniqueid,_db=db)
+            try:db.execute('UPDATE universal_legs SET uniqueid=? WHERE org=? AND token=? AND boot=?',(origin_uniqueid,org,token,boot))
+            except sqlite3.IntegrityError:fail('leg_conflict')
+            if fingerprint and previous is None:
+                db.execute('INSERT INTO universal_inbound_merges VALUES (?,?,?,?)',(org,boot,fingerprint,token))
+            return duplicate
 
     def reserve_route(self,org,revision,boot,token,candidates,now,*,group_id,strategy,origin_uniqueid):
         started=time.monotonic()

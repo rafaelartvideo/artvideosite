@@ -1,7 +1,7 @@
 import { createLocalPerformance } from './local-performance.mjs';
 import { screenName } from './performance-screen-rules.mjs';
 
-declare const __APP_BUILD_SHA__: string;
+// The HTML identifies the loaded release without invalidating shared JS bundles on every commit.
 export const localPerformance = createLocalPerformance();
 const listeners = new Set<() => void>();
 export const subscribePerformance = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
@@ -30,7 +30,7 @@ if (typeof window !== 'undefined') {
   (window as any).unionPerformance = Object.freeze({
     start(options: { cache?: string } = {}) {
       aliases.clear();
-      localPerformance.start({ build:__APP_BUILD_SHA__, session:crypto.randomUUID(),
+      localPerformance.start({ build:document.querySelector<HTMLMetaElement>('meta[name="union-build-sha"]')?.content || 'unknown', session:crypto.randomUUID(),
         network:networkContext(), cache:['cold','warm'].includes(options.cache??'')?options.cache:'uncontrolled',
         visibility:document.visibilityState });
       for (const listener of listeners) listener();

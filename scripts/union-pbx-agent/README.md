@@ -171,7 +171,7 @@ sudo systemctl is-active union-pbx-agent
 ```
 
 **Instalação/rollback:** o comando salva backups de `extensions.conf` e
-`union-browser.conf` sob `/root`, preserva suas permissões e restaura
+`union-browser.conf` sob `/var/lib/union-pbx-agent/backups` (0700), preserva suas permissões e restaura
 os arquivos se a validação falhar. Não edita o arquivo do tronco FVX
 nem a rota das chamadas externas recebidas.
 
@@ -193,7 +193,7 @@ Os testes utilizam os números internos 850 a 899.
 O agente cria arquivos isolados em /etc/asterisk/queues.d e
 /etc/asterisk/extensions.d, sem modificar o tronco FVX nem a rota de entrada.
 O arquivo principal queues.conf recebe apenas uma referência ao arquivo gerado.
-Os arquivos existentes são salvos em /root antes de qualquer modificação.
+Os arquivos existentes são salvos em /var/lib/union-pbx-agent/backups antes de qualquer modificação.
 
 ### Instalação na VPS
 
@@ -305,7 +305,7 @@ Proteções de implantação:
 - Não altera tronco SIP, senha, pjsip.conf nem o provisionamento de ramais.
 - Comandos mutáveis exigem root, flag `--acknowledge-live-change`,
   zero canais ativos, tronco FVX registrado e validação de `dialplan reload`.
-- Antes da primeira mudança salva o arquivo original sob /root.
+- Antes da primeira mudança salva o arquivo original (instalador manual: /root; o agente: /var/lib/union-pbx-agent/backups).
 - `prepare` cria uma subrotina separada e **continua enviando tudo ao 301**.
 - Somente uma segunda ação manual `activate-queue --queue 850` permite a fila;
   valida que ela existe, está ativa e possui atendente disponível.
@@ -615,3 +615,7 @@ Remova um ramal das filas ativas antes de desativá-lo. Uma solicitação já em
 trânsito aguarda a reconciliação da fila, sem bloquear a admissão do perfil.
 Revogar a ponte bloqueia alterações e novas credenciais; desativar a telefonia
 dos ramais instalados é uma operação separada.
+
+## Provisionamento automático por empresa (provisionador central)
+
+Para novas empresas, o agente por perfil (`agent.py --profile <empresa>`) é criado automaticamente pelo **provisionador central** (`provisioner.py`, instalado uma única vez com `install-provisioner.ps1`). O fluxo, as garantias de segurança, a compatibilidade com Artvideo/Union e as limitações estão em `docs/pbx-provisionamento-automatico.md`. Os procedimentos manuais abaixo continuam válidos como **recuperação técnica** para o administrador geral (modal Infraestrutura PABX).

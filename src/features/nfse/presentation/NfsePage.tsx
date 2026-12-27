@@ -1,3 +1,5 @@
+import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
+import { formatDateTime } from "@/shared/domain/formatters";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
@@ -168,7 +170,7 @@ export function NfsePage() {
   }
   const disabled = busy || !activeOrganizationId;
   return <div className="min-w-0 space-y-5">
-    <PageHeader title="Notas Fiscais de Serviço" subtitle="Prepare e confira rascunhos de NFS-e por empresa, integrados às Ordens de Serviço." />
+    <PageHeader title="Notas de serviço" subtitle="Prepare e confira rascunhos de notas de serviço por empresa, integrados às Ordens de Serviço." />
     <div className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-foreground">
       <ShieldAlert size={19} className="mt-0.5 shrink-0 text-amber-600" />
       <div><strong>Etapa 1 — sem emissão real.</strong> Nenhuma nota será transmitida, autorizada, cancelada ou enviada ao cliente. Os rascunhos não têm validade fiscal. Integração com provedor ainda não configurada.</div>
@@ -192,11 +194,11 @@ export function NfsePage() {
         </>}
       </section>}
       <section className="space-y-4 rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Rascunhos de NFS-e</h2><p className="text-xs text-muted-foreground">Total: {draftCount.toLocaleString("pt-BR")} · Nenhuma emissão autorizada nesta etapa</p></div><div className="flex items-center gap-2"><FileClock size={17} className="text-muted-foreground"/><span className="text-xs text-muted-foreground">Somente rascunhos</span></div></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Rascunhos de notas de serviço</h2><p className="text-xs text-muted-foreground">Total: {draftCount.toLocaleString("pt-BR")} · Nenhuma emissão autorizada nesta etapa</p></div><div className="flex items-center gap-2"><FileClock size={17} className="text-muted-foreground"/><span className="text-xs text-muted-foreground">Somente rascunhos</span></div></div>
         <input className={inputClass} aria-label="Buscar OS ou cliente" placeholder="Buscar pelo número da OS ou nome do cliente" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
         {loading && <AdminWorkspaceSkeleton columns={6} rows={5} />}
         {!loading && drafts.length===0 && <div className="rounded-lg border border-dashed border-border py-10 text-center"><FileCheck2 size={26} className="mx-auto mb-2 text-muted-foreground"/><p className="font-semibold">Nenhum rascunho encontrado</p><p className="mt-1 text-xs text-muted-foreground">Abra uma OS com serviços para preparar sua primeira prévia fiscal.</p></div>}
-        {!loading && drafts.length>0 && <div className="overflow-x-auto"><TopTableScrollbar /><table className="w-full min-w-[560px] text-left text-sm"><thead><tr className="border-b border-border text-xs text-muted-foreground"><th className="py-3">Origem</th><th>Cliente</th><th>Serviços</th><th>Situação</th><th>Data</th></tr></thead><tbody>{drafts.map(draft => <tr key={draft.id} className="border-b border-border/60"><td className="py-3 font-semibold">{draft.source_order_id ? <button type="button" className="text-primary hover:underline" onClick={() => navigate(adminPath("orders",draft.source_order_id))}>OS {draft.source_order_number_snapshot || "—"}</button> : "Manual"}</td><td>{draft.customer_name_snapshot || "—"}</td><td className="font-semibold">{formatMoney(draft.services_net_total)}</td><td><span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs">Rascunho</span></td><td>{new Date(draft.created_at).toLocaleDateString("pt-BR")}</td></tr>)}</tbody></table></div>}
+        {!loading && drafts.length>0 && <div className="overflow-x-auto"><TopTableScrollbar /><table className="w-full min-w-[560px] text-left text-sm"><thead><tr className="border-b border-border text-xs text-muted-foreground"><th className="py-3">Origem</th><th>Cliente</th><th>Serviços</th><th>Situação</th><th>Data</th></tr></thead><tbody>{drafts.map(draft => <tr key={draft.id} className="border-b border-border/60"><td className="py-3 font-semibold">{draft.source_order_id ? <button type="button" className="text-primary hover:underline" onClick={() => navigate(adminPath("orders",draft.source_order_id))}>OS {draft.source_order_number_snapshot || "—"}</button> : "Manual"}</td><td>{draft.customer_name_snapshot || "—"}</td><td className="font-semibold">{formatMoney(draft.services_net_total)}</td><td><span className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-xs">Rascunho</span></td><td><TableDateTime value={formatDateTime(draft.created_at)} /></td></tr>)}</tbody></table></div>}
         <div className="flex items-center justify-between gap-2 text-sm"><span className="text-muted-foreground">Página {page+1} de {Math.max(1,Math.ceil(draftCount/10))}</span><div className="flex gap-2"><AdminButton variant="secondary" disabled={page===0 || loading} onClick={() => setPage(v=>v-1)}>Anterior</AdminButton><AdminButton variant="secondary" disabled={(page+1)*10>=draftCount || loading} onClick={() => setPage(v=>v+1)}>Próxima</AdminButton></div></div>
       </section>
     </div>}

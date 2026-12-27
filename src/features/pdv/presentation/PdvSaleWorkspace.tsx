@@ -17,6 +17,7 @@ import {
   Trash2,
   UserRound,
   WalletCards,
+  LoaderCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { queryKeys } from "@/infrastructure/query/query-keys";
@@ -757,6 +758,7 @@ export function PdvSaleWorkspace({
             <Barcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-primary" />
             <input
               ref={searchInputRef}
+              aria-busy={productsQuery.isFetching || undefined}
               value={search}
               onChange={event => setSearch(event.target.value)}
               onKeyDown={event => {
@@ -768,7 +770,7 @@ export function PdvSaleWorkspace({
               placeholder="Leia o código ou digite nome / SKU"
               className={cn(INPUT, "h-[48px] w-full border-primary/20 pl-10 pr-12 text-sm font-bold focus:border-primary")}
             />
-            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 bg-white px-1.5 py-0.5 text-xs font-black text-[#7a8aa0]">F2</span>
+            {productsQuery.isFetching ? <span role="status" aria-label="Consultando" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin" aria-hidden="true"/></span> : <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 bg-white px-1.5 py-0.5 text-xs font-black text-[#7a8aa0]">F2</span>}
           </div>
           <p className="mt-1.5 text-xs leading-4 text-muted-foreground">O leitor continua pronto mesmo depois de mexer no carrinho. Código exato + Enter adiciona direto.</p>
         </AdminSearchPanel>
@@ -781,7 +783,7 @@ export function PdvSaleWorkspace({
         </div>
 
         <Section title="Produtos encontrados" flush>
-          {productsQuery.isPending ? <LoadingState text="Buscando produtos..." /> : products.length === 0 ? (
+          {productsQuery.isFetching ? <div className="min-h-32" aria-busy="true"/> : products.length === 0 ? (
             <EmptyState
               icon={Search}
               title={search ? "Nenhum produto encontrado" : "Nenhum produto disponível"}
@@ -996,13 +998,13 @@ export function PdvSaleWorkspace({
       title="Pagamento"
       minimizedDescription={`${selectedCustomer?.name || buyerName.trim() || "Sem cliente"} · ${formatCurrency(total)}`}
       className="!max-w-6xl"
-      footer={<div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="alert" className="min-w-0 text-sm font-semibold text-amber-700">
+      footer={<div className="flex w-full flex-wrap items-center justify-end gap-3">
+        <div role="alert" className="mr-auto min-w-0 text-sm font-semibold text-amber-700">
           {checkoutAttempted && checkoutInvalidReason
             && checkoutInvalidReason !== "payment_amount" && checkoutInvalidReason !== "cash_amount"
             ? checkoutInvalidReason : ""}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
           <AdminButton variant="secondary" onClick={closeCheckout} disabled={finalizeMutation.isPending}><ArrowLeft size={16} /> Voltar</AdminButton>
           <AdminButton onClick={tryFinalizeSale}
             loading={finalizeMutation.isPending}
@@ -1039,10 +1041,10 @@ export function PdvSaleWorkspace({
                   placeholder="Nome, CPF/CNPJ ou telefone"
                   className={cn(INPUT, "pl-9 pr-10")}
                 />
-                <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 px-1.5 py-0.5 text-[10px] font-black text-[#7a8aa0]">F3</span>
+                {customersQuery.isFetching?<span role="status" aria-label="Buscando clientes" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-primary"><LoaderCircle size={16} className="animate-spin"/></span>:<span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#0d1b2e]/10 px-1.5 py-0.5 text-[10px] font-black text-[#7a8aa0]">F3</span>}
               </div>
               <div className="mt-2 max-h-36 overflow-y-auto rounded-xl border border-border">
-                {customersQuery.isPending ? <p className="p-3 text-sm text-muted-foreground">Buscando clientes...</p> : (customersQuery.data || []).length === 0 ? <p className="p-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</p> : (customersQuery.data || []).map(customer => <button
+                {customersQuery.isFetching ? null : (customersQuery.data || []).length === 0 ? <p className="p-3 text-sm text-muted-foreground">Nenhum cliente encontrado.</p> : (customersQuery.data || []).map(customer => <button
                   key={customer.id}
                   type="button"
                   onClick={() => {

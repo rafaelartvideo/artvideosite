@@ -1,15 +1,19 @@
-import type { Dispatch, SetStateAction } from "react";
-import { formatZipCode } from "@/lib/address";
-import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
+import { MapPin } from "lucide-react";
+import { useAuth } from "@/lib/auth";
+import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
+import { classifyOrderRegion, completeServiceAddress, orderNeedsServiceAddress } from "../domain/order-automatic-flow.mjs";
+import { formatZipCode, getAddressMapUrl } from "@/lib/address";
+import { AddressLocationFields } from "@/shared/ui/address/AddressLocationFields";
+import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { Section } from "@/shared/ui/admin/AdminLayout";
-import { OrderAddressSelect } from "./OrderFormControls";
-import { Checkbox } from "@/shared/ui/primitives/checkbox";
-import { InlineLoading } from "@/shared/ui/admin/AdminFeedback";
+import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 
 type OrderType = "internal" | "external";
 
 export function OrderServiceLocationSection({
   form,
+  editing = false,
   setForm,
   serviceUseCustomerAddress,
   setServiceUseCustomerAddress,
@@ -22,12 +26,16 @@ export function OrderServiceLocationSection({
   ibgeCities,
   ibgeStatesLoading,
   ibgeCitiesLoading,
+  serviceZipLoading,
   onFieldChange,
   clearServiceAddress,
   copyCustomerAddressToForm,
   loadIbgeCities,
+  children,
 }: {
   form: any;
+  children?: ReactNode;
+  editing?: boolean;
   setForm: Dispatch<SetStateAction<any>>;
   serviceUseCustomerAddress: boolean;
   setServiceUseCustomerAddress: Dispatch<SetStateAction<boolean>>;
@@ -40,59 +48,86 @@ export function OrderServiceLocationSection({
   ibgeCities: Array<{ nome: string }>;
   ibgeStatesLoading: boolean;
   ibgeCitiesLoading: boolean;
+  serviceZipLoading: boolean;
   onFieldChange: (field: string, value: any) => void;
   clearServiceAddress: () => void;
   copyCustomerAddressToForm: (address: any) => void;
   loadIbgeCities: (state: string, preferredCity?: string) => Promise<any[]>;
 }) {
   const upF = onFieldChange;
+  const { activeOrganizationId, hasPermission } = useAuth();
+  const company = useCompanySettingsQuery(activeOrganizationId);
+  const region = classifyOrderRegion(form.service_city,form.service_state,company.data?.capital_municipalities || [],company.data?.company_city,company.data?.company_state);
+  const mode = form.order_intake_mode;
+  const fixedIntake = editing && Boolean(mode);
+  const validCustomerAddress = completeServiceAddress(selectedServiceAddress);
+  const needsAddress = orderNeedsServiceAddress(form) && (editing || Boolean(mode));
+  const previewAddress = serviceUseCustomerAddress ? serviceAddressPreview : null;
+  const previewMapUrl = previewAddress ? getAddressMapUrl(previewAddress) : "";
+  const toggleAddress = (enabled:boolean) => {
+    if (enabled && validCustomerAddress) {
+      setServiceUseCustomerAddress(true); setServiceCustomerAddressOverride(true);
+      setServiceAddressMessage(""); copyCustomerAddressToForm(selectedServiceAddress);
+    } else {
+      setServiceUseCustomerAddress(false); setServiceCustomerAddressOverride(false);
+      setServiceAddressMessage(""); clearServiceAddress();
+    }
+  };
+  const changeMode = (value:string) => {
+    const needsReceipt = value==="pickup" || value==="dropoff";
+    setForm(current=>({...current, order_intake_mode:value, pickup_start_date:"",pickup_start_time:"",pickup_end_date:"",pickup_end_time:"",
+      equipment_provisional_fields: editing ? current.equipment_provisional_fields : needsReceipt ? [...new Set([...(current.equipment_provisional_fields||[]),"receipt"])] : []}));
+    if (value==="pickup" || value==="onsite") toggleAddress(validCustomerAddress);
+    else toggleAddress(false);
+  };
   return (
-<Section title="Local do atendimento">
+<Section title={<span className="inline-flex items-center gap-1">Posse do equipamento<CrmHelp label="Posse do equipamento"><div className="space-y-2 normal-case font-normal tracking-normal">
+  <p>Indica onde o equipamento está no momento da abertura da OS.</p>
+  <p><strong>Interna:</strong> o aparelho já está na assistência.</p>
+  <p><strong>Externa:</strong> o aparelho está com o cliente. Selecione a forma de atendimento:</p>
+  <p><strong>Coleta do equipamento:</strong> a assistência buscará o aparelho no endereço informado.</p>
+  <p><strong>Cliente levará à assistência:</strong> aguarda a entrada do equipamento, sem endereço de atendimento.</p>
+  <p><strong>Atendimento em domicílio:</strong> o técnico atende no endereço do cliente, sem necessidade de entrada na loja.</p>
+  <p>Quando a automação estiver ativa, a situação será definida pelo sistema conforme essas informações.</p>
+</div></CrmHelp></span>}>
               <div className="space-y-4">
-                <FSelect label="Tipo da OS" required value={form.order_type} onChange={(e: any) => {
+                <div className={form.order_type === "external" ? "grid gap-3 sm:grid-cols-2" : "grid gap-3"}>
+                <FSelect label="Posse" required disabled={fixedIntake} value={form.order_type} onChange={(e: any) => {
                   const orderType = e.target.value as OrderType;
                   upF("order_type", orderType);
-                  setServiceAddressMessage("");
-                  if (orderType === "internal") { setServiceUseCustomerAddress(false); setServiceCustomerAddressOverride(false); clearServiceAddress(); }
-                  else if (selectedServiceAddress) { setServiceUseCustomerAddress(true); setServiceCustomerAddressOverride(true); copyCustomerAddressToForm(selectedServiceAddress); }
-                  else { setServiceUseCustomerAddress(false); setServiceAddressMessage("Este cliente não possui endereço cadastrado. Preencha o local do atendimento."); clearServiceAddress(); }
-                }} options={[{ value: "internal", label: "Interna" }, { value: "external", label: "Externa" }]} />
-                {form.order_type === "external" && <>
-                  <label className="flex items-center gap-2 text-sm font-semibold text-[#0d1b2e]">
-                    <Checkbox checked={serviceUseCustomerAddress} onCheckedChange={checked => {
-                      if (checked === true && selectedServiceAddress) { setServiceUseCustomerAddress(true); setServiceCustomerAddressOverride(true); setServiceAddressMessage(""); copyCustomerAddressToForm(selectedServiceAddress); }
-                      else if (checked === true) { setServiceUseCustomerAddress(false); setServiceAddressMessage("Este cliente não possui endereço cadastrado. Preencha o local do atendimento."); }
-                      else { setServiceUseCustomerAddress(false); setServiceCustomerAddressOverride(false); setServiceAddressMessage(""); clearServiceAddress(); }
-                    }} />
-                    Usar endereço cadastrado do cliente
-                  </label>
-                  {serviceAddressMessage && <p className="text-xs text-[#5a6a82]">{serviceAddressMessage}</p>}
-                  {serviceUseCustomerAddress && serviceAddressPreview ? <div className="rounded-lg border border-border bg-muted p-3 text-xs text-[#5a6a82]">
-                    <p className="mb-1 font-bold text-[#0d1b2e]">Endereço que será usado</p>
-                    <p>{[serviceAddressPreview.zip_code, [serviceAddressPreview.street, serviceAddressPreview.number].filter(Boolean).join(", "), serviceAddressPreview.complement, serviceAddressPreview.neighborhood, [serviceAddressPreview.city, serviceAddressPreview.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
-                  </div> : <div className="grid sm:grid-cols-2 gap-4">
-                    <div>
-                      <FInput label="CEP" required value={form.service_zip_code} onChange={(e: any) => { const value = formatZipCode(String(e?.target?.value ?? "")); setForm(current => ({ ...current, service_zip_code: value })); }} />
-                      {ibgeCitiesLoading && <InlineLoading className="mt-1 text-[10px]" text="Consultando endereço..." />}
-                      {serviceAddressMessage && <p className="mt-1 text-xs text-red-600">{serviceAddressMessage}</p>}
-                      {!form.service_zip_code.trim() && <p className="mt-1 text-xs text-red-600">Informe o CEP.</p>}
-                    </div>
-                    <div>
-                      <OrderAddressSelect label="Estado" value={form.service_state} disabled={ibgeStatesLoading} onChange={value => { upF("service_state", value); upF("service_city", ""); void loadIbgeCities(value); }} placeholder={ibgeStatesLoading ? "Carregando estados..." : "Selecionar estado..."} options={ibgeStates.map(state => ({ value: state.sigla, label: `${state.sigla} — ${state.nome}` }))} />
-                      {!form.service_state.trim() && <p className="mt-1 text-xs text-red-600">Informe o estado.</p>}
-                    </div>
-                    <div>
-                      <OrderAddressSelect label="Cidade" value={form.service_city} disabled={!form.service_state || ibgeCitiesLoading} onChange={value => upF("service_city", value)} placeholder={!form.service_state ? "Selecione o estado primeiro" : ibgeCitiesLoading ? "Carregando cidades..." : "Selecionar cidade..."} options={ibgeCities.map(city => ({ value: city.nome, label: city.nome }))} />
-                      {!form.service_city.trim() && <p className="mt-1 text-xs text-red-600">Informe a cidade.</p>}
-                    </div>
-                    <FInput label="Bairro" value={form.service_neighborhood} onChange={(e: any) => upF("service_neighborhood", e.target.value)} />
-                    <div className="sm:col-span-2 grid sm:grid-cols-[1fr_10rem] gap-4">
-                      <div><FInput label="Rua" required value={form.service_street} onChange={(e: any) => upF("service_street", e.target.value)} />{!form.service_street.trim() && <p className="mt-1 text-xs text-red-600">Informe a rua.</p>}</div>
-                      <div><FInput label="Número" required value={form.service_number} onChange={(e: any) => upF("service_number", e.target.value)} />{!form.service_number.trim() && <p className="mt-1 text-xs text-red-600">Informe o número.</p>}</div>
-                    </div>
-                    <div className="sm:col-span-2"><FInput label="Complemento" value={form.service_complement} onChange={(e: any) => upF("service_complement", e.target.value)} /></div>
+                  changeMode(orderType==="internal"?"store":editing?"onsite":"");
+                }} options={[{ value: "internal", label: "Interna — na assistência" }, { value: "external", label: "Externa — com o cliente" }]} />
+                {form.order_type === "external" && <FSelect label="Forma de atendimento" required disabled={editing} value={mode || (editing?"onsite":"")} onChange={(e:any)=>changeMode(e.target.value)} options={[{value:"",label:"Selecionar forma..."},{value:"onsite",label:"Atendimento em domicílio"},{value:"pickup",label:"Coleta do equipamento"},{value:"dropoff",label:"Cliente levará à assistência"}]}/>}
+                </div>
+                {!editing && mode==="pickup" && hasPermission("field_tracking.manage") && <div className="grid gap-3 sm:grid-cols-2">
+                  <div><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2"><FInput type="date" label="Coleta a partir de (data)" value={form.pickup_start_date || ""} onChange={(e:any)=>upF("pickup_start_date",e.target.value)}/><FInput type="time" label="Hora" value={form.pickup_start_time || ""} onChange={(e:any)=>upF("pickup_start_time",e.target.value)}/></div></div>
+                  <div><div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)] gap-2"><FInput type="date" label="Até (data)" min={form.pickup_start_date || undefined} value={form.pickup_end_date || ""} onChange={(e:any)=>upF("pickup_end_date",e.target.value)}/><FInput type="time" label="Hora" value={form.pickup_end_time || ""} onChange={(e:any)=>upF("pickup_end_time",e.target.value)}/></div></div>
+                </div>}
+                {needsAddress && <>
+                  {mode==="pickup" && !editing && hasPermission("field_tracking.manage") && <p className="text-xs text-muted-foreground">Sem período, a coleta ficará pendente de agendamento na Logística.</p>}
+                  {mode==="pickup" && region && <p className="text-xs font-semibold text-muted-foreground">Região de coleta: {region==="capital"?"Capital":"Interior"}</p>}
+                  <div className={previewAddress ? "grid min-w-0 items-center gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]" : "min-w-0"}>
+                    <FToggle label="Usar endereço cadastrado do cliente" checked={serviceUseCustomerAddress} disabled={!serviceUseCustomerAddress && !validCustomerAddress} onChange={toggleAddress}/>
+                    {previewAddress && <div className="flex min-w-0 items-center gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <p className="mb-1 font-bold text-foreground">Endereço que será usado</p>
+                        <p className="break-words text-muted-foreground">{[formatZipCode(String(previewAddress.zip_code||"")), [previewAddress.street, previewAddress.number].filter(Boolean).join(", "), previewAddress.complement, previewAddress.neighborhood, [previewAddress.city, previewAddress.state].filter(Boolean).join(" - ")].filter(Boolean).join(" · ")}</p>
+                      </div>
+                      {previewMapUrl && <a href={previewMapUrl} target="_blank" rel="noopener noreferrer" aria-label="Abrir endereço no mapa" title="Abrir endereço no mapa" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><MapPin size={17}/></a>}
+                    </div>}
+                  </div>
+                  {serviceAddressMessage && <p role="status" className="text-xs text-muted-foreground">{serviceAddressMessage}</p>}
+                  {!previewAddress && <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                    <FInput label="CEP" required loading={serviceZipLoading} value={form.service_zip_code} onChange={(e:any)=>{const value=formatZipCode(String(e?.target?.value??""));setForm(current=>({...current,service_zip_code:value}));}}/>
+                    <FInput label="Número" required value={form.service_number} onChange={(e:any)=>upF("service_number",e.target.value)}/>
+                    <AddressLocationFields required neighborhoodRequired={false}
+                      value={{state:form.service_state,city:form.service_city,neighborhood:form.service_neighborhood}}
+                      onChange={location=>setForm(current=>({...current,service_state:location.state,service_city:location.city,service_neighborhood:location.neighborhood}))}/>
+                    <FInput label="Rua" required value={form.service_street} onChange={(e:any)=>upF("service_street",e.target.value)}/>
+                    <div className="sm:col-span-2"><FInput label="Complemento" value={form.service_complement} onChange={(e:any)=>upF("service_complement",e.target.value)}/></div>
                   </div>}
                 </>}
+                {children}
               </div>
             </Section>
   );
