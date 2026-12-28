@@ -17,26 +17,14 @@ export function OrderTechnicalReadout({diagnosis,solution,solutionLabel="Soluç�
   </div>;
 
   const notesEqual=parsed.notesEqual;
-  const components = new Map<string, typeof parsed.pairs>();
-  for(const pair of parsed.pairs) {
-    const group=components.get(pair.component) || [];
-    group.push(pair);
-    components.set(pair.component,group);
-  }
   return <div className="min-w-0 space-y-3">
-    {Array.from(components, ([component,pairs]) => <div key={component} className="min-w-0 overflow-hidden rounded-lg border border-border">
-      <div className="min-w-0 border-b border-border bg-muted/40 px-3 py-2.5">
-        <Field label="Componente" value={component}/>
-      </div>
-      <div className="divide-y divide-border">
-        {pairs.map((pair,index) => {
-          return <div key={index} className={"grid min-w-0 gap-3 px-3 py-3"+(solutionVisible?" sm:grid-cols-2":"")}>
-            <Field label="Defeito constatado" value={pair.defect}/>
-            {solutionVisible&&<Field label={solutionLabel} value={pair.action||"Não informada"}/>}
-          </div>;
-        })}
-      </div>
-    </div>)}
+    <div className="min-w-0 divide-y divide-border rounded-lg border border-border">
+      {parsed.pairs.map((pair,index) => <div key={index} className={"grid min-w-0 gap-3 px-3 py-3"+(solutionVisible?" lg:grid-cols-3":" sm:grid-cols-2")}>
+        <Field label="Componente" value={pair.component}/>
+        <Field label="Defeito constatado" value={pair.defect}/>
+        {solutionVisible&&<Field label={solutionLabel} value={pair.action||"Não informada"}/>}
+      </div>)}
+    </div>
     {(parsed.diagnosisNote.trim()||(solutionVisible&&parsed.solutionNote.trim()))&&<div className="grid min-w-0 gap-3 rounded-lg border border-border bg-muted/20 p-3 sm:grid-cols-2">
       <Field label={solutionVisible&&notesEqual?"Observações do diagnóstico e da solução":"Observação do diagnóstico"} value={parsed.diagnosisNote}/>
       {solutionVisible&&!notesEqual&&<Field label="Observação da solução" value={parsed.solutionNote}/>}
