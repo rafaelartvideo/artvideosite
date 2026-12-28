@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Instalacao UNICA do provisionador central Union PABX na VPS compartilhada.
 # Idempotente: pode ser repetido. Nao altera Asterisk, extensions, pjsip, filas, chaves nem
-# os agentes por empresa ja existentes (Artvideo, Union) e nao reinicia nenhum deles. Faz backup do que
-# substitui, valida antes e depois e desfaz o que instalou se algo falhar. Pode ser repetido para atualizar
-# o provisionador e o agent.py (por exemplo, apos uma correcao), sem novo token.
+# as credenciais e os arquivos das empresas. Atualizacoes do agent.py sao verificadas em todos os perfis
+# e coordenadas em uma janela sem chamadas, com backup e rollback; sem novo token.
 #
 # Uso (como root, normalmente chamado por install-provisioner.ps1):
 #   printf '%s' "$TOKEN" | bash install-provisioner.sh <diretorio-com-os-arquivos> [--check]
@@ -21,8 +20,11 @@ die() { printf '[provisionador] ERRO: %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "execute como root"
 [[ -n "$stage" && -d "$stage" ]] || die "informe o diretorio com os arquivos"
-for tool in python3 openssl systemctl asterisk sha256sum; do command -v "$tool" >/dev/null || die "ferramenta ausente: $tool"; done
+for tool in python3 openssl systemctl asterisk sha256sum flock; do command -v "$tool" >/dev/null || die "ferramenta ausente: $tool"; done
 [[ -f "$target/agent.py" ]] || die "agente existente nao encontrado em $target (instalacao base ausente)"
+
+exec 9>/var/lib/union-pbx-agent/agent-upgrade.lock
+flock -n 9 || die "outra atualizacao PABX esta em andamento"
 
 agent_state() {
   systemctl list-units --all --plain --no-legend --type=service 'union-pbx-agent*' 2>/dev/null | awk '{print $1, $3}' | sort
@@ -68,6 +70,17 @@ PY
 }
 check_agent
 
+# Uma versao compartilhada so pode substituir a atual se todos os perfis permanecerem compativeis.
+agent_changed=no
+[[ ! -f "$stage/agent.py" ]] || cmp -s "$stage/agent.py" "$target/agent.py" || agent_changed=yes
+verify_profiles() {
+  python3 -B "$stage/verify-agent-upgrade.py" "$1" "$target"
+}
+if [[ "$agent_changed" == yes ]]; then
+  [[ -f "$stage/verify-agent-upgrade.py" ]] || die "verificador de atualizacao ausente"
+  verify_profiles "$stage/agent.py" || die "versao incompativel com algum perfil; nenhum arquivo alterado. Providencie a migracao explicita da versao."
+fi
+
 # Autoverificacao com o systemd REAL desta VPS: um processo transitorio recebe as mesmas restricoes de sistema de
 # arquivos da unit e confirma que a area de backups/estado e gravavel (e que /root nao e). Nao altera nada.
 sandbox_probe() {
@@ -102,7 +115,7 @@ except OSError as error:
 
 if [[ "$mode" == "--check" ]]; then
   if [[ -f "$stage/agent.py" ]]; then
-    cmp -s "$stage/agent.py" "$target/agent.py" && say "agent.py: ja atualizado." || say "agent.py: sera atualizado na instalacao (backup em /root, nenhum agente reiniciado)."
+    cmp -s "$stage/agent.py" "$target/agent.py" && say "agent.py: ja atualizado." || say "agent.py: sera atualizado em todos os agentes ativos numa janela sem chamadas."
   fi
   sandbox_probe "$stage/union-pbx-provisioner.service"
   say "Verificacao concluida; nenhuma alteracao feita."
@@ -111,16 +124,30 @@ if [[ "$mode" == "--check" ]]; then
   exit 0
 fi
 
+provisioner_was_active=no
+provisioner_was_enabled=no
+systemctl is-active --quiet union-pbx-provisioner 2>/dev/null && provisioner_was_active=yes
+systemctl is-enabled --quiet union-pbx-provisioner 2>/dev/null && provisioner_was_enabled=yes
+mapfile -t active_agents < <(printf '%s\n' "$before" | awk '$2=="active" {print $1}')
+coordinated=no
+
 rollback() {
   local status=$?
   if [[ $status -ne 0 ]]; then
+    if [[ "$coordinated" == no && ${#installed[@]} -eq 0 ]]; then return "$status"; fi
     say "Falha: desfazendo somente o que esta execucao instalou"
-    systemctl disable --now union-pbx-provisioner >/dev/null 2>&1 || true
+    systemctl stop union-pbx-provisioner >/dev/null 2>&1 || true
+    if [[ "$coordinated" == yes && ${#active_agents[@]} -gt 0 ]]; then
+      systemctl stop "${active_agents[@]}" || true
+    fi
     for path in "${installed[@]:-}"; do
       [[ -n "$path" ]] || continue
       if [[ -f "$backup/$(basename "$path")" ]]; then cp -a "$backup/$(basename "$path")" "$path"; else rm -f "$path"; fi
     done
     systemctl daemon-reload || true
+    if [[ "$provisioner_was_enabled" == yes ]]; then systemctl enable union-pbx-provisioner || true; else systemctl disable union-pbx-provisioner || true; fi
+    if [[ "$provisioner_was_active" == yes ]]; then systemctl start union-pbx-provisioner || true; fi
+    if [[ "$coordinated" == yes && ${#active_agents[@]} -gt 0 ]]; then systemctl start "${active_agents[@]}" || true; fi
   fi
 }
 trap rollback EXIT
@@ -134,16 +161,27 @@ install_file() { # origem destino modo [substituir]
     [[ "$replace" == yes ]] || { say "mantido (ja existe, nao substituido): $dst"; return 0; }
     cp -a "$dst" "$backup/$(basename "$dst")"
   fi
-  install -m "$mode_bits" "$src" "$dst"
+  local temp
+  temp="$(mktemp "$(dirname "$dst")/.union-update.XXXXXX")"
+  if ! install -m "$mode_bits" "$src" "$temp"; then rm -f "$temp"; die "falha ao preparar $dst"; fi
   installed+=("$dst")
+  if ! mv -f "$temp" "$dst"; then rm -f "$temp"; die "falha ao publicar $dst"; fi
   say "instalado: $dst"
 }
 
-provisioner_was_active=no
-systemctl is-active --quiet union-pbx-provisioner 2>/dev/null && provisioner_was_active=yes
+if [[ "$agent_changed" == yes ]]; then
+  python3 -B "$stage/verify-agent-upgrade.py" "$target/agent.py" "$target" --idle || die "aguarde o fim das chamadas; nenhum arquivo alterado"
+  if printf '%s\n' "$before" | grep -Eq ' (activating|deactivating|reloading)$'; then die "aguarde os servicos estabilizarem"; fi
+  coordinated=yes
+  # Pause the writers before rechecking the candidate. Only services originally active are restarted.
+  [[ "$provisioner_was_active" != yes ]] || systemctl stop union-pbx-provisioner
+  if [[ ${#active_agents[@]} -gt 0 ]]; then systemctl stop "${active_agents[@]}"; fi
+  verify_profiles "$stage/agent.py" || die "perfil mudou durante a atualizacao"
+  python3 -B "$stage/verify-agent-upgrade.py" "$target/agent.py" "$target" --idle || die "chamadas em andamento"
+fi
 install_file "$stage/provisioner.py" "$target/provisioner.py" 0755
 # O agent.py grava seus backups em /var/lib/union-pbx-agent/backups (nao em /root, que a unit do provisionador
-# nao grava). Os agentes em execucao seguem com o codigo carregado; a versao nova vale no proximo reinicio deles.
+# nao grava). Em atualizacoes os agentes ativos foram pausados e serao reiniciados juntos.
 [[ -f "$stage/agent.py" ]] && install_file "$stage/agent.py" "$target/agent.py" 0755
 # Dependencias do agente: usa as ja instaladas; so cria se faltarem.
 install_file "$stage/process_lock.py" "$target/process_lock.py" 0644 no
@@ -166,12 +204,17 @@ else
   say "VPS ja cadastrada; mantendo a identidade existente"
 fi
 
+if [[ "$agent_changed" == yes ]]; then
+  verify_profiles "$target/agent.py" || die "validacao pos-instalacao falhou"
+  if [[ ${#active_agents[@]} -gt 0 ]]; then systemctl start "${active_agents[@]}"; fi
+  verify_profiles "$target/agent.py" || die "validacao apos reinicio falhou"
+fi
 systemctl enable --now union-pbx-provisioner
 # `enable --now` nao recarrega um servico que ja estava ativo: reinicia so o provisionador quando ele ou a unit mudaram.
 # Um job em andamento e retomado pelo lease/idempotencia; nenhum agente por empresa e tocado.
 for path in "${installed[@]:-}"; do
   case "$path" in
-    "$target/provisioner.py"|"$unit") [[ "$provisioner_was_active" == yes ]] && { systemctl restart union-pbx-provisioner; say "provisionador reiniciado com a versao nova"; break; } ;;
+    "$target/provisioner.py"|"$unit") [[ "$provisioner_was_active" == yes && "$coordinated" != yes ]] && { systemctl restart union-pbx-provisioner; say "provisionador reiniciado com a versao nova"; break; } ;;
   esac
 done
 for _ in $(seq 1 30); do systemctl is-active --quiet union-pbx-provisioner && break; sleep 1; done
@@ -184,5 +227,5 @@ if [[ "$before" != "$after" ]]; then
 fi
 asterisk -rx 'core show version' >/dev/null || die "Asterisk deixou de responder"
 trap - EXIT
-say "Concluido. Backups em $backup. Agentes por empresa inalterados."
+say "Concluido. Backups em $backup. Identidades e configuracoes por empresa preservadas."
 python3 "$target/provisioner.py" status
