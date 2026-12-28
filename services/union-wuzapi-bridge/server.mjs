@@ -4,15 +4,18 @@
 // No Supabase secret key is required on the VPS.
 import { createServer, request as httpRequest } from "node:http";
 import { randomBytes, createHmac, createHash, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, writeFile, rename, unlink } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename, unlink, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
+import { createLidResolver, validLidRequest, isLid } from "./lid-store.mjs";
 
 const host = "127.0.0.1";
 const port = Number(process.env.UNION_BRIDGE_PORT || 19080);
 const secret = process.env.UNION_WUZAPI_BRIDGE_SECRET || "";
 const adminToken = process.env.WUZAPI_ADMIN_TOKEN || "";
 const sessionsDir = process.env.UNION_WUZAPI_SESSIONS_DIR || "/opt/union-wuzapi-bridge/sessions";
+const lidSnapshot = process.env.UNION_WUZAPI_LID_SNAPSHOT || "";
+const resolveLids = createLidResolver(lidSnapshot);
 const wuzapiBase = "http://127.0.0.1:18080";
 if (secret.length < 32 || adminToken.length < 16 || !Number.isInteger(port) || port < 1024 || port > 65535) {
   throw new Error("Configuração da ponte inválida: configure os segredos e a porta.");
@@ -309,12 +312,12 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
   group_topic: groupTopic, group_phones: groupPhones, group_participant_action: groupParticipantAction,
   group_message: groupMessage, group_mode: groupMode, group_duration: groupDuration,
   group_invite_code: groupInviteCode, group_reset: groupReset, group_photo: groupPhoto,
-  group_before: groupBefore }) {
+  group_before: groupBefore, account_phone: accountPhone, lid_jids: lidJids }) {
   // Consulta de infraestrutura não usa tenant ou sessão de WhatsApp.
   // A autenticação HMAC é exigida antes de chamar operate().
   if (action === "engine_info") return engineInfo();
   if (!uuid(id) || !uuid(org)) throw new Error("bad_request");
-  if (!["provision", "connect", "disconnect", "delete", "status", "qr", "logout", "webhook_setup", "send_text", "send_media", "quote_capability", "download_media", "contact_lookup", "contact_avatar", "presence_subscribe", "contacts_export", "number_check", "groups_list", "groups_manage"].includes(action)) throw new Error("bad_request");
+  if (!["provision", "connect", "disconnect", "delete", "status", "qr", "logout", "webhook_setup", "send_text", "send_media", "quote_capability", "download_media", "contact_lookup", "contact_avatar", "presence_subscribe", "contacts_export", "number_check", "lid_resolve", "groups_list", "groups_manage"].includes(action)) throw new Error("bad_request");
   if (action === "provision") return provision(id, org);
   if (action === "delete") {
     const stored = await readSession(id, org);
@@ -349,6 +352,26 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
   const session = await readSession(id, org);
   if (!session) throw new Error("session_missing");
   if (session.ready !== true) throw new Error("session_not_ready");
+  if (action === "lid_resolve") {
+    // Lookup only after binding the request to the real paired account.
+    if(!validLidRequest(accountPhone,lidJids))throw Error("bad_request");
+    if(!lidSnapshot)throw Error("lid_snapshot_unavailable");
+    const raw=await wuzapi("/session/status",session.token);
+    const online=safeData(raw);
+    if(!online.connected || !online.logged_in)throw Error("session_not_ready");
+    let actual=phoneFromJid(raw?.data?.jid || raw?.data?.Jid || raw?.jid || raw?.Jid);
+    if(!actual) {
+      const result=await wuzapi("/admin/users",adminToken);
+      const rows=Array.isArray(result)?result:Array.isArray(result?.data)?result.data:[];
+      const own=rows.find(row=>row?.name==="union_"+id.replaceAll("-","") && row?.token===session.token);
+      actual=phoneFromJid(own?.jid || own?.Jid);
+    }
+    if(actual!==accountPhone)throw Error("session_mismatch");
+    // Global Whatsmeow map is not evidence of account membership; the trusted
+    // backend requests only the LID from its authenticated event or scoped rows.
+    try { return {ok:true,matches:await resolveLids(lidJids)}; }
+    catch { throw Error("lid_snapshot_unavailable"); }
+  }
   // Explicit feature negotiation: an older bridge must never silently send
   // an ordinary text while the CRM believes it sent a native quoted reply.
   if(action==="quote_capability")return {ok:true,reply_supported:true};
@@ -1029,6 +1052,50 @@ async function operate({ action, connection_id: id, organization_id: org, chat_j
     }
   }
   return { ok: true, ...status, phone };
+}
+
+// Reconcile through the channel-authenticated webhook. The VPS never needs
+// a Supabase service-role key, and no full directory is sent off the VPS.
+const lidCursors=new Map();
+let lidReconcileRunning=false;
+async function reconcileLidSessions() {
+  if(!lidSnapshot || lidReconcileRunning)return;
+  lidReconcileRunning=true;
+  try {
+    const names=await readdir(sessionsDir);
+    const present=new Set();
+    for(const file of names) {
+      const id=file.endsWith(".json")?file.slice(0,-5):"";
+      if(!uuid(id))continue;
+      try {
+        const row=JSON.parse(await readFile(tokenFile(id),"utf8"));
+        if(!uuid(row.organization_id) || !row.token || row.ready!==true)continue;
+        const scope=createHash("sha256").update(JSON.stringify([id,row.organization_id,row.token])).digest("hex");
+        present.add(scope);
+        const body=JSON.stringify({type:"UnionLidReconcile",organization_id:row.organization_id,
+          timestamp:Date.now(),cursor:lidCursors.get(scope)||""});
+        const key=createHmac("sha256",secret).update("union-whatsapp-webhook:v1:"+id).digest("hex");
+        const signature=createHmac("sha256",key).update(body).digest("hex");
+        const response=await fetch("https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-whatsapp-webhook?channel="+encodeURIComponent(id),
+          {method:"POST",headers:{"Content-Type":"application/json","X-Hmac-Signature":signature},
+            body,redirect:"error",signal:AbortSignal.timeout(25000)});
+        if(!response.ok)throw Error("lid_reconcile_unavailable");
+        const result=await response.json();
+        if(result.ok!==true)throw Error("lid_reconcile_unavailable");
+        if(result.reconcile===true) {
+          const next=isLid(result.next_cursor)?result.next_cursor:"";
+          lidCursors.set(scope,next);
+          console.log("union-bridge: lid_reconcile_ok",Number(result.checked)||0,Number(result.mapped)||0);
+        } else if(result.ignored==="inactive_channel")lidCursors.delete(scope);
+      } catch { console.warn("union-bridge: lid_reconcile_retry"); }
+    }
+    for(const key of lidCursors.keys())if(!present.has(key))lidCursors.delete(key);
+  } catch { console.warn("union-bridge: lid_reconcile_unavailable"); }
+  finally { lidReconcileRunning=false; }
+}
+if(lidSnapshot) {
+  setTimeout(()=>void reconcileLidSessions(),5000).unref();
+  setInterval(()=>void reconcileLidSessions(),300000).unref();
 }
 
 function verified(headers, raw) {
