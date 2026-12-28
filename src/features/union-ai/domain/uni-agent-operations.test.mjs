@@ -74,6 +74,26 @@ test("leituras usam o cliente do usuário, filtram a empresa e ocultam seções 
  assert.ok(user.log.filter(e=>e.table.startsWith("service_order")).every(orgFiltered));
  assert.equal(service.log.length,0);
 });
+test("cartões de OS mostram prioridade e prazo; produtos e clientes viram linhas clicáveis",async()=>{
+ const record={id:order,os_number:"123",priority:"urgente",model:"X1",situation:{name:"Em análise"}};
+ const user=fakeDb(table=>({data:table==="service_orders"?[record]:table==="service_order_situation_visits"?[{service_order_id:order,sla_due_at:"2020-03-10T15:00:00Z"}]
+  :table==="products"?[{name:"Fonte 12V",sku:"F12",model:"F",is_active:true},{name:"Fonte 24V",sku:"F24",is_active:false}]
+  :table==="customers"?[{id:"c1",full_name:"Maria Souza",created_at:"2026-01-02T00:00:00Z"},{id:"c2",full_name:"Maria Silva",created_at:"2026-02-03T00:00:00Z"}]:[]}));
+ const found=await runTool(context(READ,user),"buscar_ordens_servico",'{"termo":"123"}');
+ assert.deepEqual(found.card.columns,["OS","Equipamento","Situação","Prioridade","Prazo"]);
+ assert.equal(found.card.rows[0].cells[3],"Urgente");assert.equal(found.card.rows[0].cells[4],"10/03 12:00 (vencido)");
+ assert.equal(found.card.rows[0].href,"/admin/orders/"+order);
+ const detail=await runTool(context(READ,user),"detalhar_ordem_servico",'{"numero":"123"}');
+ assert.equal(detail.data.prazo,"10/03 12:00 (vencido)");assert.equal(detail.card.rows.length,1);
+ const products=await runTool(context(["products.view"],user),"consultar_produtos",'{"termo":"fonte"}');
+ assert.deepEqual(products.card.columns,["Produto","Código","Modelo","Situação"],"preço só com a permissão");
+ assert.equal(products.card.rows[0].pick,"Considere o produto F12.");
+ const customers=await runTool(context(["customers.view"],user),"consultar_clientes",'{"nome":"maria"}');
+ assert.equal(customers.card.rows[1].pick,"Considere o cliente Maria Silva.");
+ assert.equal(customers.card.link.href,"/admin/customers");
+ assert.ok(user.log.every(entry=>orgFiltered(entry)));
+});
+
 test("custos só aparecem com permissão e o termo de busca não injeta filtros",async()=>{
  const user=fakeDb();
  await runTool(context(["inventory.view"],user),"consultar_estoque",'{"termo":"fonte%),organization_id.neq.(x*"}');

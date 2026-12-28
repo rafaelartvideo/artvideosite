@@ -30,13 +30,35 @@ async function rows(query:PromiseLike<{data:any;error:any}>){
  if(error)throw new Error("tool_query_failed");
  return Array.isArray(data)?data:[];
 }
-const ORDER_COLUMNS="id,os_number,created_at,completed_at,cancelled_at,is_solved,cannot_be_solved,closure_outcome,model,customer_notes,diagnosis,solution,return_reason,return_root_id,customer_id,order_status:order_statuses(name),situation:os_situations(name),equipment_type:equipment_types(name),equipment_brand:equipment_brands(name),equipment_model:equipment_models(name)";
+const ORDER_COLUMNS="id,os_number,priority,created_at,completed_at,cancelled_at,is_solved,cannot_be_solved,closure_outcome,model,customer_notes,diagnosis,solution,return_reason,return_root_id,customer_id,order_status:order_statuses(name),situation:os_situations(name),equipment_type:equipment_types(name),equipment_brand:equipment_brands(name),equipment_model:equipment_models(name)";
 const canReadOrders=(p:Set<unknown>)=>has(p,"orders.view","orders.details.view");
+
+const PRIORITY:Record<string,string>={baixa:"Baixa",normal:"Normal",alta:"Alta",urgente:"Urgente"};
+
+// Prazo da OS: o limite da situação em que ela está agora (SLA), no fuso da empresa.
+async function orderDeadlines(context:ToolContext,orders:any[]){
+ const open=orders.filter(o=>!o.completed_at&&!o.cancelled_at).map(o=>o.id);
+ const result=new Map<string,string>();
+ if(!open.length)return result;
+ let visits:any[]=[];
+ try{visits=await rows(context.userClient.from("service_order_situation_visits").select("service_order_id,sla_due_at").eq("organization_id",context.organizationId).in("service_order_id",open).is("exited_at",null));}
+ catch{return result;/* Sem acesso ao prazo, a OS é listada sem ele. */}
+ const format=new Intl.DateTimeFormat("pt-BR",{timeZone:context.company?.timeZone||"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+ for(const visit of visits){
+  const due=Date.parse(visit.sla_due_at||"");
+  if(Number.isFinite(due))result.set(visit.service_order_id,format.format(due).replace(",","")+(due<Date.now()?" (vencido)":""));
+ }
+ return result;
+}
+const equipmentLabel=(view:any)=>[view.equipamento,view.marca,view.modelo].filter(Boolean).join(" ")||"—";
+const ORDER_CARD_COLUMNS=["OS","Equipamento","Situação","Prioridade","Prazo"];
+const orderCells=(view:any)=>[String(view.numero??""),equipmentLabel(view),view.situacao||view.status||"—",view.prioridade||"—",view.prazo||"—"];
 
 function orderView(order:any,p:Set<unknown>){
  const equipment=p.has("orders.section.equipment");
  return {
   numero:order.os_number,
+  prioridade:PRIORITY[order.priority]||null,
   aberta_em:order.created_at?.slice(0,10),
   concluida_em:order.completed_at?.slice(0,10)||null,
   cancelada:Boolean(order.cancelled_at),
@@ -88,9 +110,10 @@ const TOOLS:Tool[]=[
     if(customers.length)filters.push(`customer_id.in.(${customers.map((c:any)=>c.id).join(",")})`);
    }
    const found=await rows(base().or(filters.join(",")).order("created_at",{ascending:false}).limit(8));
-   const views=found.map((o:any)=>orderView(o,p));
-   const card:UniCard|undefined=found.length?{title:"Ordens de serviço",subtitle:term,columns:["OS","Equipamento","Situação","Aberta em"],
-    rows:views.map((view:any,i:number)=>({cells:[String(view.numero??""),[view.equipamento,view.marca,view.modelo].filter(Boolean).join(" ")||"—",view.situacao||view.status||"—",view.aberta_em?view.aberta_em.split("-").reverse().join("/"):"—"],
+   const deadlines=await orderDeadlines(context,found);
+   const views=found.map((o:any)=>({...orderView(o,p),prazo:deadlines.get(o.id)||null}));
+   const card:UniCard|undefined=found.length?{title:"Ordens de serviço",subtitle:term,columns:ORDER_CARD_COLUMNS,
+    rows:views.map((view:any,i:number)=>({cells:orderCells(view),
      href:"/admin/orders/"+found[i].id,...(found.length>1?{pick:"Considere a OS "+view.numero+"."}:{})})),link:{label:"Abrir Ordens de Serviço",href:"/admin/orders"}}:undefined;
    return {label:`Ordens de serviço: ${term}`,data:{ordens:views,limite:8},...(card?{card}:{})};
   },
@@ -117,7 +140,9 @@ const TOOLS:Tool[]=[
    if(notes)result.historico=notes.map((n:any)=>({data:n.created_at?.slice(0,10),nota:text(n.content,400)}));
    result.anexos=media.length;
    result.retornos=related.map((r:any)=>r.os_number);
-   return {label:`OS ${order.os_number}`,data:result};
+   result.prazo=(await orderDeadlines(context,[order])).get(order.id)||null;
+   const card:UniCard={title:`OS ${order.os_number}`,columns:ORDER_CARD_COLUMNS,rows:[{cells:orderCells(result),href:"/admin/orders/"+order.id}],link:{label:"Abrir a OS",href:"/admin/orders/"+order.id}};
+   return {label:`OS ${order.os_number}`,data:result,card};
   },
  },
  {
@@ -173,7 +198,11 @@ const TOOLS:Tool[]=[
    if(context.permissions.has("products.table.price"))columns.push("price");
    const found=await rows(context.userClient.from("products").select(columns.join(",")).eq("organization_id",context.organizationId)
     .or(`name.ilike.*${term}*,sku.ilike.*${term}*,model.ilike.*${term}*,manufacturer_code.ilike.*${term}*`).order("name").limit(10));
-   return {label:`Produtos: ${term}`,data:{produtos:found,limite:10}};
+   const priced=context.permissions.has("products.table.price");
+   const card:UniCard|undefined=found.length?{title:"Produtos",subtitle:term,columns:["Produto","Código","Modelo",...(priced?["Preço"]:[]),"Situação"],
+    rows:found.slice(0,CARD_ROWS).map((item:any)=>({cells:[text(item.name,120),text(item.sku,60)||"—",text(item.model,80)||"—",...(priced?[item.price==null?"—":formatBRL(Number(item.price))]:[]),item.is_active===false?"Inativo":"Ativo"],
+     ...(found.length>1?{pick:"Considere o produto "+(text(item.sku,60)||text(item.name,120))+"."}:{})})),link:{label:"Abrir Produtos",href:"/admin/products"}}:undefined;
+   return {label:`Produtos: ${term}`,data:{produtos:found,limite:10},...(card?{card}:{})};
   },
  },
  {
@@ -190,7 +219,10 @@ const TOOLS:Tool[]=[
     ordens:canReadOrders(context.permissions)?(await rows(context.userClient.from("service_orders").select("os_number,created_at,completed_at").eq("organization_id",context.organizationId).eq("customer_id",c.id).order("created_at",{ascending:false}).limit(5)))
      .map((o:any)=>({numero:o.os_number,aberta_em:o.created_at?.slice(0,10),concluida:Boolean(o.completed_at)})):undefined,
    })));
-   return {label:`Clientes: ${term}`,data:{clientes:result,contato:"Para telefone ou endereço, abra o cadastro no CRM."}};
+   const card:UniCard|undefined=result.length?{title:"Clientes",subtitle:term,columns:["Cliente","Cadastrado em","Ordens recentes"],
+    rows:result.map((c:any)=>({cells:[c.nome,c.cadastrado_em?c.cadastrado_em.split("-").reverse().join("/"):"—",c.ordens?.map((o:any)=>o.numero).join(", ")||"—"],
+     ...(result.length>1?{pick:"Considere o cliente "+c.nome+"."}:{})})),link:{label:"Abrir Clientes",href:"/admin/customers"}}:undefined;
+   return {label:`Clientes: ${term}`,data:{clientes:result,contato:"Para telefone ou endereço, abra o cadastro no CRM."},...(card?{card}:{})};
   },
  },
  {
