@@ -109,7 +109,7 @@ class DriverApi implements DriverBackend {
   /// Jornada aberta do motorista, com paradas, rota e equipamentos; `null` quando não há.
   @override
   Future<Json?> snapshot(String org) async {
-    final value = await _rpc('driver_app_snapshot_v1', {'p_org': org});
+    final value = await _rpc('driver_app_snapshot_v2', {'p_org': org});
     return value == null ? null : asJson(value);
   }
 

@@ -7,7 +7,7 @@ import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {OperationalShell,OperationalLoading,useOperationalManifest,type OperationalTab} from "@/shared/ui/operational/OperationalShell";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {formatCurrency} from "@/shared/domain/formatters";
-import {driverPortalContext,driverTrip,startDisplacement,closeDriverShift,beginDriverJourney,recordDeliveryPayment,type DriverPortalContext} from "../infrastructure/driver-portal.repository";
+import {driverPortalContext,driverTrip,startDisplacement,closeDriverShift,beginDriverJourney,recordDeliveryPayment,driverDeliveryTerms,type DriverPortalContext} from "../infrastructure/driver-portal.repository";
 import {myShiftJobs} from "../infrastructure/logistics-pilot.repository";
 import {listRoutePlans,planDestination} from "../infrastructure/logistics-routes.repository";
 import {advanceJob,jobReference,type LogisticsJob,type JobStatus} from "../infrastructure/logistics-jobs.repository";
@@ -142,6 +142,7 @@ function DriverDay({org,context,tab,onTab,refresh,onClosed}:{org:string;context:
  const [paid,setPaid]=useState<DriverPaymentForm>(emptyDriverPayment(null)),[paidOp,setPaidOp]=useState("");
  const status=selected?nextStatus(selected):null,requiresPerson=Boolean(status),requiresProof=status==="collected"||status==="delivered",requiresPayment=status==="delivered"&&Boolean(selected?.collect_payment);
  const paymentProblem=requiresPayment?driverPaymentError(selected,paid):"";
+ const terms=useQuery({queryKey:["driver-portal-terms",org,jobs.dataUpdatedAt],queryFn:()=>driverDeliveryTerms(org),enabled:Boolean(jobs.data?.some(job=>job.collect_payment)),placeholderData:previous=>previous});
  const reload=async()=>{await Promise.all([jobs.refetch(),plans.refetch(),qc.invalidateQueries({queryKey:["driver-portal",org]}),qc.invalidateQueries({queryKey:["logistics-jobs",org]})]);};
  const act=async(fn:()=>Promise<unknown>,after?:()=>void)=>{if(busy)return;setBusy(true);setError("");try{await fn();after?.();await reload();}catch(e){setError(systemErrorMessage(e));void reload().catch(()=>{});}finally{setBusy(false);}};
  const select=(j:LogisticsJob)=>{setSelected(j);setPerson("");setNotes("");setProof(null);setProofUploaded(false);setPayment(null);setPaymentUploaded(false);setPaid(emptyDriverPayment(j));setPaidOp(crypto.randomUUID());setError("");};
@@ -155,7 +156,7 @@ function DriverDay({org,context,tab,onTab,refresh,onClosed}:{org:string;context:
   if(requiresPayment&&job.payment_amount!=null&&paid.method)await recordDeliveryPayment(org,job.id,paidOp,{method:paid.method.id,amount:Number(paid.amount),installments:paid.installments,condition:paid.condition,seenAmount:Number(job.payment_amount),seenCash:job.payment_cash_amount!=null?Number(job.payment_cash_amount):null,seenMax:job.payment_max_installments??1});
   await advanceJob(org,job,status,{recipient:person.trim(),...(notes.trim()?{notes:notes.trim()}:{})});
  },()=>setSelected(null));};
- const list=jobs.data?.slice(0,200)??[],plan=plans.data?.[0];
+ const list=(jobs.data?.slice(0,200)??[]).map(job=>({...job,...terms.data?.[job.id]})),plan=plans.data?.[0];
  const destination=plan?planDestination(plan):null;
  const finalPoint=destination?.mode==="address"?destination:destination?.mode==="origin"&&plan?(plan.origin_lat!=null&&plan.origin_lon!=null?{latitude:plan.origin_lat,longitude:plan.origin_lon}:plan.origin_address):null;
  const order=plan?.stops.map(s=>s.id)??[];
@@ -176,7 +177,7 @@ function DriverDay({org,context,tab,onTab,refresh,onClosed}:{org:string;context:
    {!complete(job)&&<><div className="space-y-1"><p className="break-words text-sm font-semibold">{job.pickup_contact||contact?.name||"Cliente não informado"}</p><p className="flex gap-1.5 text-xs text-muted-foreground"><MapPin size={14} className="mt-0.5 shrink-0"/><span className="min-w-0 break-words">{job.address}</span></p><DriverJobEquipment org={org} jobId={job.id} fallback={job.pickup_equipment||contact?.equipment}/></div>{job.kind==="delivery"&&<DriverDeliveryLabel org={org} jobId={job.id}/>}
 
    {destination?<div className="grid gap-2"><a className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-semibold" href={googleNavigationUrl(destination)} target="_blank" rel="noopener noreferrer" onClick={depart}><GoogleMapsMark/> Rota</a></div>:<div className="space-y-2"><p className="text-xs text-amber-700 dark:text-amber-300">Localização ainda não confirmada pela gestão. Confira o endereço antes de navegar.</p><a className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border text-sm font-semibold" href={"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(job.address)} target="_blank" rel="noopener noreferrer" onClick={depart}><GoogleMapsMark/> Rota</a></div>}
-   {job.collect_payment&&<p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Pagamento na entrega{job.payment_amount!=null?" · A receber "+formatCurrency(job.payment_amount):": fotografe o comprovante."}</p>}
+   {job.collect_payment&&<p className="text-xs font-semibold text-amber-700 dark:text-amber-300">Pagamento na entrega{(job as {payment_settled?:boolean}).payment_settled?": OS já quitada, não cobre o cliente. Anexe o comprovante apresentado.":job.payment_amount!=null?" · A receber "+formatCurrency(job.payment_amount):": fotografe o comprovante."}</p>}
    {action&&<AdminButton className="min-h-12 w-full" disabled={busy} onClick={()=>select(job)}>{actions[action]}</AdminButton>}
    <LogisticsJobTools org={org} job={job}/></>}
   </div>;

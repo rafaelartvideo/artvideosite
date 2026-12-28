@@ -8,13 +8,13 @@ import { AdminButton, AdminCard, AdminDialog, AdminModalMenu, AdminIconButton, S
 import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
 import { Popover, PopoverTrigger, PopoverContent } from "@/shared/ui/primitives/popover";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
-import { FInput, FSelect, FTextarea, FToggle, INPUT } from "@/shared/ui/admin/AdminFormControls";
+import { FInput, FSelect, FTextarea, INPUT } from "@/shared/ui/admin/AdminFormControls";
 import { AddressFields, normalizeAddress } from "@/shared/ui/address/AddressFields";
 import { emptyAddress, formatZipCode, getAddressMapUrl, validateCustomerAddress, type Address } from "@/lib/address";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import {supabase} from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
-import { DeliveryPaymentStatus, DeliveryPaymentTermsFields, deliveryTermsFormError, emptyDeliveryTerms, useDeliveryPaymentOptions, type DeliveryTermsForm } from "./DeliveryPaymentTerms";
+import { DeliveryPaymentStatus, DeliveryPaymentTermsSection, deliveryTermsFormError, emptyDeliveryTerms, useDeliveryPaymentOptions, type DeliveryTermsForm } from "./DeliveryPaymentTerms";
 import { deliveryTermsPayload } from "@/features/orders/domain/delivery-payment.mjs";
 import { hasLogisticsSchedule, advanceJob, listJobs, listLogisticsActorNames, canCancelLogisticsJob, canEditLogisticsRequest, editLogisticsRequest, listJourneyJobs, jobReference, listJobHistory, LOGISTICS_HISTORY_PAGE_SIZE, requestJob, type LogisticsHistoryFilter, type JobKind, type JobStatus, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 import { NavigationLinks } from "./NavigationLinks";
@@ -270,8 +270,7 @@ function OrderLogisticsDialog({org,order,manager,allowedKinds,menuOpen,onMenuClo
    <FInput id="logistics-scheduled-date" label={kind==="pickup"?"Data da coleta":"Data da entrega"} type="date" required disabled={Boolean(active)||busy} value={scheduledDate} onChange={(e:any)=>setScheduledDate(e.target.value)}/>
    <FInput id="logistics-scheduled-time" label="Horário" type="time" required disabled={Boolean(active)||busy} value={scheduledTime} onChange={(e:any)=>setScheduledTime(e.target.value)}/>
  </div>
- {kind==="delivery"&&<FToggle label="Pagamento na entrega" description="O motorista informa o valor recebido e anexa o comprovante." checked={collectPayment} onChange={setCollectPayment} disabled={busy}/>}
- {chargeOnDelivery&&<DeliveryPaymentTermsFields form={terms} onChange={setTerms} options={paymentOptions.data} loadError={paymentOptions.error} disabled={busy}/>}</>}
+ {kind==="delivery"&&<DeliveryPaymentTermsSection checked={collectPayment} onCheckedChange={setCollectPayment} form={terms} onChange={setTerms} options={paymentOptions.data} loadError={paymentOptions.error} disabled={busy}/>}</>}
  {jobs.isError&&<p role="alert" className="text-xs text-red-600">Não foi possível consultar o status logístico.</p>}
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
  </form>}

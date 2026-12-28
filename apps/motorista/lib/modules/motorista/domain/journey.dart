@@ -27,7 +27,7 @@ class Journey {
     this.paymentMethods = const [],
   });
 
-  /// Monta a jornada a partir do `driver_app_snapshot_v1`.
+  /// Monta a jornada a partir do `driver_app_snapshot_v2`.
   factory Journey.fromSnapshot(String organizationId, Json snapshot) {
     final shift = asJson(snapshot['shift']);
     final vehicle = asJson(snapshot['vehicle']);

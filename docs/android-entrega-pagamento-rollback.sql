@@ -223,7 +223,14 @@ drop function if exists public.order_delivery_payment_v1(uuid, uuid), private.or
   public.logistics_payment_options_v1(uuid, uuid), private.logistics_payment_options(uuid, uuid),
   private.validate_delivery_payment_terms(), private.require_delivery_payment_record(),
   private.delivery_payment_base(uuid, uuid), private.delivery_payment_installments(uuid),
-  private.driver_late_payment_upload(text, text), private.driver_was_on_delivery(uuid, uuid);
+  private.driver_late_payment_upload(text, text), private.driver_was_on_delivery(uuid, uuid),
+  private.delivery_payment_effective(uuid, uuid), private.delivery_payment_balance(uuid, uuid, uuid),
+  private.delivery_payment_paid(uuid, uuid, uuid);
+
+-- O aplicativo 1.9.5 em diante chama a v2: ela continua existindo e devolve o mesmo que a v1 restaurada.
+create or replace function public.driver_app_snapshot_v2(p_org uuid)
+returns jsonb language sql stable set search_path to '' as
+$$ select public.driver_app_snapshot_v1(p_org) $$;
 
 notify pgrst, 'reload schema';
 commit;

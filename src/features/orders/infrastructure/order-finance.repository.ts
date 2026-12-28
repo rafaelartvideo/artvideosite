@@ -109,6 +109,7 @@ export type OrderDeliveryPayment = {
   installments: number;
   conflict: boolean;
   late?: boolean;
+  other_amount?: number;
   history?: { amount: number }[];
   paid_at: string;
   status: string;

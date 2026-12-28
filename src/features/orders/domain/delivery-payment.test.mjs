@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { deliveryDiscountChoice, deliveryExtraDiscount, deliveryInstallments, deliveryPaymentWarnings, deliveryTermsError, deliveryTermsPayload, driverInstallmentLimit, driverPaymentError } from "./delivery-payment.mjs";
 
-const options = { installments: [1, 2, 3, 6], max_discount: 30, can_discount: true };
+const options = { installments: [1, 2, 3, 6], max_discount: 30, can_discount: true, suggested_amount: 300 };
 const received = (extra = {}) => ({ amount: 300, condition: "normal", method_id: "pix", installments: 1, status: "delivered", conflict: false,
   terms: { amount: 300, cash_amount: null, max_installments: 1 }, ...extra });
 
@@ -15,6 +15,23 @@ test("condições: valor obrigatório, à vista limitado ao desconto permitido e
   assert.match(deliveryTermsError({ amount: "300.00", cash: "269.99", max: 1 }, options), /máximo permitido/);
   assert.match(deliveryTermsError({ amount: "300.00", cash: "290.00", max: 1 }, { ...options, can_discount: false }), /concluir OS/);
   assert.match(deliveryTermsError({ amount: "300.00", cash: "", max: 4 }, options), /não autorizada/);
+});
+
+test("saldo: não cobra acima; cobrar menos ou definir preço indefinido exige permissão", () => {
+  const limited = { ...options, can_discount: false };
+  assert.equal(deliveryTermsError({ amount: "300.00", cash: "", max: 1 }, limited), "");
+  assert.match(deliveryTermsError({ amount: "300.01", cash: "", max: 1 }, options), /passa do saldo/);
+  assert.match(deliveryTermsError({ amount: "200.00", cash: "", max: 1 }, limited), /menos que o saldo/);
+  assert.equal(deliveryTermsError({ amount: "200.00", cash: "", max: 1 }, options), "");
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "", max: 1 }, { ...options, suggested_amount: 0 }), /Não há saldo/);
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "", max: 1 }, { ...limited, suggested_amount: null }), /ainda não está definido/);
+  assert.equal(deliveryTermsError({ amount: "900.00", cash: "", max: 1 }, { ...options, suggested_amount: null }), "");
+  // Mudar só as parcelas de um valor já autorizado não pede a permissão de novo.
+  assert.equal(deliveryTermsError({ amount: "200.00", cash: "180.00", max: 3, saved: { amount: "200.00", cash: "180.00" } }, limited), "");
+});
+
+test("recebimento de outra entrega da mesma OS vira aviso na conclusão", () => {
+  assert.match(deliveryPaymentWarnings(received({ other_amount: 100 }), 400).join(" "), /outra entrega/);
 });
 
 test("ligar o pagamento na entrega não concede desconto", () => {
@@ -63,11 +80,16 @@ test("contrato do banco: recebimento só pela função do motorista e confirmaç
   assert.ok(!sql.includes("can_access_shared_organization_resource"));
   assert.ok(sql.includes("create or replace trigger ac_require_delivery_payment_record"));
   // As validações antigas recusam alteração sem mudança de etapa: condições e recebimento precisam passar.
-  const bypass = "- '{payment_amount,payment_cash_amount,payment_max_installments,payment_received}'::text[]";
+  const bypass = "- '{payment_amount,payment_cash_amount,payment_max_installments,payment_received,payment_authorized}'::text[]";
   for (const name of ["guard_logistics_driver_transition", "validate_logistics_job"]) {
     const start = sql.indexOf("create or replace function private." + name + "()");
     assert.ok(start > 0 && sql.slice(start, start + 600).includes(bypass), name);
   }
+  // Teto autorizado, saldo no banco e aviso para versões publicadas do aplicativo.
+  assert.ok(!/grant (insert|update)[^;]*payment_authorized/i.test(sql));
+  assert.ok(sql.includes("received > (j.payment_authorized->>'amount')::numeric"));
+  assert.ok(sql.includes("private.delivery_payment_balance(new.organization_id, new.order_id, new.id)"));
+  assert.ok(sql.includes("Atualize o aplicativo para confirmar esta entrega: há pagamento a receber."));
   assert.ok(!/drop table|drop column|delete from|truncate/i.test(sql));
 });
 
