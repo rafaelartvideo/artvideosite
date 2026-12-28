@@ -8,6 +8,7 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { formatCurrency, formatDateOnly } from "@/shared/domain/formatters";
 import { formatAccessKey } from "../../../../supabase/functions/_shared/nfe-access-key.mjs";
 import type { InvoiceLookupResult } from "../infrastructure/order-invoice.gateway";
+import { evaluateInvoiceWarranty } from "../domain/invoice-warranty-period.mjs";
 import { planEquipmentApplication } from "../domain/invoice-draft";
 import {
   preselectProductIndex, repairRelevanceScore, suggestEquipmentFromProduct,
@@ -39,10 +40,11 @@ function Info2({ label, children, wide = false }: { label: string; children: Rea
 }
 
 export function OrderInvoiceFoundDialog({
-  open, result, catalog, technicalFieldsForType, form,   selectedCustomer, onCancel, onConfirm,
+  open, result, warrantyMaxAgeDays, catalog, technicalFieldsForType, form, selectedCustomer, onCancel, onConfirm,
 }: {
   open: boolean;
   result: InvoiceLookupResult | null;
+  warrantyMaxAgeDays: number;
   catalog: InvoiceCatalog;
   technicalFieldsForType: (typeId: string | null) => CatalogTechnicalField[];
   form: any;
@@ -84,6 +86,7 @@ export function OrderInvoiceFoundDialog({
   const plan = useMemo(() => suggestion ? planEquipmentApplication(form, suggestion, catalog, { replace }) : null, [suggestion, form, catalog, replace]);
 
   if (!result || !doc) return null;
+  const warranty = evaluateInvoiceWarranty(doc.issueDate, warrantyMaxAgeDays);
   const activeUsages = result.previousUsages.filter(usage => !usage.cancelled);
   const reused = activeUsages.length > 0;
   const needsException = reused;
@@ -141,6 +144,10 @@ export function OrderInvoiceFoundDialog({
       </div>}
     >
       <div className="space-y-4" data-invoice-found>
+        <div role={warranty.status === "expired" ? "alert" : "status"} data-invoice-warranty-status={warranty.status} className={`rounded-lg border px-3 py-2 text-sm ${warranty.status === "expired" ? "border-destructive/40 bg-destructive/5 text-destructive" : warranty.status === "within" ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-border bg-muted/40 text-muted-foreground"}`}>
+          <p className="font-semibold">{warranty.label}</p>
+          <p className="mt-0.5 text-xs">{warranty.detail}</p>
+        </div>
         <Section title="Dados da nota fiscal">
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
             <Info2 label="Número da nota">{doc.number ? `${doc.number}${doc.series ? ` / série ${doc.series}` : ""}` : ""}</Info2>
