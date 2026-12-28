@@ -36,7 +36,7 @@ import { JourneyMapResize } from "./JourneyMapSupport";
 import { LiveVehicleMarker } from "./LiveVehicleMarker";
 import { useLogisticsRealtime } from "./useLogisticsRealtime";
 import { FleetWorkspace } from "./FleetWorkspace";
-import { LogisticsDashboard } from "./LogisticsPilotWorkspace";
+import { LogisticsMetricsWorkspace } from "./LogisticsMetricsWorkspace";
 import {listFleet} from "../infrastructure/logistics.repository";
 import {listJobs} from "../infrastructure/logistics-jobs.repository";
 import {logisticsMetrics} from "../infrastructure/logistics-pilot.repository";
@@ -540,7 +540,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
     />
     {canView&&canManage&&<div className="shrink-0"><AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/></div>}
     <div className={workspace==="map"?"contents":"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
-    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId} since={metricsSince}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations" journeyDraft={journeyDraft} onDraftConsumed={()=>setJourneyDraft(null)}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
+    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsMetricsWorkspace key={activeOrganizationId} org={activeOrganizationId} since={metricsSince}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations" journeyDraft={journeyDraft} onDraftConsumed={()=>setJourneyDraft(null)}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
         <h2 className="mt-3 text-base font-black text-foreground">Rastreamento do dispositivo</h2>

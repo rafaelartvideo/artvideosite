@@ -396,7 +396,7 @@ declare
   v_receipts numeric; v_maint_receipts numeric; v_tolls numeric; v_parking numeric; v_other numeric;
   v_maintenance numeric; v_tyres numeric; v_depreciation numeric; v_vehicle_other numeric; v_fixed numeric; v_consolidated numeric;
   v_pay numeric; v_pay_items jsonb := '[]'::jsonb; v_pay_status text;
-  v_vehicle_total numeric; v_total numeric; v_ops integer; v_addresses integer;
+  v_vehicle_total numeric; v_total numeric; v_ops integer; v_addresses integer; v_pickups integer; v_deliveries integer;
 begin
   select * into s from public.logistics_shifts where organization_id = p_org and id = p_shift;
   if not found then raise exception 'Jornada não encontrada.' using errcode = '42501'; end if;
@@ -437,8 +437,10 @@ begin
   end if;
 
   select count(*) filter (where status <> 'cancelled'),
-         count(distinct lower(regexp_replace(btrim(address), '[^[:alnum:]]+', ' ', 'g'))) filter (where status <> 'cancelled')
-    into v_ops, v_addresses from public.logistics_jobs where organization_id = p_org and shift_id = p_shift;
+         count(distinct lower(regexp_replace(btrim(address), '[^[:alnum:]]+', ' ', 'g'))) filter (where status <> 'cancelled'),
+         count(*) filter (where status <> 'cancelled' and kind = 'pickup' and not is_service),
+         count(*) filter (where status <> 'cancelled' and kind = 'delivery' and not is_service)
+    into v_ops, v_addresses, v_pickups, v_deliveries from public.logistics_jobs where organization_id = p_org and shift_id = p_shift;
 
   if p_include_pay then
     if exists (select 1 from public.logistics_pay_items where shift_id = p_shift) then
@@ -476,7 +478,7 @@ begin
     'fixed', v_fixed, 'consolidated', v_consolidated, 'pay', case when p_include_pay then coalesce(v_pay, 0) end,
     'payItems', v_pay_items, 'payStatus', v_pay_status, 'tolls', v_tolls, 'parking', v_parking, 'food', 0, 'otherExpenses', v_other,
     'vehicleTotal', v_vehicle_total, 'total', v_total, 'incomplete', v_fuel is null and coalesce(v_km, 0) > 0,
-    'operations', v_ops, 'addresses', v_addresses,
+    'operations', v_ops, 'addresses', v_addresses, 'pickups', v_pickups, 'deliveries', v_deliveries,
     'costPerKm', case when v_km > 0 then round(v_total / v_km, 2) end,
     'costPerOperation', case when v_ops > 0 then round(v_total / v_ops, 2) end,
     'costPerAddress', case when v_addresses > 0 then round(v_total / v_addresses, 2) end,
