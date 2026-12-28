@@ -6,7 +6,8 @@ import { useAuth } from "@/lib/auth";
 import { AdminDialog, AdminButton, BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { CrmHelp } from "@/features/customers/presentation/CrmUi";
 import { OrderAutomaticFlowSettings } from "./OrderAutomaticFlowSettings";
-import { FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { FInput, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { DEFAULT_INVOICE_WARRANTY_DAYS, MAX_INVOICE_WARRANTY_DAYS, validInvoiceWarrantyDays } from "../domain/invoice-warranty-period.mjs";
 import { AdminSegmentedControl } from "@/shared/ui/admin/AdminLayout";
 import { Checkbox } from "@/shared/ui/primitives/checkbox";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
@@ -48,6 +49,7 @@ export function OrderSettingsDialog({
   const [requireDeliveryEvidence, setRequireDeliveryEvidence] = useState(false);
   const [invoiceLookup, setInvoiceLookup] = useState(false);
   const [invoiceRequired, setInvoiceRequired] = useState(false);
+  const [invoiceAgeDays, setInvoiceAgeDays] = useState(String(DEFAULT_INVOICE_WARRANTY_DAYS));
   const [whatsappValidation, setWhatsappValidation] = useState(false);
   const whatsappIntegration = useWhatsAppValidationStatus(organizationId, null, "", open);
   const [canRestore, setCanRestore] = useState(false);
@@ -67,6 +69,7 @@ export function OrderSettingsDialog({
     setRequireDeliveryEvidence(companySettings.data.require_delivery_evidence_on_completion === true);
     setInvoiceLookup(companySettings.data.warranty_invoice_lookup_enabled === true);
     setInvoiceRequired(companySettings.data.warranty_invoice_requirement === "required");
+    setInvoiceAgeDays(String(companySettings.data.warranty_invoice_max_age_days ?? DEFAULT_INVOICE_WARRANTY_DAYS));
     setWhatsappValidation(companySettings.data.customer_whatsapp_validation_enabled === true);
   }, [open, companySettings.data, organizationId]);
 
@@ -76,7 +79,11 @@ export function OrderSettingsDialog({
     requireDeliveryEvidence !== (companySettings.data.require_delivery_evidence_on_completion === true));
   const flowDirty = Boolean(companySettings.data && (JSON.stringify(capitalCities) !== JSON.stringify(companySettings.data.capital_municipalities || [])));
   const contactDirty=Boolean(companySettings.data&&requireQuoteContact!==(companySettings.data.require_forwarded_quote_before_contact===true));
-  const invoiceDirty = Boolean(companySettings.data && (invoiceLookup !== (companySettings.data.warranty_invoice_lookup_enabled === true) || (invoiceRequired ? "required" : "optional") !== (companySettings.data.warranty_invoice_requirement || "optional")));
+  const savedInvoiceAgeDays = companySettings.data?.warranty_invoice_max_age_days ?? DEFAULT_INVOICE_WARRANTY_DAYS;
+  const invoiceAgeValid = validInvoiceWarrantyDays(Number(invoiceAgeDays));
+  const invoiceAgeInvalid = invoiceLookup && !invoiceAgeValid;
+  const invoiceAgeToSave = invoiceAgeValid ? Number(invoiceAgeDays) : savedInvoiceAgeDays;
+  const invoiceDirty = Boolean(companySettings.data && (invoiceLookup !== (companySettings.data.warranty_invoice_lookup_enabled === true) || (invoiceRequired ? "required" : "optional") !== (companySettings.data.warranty_invoice_requirement || "optional") || invoiceAgeToSave !== savedInvoiceAgeDays || invoiceAgeInvalid));
   const whatsappValidationDirty = Boolean(companySettings.data && whatsappValidation !== (companySettings.data.customer_whatsapp_validation_enabled === true));
   const settingsDirty = rulesDirty || proofDirty || deliveryDirty || flowDirty || contactDirty || invoiceDirty || whatsappValidationDirty;
   const anyChanges = settingsDirty || columnsDirty;
@@ -84,7 +91,7 @@ export function OrderSettingsDialog({
   const regionMissing = Boolean(companySettings.data?.automatic_order_situations) && capitalCities.length===0 && (!companySettings.data?.company_city || !companySettings.data?.company_state);
 
   const saveAll = async () => {
-    if (!open || !canEdit || !anyChanges || (regionMissing && settingsDirty) || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data || (columnsDirty && (columnsLoading || Boolean(columnsError)))) return;
+    if (!open || !canEdit || !anyChanges || invoiceAgeInvalid || (regionMissing && settingsDirty) || busy || rulesLoading || companySettings.isPending || companySettings.error || !companySettings.data || (columnsDirty && (columnsLoading || Boolean(columnsError)))) return;
     setSaving(true);
     try {
       // Somente os escopos de regras modificados serão gravados.
@@ -103,12 +110,13 @@ export function OrderSettingsDialog({
             require_delivery_evidence_on_completion: requireDeliveryEvidence,
             warranty_invoice_lookup_enabled: invoiceLookup,
             warranty_invoice_requirement: invoiceRequired ? "required" : "optional",
+            warranty_invoice_max_age_days: invoiceAgeToSave,
             customer_whatsapp_validation_enabled: whatsappValidation,
           },
         });
         const confirmed = await companySettings.refetch();
         if (confirmed.error) throw confirmed.error;
-        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence || (confirmed.data.warranty_invoice_lookup_enabled === true) !== invoiceLookup || (confirmed.data.warranty_invoice_requirement === "required") !== invoiceRequired || (confirmed.data.customer_whatsapp_validation_enabled === true) !== whatsappValidation) {
+        if (!confirmed.data || (confirmed.data.require_forwarded_quote_before_contact===true)!==requireQuoteContact || JSON.stringify(confirmed.data.capital_municipalities || []) !== JSON.stringify(capitalCities) || confirmed.data.require_payment_proof_on_completion !== requireProof || confirmed.data.require_delivery_evidence_on_completion !== requireDeliveryEvidence || (confirmed.data.warranty_invoice_lookup_enabled === true) !== invoiceLookup || (confirmed.data.warranty_invoice_requirement === "required") !== invoiceRequired || confirmed.data.warranty_invoice_max_age_days !== invoiceAgeToSave || (confirmed.data.customer_whatsapp_validation_enabled === true) !== whatsappValidation) {
           throw new Error("Não foi possível confirmar as configurações gravadas. Verifique sua permissão e tente novamente.");
         }
       }
@@ -139,7 +147,7 @@ export function OrderSettingsDialog({
       {canEdit && <div className="mr-auto flex items-center gap-1"><BtnSecondary disabled={!canRestore || busy || rulesLoading} onClick={() => { rulesRef.current?.restoreDefaults(); }}><RotateCcw size={15}/> Restaurar padrão</BtnSecondary><CrmHelp label="Restaurar padrão">Restaura somente as regras do escopo selecionado (geral, atendimento, equipamento ou combinação). Não altera as exigências de conclusão. Clique em Salvar para aplicar.</CrmHelp></div>}
       <BtnSecondary onClick={close} disabled={busy}>Fechar</BtnSecondary>
       {canEdit && <BtnPrimary
-        disabled={!anyChanges || (regionMissing && settingsDirty) || busy || rulesLoading || companySettings.isPending || Boolean(companySettings.error) || (columnsDirty && (columnsLoading || Boolean(columnsError)))}
+        disabled={!anyChanges || invoiceAgeInvalid || (regionMissing && settingsDirty) || busy || rulesLoading || companySettings.isPending || Boolean(companySettings.error) || (columnsDirty && (columnsLoading || Boolean(columnsError)))}
         loading={busy}
         onClick={() => void saveAll()}
       >Salvar</BtnPrimary>}
@@ -177,11 +185,15 @@ export function OrderSettingsDialog({
         {integrationStatus.data && !integrationStatus.data.configured && <AdminInlineNotice tone="warning" title="Integração Meu DANFE não configurada">A credencial ainda não foi cadastrada nos segredos do servidor (MEUDANFE_API_KEY). Enquanto isso, a consulta de NF-e retorna erro de integração. NFC-e e anexo manual continuam disponíveis.</AdminInlineNotice>}
         {integrationStatus.data?.configured && invoiceLookup && <AdminInlineNotice tone="info">Integração Meu DANFE configurada. Cada nota nova consultada é cobrada pelo provedor; notas já consultadas por esta empresa usam o histórico guardado e não geram nova cobrança.</AdminInlineNotice>}
         {integrationStatus.isError && <AdminInlineNotice tone="info">Não foi possível verificar a integração agora.</AdminInlineNotice>}
-        {invoiceLookup && <div className="grid min-w-0 gap-4">
+        {invoiceLookup && <div className="grid min-w-0 gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Apresentação da nota fiscal</label>
             <AdminSegmentedControl value={invoiceRequired ? "required" : "optional"} onChange={value => setInvoiceRequired(value === "required")} options={[{ value: "optional", label: "Opcional" }, { value: "required", label: "Obrigatória" }]} className="w-fit grid-cols-2" />
             <p className="mt-1 text-xs text-muted-foreground">{invoiceRequired ? "A OS de garantia só é criada depois de informar a nota fiscal." : "A nota pode ser consultada, mas a OS pode ser criada sem ela."}</p>
+          </div>
+          <div className="min-w-0">
+            <FInput label="Prazo de garantia da nota (dias)" type="number" min={1} max={MAX_INVOICE_WARRANTY_DAYS} step={1} required value={invoiceAgeDays} disabled={!canEdit || busy} onChange={(event: { target: { value: string } }) => setInvoiceAgeDays(event.target.value)} error={invoiceAgeInvalid ? "Informe um número inteiro entre 1 e 3650 dias." : undefined}/>
+            <p className="mt-1 text-xs text-muted-foreground">Contados desde a emissão. A consulta avisa se está fora do prazo, sem impedir a abertura da OS.</p>
           </div>
         </div>}
       </div>
