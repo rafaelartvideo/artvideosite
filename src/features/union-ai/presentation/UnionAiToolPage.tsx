@@ -1,7 +1,7 @@
 import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useState } from "react";
-import { ArrowLeft, RefreshCw, Sparkles, Save, Coins } from "lucide-react";
+import { ArrowLeft, RefreshCw, Bot, Save, Coins } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
@@ -62,7 +62,7 @@ export function UnionAiToolPage({onBack}:{onBack:()=>void}){
  return <div className="space-y-5 pb-10">
    <header className="flex flex-wrap items-center justify-between gap-3">
      <div className="flex items-center gap-2">
-       <Sparkles size={19} className="text-primary"/>
+       <Bot size={19} className="text-primary"/>
        <div><h1 className="text-xl font-bold text-foreground">Union IA</h1><p className="text-xs text-muted-foreground">Consumo, limites e gerações dos orçamentos</p></div>
      </div>
      <div className="flex items-center gap-2">

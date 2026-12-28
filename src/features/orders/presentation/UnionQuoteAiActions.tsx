@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Sparkles, WandSparkles } from "lucide-react";
+import { Bot, WandSparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminDialog, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
@@ -58,7 +58,7 @@ export function UnionQuoteAiActions({organizationId,orderId,field,currentText,di
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       <button type="button" onClick={()=>void generate("generate")} disabled={loading}
         className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-primary/25 bg-primary/5 px-2.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 disabled:cursor-wait disabled:opacity-50">
-        <Sparkles size={13} className={loading?"animate-pulse":""}/>
+        <Bot size={13} className={loading?"animate-pulse":""}/>
         {loading?"Gerando...":"Gerar com IA"}
       </button>
       <button type="button" onClick={()=>void generate("improve")} disabled={loading||currentText.trim().length<8}
@@ -113,7 +113,7 @@ export function UnionQuoteAiUsage({organizationId}:{organizationId:string}){
   },[organizationId,authorized]);
   if(!authorized)return null;
   return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-    <span className="inline-flex items-center gap-1.5"><Sparkles size={13}/> Union IA · GPT-6 Luna</span>
+    <span className="inline-flex items-center gap-1.5"><Bot size={13}/> Union IA · GPT-6 Luna</span>
     {usage
       ? <span className="tabular-nums">Mês: {usage.month_requests} gerações · {usd(usage.month_cost_usd)} / {usd(usage.monthly_budget_usd)}
           {" · "}Hoje: {usage.user_today_requests}/{usage.user_daily_limit}</span>
