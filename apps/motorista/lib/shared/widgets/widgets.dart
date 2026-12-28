@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/notifications/message_source.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 
+export 'package:motorista_union/core/notifications/message_source.dart' show FeedbackTone;
+
 /// Etiqueta de situação (cor semântica + ícone e texto: nunca só cor).
 class StatusPill extends StatelessWidget {
   const StatusPill(this.label, {super.key, this.color, this.icon, this.leading});
@@ -79,10 +81,32 @@ class SyncChip extends StatelessWidget {
       : StatusPill('Sincronizado', color: context.uw.success, icon: Icons.cloud_done_outlined);
 }
 
-void showMessage(BuildContext context, String text) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
+SnackBar feedbackSnackBar(String text, FeedbackTone tone) {
+  final (background, icon) = switch (tone) {
+    FeedbackTone.success => (const Color(0xFF166534), Icons.check_circle_outline_rounded),
+    FeedbackTone.error => (const Color(0xFFB91C1C), Icons.error_outline_rounded),
+    FeedbackTone.warning => (const Color(0xFF92400E), Icons.warning_amber_rounded),
+    FeedbackTone.info => (const Color(0xFF1E40AF), Icons.info_outline_rounded),
+  };
+  return SnackBar(
+    backgroundColor: background,
+    behavior: SnackBarBehavior.floating,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(uwRadius)),
+    content: Row(children: [
+      Icon(icon, color: Colors.white),
+      const SizedBox(width: UwSpace.sm),
+      Expanded(child: Text(text, style: const TextStyle(color: Colors.white))),
+    ]),
+  );
+}
+
+void showFeedback(ScaffoldMessengerState messenger, String text, FeedbackTone tone) {
+  if (!messenger.mounted) return;
+  messenger..hideCurrentSnackBar()..showSnackBar(feedbackSnackBar(text, tone));
+}
+
+void showMessage(BuildContext context, String text, {FeedbackTone tone = FeedbackTone.info}) {
+  showFeedback(ScaffoldMessenger.of(context), text, tone);
 }
 
 /// Mostra a mensagem de erro/aviso da fonte uma única vez.
@@ -114,7 +138,7 @@ class _MessageListenerState extends State<MessageListener> {
     final text = widget.source.message;
     if (text.isNotEmpty && text != _last && mounted) {
       _last = text;
-      showMessage(context, text);
+      showMessage(context, text, tone: widget.source.messageTone);
       widget.source.clearMessage();
     } else if (text.isEmpty) {
       _last = '';

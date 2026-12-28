@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:motorista_union/shared/widgets/uw_fields.dart';
 
 import 'package:motorista_union/core/media/photo_capture.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
@@ -199,14 +200,12 @@ class _OperationSheetState extends State<OperationSheet> {
       if (mounted) setState(() => _error = error);
       return;
     }
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          _c.online
-              ? '$what registrada. Enviando as evidências.'
-              : '$what guardada no aparelho. Será enviada quando houver internet.',
-        ),
-      ),
+    showFeedback(
+      messenger,
+      _c.online
+          ? '$what registrada. Enviando as evidências.'
+          : '$what guardada no aparelho. Será enviada quando houver internet.',
+      _c.online ? FeedbackTone.success : FeedbackTone.warning,
     );
     if (mounted) await navigator.maybePop();
   }
@@ -291,6 +290,7 @@ class _OperationSheetState extends State<OperationSheet> {
           child: Semantics(
             label: pickup ? 'Quem entregou o equipamento' : 'Quem recebeu o equipamento',
             child: TextField(
+              onTapOutside: dismissInputOnTapOutside,
               controller: _recipient,
               textCapitalization: TextCapitalization.words,
               onChanged: _typed,
@@ -341,6 +341,7 @@ class _OperationSheetState extends State<OperationSheet> {
           child: Semantics(
             label: 'Observações (opcional)',
             child: TextField(
+              onTapOutside: dismissInputOnTapOutside,
               controller: _notes,
               minLines: 2,
               maxLines: 4,

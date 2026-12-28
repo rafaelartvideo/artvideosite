@@ -14,3 +14,16 @@ test("evidence UI uses existing viewer and captured signature without public URL
  assert.match(repo,/upsert:false/);assert.match(repo,/createSignedUrl\(path,300\)/);assert.doesNotMatch(repo,/getPublicUrl/);
  assert.match(ui,/<OrderImageLightbox/);assert.match(ui,/<SignaturePad/);assert.match(ui,/!accepted\|\|!ink/);assert.match(ui,/enabled:open/);
 });
+
+test("evidence header, actor identity and upload placement follow the CRM contract",()=>{
+ const workspace=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ assert.match(ui,/variant="tertiary" ariaLabel=\{signing\?/);
+ assert.match(ui,/title=\{evidenceTitle\(job\)\} headerActions=/);
+ assert.match(ui,/listLogisticsActorNames\(org,actorIds\)/);
+ assert.match(ui,/Registrado por:/);
+ assert.ok(ui.indexOf('rows.map(row=>') < ui.indexOf('>Adicionar foto ou vídeo (até 30 s)</button>'));
+ assert.match(workspace,/step==="evidence"&&actionJob\?evidenceTitle\(actionJob\)/);
+ assert.match(workspace,/detailView==="evidence"\?evidenceTitle\(detail\)/);
+ assert.match(workspace,/borderColor:"color-mix\(in srgb, currentColor 35%, transparent\)"/);
+ assert.match(workspace,/table:"logistics_jobs",filter:"order_id=eq."\+order.id/);
+});

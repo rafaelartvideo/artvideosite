@@ -155,9 +155,8 @@ class _ExpensesSheetState extends State<ExpensesSheet> {
       _liters.clear();
       _receipt.clear();
     });
-    messenger.showSnackBar(
-      SnackBar(content: Text(_c.online ? 'Despesa registrada.' : 'Despesa guardada. Será enviada ao reconectar.')),
-    );
+    showFeedback(messenger, _c.online ? 'Despesa registrada.' : 'Despesa guardada. Será enviada ao reconectar.',
+        _c.online ? FeedbackTone.success : FeedbackTone.warning);
     await _load();
   }
 

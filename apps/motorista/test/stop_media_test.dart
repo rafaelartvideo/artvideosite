@@ -10,6 +10,7 @@ import 'package:motorista_union/modules/motorista/application/sync_engine.dart';
 import 'package:motorista_union/modules/motorista/application/tracking.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/presentation/journey_tab.dart';
+import 'package:motorista_union/modules/motorista/presentation/journey_route_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_media.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/media_viewer.dart';
@@ -76,6 +77,19 @@ void main() {
     c.dispose();
   });
 
+  test('não repete a mesma origem e conserva fotos diferentes', () async {
+    backend.media = [
+      row('delivery_evidence', 'delivery.jpg'),
+      row('delivery_evidence', 'delivery.jpg'),
+      row('delivery_evidence', 'delivery2.jpg'),
+    ];
+    final c = await build();
+    final media = await c.stopMedia(c.journey!.stops.single);
+    expect(media.map((m) => m.path).toSet(), {'delivery.jpg', 'delivery2.jpg'});
+    expect(media, hasLength(2));
+    c.dispose();
+  });
+
   test('a URL do arquivo é reaproveitada até perto de vencer e a falha não fica guardada', () async {
     final c = await build();
     const photo = JobMedia(group: MediaGroup.equipment, bucket: 'service-images', path: 'a.jpg');
@@ -113,6 +127,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MediaViewer), findsOneWidget);
     expect(tester.takeException(), isNull);
+    c.dispose();
+  });
+
+  testWidgets('rota concluída usa check verde e miniatura de entrega', (tester) async {
+    backend.snap = snapshotJson(jobs: [jobJson('j1', kind: 'delivery', status: 'delivered')]);
+    backend.media = [row('label', 'label.jpg'), row('delivery_evidence', 'delivery.jpg')];
+    final c = (await tester.runAsync(build))!;
+    await tester.pumpWidget(app(JourneyRoutePage(controller: c)));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    final avatar = tester.widget<CircleAvatar>(find.byType(CircleAvatar).first);
+    expect(avatar.backgroundColor, const Color(0xFF157347));
+    expect(find.byType(JobMediaThumb), findsOneWidget);
+    expect(find.textContaining('Evidência ·'), findsOneWidget);
     c.dispose();
   });
 

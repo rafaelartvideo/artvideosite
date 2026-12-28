@@ -47,7 +47,7 @@ class OrganizationSwitcher extends StatelessWidget {
           enabled: !session.busy,
           onSelected: (id) async {
             final reason = await session.switchOrganization(id);
-            if (reason != null && context.mounted) showMessage(context, reason);
+            if (reason != null && context.mounted) showMessage(context, reason, tone: FeedbackTone.warning);
           },
           itemBuilder: (_) => [
             for (final o in session.organizations)

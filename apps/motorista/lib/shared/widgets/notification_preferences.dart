@@ -44,7 +44,7 @@ class _NotificationPreferencesState extends State<NotificationPreferences> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _values = before);
-      showMessage(context, friendlyMessage(e));
+      showMessage(context, friendlyMessage(e), tone: FeedbackTone.error);
     }
   }
 

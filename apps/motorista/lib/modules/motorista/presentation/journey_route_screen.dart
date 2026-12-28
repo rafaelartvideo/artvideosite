@@ -1,11 +1,16 @@
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:motorista_union/shared/widgets/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
+import 'package:motorista_union/modules/motorista/domain/job_media.dart';
+import 'package:motorista_union/modules/motorista/domain/stop.dart';
+import 'package:motorista_union/modules/motorista/presentation/stop_media.dart';
+import 'package:motorista_union/shared/widgets/media_viewer.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_map.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
@@ -49,7 +54,7 @@ class _JourneyRoutePageState extends State<JourneyRoutePage> {
   Future<void> _navigate(List<RouteStop> stops) async {
     final messenger = ScaffoldMessenger.of(context);
     final ok = await launchUrl(routeUri([for (final s in stops) s.destination!]), mode: LaunchMode.externalApplication);
-    if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Não foi possível abrir o Google Maps.')));
+    if (!ok) showFeedback(messenger, 'Não foi possível abrir o Google Maps.', FeedbackTone.error);
   }
 
   @override
@@ -146,7 +151,8 @@ class _RouteRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final group = stop.group;
-    final color = stop.pending ? stopColor(context, group.stops) : context.uw.muted;
+    final cancelled = group.stops.every((s) => s.isCancelled);
+    final color = stop.pending ? stopColor(context, group.stops) : cancelled ? context.uw.muted : context.uw.deliveryFill;
     final position = stop.position;
     return Padding(
       padding: const EdgeInsets.only(bottom: UwSpace.sm),
@@ -158,12 +164,16 @@ class _RouteRow extends StatelessWidget {
             backgroundColor: color,
             child: stop.pending
                 ? Text('${stop.number}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))
-                : const Icon(Icons.check_rounded, size: 18, color: Colors.white),
+                : Icon(cancelled ? Icons.close_rounded : Icons.check_rounded, size: 18, color: Colors.white),
           ),
           title: Text(group.address.isEmpty ? 'Endereço não informado' : group.address, style: context.text.titleSmall),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: UwSpace.xs),
-            child: Wrap(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
               spacing: UwSpace.sm,
               runSpacing: UwSpace.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -177,6 +187,10 @@ class _RouteRow extends StatelessWidget {
                   ].join(' · '),
                   style: context.text.bodySmall?.copyWith(color: context.uw.muted),
                 ),
+              ],
+                ),
+                for (final delivery in group.stops.where((s) => !s.isPickup && s.status == 'delivered'))
+                  DeliveryEvidencePreview(key: ValueKey('${delivery.id}:${delivery.pendingSync}'), controller: controller, stop: delivery),
               ],
             ),
           ),
@@ -192,4 +206,54 @@ class _RouteRow extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Mostra somente a evidência de entrega; nunca usa a foto da etiqueta como substituta.
+class DeliveryEvidencePreview extends StatefulWidget {
+  const DeliveryEvidencePreview({super.key, required this.controller, required this.stop});
+  final MotoristaController controller;
+  final Stop stop;
+
+  @override
+  State<DeliveryEvidencePreview> createState() => _DeliveryEvidencePreviewState();
+}
+
+class _DeliveryEvidencePreviewState extends State<DeliveryEvidencePreview> {
+  late Future<List<JobMedia>> _media = widget.controller.stopMedia(widget.stop);
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<JobMedia>>(
+    future: _media,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) return const SizedBox.shrink();
+      final media = (snapshot.data ?? const <JobMedia>[])
+          .where((m) => m.group == MediaGroup.delivery || m.group == MediaGroup.returned)
+          .toList();
+      if (media.isEmpty) {
+        return snapshot.hasError
+          ? TextButton(onPressed: () => setState(() => _media = widget.controller.stopMedia(widget.stop)), child: const Text('Tentar carregar evidência'))
+          : const SizedBox.shrink();
+      }
+      final index = media.indexWhere((m) => !m.isVideo);
+      final initial = index < 0 ? 0 : index;
+      return Padding(
+        padding: const EdgeInsets.only(top: UwSpace.sm),
+        child: Row(children: [
+          SizedBox(width: 64, height: 64, child: JobMediaThumb(
+            key: ValueKey(media[initial].key),
+            controller: widget.controller,
+            media: media[initial],
+            onTap: () => openMediaViewer(context, [
+              for (final m in media)
+                if (m.isVideo) MediaItem.video(title: m.group.title, url: () => widget.controller.mediaUrl(m))
+                else MediaItem.remoteImage(title: m.group.title, url: () => widget.controller.mediaUrl(m), quarterTurns: m.rotation ~/ 90),
+            ], initial: initial),
+          )),
+          const SizedBox(width: UwSpace.sm),
+          Flexible(child: Text('Evidência · ${widget.stop.orderLabel}', style: context.text.bodySmall)),
+        ]),
+      );
+    },
+  );
 }

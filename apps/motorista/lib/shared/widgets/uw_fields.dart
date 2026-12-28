@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/shared/theme/theme.dart';
 
+/// Toque fora de um campo de texto fecha o teclado também em dispositivos móveis.
+void dismissInputOnTapOutside(Object event) => FocusManager.instance.primaryFocus?.unfocus();
+
 /// Rótulo acima do campo: mesma posição em todo o aplicativo.
 class UwLabeled extends StatelessWidget {
   const UwLabeled({super.key, required this.label, required this.child});
@@ -65,6 +68,7 @@ class UwTextField extends StatelessWidget {
   Widget build(BuildContext context) => UwLabeled(
     label: label,
     child: TextField(
+      onTapOutside: dismissInputOnTapOutside,
       controller: controller,
       maxLines: maxLines,
       minLines: 1,

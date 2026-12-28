@@ -43,6 +43,8 @@ class SessionController extends ChangeNotifier implements MessageSource {
   SessionPhase phase = SessionPhase.booting;
   @override
   String message = '';
+  @override
+  FeedbackTone messageTone = FeedbackTone.info;
   String blockedMessage = '';
   bool busy = false;
   bool online = true;
@@ -137,6 +139,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
     if (busy) return;
     busy = true;
     message = '';
+    messageTone = FeedbackTone.info;
     notifyListeners();
     try {
       if (username.trim().isEmpty || password.isEmpty) throw StateError('Informe usuário e senha.');
@@ -144,8 +147,10 @@ class SessionController extends ChangeNotifier implements MessageSource {
       await _enter();
     } on StateError catch (e) {
       message = e.message;
+      messageTone = FeedbackTone.error;
     } catch (e) {
       message = friendlyMessage(e);
+      messageTone = FeedbackTone.error;
     } finally {
       busy = false;
       notifyListeners();
@@ -208,6 +213,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
     blockedMessage = '';
     phase = SessionPhase.signedOut;
     message = notice ?? '';
+    messageTone = FeedbackTone.warning;
     notifyListeners();
   }
 
@@ -376,6 +382,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
     final reason = switchBlocker?.call();
     if (reason != null) {
       message = reason;
+      messageTone = FeedbackTone.warning;
       notifyListeners();
       return reason;
     }
@@ -402,12 +409,14 @@ class SessionController extends ChangeNotifier implements MessageSource {
     if (term == null || org == null || busy) return;
     busy = true;
     message = '';
+    messageTone = FeedbackTone.info;
     notifyListeners();
     try {
       await backend.acceptTerm(org, term);
       await refresh();
     } catch (e) {
       message = friendlyMessage(e);
+      messageTone = FeedbackTone.error;
     } finally {
       busy = false;
       notifyListeners();
@@ -417,6 +426,7 @@ class SessionController extends ChangeNotifier implements MessageSource {
   @override
   void clearMessage() {
     message = '';
+    messageTone = FeedbackTone.info;
     notifyListeners();
   }
 

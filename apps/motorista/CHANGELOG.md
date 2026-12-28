@@ -3,6 +3,13 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.9.3
+
+- A rota destaca as entregas concluídas em verde e mostra a miniatura da evidência, com visualizador.
+- Mensagens de sucesso, erro e envio pendente têm cores e ícones próprios.
+- Toque fora de um campo de texto para fechar o teclado.
+- A galeria evita repetir a mesma foto ou vídeo.
+
 ## 1.9.2
 
 - Corrigido: o GPS não fica mais em "Sem sinal" depois de abrir, voltar ou atualizar o aplicativo com jornada em andamento; não é preciso abrir o Google Maps.
