@@ -2,7 +2,7 @@
 
 Direção definida pelo responsável em 28/12/2026: o Uni é a interface inteligente de operação de todo o ecossistema (texto e voz, no CRM, no aplicativo e, depois, em outros canais), e não apenas um assistente de consulta. Melhorias do personagem 3D ficam para outra etapa.
 
-Status: o que está marcado **Implementado** existe na branch `feat/uni-agent-catalog` e **ainda não está publicado**. O que está marcado **Planejado** é só desenho.
+Status em 28/12/2026: o que está marcado **Implementado** existe na branch `feat/uni-agent-catalog`. O banco e as funções `union-ai-text` e `union-ai-expense` estão publicados; a tela do Uni ainda não está no CRM publicado (PR não mesclado). O que está marcado **Planejado** é só desenho.
 
 ## Um único backend (Implementado)
 
@@ -52,6 +52,33 @@ Reutilizar a rotina de domínio que a tela já usa; criar a regra pura testável
 - Comprovante: anexado ao lançamento pelo cartão, pelo mesmo caminho do Financeiro. Uma foto enviada na conversa pode ajudar o modelo a ler os dados, mas não é anexada sozinha.
 - Limites: uma despesa por vez, uma parcela, um rateio. Parcelamento, recorrência, centro de custo e contas a receber são Planejados.
 
+## Confirmação por voz (Planejado, não implementado)
+
+Nesta versão o botão é obrigatório. A confirmação por voz só entra depois, como segundo caminho até a **mesma** RPC, sem dar ao modelo poder de executar.
+
+Já existe e será reaproveitado: proposta imutável com `fingerprint` (empresa, usuário, tipo e dados exatos), validade de 10 minutos, uma pendência por vez, repetição idempotente, aviso de duplicidade e canal registrado.
+
+Regras para quando for implementado:
+
+- **Sessão:** só com o usuário autenticado no próprio aparelho (`auth.uid()`). Nunca por WhatsApp, PABX ou outro canal sem sessão. A sessão identifica a conta, não a voz de quem fala.
+- **Operação exata:** o servidor lê a prévia e emite um desafio curto, de uso único, preso ao `action_id` e ao `fingerprint`, válido por cerca de 60 segundos. Uma prévia nova invalida o desafio.
+- **Frase específica:** o usuário repete uma frase com o valor (ex.: "confirmar cento e cinquenta reais"). "Sim" ou "pode" não servem.
+- **Comparação no servidor:** transcrição numa ação própria, fora da conversa, comparada por código. O modelo não interpreta a confirmação.
+- **Comandos acidentais:** escuta aberta por gesto do usuário, com a leitura em voz alta parada antes. Fala ambiente, áudio longo ou frase parcial não confirmam.
+- **Duplicidade:** possível duplicidade continua exigindo o botão.
+- **Limites:** ativação por empresa e por usuário, teto de valor configurável, e volta ao botão após uma falha.
+- **Auditoria:** registrar o método (`voice` ou `button`) e a transcrição usada. Exige migration nova e não destrutiva.
+
+## Ferramentas por empresa (Planejado, não implementado)
+
+Nas configurações do Uni, cada ferramenta operacional poderá ser ligada ou desligada por empresa. Isso **restringe**, nunca concede:
+
+`ferramenta disponível = existe no catálogo E está ligada para a empresa E o usuário tem a permissão`
+
+- A verificação fica no servidor, em três pontos: ao montar a lista de ferramentas, ao executar a chamada e na RPC de confirmação (desligar bloqueia também propostas pendentes).
+- Ferramenta de operação nova nasce desligada; a empresa liga quando quiser.
+- Cada mudança é auditada. Quem pode alterar a configuração ainda será definido; nenhuma permissão é criada ou concedida automaticamente.
+
 ## API para os canais
 
 `POST /functions/v1/union-ai-text` com o token do usuário. Todas as chamadas levam `organization_id`.
@@ -91,4 +118,4 @@ Regra comum: um canal só **opera** quando souber, com segurança, qual usuário
 
 ## Piloto
 
-Restrito ao usuário Rafael na Artvideo, por concessão individual de `uni.*`. As migrations `20261228200000_uni_manual_access.sql` (impede a concessão automática a cargos Gestor) e as permissões financeiras existentes não são alteradas por esta arquitetura.
+Restrito ao usuário Rafael na Artvideo, por concessão individual de `uni.*`. A migration `20261228200000_uni_manual_access.sql` (aplicada) impede a concessão automática a cargos Gestor. As permissões financeiras existentes não são alteradas por esta arquitetura.

@@ -125,28 +125,45 @@ gh pr merge 293 --merge
 
 Confirmar o workflow de publicação na `main`. No celular, repetir os testes 1, 3 e 4 (câmera e microfone).
 
-## Publicação pendente (28/12/2026, depende de autorização)
+## Publicação de 28/12/2026 (banco e funções)
 
-Nesta ordem. Nenhum passo foi executado.
+Os passos 1 a 5 acima são o histórico da primeira ativação. Depois dela foram publicados, com autorização do responsável, **sem merge e sem publicar o CRM**:
 
-1. `20261228200000_uni_manual_access.sql`: **primeiro**, porque até lá ativar um módulo ou criar um cargo Gestor na Artvideo concede `uni.*` aos gestores.
-2. `20261228200100_document_ai_module.sql`: cria o módulo `document_ai` e copia o acesso de quem usa a leitura de documentos hoje.
-3. `20261228210000_uni_operations.sql`: despesa pelo Uni e consumo por canal e ferramenta.
-4. Publicar `union-ai-expense`.
-5. Publicar `union-ai-text`. A partir daqui, os botões antigos do CRM **publicado** respondem "A Union IA foi descontinuada" (hoje usados só em Teste e Cti). Para evitar essa janela, publicar o site (passo 6) antes deste passo; nesse caso a despesa só pode ser homologada depois.
-6. Mesclar o PR e publicar o CRM.
+| Item | Situação |
+|---|---|
+| `20261228200000_uni_manual_access.sql` | aplicada |
+| `20261228200100_document_ai_module.sql` | aplicada |
+| `20261228210000_uni_operations.sql` | aplicada |
+| `union-ai-expense` | v18 (antes v17) |
+| `union-ai-text` | v31 (antes v30) |
 
-Aplicar cada migration com `supabase db query --remote=<ref> --file …` e registrar com `supabase migration repair --status applied`. Não usar `supabase db push`.
+Até a publicação do site, os botões antigos da Union IA no CRM publicado (Teste e Cti) respondem "A Union IA foi descontinuada". Janela aceita pelo responsável.
 
-Homologação da despesa (usuário do piloto, `npm run dev:crm`, dados reais da Artvideo; usar um valor pequeno e cancelar o lançamento depois pelo Financeiro):
+Voltar as funções à versão anterior (cópia local em `C:\Users\Usuario\uni-rollback\2026-12-28-antes`; as migrations são aditivas e permanecem):
 
-1. "Registra uma despesa de 1 real de combustível, paga hoje via Pix": conferir categoria e conta na prévia.
+```powershell
+$old = "C:\Users\Usuario\uni-rollback\2026-12-28-antes"
+npx --no-install supabase functions deploy union-ai-text --remote=$ref --use-api --workdir $old
+npx --no-install supabase functions deploy union-ai-expense --remote=$ref --use-api --workdir $old
+```
+
+## Homologação da despesa (antes do merge)
+
+Usuário do piloto, `npm run dev:crm`, empresa Artvideo. **Os dados são reais**: usar valor pequeno e cancelar cada lançamento depois, em Financeiro, pela ação "Cancelar baixa" (despesa paga; pede a senha de cancelamento) ou "Cancelar lançamento" (em aberto).
+
+1. "Registra uma despesa de 1 real de combustível, paga hoje via Pix". Não há categoria "combustível": o Uni deve perguntar ou indicar uma existente (ex.: "Despesas operacionais"). Na prévia, o Pix sai da conta "Pagamentos de Ordem de Serviço", padrão dessa forma; para outra, dizer qual.
 2. "Na verdade foi 2 reais": a prévia anterior deve ficar substituída.
-3. Confirmar, abrir o lançamento pelo link, conferir a baixa e anexar um comprovante.
+3. Confirmar no cartão, abrir o lançamento pelo link, conferir a baixa e anexar um comprovante.
 4. Repetir o mesmo pedido: deve aparecer o aviso de possível duplicidade.
 5. Pedir uma despesa sem forma de pagamento: o Uni deve perguntar.
-6. Repetir o passo 1 por voz.
+6. Repetir o passo 1 por voz; dizer "sim" não deve gravar.
 7. Conferir consumo (canal e ferramenta) e a trilha em `uni_audit`.
+
+Pagamento em dinheiro usa o "Caixa PDV", que exige caixa aberto.
+
+## Depois da homologação
+
+Mesclar o PR #293 e publicar o CRM (passo 7 acima), somente com autorização.
 
 ## Limites de consumo
 

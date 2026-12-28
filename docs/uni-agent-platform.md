@@ -1,6 +1,6 @@
 # Uni — agente da Union World
 
-Estado em 28/12/2026. **Em produção:** as duas migrations do agente, a função `union-ai-text` (v30) e o módulo habilitado só na Artvideo, com acesso individual do Rafael. O CRM publicado ainda não tem a tela do Uni. **Só na branch:** fim da Union IA antiga, desacoplamento da leitura de documentos, despesa por linguagem natural e o restante descrito em [uni-architecture.md](uni-architecture.md). As chamadas reais aos modelos do Uni ainda não foram comprovadas.
+Estado em 28/12/2026. **Em produção:** as cinco migrations do Uni, as funções `union-ai-text` (v31) e `union-ai-expense` (v18) e o módulo habilitado só na Artvideo, com acesso individual do Rafael. **Só na branch:** a tela (o CRM publicado ainda não tem o Uni). A despesa por linguagem natural aguarda homologação manual, e as chamadas reais aos modelos do Uni ainda não foram comprovadas. Arquitetura em [uni-architecture.md](uni-architecture.md).
 
 ## O que o Uni faz
 
@@ -17,9 +17,9 @@ Leitura sempre pelo cliente do próprio funcionário (RLS), com a empresa filtra
 
 Escrita: o modelo só **prepara** nota no histórico da OS, rascunho de memória técnica ou despesa no Financeiro. A gravação acontece quando o funcionário confirma no cartão, com nova verificação de permissão. O Uni não altera diagnóstico, solução nem status. Detalhes em [uni-architecture.md](uni-architecture.md).
 
-## Union IA antiga (descontinuada, na branch)
+## Union IA antiga (descontinuada)
 
-Os botões "Gerar com IA" e "Melhorar texto" e a barra de consumo saíram do orçamento e da resolução da OS; diagnóstico e solução continuam pelos dropdowns. A administração passou para a página do Uni. A leitura de documentos financeiros virou o módulo `document_ai` (permissão `document_ai.use`). As ações antigas de `union-ai-text` respondem 410. Nenhuma tabela, histórico ou configuração foi apagada.
+O servidor já recusa as ações antigas; o CRM publicado mostra os botões antigos (Teste e Cti) até a publicação desta branch. Na branch, os botões "Gerar com IA" e "Melhorar texto" e a barra de consumo saíram do orçamento e da resolução da OS; diagnóstico e solução continuam pelos dropdowns. A administração passou para a página do Uni. A leitura de documentos financeiros virou o módulo `document_ai` (permissão `document_ai.use`). As ações antigas de `union-ai-text` respondem 410. Nenhuma tabela, histórico ou configuração foi apagada.
 
 ## Dados, privacidade e isolamento
 
