@@ -108,6 +108,8 @@ export type OrderDeliveryPayment = {
   method_type: string;
   installments: number;
   conflict: boolean;
+  late?: boolean;
+  history?: { amount: number }[];
   paid_at: string;
   status: string;
   driver_name: string | null;

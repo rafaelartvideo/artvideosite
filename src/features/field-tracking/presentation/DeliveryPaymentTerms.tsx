@@ -66,7 +66,7 @@ export function DeliveryPaymentStatus({ org, job, canEdit }: { org: string; job:
       {job.payment_cash_amount != null ? " · à vista " + money(Number(job.payment_cash_amount)) : ""}
       {(job.payment_max_installments ?? 1) > 1 ? " · até " + job.payment_max_installments + "x" : ""}</p>
     {received && <p className="break-words text-foreground">Recebido pelo motorista: <strong>{money(Number(received.amount))}</strong> · {received.method_name} · {received.installments}x · {received.condition === "cash" ? "valor à vista" : "valor normal"}</p>}
-    {received?.conflict && <p role="alert" className="font-semibold text-destructive">As condições mudaram depois do que o motorista viu. Confira na conclusão da OS.</p>}
+    {received?.conflict && <p role="alert" className="font-semibold text-destructive">{received.late ? "Informado depois do encerramento da entrega." : "Não confere com as condições atuais."} Confira na conclusão da OS.</p>}
     {!received && open && canEdit && job.order_id && (form ? <>
       <DeliveryPaymentTermsFields form={form} onChange={setForm} options={options.data} loadError={options.error} disabled={busy} />
       {error && <p role="alert" className="font-semibold text-destructive">{error}</p>}

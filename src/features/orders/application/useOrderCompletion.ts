@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
-import { deliveryExtraDiscount, deliveryInstallments } from "../domain/delivery-payment.mjs";
+import { deliveryDiscountChoice, deliveryExtraDiscount, deliveryInstallments } from "../domain/delivery-payment.mjs";
 import { isVideoUploadFile, MAX_VIDEO_UPLOAD_BYTES } from "@/shared/application/upload-file-optimizer";
 import { completeServiceOrder } from "../infrastructure/orders.repository";
 import { assertOrderRulesForStage } from "../infrastructure/order-rules-validation.repository";
@@ -296,8 +296,9 @@ export function useOrderCompletion({
     const extra = deliveryExtraDiscount(deliveryPayment);
     const applied = extra > 0 ? deliveryBaseDiscountRef.current + extra : discountAmount;
     if (extra > 0) {
-      setDiscountModeState("amount");
-      setDiscount(applied.toFixed(2));
+      const choice = deliveryDiscountChoice(applied, { commercial: commercialPricing, maxAmount: maxDiscountAmount, servicePrice: discountBase });
+      setDiscountModeState(choice.mode as OrderCompletionDiscountMode);
+      setDiscount(choice.mode === "amount" ? applied.toFixed(2) : String(choice.value));
     }
     const total = Math.max(0, Math.round((subtotal - Math.round(applied * 100) / 100 + warrantyAmount) * 100) / 100);
     setInstallments(deliveryInstallments(deliveryPayment, total, todayIsoDate()).map(row => {

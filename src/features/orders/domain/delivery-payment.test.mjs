@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { deliveryExtraDiscount, deliveryInstallments, deliveryPaymentWarnings, deliveryTermsError, deliveryTermsPayload, driverInstallmentLimit, driverPaymentError } from "./delivery-payment.mjs";
+import { deliveryDiscountChoice, deliveryExtraDiscount, deliveryInstallments, deliveryPaymentWarnings, deliveryTermsError, deliveryTermsPayload, driverInstallmentLimit, driverPaymentError } from "./delivery-payment.mjs";
 
 const options = { installments: [1, 2, 3, 6], max_discount: 30, can_discount: true };
 const received = (extra = {}) => ({ amount: 300, condition: "normal", method_id: "pix", installments: 1, status: "delivered", conflict: false,
@@ -57,7 +57,10 @@ test("contrato do banco: recebimento só pela função do motorista e confirmaç
   assert.ok(sql.includes("grant insert (payment_amount, payment_cash_amount, payment_max_installments) on table public.logistics_jobs to authenticated;"));
   assert.ok(!/grant (insert|update)[^;]*payment_received/i.test(sql));
   assert.ok(sql.includes("private.owns_logistics_shift(p_org, j.shift_id)"));
-  assert.ok(sql.includes("if j.payment_received->>'op' = p_op::text then return j.payment_received; end if;"));
+  assert.ok(sql.includes("if previous->>'op' = p_op::text"));
+  assert.ok(sql.includes("if previous is not null and late then"));
+  assert.ok(sql.includes("p_condition is null or p_condition not in ('normal', 'cash')"));
+  assert.ok(!sql.includes("can_access_shared_organization_resource"));
   assert.ok(sql.includes("create or replace trigger ac_require_delivery_payment_record"));
   // As validações antigas recusam alteração sem mudança de etapa: condições e recebimento precisam passar.
   const bypass = "- '{payment_amount,payment_cash_amount,payment_max_installments,payment_received}'::text[]";
@@ -77,4 +80,15 @@ test("portal web: parcial permitido, à vista por inteiro e parcelas só no cré
   assert.match(driverPaymentError(job, { method: pix, amount: "300.00", condition: "normal", installments: 2 }), /parcelas/);
   assert.equal(driverInstallmentLimit(job, card, "normal"), 3);
   assert.equal(driverPaymentError({ payment_amount: null }, { method: null, amount: "" }), "");
+});
+
+test("desconto à vista entra no modo que a conclusão aceita", () => {
+  assert.deepEqual(deliveryDiscountChoice(30, { commercial: false, maxAmount: 30, servicePrice: 300 }), { mode: "amount", value: 30 });
+  assert.deepEqual(deliveryDiscountChoice(30, { commercial: false, maxAmount: 0, servicePrice: 300 }), { mode: "percentage", value: 10 });
+  assert.deepEqual(deliveryDiscountChoice(30, { commercial: true, maxAmount: 300, servicePrice: 300 }), { mode: "amount", value: 30 });
+});
+
+test("registro atrasado e registro repetido são avisados", () => {
+  assert.match(deliveryPaymentWarnings(received({ late: true, conflict: true }), 300)[0], /depois que a entrega/);
+  assert.match(deliveryPaymentWarnings(received({ conflict: true, history: [{ amount: 300 }] }), 300).join(" "), /Registros anteriores/);
 });

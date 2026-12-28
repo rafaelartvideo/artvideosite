@@ -1,6 +1,7 @@
 -- Pagamento na entrega: condições autorizadas no CRM e recebimento informado pelo motorista.
 -- Aditiva: não apaga nem altera dados. Não cria lançamento nem baixa financeira.
 -- O recebimento alimenta a conclusão da OS como "recebimento informado" (ver complete_service_order_v2).
+-- Reversão: docs/android-entrega-pagamento-rollback.sql.
 
 set lock_timeout = '5s';
 
@@ -13,7 +14,7 @@ alter table public.logistics_jobs
 alter table public.logistics_jobs
   add constraint logistics_jobs_payment_terms_check check (
     (payment_amount is null and payment_cash_amount is null and payment_max_installments = 1)
-    or (collect_payment and kind = 'delivery' and payment_amount > 0
+    or (collect_payment and kind = 'delivery' and payment_amount > 0 and payment_amount <> 'NaN'::numeric
         and (payment_cash_amount is null or (payment_cash_amount > 0 and payment_cash_amount <= payment_amount))
         and payment_max_installments between 1 and 12)) not valid;
 alter table public.logistics_jobs validate constraint logistics_jobs_payment_terms_check;
@@ -28,27 +29,32 @@ returns integer[] language sql stable security definer set search_path to '' as 
                where p.organization_id = p_org and p.is_active order by 1)
 $$;
 
--- Total a cobrar da OS aberta, com a mesma base da conclusão, e o maior desconto que a conclusão aceitará.
+-- Total a cobrar da OS aberta e os limites de desconto que a conclusão aceitará: em reais (max_amount)
+-- ou em percentual sobre o serviço (max_pct sobre price).
 create or replace function private.delivery_payment_base(p_org uuid, p_order uuid)
-returns table(amount numeric, max_discount numeric) language plpgsql stable security definer set search_path to '' as $$
-declare o public.service_orders%rowtype; s public.general_services%rowtype; charge boolean; parts numeric; price numeric;
+returns table(amount numeric, max_discount numeric, price numeric, max_amount numeric, max_pct numeric)
+language plpgsql stable security definer set search_path to '' as $$
+declare o public.service_orders%rowtype; s public.general_services%rowtype; charge boolean; parts numeric;
 begin
-  select * into o from public.service_orders where organization_id = p_org and id = p_order;
+  select * into o from public.service_orders x where x.organization_id = p_org and x.id = p_order;
   if not found then return; end if;
   select coalesce(st.charge_customer, true) into charge from public.service_types st where st.id = o.service_type_id and st.organization_id = p_org;
+  price := 0; max_pct := 0;
   if not coalesce(charge, true) or (o.return_root_id is not null and o.return_classification in ('covered', 'courtesy')) then
-    amount := 0; max_discount := 0; return next; return;
+    amount := 0; max_discount := 0; max_amount := 0; return next; return;
   end if;
   if coalesce(o.commercial_pricing_enabled, false) then
-    amount := coalesce(o.final_total, 0); max_discount := amount; return next; return;
+    amount := coalesce(o.final_total, 0); max_discount := amount; max_amount := amount; return next; return;
   end if;
-  select * into s from public.general_services where organization_id = p_org and id = o.general_service_id;
+  select * into s from public.general_services g where g.organization_id = p_org and g.id = o.general_service_id;
   price := case when coalesce(s.price_at_completion, false) then 0 else coalesce(round(s.price, 2), 0) end;
   select coalesce(round(sum(coalesce(u.total_sale_price, u.quantity * i.sale_price, 0)), 2), 0) into parts
     from public.service_order_used_items u left join public.inventory_items i on i.id = u.inventory_item_id
     where u.service_order_id = p_order;
   amount := round(price + parts, 2);
-  max_discount := greatest(coalesce(s.max_discount_amount, 0), round(price * coalesce(s.max_discount_percentage, 0) / 100, 2));
+  max_amount := coalesce(s.max_discount_amount, 0);
+  max_pct := coalesce(s.max_discount_percentage, 0);
+  max_discount := greatest(max_amount, round(price * max_pct / 100, 2));
   return next;
 end $$;
 
@@ -60,8 +66,7 @@ begin
        private.can_access_field_tracking(p_org, 'field_tracking.manage')
     or (private.can_access_field_tracking(p_org, 'field_tracking.jobs.request_delivery')
         and private.has_effective_organization_permission(p_org, 'orders.view'))
-    or private.has_effective_organization_permission(p_org, 'orders.complete')
-    or private.can_access_shared_organization_resource(p_org, 'orders', 'manage')) then
+    or private.has_effective_organization_permission(p_org, 'orders.complete')) then
     raise exception 'Sem permissão para configurar o pagamento na entrega.' using errcode = '42501';
   end if;
   select * into b from private.delivery_payment_base(p_org, p_order);
@@ -77,7 +82,7 @@ $$ select private.logistics_payment_options(p_org, p_order) $$;
 -- Vale para a solicitação (insert) e para a edição das condições.
 create or replace function private.validate_delivery_payment_terms()
 returns trigger language plpgsql security definer set search_path to '' as $$
-declare b record;
+declare b record; diff numeric;
 begin
   if new.payment_amount is null then return new; end if;
   if tg_op = 'UPDATE' and (new.payment_amount, new.payment_cash_amount, new.payment_max_installments)
@@ -93,7 +98,10 @@ begin
       raise exception 'Somente quem pode concluir OS autoriza valor à vista com desconto.' using errcode = '42501';
     end if;
     select * into b from private.delivery_payment_base(new.organization_id, new.order_id);
-    if new.payment_amount - new.payment_cash_amount > coalesce(b.max_discount, 0) then
+    diff := new.payment_amount - new.payment_cash_amount;
+    -- O desconto precisa caber em um dos dois modos da conclusão; em percentual, sem sobrar centavo.
+    if diff > coalesce(b.max_amount, 0) and not (coalesce(b.price, 0) > 0
+         and round(diff * 100 / b.price, 2) <= b.max_pct and round(b.price * round(diff * 100 / b.price, 2) / 100, 2) = diff) then
       raise exception 'O desconto à vista ultrapassa o máximo permitido para este serviço: R$ %.',
         to_char(coalesce(b.max_discount, 0), 'FM999999990D00') using errcode = '23514';
     end if;
@@ -135,37 +143,69 @@ create or replace function public.driver_payment_methods_v1(p_org uuid)
 returns jsonb language sql stable set search_path to '' as
 $$ select private.driver_payment_methods(p_org) $$;
 
--- O motorista informa o que recebeu. Um registro por entrega; repetir a mesma operação não duplica.
--- p_seen_*: condições que estavam no aparelho. Se o CRM mudou depois, o registro é guardado e marcado
--- para conferência: o dinheiro já foi recebido e não pode se perder.
+-- Motorista que esteve nesta entrega, mesmo depois de encerrada, cancelada ou retirada da jornada (até
+-- 30 dias): o dinheiro recebido offline precisa chegar ao CRM.
+create or replace function private.driver_was_on_delivery(p_org uuid, p_job uuid)
+returns boolean language sql stable security definer set search_path to '' as $$
+  select (select auth.uid()) is not null
+    and private.can_access_field_tracking(p_org, 'field_tracking.share')
+    and exists(select 1 from public.logistics_jobs j
+      join public.logistics_shifts s on s.organization_id = j.organization_id
+        and (s.id = j.shift_id or exists(select 1 from jsonb_array_elements(coalesce(j.events, '[]'::jsonb)) e where e->>'shift_id' = s.id::text))
+      join public.logistics_drivers d on d.organization_id = s.organization_id and d.id = s.driver_id
+      join public.employees e on e.organization_id = d.organization_id and e.id = d.employee_id
+      where j.organization_id = p_org and j.id = p_job and j.kind = 'delivery' and j.collect_payment
+        and d.is_active and e.is_active and e.profile_id = (select auth.uid())
+        and coalesce(j.finished_at, j.assigned_at, j.created_at) > now() - interval '30 days')
+$$;
+
+-- Envio do comprovante que chega atrasado (usada pela política do bucket).
+create or replace function private.driver_late_payment_upload(p_org text, p_job text)
+returns boolean language sql stable security definer set search_path to '' as $$
+  select exists(select 1 from public.logistics_jobs j
+    where j.organization_id::text = p_org and j.id::text = p_job and j.payment_received is null
+      and private.driver_was_on_delivery(j.organization_id, j.id))
+$$;
+
+-- O motorista informa o que recebeu. Um registro vigente por entrega; repetir a operação não duplica e
+-- um registro diferente guarda o anterior em "history". Depois de encerrada, só o primeiro registro entra.
+-- p_seen_*: condições que estavam no aparelho. Se não batem com as atuais, ou se chegou atrasado, fica
+-- marcado para conferência: o dinheiro já foi recebido e não pode se perder.
 create or replace function private.driver_record_delivery_payment(
   p_org uuid, p_job uuid, p_op uuid, p_amount numeric, p_method uuid, p_installments integer, p_condition text,
   p_seen_amount numeric, p_seen_cash numeric, p_seen_max integer, p_at timestamptz)
 returns jsonb language plpgsql security definer set search_path to '' as $$
 declare j public.logistics_jobs%rowtype; m public.financial_payment_methods%rowtype; uid uuid := (select auth.uid());
-  receipt text; changed boolean; received numeric := round(p_amount, 2); result jsonb;
+  receipt text; late boolean; received numeric := round(p_amount, 2); previous jsonb; result jsonb;
 begin
+  if p_op is null or p_condition is null or p_condition not in ('normal', 'cash')
+     or received is null or received = 'NaN'::numeric
+     or p_seen_amount is null or p_seen_amount = 'NaN'::numeric or p_seen_amount <= 0
+     or (p_seen_cash is not null and (p_seen_cash = 'NaN'::numeric or p_seen_cash <= 0 or p_seen_cash > p_seen_amount))
+     or p_seen_max is null or p_seen_max not between 1 and 12 then
+    raise exception 'Condições de pagamento inválidas.' using errcode = '22023';
+  end if;
   select * into j from public.logistics_jobs where organization_id = p_org and id = p_job for update;
-  if uid is null or not found or not private.owns_logistics_shift(p_org, j.shift_id) then
+  if uid is null or not found then
     raise exception 'Entrega indisponível para este motorista.' using errcode = '42501';
   end if;
-  if j.payment_received->>'op' = p_op::text then return j.payment_received; end if;
+  late := not (private.owns_logistics_shift(p_org, j.shift_id) and j.status in ('assigned', 'loaded', 'arrived'));
+  if late and not private.driver_was_on_delivery(p_org, p_job) then
+    raise exception 'Entrega indisponível para este motorista.' using errcode = '42501';
+  end if;
+  previous := j.payment_received;
+  if previous->>'op' = p_op::text
+     or exists(select 1 from jsonb_array_elements(coalesce(previous->'history', '[]'::jsonb)) h where h->>'op' = p_op::text) then
+    return previous;
+  end if;
   -- Sem valor no CRM mas com valor visto no aparelho: o CRM retirou enquanto o motorista estava offline.
   if j.kind <> 'delivery' or not j.collect_payment then
     raise exception 'Esta entrega não tem pagamento a receber.' using errcode = '23514';
   end if;
-  if j.status not in ('assigned', 'loaded', 'arrived') then
-    raise exception 'A entrega já foi encerrada.' using errcode = '23514';
-  end if;
-  if p_condition not in ('normal', 'cash') or p_seen_amount is null or p_seen_amount <= 0
-     or (p_seen_cash is not null and (p_seen_cash <= 0 or p_seen_cash > p_seen_amount))
-     or coalesce(p_seen_max, 0) not between 1 and 12 then
-    raise exception 'Condições de pagamento inválidas.' using errcode = '22023';
-  end if;
-  if p_condition = 'cash' and (p_seen_cash is null or received <> p_seen_cash or p_installments <> 1) then
+  if p_condition = 'cash' and (p_seen_cash is null or received <> round(p_seen_cash, 2) or coalesce(p_installments, 0) <> 1) then
     raise exception 'O valor à vista é pago de uma vez e no valor autorizado.' using errcode = '23514';
   end if;
-  if coalesce(received, 0) <= 0 or (p_condition = 'normal' and received > p_seen_amount) then
+  if received <= 0 or (p_condition = 'normal' and received > round(p_seen_amount, 2)) then
     raise exception 'O valor recebido precisa ser maior que zero e não passar do autorizado.' using errcode = '23514';
   end if;
   select * into m from public.financial_payment_methods where organization_id = p_org and id = p_method and method_type <> 'boleto';
@@ -173,19 +213,32 @@ begin
   if coalesce(p_installments, 0) < 1 or p_installments > p_seen_max or (p_installments > 1 and m.method_type <> 'credit_card') then
     raise exception 'Quantidade de parcelas não autorizada.' using errcode = '23514';
   end if;
+  if previous is not null and previous->>'driver_user_id' = uid::text and (previous->>'amount')::numeric = received
+     and previous->>'condition' = p_condition and previous->>'method_id' = m.id::text
+     and (previous->>'installments')::integer = p_installments then
+    return previous;
+  end if;
+  if previous is not null and late then
+    raise exception 'O recebimento desta entrega já foi informado.' using errcode = '23514';
+  end if;
   select x.name into receipt from storage.objects x where x.bucket_id = 'logistics-evidence'
     and x.name like p_org::text || '/' || p_job::text || '/' || uid::text || '/payment-%'
     and x.created_at >= coalesce(j.assigned_at, j.created_at)
     order by x.created_at desc, x.name limit 1;
   if receipt is null then raise exception 'Anexe a foto do comprovante de pagamento.' using errcode = '23514'; end if;
 
-  changed := (j.payment_amount, j.payment_cash_amount, j.payment_max_installments::integer)
-             is distinct from (round(p_seen_amount, 2), round(p_seen_cash, 2), p_seen_max);
   result := jsonb_build_object('op', p_op, 'amount', received, 'condition', p_condition,
     'method_id', m.id, 'method_name', m.name, 'method_type', m.method_type, 'installments', p_installments,
     'terms', jsonb_build_object('amount', round(p_seen_amount, 2), 'cash_amount', round(p_seen_cash, 2), 'max_installments', p_seen_max),
-    'conflict', changed, 'receipt_path', receipt, 'driver_user_id', uid,
-    'paid_at', least(coalesce(p_at, now()), now()), 'recorded_at', now());
+    'conflict', late or previous is not null
+      or (j.payment_amount, j.payment_cash_amount, j.payment_max_installments::integer)
+         is distinct from (round(p_seen_amount, 2), round(p_seen_cash, 2), p_seen_max),
+    'late', late, 'receipt_path', receipt, 'driver_user_id', uid,
+    'paid_at', greatest(least(coalesce(p_at, now()), now()), coalesce(j.assigned_at, j.created_at)), 'recorded_at', now());
+  if previous is not null then
+    result := result || jsonb_build_object('history',
+      coalesce(previous->'history', '[]'::jsonb) || jsonb_build_array(previous - 'history'));
+  end if;
   update public.logistics_jobs set payment_received = result where organization_id = p_org and id = p_job;
   return result;
 end $$;
@@ -315,6 +368,74 @@ begin
   return new;
 end $function$;
 
+-- Mesmo atalho para a proteção da OS encerrada: registrar o recebimento não altera a logística.
+create or replace function private.guard_logistics_order_lifecycle()
+returns trigger language plpgsql security definer set search_path to '' as $function$
+declare o public.service_orders; v_exit text; v_changed boolean;
+begin
+  if tg_op='UPDATE' then
+    if to_jsonb(new) is distinct from to_jsonb(old)
+       and to_jsonb(new) - '{payment_amount,payment_cash_amount,payment_max_installments,payment_received}'::text[]
+         = to_jsonb(old) - '{payment_amount,payment_cash_amount,payment_max_installments,payment_received}'::text[] then
+      return new;
+    end if;
+  end if;
+ if new.order_id is null then return new;end if;
+ -- Acquire the order row lock even on an insert, link or reschedule.
+ select * into o from public.service_orders where organization_id=new.organization_id and id=new.order_id for update;
+ if not found then raise exception 'OS indisponível nesta empresa.' using errcode='23514';end if;
+ if tg_op='INSERT' then v_changed:=true;
+ else v_changed:=new.status is distinct from old.status or new.order_id is distinct from old.order_id or new.kind is distinct from old.kind;end if;
+ if (o.completed_at is not null or o.cancelled_at is not null) then
+  if tg_op='UPDATE' and new.status='cancelled' and old.status in ('requested','assigned') then return new;end if;
+  raise exception 'Não é permitido alterar a logística de uma OS encerrada.' using errcode='23514';
+ end if;
+ if v_changed and new.status not in ('cancelled','received','delivered') and exists(select 1 from private.order_logistics_counter_receipts c where c.organization_id=o.organization_id and c.service_order_id=o.id) then
+ raise exception 'A retirada na assistência já foi confirmada.' using errcode='23514';end if;
+ v_exit:=private.active_order_exit_kind(o.organization_id,o.id);
+ if (tg_op='INSERT' or (tg_op='UPDATE' and (new.kind is distinct from old.kind or new.order_id is distinct from old.order_id))) and exists(select 1 from public.logistics_jobs j where j.organization_id=o.organization_id and j.order_id=o.id and j.id<>new.id and j.kind='delivery' and j.status='delivered') then
+ raise exception 'A entrega desta OS já foi confirmada. Use o fluxo de retorno para um novo atendimento.' using errcode='23514';end if;
+ if v_changed and new.kind='delivery' and new.status in ('loaded','arrived','delivered') then
+  if not o.is_solved and coalesce(v_exit,'')<>'unrepaired' and not exists(
+    select 1 from public.service_order_quote_proposals q where q.organization_id=o.organization_id and q.service_order_id=o.id and q.status='rejected' and q.applied_at is null) then
+   raise exception 'Solucione a OS ou autorize formalmente a devolução sem reparo antes de iniciar a entrega.' using errcode='23514';
+  end if;
+  if cardinality(o.equipment_provisional_fields)>0 and o.equipment_received_at is null then
+   raise exception 'Confirme o recebimento do equipamento antes de iniciar a entrega.' using errcode='23514';
+  end if;
+  if v_exit='disposal' then raise exception 'Esta OS está em fluxo de descarte.' using errcode='23514';end if;
+ end if;
+ if v_changed and new.kind='pickup' and new.status not in ('cancelled','received') and (o.is_solved or v_exit is not null) then
+  raise exception 'A coleta não é compatível com o estado atual da OS.' using errcode='23514';
+ end if;
+ return new;
+end $function$;
+
+-- Versão vigente mais o envio atrasado do comprovante.
+create or replace function private.logistics_evidence_access(p_name text, p_write boolean)
+returns boolean language sql stable set search_path to '' as $function$
+ select (select auth.uid()) is not null
+ and p_name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}/(photo-[0-9a-f-]{36}[.](jpg|png|webp|mp4|mov|webm)|(label|payment)-[0-9a-f-]{36}[.](jpg|png|webp)|signature-[0-9a-f-]{36}[.]png)$'
+ and ((not p_write and (private.can_read_linked_logistics_evidence(p_name) or private.driver_owns_closed_evidence(p_name)))
+  or exists(select 1 from public.logistics_jobs j
+ where j.organization_id::text=split_part(p_name,'/',1) and j.id::text=split_part(p_name,'/',2)
+ and (not p_write or (
+  split_part(p_name,'/',3)=(select auth.uid())::text
+  and (
+   -- Motorista da jornada, da atribuição até a confirmação.
+   (private.owns_logistics_shift(j.organization_id,j.shift_id) and j.status in ('assigned','loaded','arrived')
+     and (split_part(p_name,'/',4) not like 'payment-%' or j.kind='delivery'))
+   -- Gestão: foto do recebimento da coleta na assistência e foto da etiqueta.
+   or (private.can_access_field_tracking(j.organization_id,'field_tracking.view') and private.can_access_field_tracking(j.organization_id,'field_tracking.manage')
+     and ((split_part(p_name,'/',4) like 'photo-%' and j.kind='pickup' and j.status='collected')
+       or (split_part(p_name,'/',4) like 'label-%' and j.status in ('requested','assigned','loaded'))))
+  )
+ )))
+  -- Comprovante de pagamento que chega depois de a entrega encerrar ou sair da jornada.
+  or (p_write and split_part(p_name,'/',3)=(select auth.uid())::text and split_part(p_name,'/',4) like 'payment-%'
+    and private.driver_late_payment_upload(split_part(p_name,'/',1), split_part(p_name,'/',2))))
+$function$;
+
 -- Motorista não confirma entrega com valor definido sem informar o recebimento. A confirmação
 -- administrativa do CRM continua como está. Entregas sem valor (criadas antes) não mudam.
 create or replace function private.require_delivery_payment_record()
@@ -335,9 +456,7 @@ create or replace trigger ac_require_delivery_payment_record
 create or replace function private.order_delivery_payment(p_org uuid, p_order uuid)
 returns jsonb language plpgsql stable security definer set search_path to '' as $$
 begin
-  if (select auth.uid()) is null or not (
-       private.has_effective_organization_permission(p_org, 'orders.complete')
-    or private.can_access_shared_organization_resource(p_org, 'orders', 'manage')) then
+  if (select auth.uid()) is null or not private.has_effective_organization_permission(p_org, 'orders.complete') then
     raise exception 'Sem permissão para concluir a OS.' using errcode = '42501';
   end if;
   return (select j.payment_received || jsonb_build_object('job_id', j.id, 'status', j.status,
@@ -353,6 +472,9 @@ $$ select private.order_delivery_payment(p_org, p_order) $$;
 
 revoke all on function private.delivery_payment_installments(uuid) from public, anon, authenticated, service_role;
 revoke all on function private.delivery_payment_base(uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function private.driver_was_on_delivery(uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function private.driver_late_payment_upload(text, text) from public, anon, authenticated, service_role;
+grant execute on function private.driver_late_payment_upload(text, text) to authenticated;
 revoke all on function private.validate_delivery_payment_terms() from public, anon, authenticated, service_role;
 revoke all on function private.require_delivery_payment_record() from public, anon, authenticated, service_role;
 revoke all on function private.logistics_payment_options(uuid, uuid), public.logistics_payment_options_v1(uuid, uuid),

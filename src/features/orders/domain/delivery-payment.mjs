@@ -33,6 +33,14 @@ export function deliveryExtraDiscount(payment) {
   return Math.max(0, cents(payment.terms?.amount) - cents(payment.terms?.cash_amount)) / 100;
 }
 
+/** Modo em que a conclusão aceita o desconto à vista: reais até o limite em reais, senão percentual. */
+export function deliveryDiscountChoice(total, { commercial, maxAmount, servicePrice }) {
+  if (!commercial && cents(total) > cents(maxAmount) && servicePrice > 0) {
+    return { mode: "percentage", value: Math.round((total * 100 / servicePrice) * 100) / 100 };
+  }
+  return { mode: "amount", value: total };
+}
+
 /** Parcelas sugeridas: o que o motorista recebeu (nas parcelas escolhidas) e o saldo em aberto. */
 export function deliveryInstallments(payment, finalTotal, date) {
   const total = cents(finalTotal);
@@ -51,7 +59,9 @@ export function deliveryInstallments(payment, finalTotal, date) {
 export function deliveryPaymentWarnings(payment, finalTotal) {
   if (!payment) return [];
   const warnings = [];
-  if (payment.conflict) warnings.push("As condições foram alteradas no CRM enquanto o motorista estava sem atualização. Confira o valor e o desconto.");
+  if (payment.late) warnings.push("Informado depois que a entrega foi encerrada ou saiu da jornada. Confira o comprovante.");
+  else if (payment.conflict) warnings.push("O que o motorista informou não confere com as condições atuais ou mudou depois do primeiro registro. Confira o valor e o desconto.");
+  if (payment.history?.length) warnings.push("Registros anteriores do motorista: " + payment.history.map((item) => money(item.amount)).join(", ") + ".");
   if (payment.status === "cancelled") warnings.push("A entrega deste recebimento foi cancelada. Confira antes de concluir.");
   else if (payment.status !== "delivered") warnings.push("O recebimento foi informado, mas a entrega ainda não foi confirmada.");
   const difference = cents(finalTotal) - cents(payment.amount);

@@ -293,21 +293,6 @@ class DriverApi implements DriverBackend {
         await _advance(op, 'arrived');
       case OpKind.confirm:
         final photos = op.evidencePaths;
-        for (final (index, path) in photos.indexed) {
-          final file = File(path);
-          if (!await file.exists()) continue; // já enviada em uma tentativa anterior
-          final video = videoExtension(path);
-          if (video != null) {
-            await _uploadVideo(evidencePath(org, op.jobId!, user, op.id, index, ext: video), file, video);
-          } else {
-            final ext = photoExtension(path);
-            await _uploadPhoto(
-              evidencePath(org, op.jobId!, user, op.id, index, ext: ext),
-              await file.readAsBytes(),
-              ext: ext,
-            );
-          }
-        }
         final payment = op.paymentPath;
         if (payment != null && await File(payment).exists()) {
           final ext = photoExtension(payment);
@@ -317,7 +302,8 @@ class DriverApi implements DriverBackend {
             ext: ext,
           );
         }
-        // Antes de confirmar: o servidor não aceita a entrega sem o recebimento. Repetir não duplica.
+        // O recebimento vai primeiro: se a entrega foi cancelada ou confirmada pelo escritório enquanto
+        // o aparelho estava sem internet, o dinheiro recebido ainda chega ao CRM. Repetir não duplica.
         final info = op.paymentInfo;
         if (info != null) {
           await _rpc('driver_record_delivery_payment_v1', {
@@ -333,6 +319,21 @@ class DriverApi implements DriverBackend {
             'p_seen_max': info['seen_max'],
             'p_at': op.payload['at'],
           });
+        }
+        for (final (index, path) in photos.indexed) {
+          final file = File(path);
+          if (!await file.exists()) continue; // já enviada em uma tentativa anterior
+          final video = videoExtension(path);
+          if (video != null) {
+            await _uploadVideo(evidencePath(org, op.jobId!, user, op.id, index, ext: video), file, video);
+          } else {
+            final ext = photoExtension(path);
+            await _uploadPhoto(
+              evidencePath(org, op.jobId!, user, op.id, index, ext: ext),
+              await file.readAsBytes(),
+              ext: ext,
+            );
+          }
         }
         await _advance(op, str(op.payload['target']));
       case OpKind.expense:
