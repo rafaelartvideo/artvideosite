@@ -47,6 +47,7 @@ jobs:
           pg_virtualenv bash scripts/union-pbx-agent/test_managed_reception_pg.sh --disposable-cluster
           pg_virtualenv bash scripts/union-pbx-agent/test_test_employee_pg.sh --disposable-cluster
           pg_virtualenv bash scripts/union-pbx-agent/test_central_provisioning_pg.sh --disposable-cluster
+          pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_remote_extension_commands_database.sql
 
       - name: Disposable customer WhatsApp validation database checks
         run: pg_virtualenv bash scripts/customers/test_whatsapp_validation_pg.sh --disposable-cluster
