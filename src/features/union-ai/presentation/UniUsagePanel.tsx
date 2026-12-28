@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { invokeUni } from "../infrastructure/uni-client";
-const usd=(n:unknown)=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"USD",maximumFractionDigits:4}).format(Number(n||0));
+import { formatUsd } from "../domain/format-usd.mjs";
+const usd=(n:unknown)=>formatUsd(n);
 type UserUsage={user_id:string;name?:string|null;requests:number;transcriptions?:number;cost_usd:number;web_calls:number};
 type Report={monthly_budget_usd:number;usage:{spent_usd:number;reserved_usd:number;unconfirmed_usd?:number;transcriptions?:number;input_tokens?:number;output_tokens?:number;requests:number;web_calls:number;embedding_tokens?:number;index_jobs?:number;by_user:UserUsage[]}};
 export function UniUsagePanel({organizationId}:{organizationId:string}){

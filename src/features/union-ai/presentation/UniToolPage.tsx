@@ -1,24 +1,40 @@
 import { useState } from "react";
-import { ArrowLeft, Bot, BookOpen, Coins, ClipboardCheck } from "lucide-react";
+import { ArrowLeft, Bot, BookOpen, Coins, ClipboardCheck, FileText, Globe, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { UniChatPanel } from "./UniChatPanel";
 import { UniKnowledgePanel } from "./UniKnowledgePanel";
 import { UniUsagePanel } from "./UniUsagePanel";
 import { UniRepairMemoryForm } from "./UniRepairMemoryForm";
+import { AiDocumentPanel } from "./AiDocumentPanel";
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
+import { useAiSections, type AiSection } from "../application/use-ai-sections";
 
+const SECTIONS={
+ chat:{label:"Conversas",Icon:Bot},knowledge:{label:"Base técnica",Icon:BookOpen},usage:{label:"Consumo",Icon:Coins},
+ documents:{label:"Documentos e histórico",Icon:FileText},global:{label:"Base global",Icon:Globe},
+} as const;
+
+/** Administração única de IA do CRM: agente Uni, leitura de documentos e histórico. */
 export function UniToolPage({onBack}:{onBack:()=>void}){
- const {activeOrganizationId,hasModule,hasPermission}=useAuth();
- const [tab,setTab]=useState<"chat"|"knowledge"|"usage">("chat");
- const canKnowledge=hasPermission("uni.knowledge.manage"),canUsage=hasPermission("uni.usage.view")||hasPermission("settings.update");
- if(!activeOrganizationId||!hasModule("uni")||!hasPermission("uni.use"))return null;
- const visibleTab=tab==="knowledge"&&!canKnowledge||tab==="usage"&&!canUsage?"chat":tab;
- return <div className="space-y-3">
-  <div className="flex flex-wrap items-center justify-between gap-2">
-   <div className="flex flex-wrap gap-2"><BtnSecondary onClick={()=>setTab("chat")}><Bot size={15}/> Conversas</BtnSecondary>{canKnowledge&&<BtnSecondary onClick={()=>setTab("knowledge")}><BookOpen size={15}/> Base técnica</BtnSecondary>}{canUsage&&<BtnSecondary onClick={()=>setTab("usage")}><Coins size={15}/> Consumo</BtnSecondary>}</div>
+ const {activeOrganizationId}=useAuth();
+ const sections=useAiSections();
+ const [tab,setTab]=useState<AiSection|null>(null);
+ if(!activeOrganizationId||!sections.length)return null;
+ const visible=tab&&sections.includes(tab)?tab:sections[0];
+ return <div className="space-y-4 pb-6">
+  <header className="flex flex-wrap items-center justify-between gap-3">
+   <div className="flex items-center gap-2"><Sparkles size={19} className="text-primary"/><div><h1 className="text-xl font-bold text-foreground">Uni</h1><p className="text-xs text-muted-foreground">Assistente inteligente do Union World</p></div></div>
    <BtnSecondary onClick={onBack}><ArrowLeft size={15}/> Voltar</BtnSecondary>
+  </header>
+  {sections.length>1&&<AdminSubsectionTabs value={visible} items={sections.map(id=>({id,...SECTIONS[id]}))} onChange={setTab} ariaLabel="Seções do Uni"/>}
+  <div key={activeOrganizationId+":"+visible}>
+   {visible==="chat"?<UniChatPanel organizationId={activeOrganizationId}/>
+    :visible==="knowledge"?<UniKnowledgePanel organizationId={activeOrganizationId}/>
+    :visible==="usage"?<UniUsagePanel organizationId={activeOrganizationId}/>
+    :visible==="documents"?<AiDocumentPanel organizationId={activeOrganizationId}/>
+    :<UniKnowledgePanel organizationId={activeOrganizationId} global/>}
   </div>
-  {visibleTab==="chat"?<UniChatPanel key={activeOrganizationId} organizationId={activeOrganizationId}/>:visibleTab==="knowledge"?<UniKnowledgePanel key={activeOrganizationId} organizationId={activeOrganizationId}/>:<UniUsagePanel key={activeOrganizationId} organizationId={activeOrganizationId}/>}
  </div>;
 }
 export function UniOrderEntry({organizationId,orderId,technicianContext=false,canRecordRepair=false}:{organizationId:string;orderId:string;technicianContext?:boolean;canRecordRepair?:boolean}){

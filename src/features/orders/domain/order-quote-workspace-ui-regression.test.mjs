@@ -67,7 +67,8 @@ test("editar campos da OS captura value antes dos atualizadores de estado, sem n
     assert.doesNotMatch(code,
       /set(?:SolveDraft|Draft|Form)\(\s*(?:current|previous|old)\s*=>[^\n]*?\b(?:e|event)\.target\.value/,
       name + " não pode reter DOM event no updater");
-    assert.match(code, /const value\s*=\s*/, name + " deve capturar o valor antes da atualização");
+    // O orçamento não tem mais atualizador alimentado por campo (saiu com os botões da Union IA).
+    if (name !== "OrderQuoteWorkspace") assert.match(code, /const value\s*=\s*/, name + " deve capturar o valor antes da atualização");
   }
 });
 

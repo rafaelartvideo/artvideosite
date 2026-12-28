@@ -64,6 +64,7 @@ jobs:
         run: |
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-agent-fixture.sql
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-activation-fixture.sql
+          pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-decoupling-fixture.sql
 
       - name: Build CRM and public site
         run: npm run build

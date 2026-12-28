@@ -23,6 +23,7 @@ import { WhatsAppConnectionNotice } from "@/features/whatsapp-channels/presentat
 import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptanceGate";
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
+import { useAiSections } from "@/features/union-ai/application/use-ai-sections";
 
 const ApplicationsPage = lazy(() => import("@/features/applications/presentation/ApplicationsPage").then(({ ApplicationsPage }) => ({ default: ApplicationsPage })));
 const WorkstationsPage = lazy(() => import("@/features/workstations/presentation/WorkstationsPage").then(({ WorkstationsPage }) => ({ default: WorkstationsPage })));
@@ -72,7 +73,6 @@ const QueueIntegrationToolPage = lazy(() => import("@/features/queue-integration
 const MarketplaceToolPage = lazy(() => import("@/features/marketplace/presentation/MarketplaceToolPage").then(({ MarketplaceToolPage }) => ({ default: MarketplaceToolPage })));
 const UniDrawer = lazy(() => import("@/features/union-ai/presentation/UniDrawer").then(({ UniDrawer }) => ({ default: UniDrawer })));
 const UniToolPage = lazy(() => import("@/features/union-ai/presentation/UniToolPage").then(({ UniToolPage }) => ({ default: UniToolPage })));
-const UnionAiToolPage = lazy(() => import("@/features/union-ai/presentation/UnionAiToolPage").then(({ UnionAiToolPage }) => ({ default: UnionAiToolPage })));
 const UnionPbxToolPage = lazy(() => import("@/features/telephony/presentation/UnionPbxToolPage").then(({ UnionPbxToolPage }) => ({ default: UnionPbxToolPage })));
 const loadPbxSettingsDialog = () => import("@/features/telephony/presentation/UnionPbxSettingsDialog").then(({ UnionPbxSettingsDialog }) => ({ default: UnionPbxSettingsDialog }));
 const UnionPbxSettingsDialog = lazy(loadPbxSettingsDialog);
@@ -170,6 +170,7 @@ export function AdminDashboard({
   useEffect(()=>{if(activeTab==="tools"&&route.resourceId==="union-pbx"&&user?.id&&activeOrganizationId)void loadPbxSettingsDialog().catch(()=>{});},[activeTab,route.resourceId,user?.id,activeOrganizationId]);
   const activeOrganizationName = activeOrganization?.organization_name || null;
   const isPlatformOperatorOrganization = activeOrganization?.is_platform_operator === true;
+  const aiAccess = useAiSections();
   const isArtVideoOrganization = activeOrganization?.is_artvideo_tenant === true;
   const crmMode = isPlatformOperatorOrganization && requestedCrmMode;
 
@@ -239,7 +240,7 @@ export function AdminDashboard({
       canAccessTab("printCenter")
       || hasPermission("workstations.view")
       || hasPermission("tools.view")
-      || (hasModule("uni") && hasPermission("uni.use"))
+      || aiAccess.length > 0
       || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
     ) && (
@@ -254,8 +255,7 @@ export function AdminDashboard({
       || ((isArtVideoOrganization || isPlatformOperatorOrganization || hasModule("queue")) && hasPermission("queue.view"))
       || ((isPlatformOperatorOrganization || hasModule("pbx")) && (hasPermission("pbx.view") || hasPermission("pbx.recordings.view") || hasPermission("pbx.recordings.manage")))
       || ((isPlatformOperatorOrganization || hasModule("marketplace")) && hasPermission("marketplace.view"))
-      || ((isPlatformOperatorOrganization || hasModule("ai")) && hasPermission("ai.view"))
-      || (hasModule("uni") && hasPermission("uni.use"))
+      || aiAccess.length > 0
     );
     return hasPermission(permissionForTab[tab]) && isAdminModuleEnabled(tab, hasModule);
   };
@@ -412,7 +412,7 @@ export function AdminDashboard({
   const canAccessUnionCatalogTool = isPlatformOperatorOrganization && hasPermission("platform.catalog.view");
   const canAccessMarketplaceTool = (isPlatformOperatorOrganization || hasModule("marketplace")) && hasPermission("marketplace.view");
   const canAccessUniTool = hasModule("uni") && hasPermission("uni.use");
-  const canAccessAiTool = (isPlatformOperatorOrganization || hasModule("ai")) && hasPermission("ai.view");
+  const canAccessAiAdmin = aiAccess.length > 0;
   const canAccessPbxTool = (isPlatformOperatorOrganization || hasModule("pbx")) && hasPermission("pbx.view");
   const canAccessPbxRecordings = hasPermission("pbx.recordings.view") || hasPermission("pbx.recordings.manage");
   const canAccessPbxModule = canAccessPbxTool || ((isPlatformOperatorOrganization || hasModule("pbx")) && canAccessPbxRecordings);
@@ -434,8 +434,7 @@ export function AdminDashboard({
     ...(canAccessMarketplaceTool ? [
       { id: "marketplace", label: "Marketplace Union", icon: Store, description: isPlatformOperatorOrganization ? "Modere lojas, anúncios e categorias do marketplace." : "Configure sua loja e gerencie serviços e produtos publicados.", href: null },
     ] : []),
-    ...(canAccessUniTool ? [{ id: "uni", label: "Uni — Assistente técnico", icon: Sparkles, description: "Converse com o agente especializado em diagnóstico e reparos.", href: null }] : []),
-    ...(canAccessAiTool ? [{ id: "union-ia", label: "Union IA", icon: Sparkles, description: "Consumo, histórico e limites de inteligência artificial.", href: null }] : []),
+    ...(canAccessAiAdmin ? [{ id: "uni", label: canAccessUniTool ? "Uni — Assistente técnico" : "Uni — Inteligência artificial", icon: Sparkles, description: canAccessUniTool ? "Converse com o agente e acompanhe o consumo de IA." : "Consumo, histórico e limites de inteligência artificial.", href: null }] : []),
     ...(canAccessPbxModule ? [{ id: "union-pbx", label: "PABX Union", icon: Phone, description: canAccessPbxTool ? "Conecte o ramal WebRTC e teste o audio sem sair do CRM." : "Consulte as gravações autorizadas da empresa.", href: null }] : []),
     ...(canAccessQueueTool ? [
       {
@@ -484,11 +483,7 @@ export function AdminDashboard({
         navigateAdmin("tools", "marketplace");
         return;
       }
-      if (id === "uni" && canAccessUniTool) { navigateAdmin("tools", "uni"); return; }
-      if (id === "union-ia" && canAccessAiTool) {
-        navigateAdmin("tools", "union-ia");
-        return;
-      }
+      if (id === "uni" && canAccessAiAdmin) { navigateAdmin("tools", "uni"); return; }
       if (id === "union-pbx" && canAccessPbxModule) {
         navigateAdmin("tools", "union-pbx", canAccessPbxTool ? null : "gravacoes");
         return;
@@ -516,11 +511,9 @@ export function AdminDashboard({
               ? <UnionPbxHistoryPage key={activeOrganizationId || 'no-organization'} onBack={() => navigateAdmin("tools", "union-pbx")} />
               : null /* Telefone persistente montado fora das rotas; o assistente abre por cima dele. */
     : route.resourceId === "uni"
-    ? canAccessUniTool ? <UniToolPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} /> : <Navigate to={adminPath("tools")} replace />
+    ? canAccessAiAdmin ? <UniToolPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} /> : <Navigate to={adminPath("tools")} replace />
     : route.resourceId === "union-ia"
-    ? canAccessAiTool
-      ? <UnionAiToolPage onBack={() => navigateAdmin("tools")} />
-      : <Navigate to={adminPath("tools")} replace />
+    ? <Navigate to={adminPath("tools", "uni")} replace />
     : route.resourceId === "workstations"
     ? canAccessWorkstationsTool
       ? <WorkstationsPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} />

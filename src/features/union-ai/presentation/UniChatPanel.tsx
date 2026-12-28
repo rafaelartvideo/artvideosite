@@ -162,7 +162,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
    if(data.history_saved===false)setError("Resposta recebida, mas o histórico não foi salvo.");
    else if(data.truncated)setError("A resposta atingiu o limite de tamanho. Peça para continuar.");
    if(preferences?.auto_speak)voice.speak(data.text);
-   window.dispatchEvent(new CustomEvent("union-ai-consumption",{detail:{organizationId}}));
+   
    return true;
   }catch(e){
    if(id===generation.current){

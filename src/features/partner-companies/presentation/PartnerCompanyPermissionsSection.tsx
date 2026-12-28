@@ -100,10 +100,10 @@ const PARTNER_MODULE_GROUPS = [
     moduleKeys: ["marketplace"],
   },
   {
-    key: "ai",
-    label: "Union IA",
-    description: "Recursos e créditos de inteligência artificial do ecossistema Union.",
-    moduleKeys: ["ai"],
+    key: "document_ai",
+    label: "Leitura de documentos com IA",
+    description: "Leitura de fotos e PDFs de despesas no Financeiro.",
+    moduleKeys: ["document_ai"],
   },
   {
     key: "company_settings",

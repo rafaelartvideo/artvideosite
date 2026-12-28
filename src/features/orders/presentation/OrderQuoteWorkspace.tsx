@@ -1,7 +1,7 @@
 import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { OrderTechnicalPairEditor } from "./OrderTechnicalCatalogField";
 import { OrderTechnicalReadout } from "./OrderTechnicalReadout";
-import { appendTechnicalNote,hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects } from "@/features/equipment/domain/technical-catalog-text.mjs";
+import { hasTechnicalContent,hasCompleteTechnicalPairs,hasValidTechnicalDefects } from "@/features/equipment/domain/technical-catalog-text.mjs";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -28,7 +28,6 @@ import { OrderProductsServicesSection } from "./OrderProductsServicesSection";
 import { listOrderCommercialItems, type OrderCommercialItem } from "../infrastructure/order-commercial-items.repository";
 import { capitalizeSentenceStarts } from "../domain/capitalize-sentence-starts";
 import { isAwaitingDisposal, isAwaitingUnrepairedReturn, type UnrepairedReturnAttempt } from "../infrastructure/order-terminal-exit.repository";
-import { UnionQuoteAiActions, UnionQuoteAiUsage } from "./UnionQuoteAiActions";
 
 type QuoteAction = "submit" | "approve" | "reject" | "renegotiate" | "reopen";
 type ModalFeedback = { type: "success" | "error"; message: string };
@@ -336,18 +335,9 @@ export function OrderQuoteWorkspace({order,canEdit,canManagePhotos,canRemovePhot
         <div className="space-y-1">
           <OrderTechnicalPairEditor order={order} diagnosis={draft.diagnosis} solution={draft.proposed_solution} maxLength={MAX_TECHNICAL_CHARS} disabled={!editable}
             onChange={(diagnosis,proposed_solution)=>setDraft(current=>({...current,diagnosis,proposed_solution}))}/>
-          {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="diagnosis"
-            currentText={draft.diagnosis} diagnosisText={draft.diagnosis}
-            onApply={text=>{const value=appendTechnicalNote(draft.diagnosis,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,diagnosis:value}));}}/>}
-        </div>
-        <div className="space-y-1">
-          {editable && <UnionQuoteAiActions organizationId={org} orderId={orderId} field="proposed_solution"
-            currentText={draft.proposed_solution} diagnosisText={draft.diagnosis}
-            onApply={text=>{const value=appendTechnicalNote(draft.proposed_solution,text,MAX_TECHNICAL_CHARS);setDraft(current=>({...current,proposed_solution:value}));}}/>}
         </div>
       </div>
     </Section>
-    {editable && <UnionQuoteAiUsage organizationId={org}/>}
     {proposal?.status==="approved" && <OrderProductsServicesSection
           order={order} canEdit={canEdit} commercialLocked formatCurrency={formatCurrency}
           onPricingChange={onPricingChange} onOverviewChange={onOverviewChange}
