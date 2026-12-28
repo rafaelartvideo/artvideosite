@@ -5,7 +5,6 @@ import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/formatters/money_input.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
-import 'package:motorista_union/shared/widgets/uw_components.dart';
 import 'package:motorista_union/shared/widgets/uw_fields.dart';
 
 /// Card financeiro da confirmação de entrega. Os valores autorizados são só leitura: o motorista
@@ -58,33 +57,59 @@ class DeliveryPaymentCard extends StatelessWidget {
     final limit = installmentLimit(stop, method, condition);
     final chosen = installments.clamp(1, limit);
     final open = total == null || condition == PaymentCondition.cash ? 0.0 : total - received;
+    final maxInstallments = stop.paymentMaxInstallments;
     const gap = SizedBox(height: UwSpace.sm);
     return Container(
       padding: const EdgeInsets.all(UwSpace.md),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(uwRadius),
-        border: Border.all(color: context.uw.warning.withValues(alpha: 0.55)),
+        color: context.scheme.surfaceContainerLow,
+        border: Border.all(color: context.scheme.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Icon(Icons.payments_outlined, color: context.uw.warning),
+              Icon(Icons.account_balance_wallet_outlined, color: context.uw.success),
               const SizedBox(width: UwSpace.sm),
               Expanded(child: Text('Pagamento na entrega', style: context.text.titleSmall)),
             ],
           ),
+          if (stop.paymentSettled) ...[
+            gap,
+            Text('OS já quitada. Não cobre o cliente e anexe o comprovante apresentado.', style: context.text.titleSmall),
+          ],
           if (total != null) ...[
             gap,
-            UwValueRow('Valor normal a receber', formatMoney(total)),
-            if (cash != null) UwValueRow('Valor à vista', formatMoney(cash)),
-            if (stop.paymentMaxInstallments > 1)
-              UwValueRow(
-                'Parcelamento autorizado',
-                'até ${stop.paymentMaxInstallments}x de ${formatMoney(installmentValues(total, stop.paymentMaxInstallments).last)} no crédito',
+            Text('Valor a receber', style: muted),
+            Text(formatMoney(total), style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+            if (cash != null || maxInstallments > 1) ...[
+              const Divider(height: UwSpace.lg),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (cash != null)
+                    Expanded(
+                      child: _Figure(
+                        label: 'À vista',
+                        value: formatMoney(cash),
+                        color: context.uw.success,
+                      ),
+                    ),
+                  if (cash != null && maxInstallments > 1) const SizedBox(width: UwSpace.md),
+                  if (maxInstallments > 1)
+                    Expanded(
+                      child: _Figure(
+                        label: 'Parcelamento permitido',
+                        value: 'Até ${maxInstallments}x',
+                        detail: '${_installmentText(total, maxInstallments)} no crédito',
+                      ),
+                    ),
+                ],
               ),
-            const Divider(height: UwSpace.lg),
+            ],
+            gap,
             if (methods.isEmpty)
               Text('Formas de pagamento indisponíveis. Atualize a jornada com internet.', style: muted)
             else ...[
@@ -102,7 +127,7 @@ class DeliveryPaymentCard extends StatelessWidget {
               ],
               UwDropdown<String>(
                 key: ValueKey('method-${method?.id ?? ''}'),
-                label: 'Forma de pagamento',
+                label: 'Forma de pagamento *',
                 value: method?.id ?? '',
                 options: {'': 'Selecione', for (final m in methods) m.id: m.name},
                 onChanged: onMethod,
@@ -152,6 +177,28 @@ class DeliveryPaymentCard extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _Figure extends StatelessWidget {
+  const _Figure({required this.label, required this.value, this.detail, this.color});
+
+  final String label;
+  final String value;
+  final String? detail;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: muted),
+        Text(value, style: context.text.titleMedium?.copyWith(color: color, fontWeight: FontWeight.w700)),
+        if (detail != null) Text(detail!, style: muted),
+      ],
     );
   }
 }

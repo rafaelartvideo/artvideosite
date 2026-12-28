@@ -904,6 +904,25 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   Future<void> discardDraft(Stop stop) => drafts.discard(userId, org, stop.id);
 
+  /// Devolve ao rascunho uma confirmação recusada por falta do recebimento, para o motorista
+  /// informar o pagamento sem refazer as fotos.
+  Future<String?> reopenForPayment(Stop stop, PendingOp op) => _action(() async {
+    final payment = op.paymentPath;
+    await drafts.save(
+      userId,
+      org,
+      stop.id,
+      ConfirmDraft(
+        recipient: str(op.payload['recipient']),
+        notes: str(op.payload['notes']),
+        evidences: [for (final path in op.evidencePaths) DraftFile(drafts.keep(stop.id, path))],
+        payment: [if (payment != null) DraftFile(drafts.keep(stop.id, payment))],
+      ),
+    );
+    await engine.discard(op.id);
+    notifyListeners();
+  });
+
   // ── Fotos ─────────────────────────────────────────────────────────────────────────────
   static const _maxPhotoBytes = 8 * 1024 * 1024;
   static const _maxVideoBytes = 50 * 1024 * 1024;

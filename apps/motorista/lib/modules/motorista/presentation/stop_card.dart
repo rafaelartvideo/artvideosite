@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/domain/delivery_payment.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:motorista_union/modules/motorista/presentation/incident_sheet.dart';
@@ -193,6 +194,7 @@ class EquipmentCard extends StatelessWidget {
                 StatusPill('Pagamento na entrega', color: context.uw.warning, icon: Icons.payments_outlined),
                 if (stop.paymentAmount != null)
                   StatusPill('A receber ${formatMoney(stop.paymentAmount)}', color: context.uw.warning),
+                if (stop.paymentSettled) StatusPill('OS já quitada', color: context.uw.success),
               ],
               if (open > 0)
                 StatusPill(
@@ -212,7 +214,20 @@ class EquipmentCard extends StatelessWidget {
             text: 'Registro recusado pelo servidor: ${op.error ?? 'sem detalhes'}',
             action: Wrap(
               children: [
-                TextButton(onPressed: () => c.retryFailed(op.id), child: const Text('Tentar de novo')),
+                // Confirmação feita sem o recebimento (versão anterior): reaproveita o que foi preenchido.
+                if (needsPaymentInfo(stop, op))
+                  TextButton(
+                    onPressed: c.busy
+                        ? null
+                        : () async {
+                            if (await c.reopenForPayment(stop, op) == null && context.mounted) {
+                              await showOperationSheet(context, c, stop);
+                            }
+                          },
+                    child: const Text('Informar pagamento'),
+                  )
+                else
+                  TextButton(onPressed: () => c.retryFailed(op.id), child: const Text('Tentar de novo')),
                 TextButton(onPressed: () => c.discardFailed(op.id), child: const Text('Descartar')),
               ],
             ),

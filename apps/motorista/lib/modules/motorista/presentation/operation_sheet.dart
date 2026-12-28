@@ -181,9 +181,9 @@ class _OperationSheetState extends State<OperationSheet> {
     });
   }
 
-  Future<void> _add(List<Attachment> into, int max) async {
+  Future<void> _add(List<Attachment> into, int max, {bool? camera}) async {
     if (_picking) return;
-    final camera = await showUwChoice<bool>(
+    camera ??= await showUwChoice<bool>(
       context,
       title: into == _payment ? 'Comprovante de pagamento' : 'Adicionar evidência',
       options: const [
@@ -233,10 +233,10 @@ class _OperationSheetState extends State<OperationSheet> {
   Future<void> _submit() async {
     final missing = _noRecipient
         ? _recipientKey
-        : _evidences.isEmpty
-        ? _evidenceKey
         : _needsPayment && _paymentProblem.isNotEmpty
         ? _paymentKey
+        : _evidences.isEmpty
+        ? _evidenceKey
         : null;
     if (missing != null) {
       setState(() => _tried = true);
@@ -360,24 +360,7 @@ class _OperationSheetState extends State<OperationSheet> {
           ),
         ),
         const SizedBox(height: UwSpace.md),
-        _Block(
-          key: _evidenceKey,
-          icon: Icons.photo_camera_outlined,
-          label: 'Evidência da $what',
-          required: true,
-          error: _tried && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
-          child: EvidenceRow(
-            label: 'Evidência da $what',
-            addLabel: 'Adicionar\nfoto ou vídeo',
-            items: _evidences,
-            max: maxEvidences,
-            busy: _picking,
-            onAdd: () => _add(_evidences, maxEvidences),
-            onRemove: (a) => _remove(_evidences, a),
-          ),
-        ),
         if (_needsPayment) ...[
-          const SizedBox(height: UwSpace.md),
           DeliveryPaymentCard(
             key: _paymentKey,
             stop: _stop,
@@ -398,17 +381,54 @@ class _OperationSheetState extends State<OperationSheet> {
               _typed(value);
             },
             error: _tried ? _paymentProblem : '',
-            proof: EvidenceRow(
-              label: 'Comprovante de pagamento',
-              addLabel: 'Adicionar comprovante',
-              items: _payment,
-              max: 1,
-              busy: _picking,
-              onAdd: () => _add(_payment, 1),
-              onRemove: (a) => _remove(_payment, a),
-            ),
+            proof: _payment.isEmpty
+                ? Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _picking ? null : () => _add(_payment, 1, camera: true),
+                          icon: const Icon(Icons.photo_camera_outlined),
+                          label: const Text('Tirar foto'),
+                        ),
+                      ),
+                      const SizedBox(width: UwSpace.sm),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _picking ? null : () => _add(_payment, 1, camera: false),
+                          icon: const Icon(Icons.attach_file_rounded),
+                          label: const Text('Anexar'),
+                        ),
+                      ),
+                    ],
+                  )
+                : EvidenceRow(
+                    label: 'Comprovante de pagamento',
+                    addLabel: 'Adicionar comprovante',
+                    items: _payment,
+                    max: 1,
+                    busy: _picking,
+                    onAdd: () => _add(_payment, 1),
+                    onRemove: (a) => _remove(_payment, a),
+                  ),
           ),
+          const SizedBox(height: UwSpace.md),
         ],
+        _Block(
+          key: _evidenceKey,
+          icon: Icons.photo_camera_outlined,
+          label: 'Evidência da $what',
+          required: true,
+          error: _tried && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
+          child: EvidenceRow(
+            label: 'Evidência da $what',
+            addLabel: 'Adicionar\nfoto ou vídeo',
+            items: _evidences,
+            max: maxEvidences,
+            busy: _picking,
+            onAdd: () => _add(_evidences, maxEvidences),
+            onRemove: (a) => _remove(_evidences, a),
+          ),
+        ),
         const SizedBox(height: UwSpace.md),
         _Block(
           icon: Icons.sticky_note_2_outlined,

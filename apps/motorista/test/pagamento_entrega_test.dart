@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
 import 'package:motorista_union/modules/motorista/domain/delivery_payment.dart';
@@ -140,6 +141,25 @@ void main() {
       c.dispose();
     });
 
+    test('recusada sem o recebimento volta ao rascunho com as fotos', () async {
+      // Versão anterior: confirmou sem informar o pagamento, porque a parada não trazia o valor.
+      h.backend.snap = _snapshot(jobJson('d1', kind: 'delivery', extra: {'collect_payment': true}));
+      final c = await h.build();
+      h.backend.runError = const PostgrestException(message: 'Atualize o aplicativo', code: '23514');
+      expect(await confirm(c, null), isNull);
+      await _settle();
+      final op = c.failedFor('d1').single;
+      final stop = Stop.fromJson(_job());
+      expect(needsPaymentInfo(stop, op), isTrue);
+      expect(await c.reopenForPayment(stop, op), isNull);
+      expect(c.failedFor('d1'), isEmpty);
+      final draft = (await c.readDraft(stop))!;
+      expect(draft.recipient, 'Maria');
+      expect((draft.evidences.length, draft.payment.length), (1, 1));
+      expect(draft.evidences.followedBy(draft.payment).every((f) => File(f.path).existsSync()), isTrue);
+      c.dispose();
+    });
+
     test('sem internet o recebimento espera na fila e é enviado uma vez', () async {
       h.backend.snap = _snapshot(_job(max: 3));
       final c = await h.build();
@@ -156,6 +176,11 @@ void main() {
       expect(h.backend.payments.single, containsPair('seen_amount', 300.0));
       c.dispose();
     });
+  });
+
+  test('OS quitada depois da solicitação chega marcada na parada', () {
+    final stop = Stop.fromJson(jobJson('d', kind: 'delivery', extra: {'collect_payment': true, 'payment_settled': true}));
+    expect((stop.paymentSettled, stop.paymentAmount), (true, null));
   });
 
   group('card', () {
@@ -203,10 +228,9 @@ void main() {
 
     testWidgets('sem valor à vista nem parcelamento, os campos não aparecem', (tester) async {
       final c = await open(tester, _job());
-      expect(find.text('Valor normal a receber', skipOffstage: false), findsOneWidget);
-      expect(find.text('Valor à vista', skipOffstage: false), findsNothing);
+      expect(find.text('Valor a receber', skipOffstage: false), findsOneWidget);
       expect(find.text('À vista', skipOffstage: false), findsNothing);
-      expect(find.text('Parcelamento autorizado', skipOffstage: false), findsNothing);
+      expect(find.text('Parcelamento permitido', skipOffstage: false), findsNothing);
       expect(find.text('Parcelas', skipOffstage: false), findsNothing);
       expect(tester.takeException(), isNull);
       c.dispose();
@@ -214,11 +238,20 @@ void main() {
 
     testWidgets('com à vista e parcelamento, mostra as condições sem estouro', (tester) async {
       final c = await open(tester, _job(cash: 270, max: 3));
-      expect(find.text('Valor à vista', skipOffstage: false), findsOneWidget);
-      expect(find.text('À vista', skipOffstage: false), findsOneWidget);
-      expect(find.text('Parcelamento autorizado', skipOffstage: false), findsOneWidget);
+      // "À vista" aparece como valor autorizado e como condição a escolher.
+      expect(find.text('À vista', skipOffstage: false), findsNWidgets(2));
+      expect(find.text('Parcelamento permitido', skipOffstage: false), findsOneWidget);
+      expect(find.text('Até 3x', skipOffstage: false), findsOneWidget);
+      expect(find.text('3x de ${formatMoney(100)} no crédito', skipOffstage: false), findsOneWidget);
+      expect(find.text('Tirar foto', skipOffstage: false), findsOneWidget);
+      expect(find.text('Anexar', skipOffstage: false), findsOneWidget);
+      // Antes das evidências, como na referência.
+      expect(
+        tester.getTopLeft(find.text('Comprovante de pagamento *', findRichText: true, skipOffstage: false)).dy,
+        lessThan(tester.getTopLeft(find.text('Evidência da entrega *', findRichText: true, skipOffstage: false)).dy),
+      );
       expect(find.text('300,00', skipOffstage: false), findsOneWidget);
-      final cash = find.text('À vista', skipOffstage: false);
+      final cash = find.text('À vista', skipOffstage: false).last;
       await tester.ensureVisible(cash);
       await tester.pumpAndSettle();
       await tester.tap(cash);

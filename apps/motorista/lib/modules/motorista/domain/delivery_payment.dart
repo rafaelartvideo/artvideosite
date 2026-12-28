@@ -1,3 +1,4 @@
+import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 
@@ -69,3 +70,7 @@ String? paymentError(Stop stop, DeliveryPayment? payment) {
   }
   return null;
 }
+
+/// Confirmação recusada de uma entrega com valor, feita sem informar o recebimento.
+bool needsPaymentInfo(Stop stop, PendingOp op) =>
+    op.kind == OpKind.confirm && !stop.isPickup && stop.paymentAmount != null && op.paymentInfo == null;
