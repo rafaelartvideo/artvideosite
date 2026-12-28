@@ -6,8 +6,7 @@ import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/brand_widgets.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
-/// Abre o modal de atualização. Opcional: "Mais tarde" fecha. Obrigatória: só fecha quando uma
-/// jornada impede a instalação (então o usuário volta à jornada e o aviso reaparece depois).
+/// Abre o modal de atualização. Opcional: "Mais tarde" fecha. Obrigatória: não fecha.
 Future<void> showUpdateDialog(BuildContext context, UpdateController updates) {
   return showDialog<void>(
     context: context,
@@ -32,12 +31,11 @@ class UpdateDialog extends StatelessWidget {
         });
         return const SizedBox.shrink();
       }
-      final blocker = updates.installBlocker;
+      final notice = updates.installNotice;
       final mandatory = updates.mandatory;
       final stage = updates.stage;
-      final canLeave = !mandatory || blocker != null;
       return PopScope(
-        canPop: canLeave && !updates.busy,
+        canPop: !mandatory && !updates.busy,
         child: AlertDialog(
           scrollable: false,
           title: Column(
@@ -80,19 +78,20 @@ class UpdateDialog extends StatelessWidget {
                       ),
                   ],
                   const SizedBox(height: 12),
-                  if (blocker != null)
-                    InfoBanner(icon: Icons.route_rounded, text: blocker)
-                  else
-                    Text(
-                      'Seus dados, a sessão e os registros ainda não enviados são mantidos.',
-                      style: TextStyle(color: context.uw.muted, fontSize: 12),
-                    ),
+                  if (notice != null) ...[
+                    InfoBanner(icon: Icons.route_rounded, text: notice),
+                    const SizedBox(height: 8),
+                  ],
+                  Text(
+                    'Seus dados, a sessão e os registros ainda não enviados são mantidos.',
+                    style: TextStyle(color: context.uw.muted, fontSize: 12),
+                  ),
                   ..._status(context, stage),
                 ],
               ),
             ),
           ),
-          actions: _actions(context, stage, blocker, mandatory),
+          actions: _actions(context, stage, mandatory),
         ),
       );
     },
@@ -149,7 +148,7 @@ class UpdateDialog extends StatelessWidget {
     }
   }
 
-  List<Widget> _actions(BuildContext context, UpdateStage stage, String? blocker, bool mandatory) {
+  List<Widget> _actions(BuildContext context, UpdateStage stage, bool mandatory) {
     void later() {
       updates.dismiss();
       Navigator.of(context).maybePop();
@@ -174,12 +173,9 @@ class UpdateDialog extends StatelessWidget {
       ];
     }
     return [
-      if (blocker != null)
-        TextButton(onPressed: later, child: Text(mandatory ? 'Voltar à jornada' : 'Mais tarde'))
-      else if (!mandatory)
-        TextButton(onPressed: later, child: const Text('Mais tarde')),
+      if (!mandatory) TextButton(onPressed: later, child: const Text('Mais tarde')),
       FilledButton(
-        onPressed: blocker != null ? null : updates.startUpdate,
+        onPressed: updates.startUpdate,
         child: Text(stage == UpdateStage.failed ? 'Tentar novamente' : 'Atualizar agora'),
       ),
     ];

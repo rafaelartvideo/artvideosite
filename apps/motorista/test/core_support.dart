@@ -103,10 +103,10 @@ class FakeAuthBackend implements AuthBackend {
 }
 
 class FakeModuleRuntime implements ModuleRuntime {
-  FakeModuleRuntime(this.name, this.log, {this.blocker, this.warning, this.updateBlock});
+  FakeModuleRuntime(this.name, this.log, {this.blocker, this.warning, this.notice});
   final String name;
   final List<String> log;
-  String? updateBlock;
+  String? notice;
   String? blocker;
   String? warning;
   bool started = false;
@@ -126,7 +126,9 @@ class FakeModuleRuntime implements ModuleRuntime {
   @override
   String? logoutWarning() => warning;
   @override
-  String? updateBlocker() => updateBlock;
+  String? updateNotice() => notice;
+  @override
+  Future<void> prepareForUpdate() async => log.add('$name.prepare');
   @override
   Widget buildHome(BuildContext context) => Scaffold(body: Center(child: Text('Tela $name')));
   @override

@@ -45,7 +45,7 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
     final push = widget.services.push;
     push?.addListener(_openLink);
     _pushSub = push?.received.listen(_onPush);
-    // Atualização obrigatória adiada ("voltar à jornada") reaparece depois do prazo.
+    // Aviso que chegou antes de o aplicativo estar pronto para mostrá-lo.
     _promptTimer = Timer.periodic(const Duration(minutes: 1), (_) => _maybePrompt());
   }
 
@@ -60,14 +60,12 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
   }
 
   /// Mostra o modal de atualização quando há uma versão nova. A atualização opcional aparece
-  /// uma vez por abertura e nunca por cima de uma jornada em andamento; a obrigatória sempre
-  /// aparece (com uma jornada ativa, só oferece voltar a ela: o app nunca a interrompe).
+  /// uma vez por abertura; a obrigatória sempre aparece. A jornada não muda nada disso.
   void _maybePrompt() {
     if (!mounted || _promptOpen || !_splashDone) return;
     final updates = widget.services.updates;
     if (widget.services.session.phase == SessionPhase.booting || !updates.shouldPrompt) return;
     if (updates.stage != UpdateStage.idle && updates.stage != UpdateStage.failed) return;
-    if (!updates.mandatory && updates.installBlocker != null) return;
     final context = _navigator.currentContext;
     if (context == null) return;
     _promptOpen = true;

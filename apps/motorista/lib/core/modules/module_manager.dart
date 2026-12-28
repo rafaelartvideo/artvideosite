@@ -117,13 +117,20 @@ class ModuleManager extends ChangeNotifier {
     return null;
   }
 
-  /// Motivo pelo qual não se pode instalar uma atualização agora, ou `null`.
-  String? updateBlocker() {
+  /// Aviso dos módulos a mostrar antes de atualizar, ou `null`.
+  String? updateNotice() {
     for (final runtime in _runtimes.values) {
-      final reason = runtime.updateBlocker();
-      if (reason != null) return reason;
+      final notice = runtime.updateNotice();
+      if (notice != null) return notice;
     }
     return null;
+  }
+
+  /// Todos os módulos ativos gravam o que falta antes de o instalador abrir.
+  Future<void> prepareForUpdate() async {
+    for (final runtime in _runtimes.values.toList()) {
+      await runtime.prepareForUpdate();
+    }
   }
 
   String? _logoutWarning() {

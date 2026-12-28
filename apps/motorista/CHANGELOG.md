@@ -3,6 +3,12 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.9.1
+
+- O aplicativo pode ser atualizado a qualquer momento, inclusive com jornada em andamento.
+- Antes de instalar, os registros pendentes são gravados no aparelho. A sessão, a jornada e o GPS são mantidos; o rastreamento pode parar por instantes durante a instalação.
+- O aviso depois de atualizar não diz mais que o aparelho foi reiniciado.
+
 ## 1.9.0
 
 - Corrigido: o aplicativo não fica mais preso em "Sem internet" com o celular conectado. Ele tenta de novo sozinho, ao voltar para a tela e na troca entre Wi-Fi e dados móveis.

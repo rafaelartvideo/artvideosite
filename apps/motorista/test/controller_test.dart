@@ -329,10 +329,14 @@ void main() {
     expect(c.logoutWarning, contains('rastreamento'));
   });
 
-  test('atualização do aplicativo nunca é instalada com a jornada em andamento', () async {
-    expect(c.updateBlocker, isNull);
+  test('com jornada em andamento a atualização só avisa e não mexe na jornada nem no GPS', () async {
+    expect(c.updateNotice, isNull);
     await startJourney();
-    expect(c.updateBlocker, contains('jornada'));
+    expect(c.updateNotice, contains('brevemente'));
+    await c.prepareForUpdate();
+    expect(tracker.tracking, isTrue);
+    expect(backend.begun, 1);
+    expect(c.journey?.started, isTrue);
   });
 
   test('sessão recusada pelo servidor é repassada à sessão central', () async {
