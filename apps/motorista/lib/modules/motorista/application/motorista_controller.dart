@@ -217,11 +217,11 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     final stale = Duration(seconds: tracking.settings.staleAfterSeconds);
     final fix = tracking.lastFix;
     final server = _server;
-    final seen = server?.trackerLastSeen;
+    final recorded = server?.trackerLastRecorded;
     final serverTime = server?.serverTime;
     final String? reason = fix == null || _clock().difference(fix.at) > stale
         ? 'sem posição no aparelho'
-        : online && _confirmed && seen != null && serverTime != null && serverTime.difference(seen) > stale
+        : online && _confirmed && serverTime != null && (recorded == null || serverTime.difference(recorded) > stale)
         ? 'servidor sem posições recentes'
         : null;
     if (reason != null) await tracking.recover(canRestart: _canRestartTracker, reason: reason);
@@ -606,7 +606,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   /// Diagnóstico do aparelho para a gestão: só com jornada iniciada, ao mudar ou a cada minuto.
   Future<void> _reportStatus() async {
     final shift = _server;
-    if (!online || !_confirmed || shift == null || !shift.started) return;
+    if (!online || !_confirmed || shift == null || !shift.started || tracking.transferRequired) return;
     final r = permissionReport;
     final status = <String, dynamic>{
       'gps_enabled': r.serviceEnabled,
@@ -744,6 +744,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       _phase(StartPhase.locating);
       final fix = await location.fresh(maxAccuracyMeters: tracking.settings.maxFixAccuracyMeters);
       _phase(StartPhase.starting);
+      tracking.authorizeEnrollment(current.id);
       try {
         await backend.startJourney(org, current.id, fix);
       } catch (e) {
@@ -765,6 +766,20 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     } finally {
       _phase(StartPhase.idle);
     }
+  });
+
+  /// Troca excepcional, solicitada expressamente pelo motorista após o aviso da interface.
+  Future<void> transferGpsHere() => _action(() async {
+    final current = _server;
+    if (current == null || !current.started || !tracking.transferRequired) return;
+    await _requireServer('Conecte-se à internet para transferir o GPS.');
+    await refreshPermissions();
+    if (!permissionReport.canStart) throw StateError(permissionReport.guidance.first);
+    tracking.authorizeEnrollment(current.id);
+    await refresh();
+    if (!tracking.running) throw StateError(tracking.error);
+    messageTone = FeedbackTone.success;
+    message = 'GPS vinculado a este aparelho.';
   });
 
   void _phase(StartPhase value) {
@@ -1257,3 +1272,4 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     super.dispose();
   }
 }
+

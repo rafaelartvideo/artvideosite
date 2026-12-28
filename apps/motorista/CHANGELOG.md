@@ -3,6 +3,12 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.9.7
+
+- GPS contínuo durante a jornada, inclusive com a tela apagada e ao voltar a se movimentar.
+- A recuperação verifica a idade da posição real recebida pelo CRM, não apenas a conexão.
+- A troca do celular responsável pelo GPS exige confirmação explícita, evitando substituir o rastreamento ao abrir a conta em outro aparelho.
+
 ## 1.9.6
 
 - Corrigido: o nome do cliente volta a aparecer em todas as paradas, inclusive nas concluídas e no histórico.
@@ -117,3 +123,4 @@ aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicat
 ## 1.1.0
 
 - Primeira versão do aplicativo do motorista (jornadas, evidências, despesas e GPS durante a jornada).
+
