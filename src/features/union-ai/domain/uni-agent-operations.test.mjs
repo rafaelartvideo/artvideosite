@@ -161,8 +161,8 @@ test("provedor transmite a resposta em partes e não aceita fluxo interrompido",
 });
 
 const respond=(body,status=200)=>new Response(JSON.stringify(body),{status});
-const act=(body,{permissions=[...READ,"orders.history.create","uni.knowledge.manage"],service=fakeDb(),user=fakeDb()}={})=>
- handleUniActions({db:service.client,userClient:user.client,organizationId:org,userId:"user",body,permissions:new Set(permissions),respond});
+const act=(body,{permissions=[...READ,"orders.history.create","uni.knowledge.manage"],service=fakeDb(),user=fakeDb(),entitlement}={})=>
+ handleUniActions({db:service.client,userClient:user.client,organizationId:org,userId:"user",body,permissions:new Set(permissions),entitlement,respond});
 const pendingNote={id:actionId,kind:"order_history_note",order_id:order,payload:{content:"Fonte trocada"}};
 
 test("ação confirmada grava uma vez, pelo cliente do usuário, sem exigir leitura do histórico",async()=>{
@@ -227,6 +227,40 @@ test("transcrição reserva saldo, contabiliza e libera quando não há provedor
   assert.equal(form.get("languages[]"),"pt");assert.equal(form.get("language"),null);
   assert.equal((await act({...body,mime:"text/plain"})).status,400);
   assert.equal((await act({...body,audio:"<script>".repeat(40)})).status,400);
+ }finally{if(original===undefined)delete globalThis.Deno;else globalThis.Deno=original;}
+});
+
+test("leitura com voz de IA exige o recurso, limita o texto e contabiliza áudio e texto",async()=>{
+ const rpc=name=>name==="uni_agent_reserve"?{data:[{reservation_id:"r",model_id:"gpt-audio-1.5",provider_id:"openai"}]}:{data:0.01};
+ const body={action:"uni_speak",text:"Total em aberto: R$ 10,00. CPF 123.456.789-09."};
+ const licensed={features:{read_aloud:true}};
+ const original=globalThis.Deno;
+ try{
+  globalThis.Deno={env:{get:()=>"test-key"}};
+  const blocked=fakeDb(()=>({data:null}),rpc);
+  assert.equal((await act(body,{service:blocked})).status,403);
+  assert.equal(blocked.log.length,0,"sem licença nada é reservado");
+  let sent;
+  const answer={choices:[{message:{audio:{data:"QUJD"}}}],usage:{prompt_tokens:50,completion_tokens:700,prompt_tokens_details:{cached_tokens:10},completion_tokens_details:{audio_tokens:600}}};
+  await withFetch((n,url,options)=>{sent={url,payload:JSON.parse(options.body)};return ok(answer);},async()=>{
+   const service=fakeDb(()=>({data:null}),rpc);
+   const response=await act({...body,text:body.text+" Frase longa demais.".repeat(200)},{service,entitlement:licensed});
+   assert.deepEqual(await response.json(),{success:true,audio:"QUJD",mime:"audio/mpeg"});
+   assert.equal(service.log[0].payload.p_purpose,"speech");
+   const settled=service.log.find(e=>e.table==="rpc:uni_agent_settle_audio");
+   assert.deepEqual(settled.payload.p_usage,{text_in:50,text_cached:10,text_out:100,audio_in:0,audio_cached:0,audio_out:600});
+  });
+  assert.equal(sent.url,"https://api.openai.com/v1/chat/completions");
+  assert.equal(sent.payload.store,false);
+  const spoken=sent.payload.messages[1].content;
+  assert.ok(spoken.length<1900&&spoken.includes("O restante está na tela."));
+  assert.ok(!spoken.includes("123.456.789-09"));
+  await withFetch(()=>new Response("{}",{status:400}),async()=>{
+   const service=fakeDb(()=>({data:null}),rpc);
+   assert.equal((await act(body,{service,entitlement:licensed})).status,503);
+   assert.ok(service.log.some(e=>e.table==="uni_agent_usage"&&e.payload.status==="failed"),"recusa sem inferência libera a reserva");
+  });
+  assert.equal((await act({action:"uni_speak",text:"  "},{entitlement:licensed})).status,400);
  }finally{if(original===undefined)delete globalThis.Deno;else globalThis.Deno=original;}
 });
 

@@ -21,7 +21,8 @@ function usePortugueseVoices(){
 }
 
 /** Preferências pessoais: as de leitura valem neste aparelho; as de resposta acompanham o usuário na empresa. */
-export function UniPreferences({organizationId,value,local,onLocal,onTestVoice,onSaved,onPurged}:{
+export function UniPreferences({organizationId,value,local,aiVoice=false,onLocal,onTestVoice,onSaved,onPurged}:{
+ aiVoice?:boolean;
  organizationId:string;value:UniPrefs|null;local:UniLocalPrefs;onLocal:(patch:Partial<UniLocalPrefs>)=>void;onTestVoice:()=>void;
  onSaved:(value:UniPrefs)=>void;onPurged:()=>void;
 }){
@@ -45,7 +46,7 @@ export function UniPreferences({organizationId,value,local,onLocal,onTestVoice,o
   <section className="space-y-3">
    <h3 className="text-sm font-bold">Neste aparelho</h3>
    <div className="grid gap-3 sm:grid-cols-2">
-    <FSelect label="Voz da leitura" value={local.voiceURI||"padrao"} options={[{value:"padrao",label:"Voz padrão em português"},...voices.map(voice=>({value:voice.voiceURI,label:voice.name}))]} onChange={(e:{target:{value:string}})=>onLocal({voiceURI:e.target.value==="padrao"?"":e.target.value})}/>
+    <FSelect label="Voz da leitura" value={local.voiceURI||"padrao"} options={[{value:"padrao",label:aiVoice?"Voz de IA do Uni":"Voz padrão do aparelho"},...(aiVoice?[{value:"device",label:"Voz do aparelho (sem custo)"}]:[]),...voices.map(voice=>({value:voice.voiceURI,label:voice.name}))]} onChange={(e:{target:{value:string}})=>onLocal({voiceURI:e.target.value==="padrao"?"":e.target.value})}/>
     <FSelect label="Velocidade da leitura" value={String(local.rate)} options={RATES} onChange={(e:{target:{value:string}})=>onLocal({rate:Number(e.target.value)})}/>
    </div>
    <AdminButton variant="secondary" size="sm" onClick={onTestVoice}><Volume2 size={14}/> Ouvir um exemplo</AdminButton>
@@ -61,7 +62,7 @@ export function UniPreferences({organizationId,value,local,onLocal,onTestVoice,o
    {!form?<p className="text-xs text-muted-foreground">Preferências indisponíveis no momento.</p>:<>
     <label className="block space-y-1 text-xs font-medium"><span>Como o Uni deve responder (somente o que você escrever aqui é lembrado)</span>
      <textarea rows={3} maxLength={500} value={form.notes} onChange={e=>setForm(old=>old&&{...old,notes:e.target.value})} placeholder="Ex.: respostas curtas; trabalho principalmente com TVs." className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"/></label>
-    <FToggle label="Ler respostas em voz alta automaticamente" description="Usa a voz em português do dispositivo." checked={form.auto_speak} onChange={auto_speak=>setForm(old=>old&&{...old,auto_speak})}/>
+    <FToggle label="Ler respostas em voz alta automaticamente" description={aiVoice&&!local.voiceURI?"Gera o áudio com voz de IA a cada resposta e consome o orçamento da empresa.":"Usa a voz em português do aparelho."} checked={form.auto_speak} onChange={auto_speak=>setForm(old=>old&&{...old,auto_speak})}/>
     {value?.can_configure_retention&&<label className="block space-y-1 text-xs font-medium"><span>Guardar conversas da empresa por (dias)</span>
      <input type="number" min={7} max={730} value={form.retention_days} onChange={e=>setForm(old=>old&&{...old,retention_days:Number(e.target.value)})} className="w-32 rounded-md border border-border bg-background px-3 py-2 text-sm"/></label>}
     <div className="flex flex-wrap justify-between gap-2">

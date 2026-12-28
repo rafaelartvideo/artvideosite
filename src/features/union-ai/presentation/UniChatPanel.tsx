@@ -102,13 +102,13 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
  const [atBottom,setAtBottom]=useState(true);
  const lock=useRef(false),generation=useRef(0),abort=useRef<AbortController|null>(null),consent=useRef(false),nextId=useRef(0),stick=useRef(true);
  const messageScroll=useRef<HTMLDivElement>(null),prependHeight=useRef<number|null>(null),input=useRef<HTMLTextAreaElement>(null),pendingActions=useRef<any[]>([]);
- const voice=useUniVoice({organizationId,onTranscript:text=>{setDraft(old=>(old+" "+text).trim().slice(0,4000));setError("");input.current?.focus();},onError:setError});
+ const voice=useUniVoice({organizationId,aiVoice:status?.features?.read_aloud===true,onSpeechError:text=>flash(text,6000),onTranscript:text=>{setDraft(old=>(old+" "+text).trim().slice(0,4000));setError("");input.current?.focus();},onError:setError});
  const base={organization_id:organizationId,order_id:orderId,technician_context:technicianContext,guided:guided&&Boolean(orderId)};
  const recording=voice.phase!=="idle";
  // Uma falha recuperável aparece no indicador por pouco tempo; a mensagem continua junto do campo.
  useEffect(()=>{setFailedRecently(Boolean(error));if(!error)return;const timer=window.setTimeout(()=>setFailedRecently(false),6000);return ()=>window.clearTimeout(timer);},[error]);
  const numbered=(list:any[]):UniChatMessage[]=>list.map(message=>({...message,id:++nextId.current}));
- const flash=(text:string)=>{setNotice(text);window.setTimeout(()=>setNotice(old=>old===text?"":old),2500);};
+ const flash=(text:string,ms=2500)=>{setNotice(text);window.setTimeout(()=>setNotice(old=>old===text?"":old),ms);};
 
  useEffect(()=>{
   const id=++generation.current;
@@ -335,9 +335,9 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
  const phaseText={requesting:"Solicitando permissão…",recording:"Ouvindo…",finalizing:"Finalizando gravação…",transcribing:"Transcrevendo…"} as Record<string,string>;
   const stateKey=uniState({phase:voice.phase,speech:voice.speech.state,busy,activity,streaming,ready:Boolean(status),loading:statusLoading,failed:failedRecently}) as UniState;
  const statusText=phaseText[voice.phase]
-  ||(voice.speech.state==="speaking"?"Falando…":voice.speech.state==="paused"?"Leitura pausada":"")
+  ||(voice.speech.state==="loading"?"Preparando a voz…":voice.speech.state==="speaking"?"Falando…":"")
   ||(busy?(activity?activity+"…":streaming?"Respondendo…":attachmentCount?"Analisando anexos…":research?"Pesquisando documentação…":"Pensando…"):"")
-  ||notice||(stateKey==="available"&&voice.speech.state==="idle"?"":UNI_STATE_LABELS[stateKey]);
+  ||notice||(voice.speech.state==="paused"?"Leitura pausada":stateKey==="available"&&voice.speech.state==="idle"?"":UNI_STATE_LABELS[stateKey]);
  const company=status?.company?.name||organizations.find(o=>o.organization_id===organizationId)?.organization_name||"";
  const hello=greeting({firstName:status?.user?.first_name||profile?.full_name,company});
  const suggestions=guided?[]:uniSuggestions({orderId,tools:status?.tools,can:hasPermission}) as UniSuggestion[];
@@ -415,7 +415,7 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
   {documentConsent&&<ConfirmDialog title="Enviar documentos à IA" confirmLabel="Enviar" tone="primary" message="Os documentos são enviados ao provedor de IA para análise e podem conter dados pessoais (nome, CPF, endereço). Envie apenas o necessário. Confirma o envio?" onConfirm={()=>{const action=documentConsent;setDocumentConsent(null);action();}} onCancel={()=>setDocumentConsent(null)}/>}
   {viewing&&createPortal(<UnionWhatsAppMediaViewer url={viewing.url} name={viewing.name} type={viewing.type} pdfSource={viewing.pdf} onClose={()=>setViewing(null)} placement={viewerHost()===document.body?"viewport":"drawer"}/>,viewerHost())}
   {showSettings&&<UniSettingsDialog onClose={()=>setShowSettings(false)} tools={status?.tools} adminSections={adminSections}
-   preferences={<UniPreferences organizationId={organizationId} value={preferences} local={local} onLocal={saveLocal} onTestVoice={()=>speak(`Olá! Eu sou o Uni, o assistente inteligente do Union World.`)}
+   preferences={<UniPreferences organizationId={organizationId} value={preferences} local={local} aiVoice={status?.features?.read_aloud===true} onLocal={saveLocal} onTestVoice={()=>speak(`Olá! Eu sou o Uni, o assistente inteligente do Union World.`)}
     onSaved={setPreferences} onPurged={()=>{setThreads([]);resetConversation();}}/>}/>}
   {consentFor&&<ConfirmDialog title="Enviar imagens à IA" confirmLabel="Concordo" tone="primary" message="As imagens são enviadas ao provedor de IA para análise. Confirme que não mostram documentos, rostos ou outros dados pessoais de clientes." onConfirm={acceptConsent} onCancel={()=>setConsentFor(null)}/>}
   {deleting&&<ConfirmDialog message={`Excluir permanentemente a conversa “${deleting.title}”?`} onConfirm={()=>deleteThread(deleting)} onCancel={()=>setDeleting(null)}/>}

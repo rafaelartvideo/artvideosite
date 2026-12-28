@@ -1,7 +1,7 @@
 // Voz do Uni com o navegador simulado (relógio, microfone, gravador e sintetizador falsos).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRecorder, createSpeaker, speechChunks, microphoneError, recordingMime, MAX_RECORDING_MS, VOICE_LIMITS } from "./uni-voice.mjs";
+import { createAiSpeaker, createRecorder, createSpeaker, speechChunks, microphoneError, recordingMime, MAX_RECORDING_MS, VOICE_LIMITS } from "./uni-voice.mjs";
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -267,4 +267,44 @@ test("leitura sem voz em português avisa; textos longos são divididos", async 
   assert.equal(s.spoken.length, 0);
   const chunks = speechChunks("Uma frase curta. ".repeat(40) + "x".repeat(500));
   assert.ok(chunks.length > 3 && chunks.every(c => c.length <= 220));
+});
+
+const speakerEnv=({blocked=false}={})=>{
+ const players=[],revoked=[];let urls=0;
+ class Audio{constructor(url){this.url=url;this.playbackRate=1;players.push(this);}async play(){if(blocked&&!this.tried){this.tried=true;throw Error("NotAllowedError");}this.playing=true;}pause(){this.playing=false;}}
+ return {players,revoked,env:{Audio,AbortController,Blob,atob,createObjectURL:()=>"blob:"+(++urls),revokeObjectURL:url=>revoked.push(url),setInterval:()=>1,clearInterval(){}}};
+};
+
+test("voz de IA: gera uma vez, repete do cache, aplica a velocidade e libera os áudios ao fechar",async()=>{
+ const {env,players,revoked}=speakerEnv();const states=[];let calls=0;
+ const speaker=createAiSpeaker({env,cacheSize:1,synthesize:async()=>{calls++;return {audio:btoa("mp3"),mime:"audio/mpeg"};},onChange:value=>states.push(value.state)});
+ await speaker.speak("Olá",{id:"1",rate:1.25});
+ assert.deepEqual(states.slice(-2),["loading","speaking"]);
+ assert.equal(players[0].playbackRate,1.25);
+ speaker.pause();assert.equal(states.at(-1),"paused");assert.equal(players[0].playing,false);
+ await speaker.speak("Olá",{id:"1"});
+ assert.equal(calls,1,"o mesmo texto não é gerado de novo");
+ await speaker.speak("Outra resposta",{id:"2"});
+ assert.deepEqual(revoked,["blob:1"],"o áudio antigo sai da memória");
+ speaker.dispose();
+ assert.deepEqual(revoked,["blob:1","blob:2"]);assert.equal(states.at(-1),"idle");
+});
+
+test("voz de IA: parar durante a geração não toca nada; falha só avisa",async()=>{
+ const {env,players}=speakerEnv();const errors=[],states=[];let release;
+ const speaker=createAiSpeaker({env,synthesize:()=>new Promise(resolve=>{release=resolve;}),onChange:value=>states.push(value.state),onError:message=>errors.push(message)});
+ const pending=speaker.speak("Olá");speaker.stop();release({audio:btoa("x"),mime:"audio/mpeg"});await pending;
+ assert.equal(players.length,0);assert.equal(states.at(-1),"idle");
+ const failing=createAiSpeaker({env,synthesize:async()=>{throw Error("Voz de IA indisponível.");},onChange:value=>states.push(value.state),onError:message=>errors.push(message)});
+ await failing.speak("Olá");
+ assert.deepEqual(errors,["Voz de IA indisponível."]);assert.equal(states.at(-1),"idle");
+});
+
+test("voz de IA: reprodução bloqueada pelo navegador fica em pausa e continua no toque",async()=>{
+ const {env}=speakerEnv({blocked:true});const states=[];let asked=0;
+ const speaker=createAiSpeaker({env,synthesize:async()=>({audio:btoa("x"),mime:"audio/mpeg"}),onChange:value=>states.push(value.state),onBlocked:()=>asked++});
+ await speaker.speak("Olá");
+ assert.equal(states.at(-1),"paused");assert.equal(asked,1);
+ speaker.resume();await Promise.resolve();await Promise.resolve();
+ assert.equal(states.at(-1),"speaking");
 });

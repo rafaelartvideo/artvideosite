@@ -231,3 +231,86 @@ export function createSpeaker({ env, onChange, onWord, onError }) {
   function resume() { if (state !== "paused") return; synth.resume(); state = "speaking"; emit(); }
   return { speak, pause, resume, stop };
 }
+
+/**
+ * Leitura com voz de IA: gera uma vez, guarda o áudio para repetir sem novo custo e toca no aparelho.
+ * idle → loading → speaking ⇄ paused. `synthesize(text, signal)` devolve `{ audio: base64, mime }`.
+ */
+export function createAiSpeaker({ env, synthesize, onChange, onWord, onError, onBlocked, cacheSize = 8 }) {
+  let session = 0, state = "idle", speakingId = null, player = null, abort = null, context = null, meter = 0;
+  const cache = new Map();
+  const emit = () => onChange?.({ state, speakingId });
+  const set = next => { state = next; emit(); };
+
+  function stopMeter() { if (meter) env.clearInterval(meter); meter = 0; }
+  function stop() {
+    session++; abort?.abort(); abort = null; stopMeter();
+    if (player) { player.onended = player.onerror = null; player.pause(); player = null; }
+    speakingId = null; set("idle");
+  }
+  // O pulso da boca vem do som que está tocando. Sem medidor disponível, o áudio toca do mesmo jeito.
+  function startMeter(element) {
+    try {
+      if (!context || context.state !== "running") return;
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      context.createMediaElementSource(element).connect(analyser);
+      analyser.connect(context.destination);
+      const samples = new Uint8Array(512);
+      let loud = false;
+      meter = env.setInterval(() => {
+        analyser.getByteTimeDomainData(samples);
+        const now = rmsLevel(samples) > 0.05;
+        if (now && !loud) onWord?.();
+        loud = now;
+      }, 90);
+    } catch { /* medidor opcional */ }
+  }
+  async function play(current) {
+    try { await player.play(); if (current === session) set("speaking"); }
+    catch {
+      // O navegador só toca depois de um toque: o áudio fica pronto, em pausa.
+      if (current === session) { set("paused"); onBlocked?.(); }
+    }
+  }
+  async function speak(text, { id = "answer", rate = 1 } = {}) {
+    if (!text) return;
+    stop();
+    const current = ++session;
+    speakingId = id; set("loading");
+    // Criado ainda dentro do toque da pessoa, antes de qualquer espera.
+    try { if (!context && env.AudioContext) context = new env.AudioContext(); context?.resume?.()?.catch?.(() => {}); } catch { context = null; }
+    let url = cache.get(text);
+    if (!url) {
+      abort = new env.AbortController();
+      try {
+        const result = await synthesize(text, abort.signal);
+        if (current !== session) return;
+        const bytes = Uint8Array.from(env.atob(result.audio), char => char.charCodeAt(0));
+        url = env.createObjectURL(new env.Blob([bytes], { type: result.mime }));
+      } catch (error) {
+        if (current !== session) return;
+        stop(); onError?.(error?.message || "Não foi possível gerar a voz.");
+        return;
+      }
+      cache.set(text, url);
+      if (cache.size > cacheSize) { const [oldest, address] = cache.entries().next().value; cache.delete(oldest); env.revokeObjectURL(address); }
+    }
+    player = new env.Audio(url);
+    player.playbackRate = Math.min(2, Math.max(0.5, Number(rate) || 1));
+    player.onended = () => { if (current === session) stop(); };
+    player.onerror = () => { if (current === session) { stop(); onError?.("Não foi possível reproduzir o áudio."); } };
+    startMeter(player);
+    await play(current);
+  }
+  function pause() { if (state !== "speaking") return; player.pause(); set("paused"); }
+  function resume() { if (state !== "paused") return; context?.resume?.()?.catch?.(() => {}); void play(session); }
+  /** Ao fechar o Uni: para o som e libera a memória dos áudios guardados. */
+  function dispose() {
+    stop();
+    for (const url of cache.values()) env.revokeObjectURL(url);
+    cache.clear();
+    context?.close?.()?.catch?.(() => {}); context = null;
+  }
+  return { speak, pause, resume, stop, dispose };
+}

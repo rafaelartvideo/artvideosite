@@ -9,7 +9,7 @@ import { ACTION_STATE_LABELS, actionState } from "../domain/uni-chat-view.mjs";
 export type UniSource={title:string;url:string|null;scope:string;kind?:string;brand?:string;model?:string};
 export type UniAction={id:string;kind:string;summary:string;payload:Record<string,any>;status:string;message?:string;fingerprint?:string;expires_at?:string;duplicate?:boolean;entryId?:string};
 export type UniChatMessage={id?:number;role:"user"|"assistant";text:string;model?:string;sources?:UniSource[];consulted?:{tool:string;label:string;card?:UniCard}[];actions?:UniAction[];prompt?:UniPrompt;attachments?:string[];pending?:boolean};
-export type UniReading="idle"|"speaking"|"paused";
+export type UniReading="idle"|"loading"|"speaking"|"paused";
 const sourceKinds:Record<string,string>={manual:"Manual",bulletin:"Boletim técnico",validated_repair:"Reparo validado",procedure:"Procedimento"};
 const fieldLabels:Record<string,string>={content:"Texto da nota",category:"Equipamento",brand:"Marca",model:"Modelo",component:"Componente",symptoms:"Sintomas",tests:"Testes",cause:"Causa",solution:"Solução",os_number:"OS"};
 
@@ -44,7 +44,7 @@ export function UniMessage({message,organizationId,copied,reading,busy,promptOpe
   {!message.pending&&<div className="mt-1 flex flex-wrap items-center gap-0.5 text-[11px] text-muted-foreground">
    <AdminIconButton variant="ghost" className="!size-7" ariaLabel="Copiar resposta" title={copied?"Copiado":"Copiar resposta"} onClick={onCopy}>{copied?<Check size={14}/>:<Copy size={14}/>}</AdminIconButton>
    {reading==="idle"?<AdminIconButton variant="ghost" className="!size-7" ariaLabel="Ouvir resposta" title="Ouvir resposta" onClick={onSpeak}><Volume2 size={14}/></AdminIconButton>:<>
-    <AdminIconButton variant="ghost" className="!size-7" ariaLabel={reading==="paused"?"Continuar leitura":"Pausar leitura"} title={reading==="paused"?"Continuar leitura":"Pausar leitura"} onClick={reading==="paused"?onResume:onPause}>{reading==="paused"?<Play size={14}/>:<Pause size={14}/>}</AdminIconButton>
+    <AdminIconButton variant="ghost" className="!size-7" loading={reading==="loading"} ariaLabel={reading==="loading"?"Preparando a voz":reading==="paused"?"Continuar leitura":"Pausar leitura"} title={reading==="loading"?"Preparando a voz":reading==="paused"?"Continuar leitura":"Pausar leitura"} onClick={reading==="paused"?onResume:onPause}>{reading==="paused"?<Play size={14}/>:<Pause size={14}/>}</AdminIconButton>
     <AdminIconButton variant="ghost" className="!size-7" ariaLabel="Parar leitura" title="Parar leitura" onClick={onStop}><Square size={14}/></AdminIconButton>
    </>}
    {message.model&&message.model!=="seleção"&&<span className="ml-1 opacity-70">{message.model}</span>}

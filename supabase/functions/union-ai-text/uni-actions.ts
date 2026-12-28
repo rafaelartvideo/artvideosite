@@ -6,7 +6,9 @@ import { auditUni } from "./uni-storage.ts";
 import { EXPENSE_KIND } from "./uni-expense.ts";
 import { featureDenial } from "./uni-licensing.ts";
 
-export const UNI_ACTION_NAMES=["uni_action_confirm","uni_action_cancel","uni_preferences_get","uni_preferences_save","uni_history_purge","uni_settings_save","uni_transcribe"];
+export const UNI_ACTION_NAMES=["uni_action_confirm","uni_action_cancel","uni_preferences_get","uni_preferences_save","uni_history_purge","uni_settings_save","uni_transcribe","uni_speak"];
+// Cabe em cerca de dois minutos de fala, dentro da reserva de um pedido.
+const SPEECH_CHARS=1800;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AUDIO_TYPES=["audio/webm","audio/ogg","audio/mp4","audio/mpeg","audio/wav"];
 type Args={db:any;userClient:any;organizationId:string;userId:string;body:any;permissions:Set<unknown>;channel?:string;entitlement?:any;respond:(body:unknown,status?:number)=>Response};
@@ -77,9 +79,41 @@ async function transcribe({db,organizationId,userId,body,channel,entitlement,res
  finally{clearTimeout(timer);}
 }
 
+// Leitura com voz de IA: o texto chega da tela, sai sem dados pessoais e o áudio não é guardado no servidor.
+async function speak({db,organizationId,userId,body,channel,entitlement,respond}:Args){
+ const denied=featureDenial(entitlement,userId,"read_aloud");
+ if(denied)return respond({error:denied},403);
+ let text=typeof body.text==="string"?redact(body.text,4000).trim():"";
+ if(!text)return respond({error:"Não há texto para ler."},400);
+ if(text.length>SPEECH_CHARS){
+  const cut=text.slice(0,SPEECH_CHARS),end=Math.max(cut.lastIndexOf(". "),cut.lastIndexOf("? "),cut.lastIndexOf("! "));
+  text=(end>SPEECH_CHARS/2?cut.slice(0,end+1):cut)+" O restante está na tela.";
+ }
+ const {data,error}=await db.rpc("uni_agent_reserve",{p_org:organizationId,p_user:userId,p_advanced:false,p_search:false,p_purpose:"speech"});
+ const reservation=data?.[0];
+ if(error||!reservation?.reservation_id){
+  const permitted=["Uni não contratado ou indisponível","Leitura em voz alta não contratada","Limite mensal do Uni atingido","Limite diário do Uni atingido","Aguarde antes de enviar novamente"];
+  return respond({error:permitted.includes(error?.message)?error.message:"Voz de IA indisponível."},429);
+ }
+ const release=()=>db.from("uni_agent_usage").update({status:"failed",completed_at:new Date().toISOString()}).eq("id",reservation.reservation_id).eq("status","reserved");
+ if(channel&&channel!=="crm_web")await db.from("uni_agent_usage").update({channel}).eq("id",reservation.reservation_id);
+ const provider=resolveProvider(reservation.provider_id||"openai",name=>(globalThis as any).Deno?.env.get(name));
+ if(!provider){await release();return respond({error:"Voz de IA não configurada no servidor."},503);}
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),60_000);
+ try{
+  const result=await provider.speak({model:reservation.model_id,text,voice:"marin",signal:controller.signal});
+  if(result.status==="rejected"){await release();return respond({error:"Não foi possível gerar a voz agora."},503);}
+  const {error:settleError}=await db.rpc("uni_agent_settle_audio",{p_id:reservation.reservation_id,p_usage:result.usage,p_duration:0});
+  if(settleError)return respond({error:"Não foi possível contabilizar a leitura."},503);
+  return respond({success:true,audio:result.audio,mime:result.mime});
+ }catch{return respond({error:"A geração da voz foi interrompida. Tente novamente."},503);}
+ finally{clearTimeout(timer);}
+}
+
 export async function handleUniActions(args:Args){
  const {db,organizationId,userId,body,permissions,respond}=args;
  if(body.action==="uni_transcribe")return await transcribe(args);
+ if(body.action==="uni_speak")return await speak(args);
  if(body.action==="uni_preferences_get"){
   const [preferences,settings]=await Promise.all([
    db.from("uni_preferences").select("notes,auto_speak,image_consent_at").eq("organization_id",organizationId).eq("user_id",userId).maybeSingle(),
