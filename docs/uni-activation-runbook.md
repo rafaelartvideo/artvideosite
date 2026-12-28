@@ -211,6 +211,45 @@ Depois, no CRM local: perguntar "em qual empresa estou?" (responde Artvideo); pe
 
 Mesclar o PR #293 e publicar o CRM (passo 7 acima), somente com autorização.
 
+## Publicação da fase de voz e licenciamento (exige autorização)
+
+Ordem: banco → função → site. Preparar o terminal como no início deste arquivo. Não usar `supabase db push`.
+
+```powershell
+npx --no-install supabase functions list --remote=$ref   # union-ai-text deve ser a v31; outra versão: parar
+foreach ($m in "20261229000000_uni_entry_origin","20261229010000_uni_licensing_speech_voice") {
+  npx --no-install supabase db query --remote=$ref --file "$wt\supabase\migrations\$m.sql"
+  npx --no-install supabase migration repair --status applied $m.Split("_")[0] --remote=$ref --workdir $wt
+}
+npx --no-install supabase functions deploy union-ai-text --remote=$ref --use-api --workdir $wt
+```
+
+Parar no primeiro erro. As duas migrations são aditivas, e a função v31 continua funcionando com elas. Leitura com voz de IA e conversa por voz **continuam desligadas** até a Union ligá-las na licença; a voz também exige minutos maiores que zero. O orçamento da Artvideo não muda (US$ 5).
+
+**Voltar:** publicar a função v31 (comandos em "Homologação das correções", parte B) e, se o site já saiu, reverter o merge do PR. As migrations podem ficar. Para só desligar a voz, desmarcar o recurso na licença: a chamada em andamento é encerrada na próxima conferência (20 s).
+
+## Homologação com microfone real (depois de publicar, com autorização)
+
+Ligar `realtime_voice` e `read_aloud` só para o usuário do piloto, com poucos minutos (ex.: 10). Cada teste consome de verdade.
+
+| # | Fazer | Esperado |
+|---|---|---|
+| 1 | "Conversar por voz" e permitir o microfone | Ícone de microfone do navegador aceso; "Ouvindo…" |
+| 2 | Perguntar "quais contas vencem esta semana?" sem tocar em nada | Ele detecta o fim da fala, consulta e responde falando, com o cartão na tela |
+| 3 | Interromper no meio da resposta | O som para e ele passa a ouvir |
+| 4 | Pedir uma despesa de R$ 1,00 e responder "sim" | A prévia aparece e **nada é gravado** até o botão; depois, descartar |
+| 5 | Silenciar o microfone e o som; religar | Indicadores corretos; nada é ouvido enquanto mudo |
+| 6 | Ficar em silêncio até o limite | Encerra sozinho e apaga o ícone do microfone |
+| 7 | Conversar até o limite de duração | Encerra com aviso |
+| 8 | Desligar o Wi-Fi por 5 s; depois por 20 s | Reconecta; depois encerra com aviso |
+| 9 | Abrir uma segunda aba e iniciar outra chamada | Recusada |
+| 10 | Encerrar, fechar a aba e trocar de empresa em três chamadas | Microfone liberado nas três |
+| 11 | Viva-voz do notebook e do celular | Sem eco que faça o Uni se interromper |
+| 12 | Conferir Consumo e o painel do provedor | Duração, tokens de áudio e custo coerentes |
+| 13 | "Ouvir" uma resposta, pausar, continuar, parar e ouvir de novo | Voz em português; a repetição não gera novo consumo |
+
+Se o item 1 falhar com erro de conexão, registrar o log da função: é a primeira execução real do canal de supervisão.
+
 ## Limites de consumo
 
 - Orçamento mensal por empresa: US$ 5. Limites por pessoa: 20 perguntas e 20 transcrições por dia, 3 por minuto.

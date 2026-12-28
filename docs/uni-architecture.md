@@ -2,7 +2,7 @@
 
 Direção definida pelo responsável em 28/12/2026: o Uni é a interface inteligente de operação de todo o ecossistema (texto e voz, no CRM, no aplicativo e, depois, em outros canais), e não apenas um assistente de consulta. Melhorias do personagem 3D ficam para outra etapa.
 
-Status em 28/12/2026: o que está marcado **Implementado** existe na branch `feat/uni-agent-catalog`. O banco e as funções `union-ai-text` e `union-ai-expense` estão publicados; a tela do Uni ainda não está no CRM publicado (PR não mesclado). O que está marcado **Planejado** é só desenho.
+Status em 28/12/2026: o que está marcado **Implementado** existe na branch `feat/uni-agent-catalog`. Em produção estão o banco e as funções `union-ai-text` (v31) e `union-ai-expense` (v18) da primeira fase; licenciamento, leitura com voz de IA, conversa por voz e origem "Uni" (migrations `20261229000000` e `20261229010000` e a versão nova da função) **não foram aplicados nem publicados**. A tela do Uni ainda não está no CRM publicado (PR não mesclado). O que está marcado **Planejado** é só desenho.
 
 ## Um único backend (Implementado)
 
@@ -53,6 +53,62 @@ Reutilizar a rotina de domínio que a tela já usa; criar a regra pura testável
 - Comprovante: anexado ao lançamento pelo cartão, pelo mesmo caminho do Financeiro. Uma foto enviada na conversa pode ajudar o modelo a ler os dados, mas não é anexada sozinha.
 - Limites: uma despesa por vez, uma parcela, um rateio. Parcelamento, recorrência, centro de custo e contas a receber são Planejados.
 
+## Três modos de uso (Implementado na branch)
+
+| Modo | O que faz | Recurso contratável | Consumo |
+|---|---|---|---|
+| Texto | pergunta e resposta em fluxo | `chat_text` | tokens |
+| Ditado | grava, transcreve e deixa o texto para revisar | `dictation` | minutos de áudio |
+| Conversa por voz | chamada contínua em tempo real, com interrupção | `realtime_voice` (desligado por padrão) | tokens de áudio e texto, minutos |
+
+A leitura em voz alta é à parte (`read_aloud`, desligada por padrão): `gpt-audio-1.5` devolve MP3 de até 1.800 caracteres; a voz do aparelho continua disponível sem custo.
+
+## Conversa por voz em tempo real (Implementado na branch, não publicado)
+
+```
+navegador ──(oferta SDP)──► union-ai-text: uni_voice_start
+                              ├─ licença, permissão, uni_voice_reserve (orçamento, minutos, concorrência)
+                              ├─ POST /v1/realtime/calls (chave só no servidor)
+                              └─ canal de supervisão (sideband) em tarefa de segundo plano
+navegador ◄──── áudio WebRTC direto com o provedor ────► OpenAI
+```
+
+- As ferramentas rodam só no servidor, com o mesmo catálogo e as mesmas permissões do texto. O navegador recebe os cartões relendo o histórico.
+- A confirmação de operação continua sendo o botão no cartão. Um "sim" falado não grava.
+- O consumo vem do `response.done` do provedor, nunca do navegador. A chamada é desligada por limite de tempo, silêncio, orçamento (90% da reserva), licença ou permissão retirada, pedido do usuário, queda ou encerramento da instância. Se o canal de supervisão não abrir, a chamada não é entregue.
+- A fala do usuário **não é transcrita** (evita custo extra): o histórico guarda o que o Uni disse e os cartões.
+- Modelos: `gpt-realtime-2.1-mini` (padrão) e `gpt-realtime-2.1` (avançado, só com licença), em `uni_model_prices`.
+
+### As Edge Functions bastam?
+
+Bastam para conversas curtas. A tarefa em segundo plano do Supabase tem tempo máximo (150 s no plano gratuito e 400 s no pago, conforme a documentação), por isso a conversa dura no máximo 140 s por padrão; `UNI_VOICE_SUPERVISOR_SECONDS` sobe até 390 em plano pago. O plano do projeto não foi conferido, e o canal de supervisão ainda não foi testado em produção.
+
+Limites reais do desenho:
+
+- Se a instância morrer sem o aviso de encerramento, a chamada pode seguir sem supervisão até o provedor encerrá-la. A reserva é cobrada como estimativa quando a sessão vence.
+- O canal de dados do navegador pode enviar `session.update` e mudar instruções da própria sessão. Ferramentas, permissões e orçamento continuam conferidos no servidor.
+
+**Serviço auxiliar (Planejado, não provisionado):** necessário para conversas acima de cerca de 6 minutos ou para supervisão que sobreviva a reinícios. Desenho: um processo Node pequeno e permanente que recebe do `uni_voice_start` o `call_id` e a sessão, assume o canal de supervisão e usa as mesmas RPCs (`uni_voice_reserve`, `uni_voice_finish`), sem acesso direto a tabelas de negócio. Requisitos: servidor sempre ligado, segredo da OpenAI e chave de serviço guardados nele, monitoramento e desligamento de chamadas órfãs na inicialização. Custo: o de um servidor pequeno mensal (conferir no provedor antes de contratar). Só provisionar com autorização.
+
+### Custo estimado (estimativa, não medida)
+
+Preço oficial por 1 milhão de tokens, conferido em 28/12/2026: mini — áudio US$ 10 entrada, 0,30 em cache, 20 saída; 2.1 — áudio US$ 32, 0,40 e 64. O provedor conta 1 token a cada 100 ms de fala do usuário e 1 a cada 50 ms de fala do Uni.
+
+| Modelo | 1 min de fala do usuário | 1 min de fala do Uni | Conversa de 2 min (meio a meio) |
+|---|---|---|---|
+| mini | ~US$ 0,006 | ~US$ 0,024 | ~US$ 0,03 a 0,05 |
+| 2.1 | ~US$ 0,019 | ~US$ 0,077 | ~US$ 0,10 a 0,15 |
+
+A faixa da conversa inclui o histórico reenviado a cada resposta (a maior parte em cache). Conferir com o consumo real na homologação. A reserva é de US$ 0,06 por minuto (mini) e US$ 0,20 (2.1).
+
+## Janela destacada (Implementado na branch)
+
+"Destacar janela" abre `/admin/uni-janela` no mesmo CRM, com a mesma sessão. Conversa, rascunho e anexos passam em memória (`postMessage`, mesma origem); a URL leva só empresa, OS e modo. Com a janela aberta, o CRM mostra um aviso no lugar do chat, então não há duas conversas nem duas chamadas; uma chamada de voz em andamento é encerrada ao mudar de janela. A troca de empresa e o logout encerram a janela. Links do CRM abrem na janela principal.
+
+## Licenciamento, permissões e consumo (Implementado na branch)
+
+Disponível = **licença da empresa** (plano + exceções, definidos pela Union) **e** **restrições da própria empresa** (recursos, funcionários e limites menores) **e** **permissão do funcionário**. Tudo é conferido no servidor; a empresa nunca amplia o contratado e nenhuma permissão é concedida automaticamente. Recurso novo que gera custo nasce desligado, e os minutos de voz começam em zero. A tabela de preços tem histórico (`uni_model_price_history`), e cada registro de consumo guarda o preço usado.
+
 ## Confirmação por voz (Planejado, não implementado)
 
 Nesta versão o botão é obrigatório. A confirmação por voz só entra depois, como segundo caminho até a **mesma** RPC, sem dar ao modelo poder de executar.
@@ -91,7 +147,15 @@ Nas configurações do Uni, cada ferramenta operacional poderá ser ligada ou de
 | `uni_action_cancel` | `action_id` | `status` |
 | `uni_transcribe` | `audio` (base64), `mime`, `channel` | `text` |
 | `uni_choose` | `field`, `value`, `label`, `draft`, `request_id`, `thread_id` | `text`, `actions[]`, `prompt` |
-| `uni_status` | — | `company.name`, `user.first_name`, `tools[]` (`name`, `effect`), limites contratados |
+| `uni_status` | — | `company.name`, `user.first_name`, `tools[]` (`name`, `effect`), `features` (o que este usuário pode usar), limites contratados |
+| `uni_speak` | `text` | `audio` (base64), `mime` |
+| `uni_voice_start` | `sdp` (oferta WebRTC), `full`, `save_history`, `order_id`, `technician_context`, `records[]`, `records_order_id` | `sdp`, `session_id`, `thread_id`, `max_seconds`, `idle_seconds` |
+| `uni_voice_stop` | `session_id` | `success` |
+| `uni_records` | `order_id` | registros da OS que podem ser anexados |
+| `uni_threads`, `uni_history`, `uni_rename`, `uni_delete`, `uni_history_purge` | `thread_id` quando se aplica | conversas, turnos e cartões |
+| `uni_preferences_get`, `uni_preferences_save` | preferências pessoais | preferências |
+| `uni_usage`, `uni_company_rules_get`, `uni_company_rules_save` | exige a permissão administrativa | consumo e restrições da empresa |
+| `uni_platform_*` | só a administração da Union | empresas, planos, modelos e base global |
 
 `uni_chat` e `uni_choose` podem devolver `prompt` (`field`, `title`, `type`, `options[]`, `draft`): uma pergunta com respostas prontas. Os campos aceitos são `categoria`, `pago`, `forma_pagamento`, `conta` e `vencimento`. `uni_history` devolve todos os cartões da conversa com o estado real (`pending`, `expired`, `cancelled`, `executed`, `failed`).
 
@@ -99,17 +163,19 @@ Nas configurações do Uni, cada ferramenta operacional poderá ser ligada ou de
 
 ### Aplicativo Flutter (Planejado)
 
-Reutiliza a tabela acima: grava o áudio, chama `uni_transcribe`, mostra o texto, envia `uni_chat`, desenha `payload.preview` e confirma com `uni_action_confirm`. A leitura em voz alta usa o sintetizador do aparelho. Nenhuma chave de IA vai para o aplicativo. Para comando direto ("abrir o app e falar"), falta a tela e o atalho no aplicativo; o servidor não muda.
+Reutiliza a tabela acima, sem backend próprio: texto (`uni_chat`, `uni_choose`, `uni_action_confirm`), ditado (`uni_transcribe`), leitura (`uni_speak` ou o sintetizador do aparelho) e conversa por voz (`uni_voice_start` com a oferta de um cliente WebRTC nativo, `uni_voice_stop` ao sair). Regras para o aplicativo: nenhuma chave de IA no aparelho; consumo, limite e permissão vêm do servidor; a confirmação é por botão; o microfone só abre por gesto do usuário e é liberado ao sair da tela ou ir para segundo plano; sem escuta em segundo plano. Os cartões chegam em `consulted[].card` (`title`, `columns`, `rows[]` com `cells`, `href`, `pick`) e `actions[]`. `channel:"mobile"` já é aceito. Nenhum APK novo sem autorização.
 
 ## Modelos por finalidade
 
-`uni_model_prices` define o modelo e o preço por faixa (`standard`, `advanced`, `transcribe`). `uni-models.ts` liga cada finalidade (transcrição, comandos, consultas, imagens, raciocínio avançado, busca semântica, leitura de documentos, voz em tempo real) à faixa ou ao identificador. A ação `uni_platform_models`, na aba "Base global", confere os identificadores na lista de modelos da conta, sem gerar consumo. Estar listado não prova capacidade: cada finalidade precisa de uma chamada real antes de ser oferecida. **Voz em tempo real não tem modelo configurado.**
+`uni_model_prices` define o modelo e o preço por faixa (`standard`, `advanced`, `transcribe`, `speech`, `realtime`, `realtime_full`). `uni-models.ts` liga cada finalidade (transcrição, comandos, consultas, imagens, raciocínio avançado, busca semântica, leitura de documentos, voz em tempo real) à faixa ou ao identificador. A ação `uni_platform_models`, na aba "Base global", confere os identificadores na lista de modelos da conta, sem gerar consumo. Estar listado não prova capacidade: cada finalidade precisa de uma chamada real antes de ser oferecida. **Leitura e conversa por voz ainda não tiveram chamada real.**
 
 ## Consumo (Implementado)
 
-Por empresa (orçamento mensal), usuário (limites diário e por minuto), canal, ferramenta e modelo (`by_model`, na migration `20261229000000`). O custo é por pergunta, não por ferramenta: o relatório por ferramenta mostra usos e usuários.
+Por empresa (orçamento mensal e minutos de voz), usuário (limites diário e por minuto), canal, ferramenta, modalidade e modelo, com histórico mensal. O CRM alerta aos 80% do orçamento; sem saldo, o servidor recusa. O custo é por pergunta, não por ferramenta: o relatório por ferramenta mostra usos e usuários.
 
 ## Canais e automações futuras (Planejado, nada implementado)
+
+Nada daqui está implementado. Antes de qualquer item: base legal (LGPD), aviso ao titular, retenção definida, minimização do que vai ao provedor e forma de exclusão.
 
 Regra comum: um canal só **opera** quando souber, com segurança, qual usuário do CRM está falando. A confirmação depende de `auth.uid()`; um canal sem sessão precisa de um fluxo de vínculo verificado antes de executar qualquer operação, e nunca de `service_role` agindo em nome de alguém.
 
