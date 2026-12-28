@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ArrowDown, ArrowLeft, Building2, ChevronUp, Loader2, PanelLeft, Plus, RefreshCw, Settings2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Building2, ChevronUp, Copy, ExternalLink, Loader2, PanelLeft, PanelTop, Plus, RefreshCw, Settings2, Square, X } from "lucide-react";
+import { useNavigate } from "react-router";
+import { uniWindow, useUniWindow } from "../application/use-uni-window";
+import { uniContextKey } from "../domain/uni-window.mjs";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { ConfirmDialog, LoadingState } from "@/shared/ui/admin/AdminFeedback";
@@ -32,6 +35,8 @@ type LocalDocument={key:string;name:string;size:number;data:string};
 const readDataUrl=(file:Blob)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error("Não foi possível abrir o documento."));reader.readAsDataURL(file);});
 type Status={allow_advanced:boolean;allow_web_search:boolean;can_manage_knowledge:boolean;company?:{name:string};user?:{first_name:string};tools?:UniToolInfo[];features?:Record<string,boolean>};
 export type UniScreen={tab:string;resource_id?:string|null};
+/** O que acompanha a conversa entre a janela principal e a destacada; só trafega em memória. */
+export type UniHandoff={threadId:string|null;draft:string;photos:string[];documents:LocalDocument[];records:UniPickedRecords|null;consent:boolean;advanced:boolean;screen?:UniScreen};
 const WIDE_PANEL=720;
 function useWidePanel(ref:RefObject<HTMLElement|null>,minimum=WIDE_PANEL){
  const [wide,setWide]=useState(false);
@@ -56,11 +61,39 @@ function useMediaQuery(query:string){
  return matches;
 }
 
-export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,technicianContext=false,guided=false,screen,onBack,onClose,inDialog=false,adminSections}:{
+type PanelProps={
  organizationId:string;orderId?:string;orderNumber?:string;technicianContext?:boolean;guided?:boolean;screen?:UniScreen;
  onBack?:()=>void;onClose?:()=>void;inDialog?:boolean;adminSections?:UniAdminSection[];
-}){
+ /** Reabre o modal que hospedava o painel quando a conversa volta da janela destacada. */
+ onReopen?:()=>void;maximized?:boolean;onToggleMaximize?:()=>void;
+ /** Presente só dentro da janela destacada. */
+ detached?:{initial:UniHandoff|null;onState:(state:UniHandoff)=>void;onReturn:()=>void};
+};
+
+/** Com a conversa numa janela própria, o CRM não mantém uma segunda cópia ativa (nem segunda chamada de voz). */
+export function UniChatPanel(props:PanelProps){
+ const floating=useUniWindow();
+ if(!props.detached&&floating.open&&floating.organizationId===props.organizationId)return <section aria-label="Uni" className="flex h-full min-h-0 w-full flex-col items-center justify-center gap-3 bg-card p-6 text-center">
+  <UniMark size={40} className="text-primary"/>
+  <p role="status" className="max-w-xs text-sm text-muted-foreground">O Uni está aberto em outra janela.</p>
+  <div className="flex flex-wrap items-center justify-center gap-2">
+   <AdminButton onClick={()=>uniWindow.focus()}><ExternalLink size={15}/> Mostrar janela</AdminButton>
+   <AdminButton variant="secondary" onClick={()=>uniWindow.bringBack()}><PanelTop size={15}/> Trazer para cá</AdminButton>
+   {props.onClose&&<AdminButton variant="ghost" onClick={props.onClose}>Fechar</AdminButton>}
+   {props.onBack&&<AdminButton variant="ghost" onClick={props.onBack}><ArrowLeft size={15}/> Voltar</AdminButton>}
+  </div>
+ </section>;
+ return <UniChatView {...props}/>;
+}
+
+function UniChatView({organizationId,orderId,orderNumber:givenNumber,technicianContext=false,guided=false,screen,onBack,onClose,inDialog=false,adminSections,onReopen,maximized=false,onToggleMaximize,detached}:PanelProps){
  const {user,profile,organizations,hasPermission}=useAuth();
+ const navigate=useNavigate();
+ const contextKey=uniContextKey({userId:user?.id,organizationId,orderId,technicianContext,guided});
+ // Estado vindo da outra janela; é aplicado uma vez, depois que o Uni carrega.
+ const [initial]=useState<UniHandoff|null>(()=>detached?detached.initial:uniWindow.peek(contextKey));
+ const [settled,setSettled]=useState(!initial);
+ const restored=useRef(false);
  const [local,saveLocal]=useUniLocalPrefs(user?.id);
  // O histórico fica ao lado conforme a largura que o painel tem de fato, não a da tela.
  const panel=useRef<HTMLElement>(null);
@@ -289,6 +322,20 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
  const startCall=()=>{voice.stopSpeech();setError("");setVoiceOpen(true);resetConversation();call.start();};
  const closeCall=()=>{call.reset();setVoiceOpen(false);};
 
+ const handoffState=():UniHandoff=>({threadId,draft,photos,documents,records,consent:consent.current,advanced,screen});
+ useEffect(()=>{
+  if(!initial||!status||restored.current)return;restored.current=true;uniWindow.forget(contextKey);
+  const apply=()=>{if(initial.consent)consent.current=true;setDraft(initial.draft);setPhotos(initial.photos);setDocuments(initial.documents);setRecords(initial.records);setAdvanced(initial.advanced&&status.allow_advanced===true);setSettled(true);};
+  if(initial.threadId)void openThread({id:initial.threadId,title:"Conversa"} as UniThread).then(apply);else apply();
+ },[status]);
+ useEffect(()=>{if(detached&&settled)detached.onState(handoffState());},[settled,threadId,draft,photos,documents,records,advanced]);
+ const detach=()=>{
+  voice.stopSpeech();setError("");
+  const opened=uniWindow.detach({userId:user?.id,organizationId,orderId,technicianContext,guided},handoffState(),{onReturn:onReopen,navigate:(path:string)=>navigate(path)});
+  if(!opened){setError("O navegador bloqueou a janela. Permita pop-ups do Union World e tente novamente.");return;}
+  if(inDialog)onClose?.();
+ };
+
  // Uma pergunta e a sua resposta: mensagem digitada ou opção escolhida.
  const exchange=async(question:{text:string;attachments?:string[]},request:(signal:AbortSignal,update:(change:(message:UniChatMessage)=>UniChatMessage)=>void,id:number)=>Promise<any>,onFailure:()=>void)=>{
   voice.stopSpeech();lock.current=true;const id=++generation.current;
@@ -399,6 +446,9 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
     {conversing&&!local.hideMascot&&!mascotExpanded&&<button type="button" aria-label="Expandir mascote" title="Expandir mascote" onClick={()=>setMascotExpanded(true)} className="motion-interactive rounded-lg hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><UniMascot {...mascot} mini/></button>}
     {!newConversationInSidebar&&<AdminIconButton variant="ghost" ariaLabel="Nova conversa" title="Nova conversa" disabled={disabled||!status} onClick={newThread}><Plus size={17}/></AdminIconButton>}
     <AdminIconButton variant="ghost" ariaLabel="Configurações do Uni" title="Configurações" disabled={recording} onClick={()=>{voice.stopSpeech();setShowSettings(true);}}><Settings2 size={17}/></AdminIconButton>
+    {detached?<AdminButton variant="secondary" size="sm" aria-label="Voltar ao CRM" title="Voltar ao CRM" disabled={busy||recording} onClick={detached.onReturn}><PanelTop size={14}/> <span className="hidden sm:inline">Voltar ao CRM</span></AdminButton>
+     :<AdminIconButton variant="ghost" className="!hidden md:!inline-flex" ariaLabel="Destacar janela" title="Abrir o Uni numa janela separada" disabled={disabled||!status} onClick={detach}><ExternalLink size={16}/></AdminIconButton>}
+    {onToggleMaximize&&<AdminIconButton variant="ghost" className="!hidden md:!inline-flex" ariaLabel={maximized?"Restaurar tamanho":"Maximizar"} title={maximized?"Restaurar tamanho":"Maximizar"} onClick={onToggleMaximize}>{maximized?<Copy size={15}/>:<Square size={15}/>}</AdminIconButton>}
     {inDialog&&<DialogMinimizeButton title="Uni"/>}
     {onClose&&<AdminIconButton ariaLabel="Fechar" title="Fechar" onClick={onClose} data-admin-modal-control="true"><X size={15}/></AdminIconButton>}
    </header>

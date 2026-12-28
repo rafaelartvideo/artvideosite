@@ -44,6 +44,9 @@ const DetachedWhatsAppOrderPage = lazy(() =>
   import("@/features/whatsapp-channels/presentation/DetachedWhatsAppOrderPage")
     .then(({ DetachedWhatsAppOrderPage }) => ({ default: DetachedWhatsAppOrderPage })),
 );
+const UniWindowPage = lazy(() =>
+  import("@/features/union-ai/presentation/UniWindowPage").then(({ UniWindowPage }) => ({ default: UniWindowPage })),
+);
 const HomePage = lazy(() => import("@/features/home/presentation/HomePage").then(module => ({ default: module.HomePage })));
 const ServicesPage = lazy(() => import("@/features/public-services/presentation/ServicesPage").then(module => ({ default: module.ServicesPage })));
 const ServiceDetailPage = lazy(() => import("@/features/public-services/presentation/ServiceDetailPage").then(module => ({ default: module.ServiceDetailPage })));
@@ -222,7 +225,7 @@ function ScrollToTop() {
 function AuthenticatedAdminRealtimeSync() {
   const { session, accessWindow } = useAuth();
   const { pathname } = useLocation();
-  if (!session || !accessWindow?.allowed || !pathname.startsWith("/admin") || /^\/admin\/motorista\/?$/.test(pathname)) return null;
+  if (!session || !accessWindow?.allowed || !pathname.startsWith("/admin") || /^\/admin\/(motorista|uni-janela)\/?$/.test(pathname)) return null;
   return <><QueryRealtimeSync /><OrderIntakeRealtime /></>;
 }
 
@@ -451,6 +454,15 @@ function AdminEntry() {
     return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
       <AdminDialogManagerProvider key={activeOrganization.organization_id}>
         {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <DriverPortal/>}
+      </AdminDialogManagerProvider>
+    </Suspense>;
+  }
+
+  // O Uni destacado passa pela mesma autenticação, empresa e horário de acesso do CRM.
+  if (location.pathname === "/admin/uni-janela") {
+    return <Suspense fallback={<StandaloneFallback text="Abrindo o Uni..." />}>
+      <AdminDialogManagerProvider key={activeOrganization.organization_id}>
+        <UniWindowPage pendingTerms={pendingTerms.length} />
       </AdminDialogManagerProvider>
     </Suspense>;
   }

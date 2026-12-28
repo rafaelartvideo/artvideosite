@@ -12,7 +12,7 @@ import { UniLicensingPanel } from "./UniLicensingPanel";
 import { UniRepairMemoryForm } from "./UniRepairMemoryForm";
 import { AiDocumentPanel } from "./AiDocumentPanel";
 import { UniModelsPanel } from "./UniModelsPanel";
-import { UNI_DIALOG_BODY_CLASS, UNI_DIALOG_CLASS } from "./UniDrawer";
+import { UNI_DIALOG_BODY_CLASS, UNI_DIALOG_CLASS, UNI_DIALOG_MAXIMIZED_CLASS } from "./UniDrawer";
 import type { UniAdminSection } from "./UniSettingsDialog";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { useAiSections, type AiSection } from "../application/use-ai-sections";
@@ -56,6 +56,7 @@ export function UniToolPage({onBack}:{onBack:()=>void}){
 export function UniOrderEntry({organizationId,orderId,orderNumber,technicianContext=false,canRecordRepair=false,className="min-w-0"}:{organizationId:string;orderId:string;orderNumber?:string;technicianContext?:boolean;canRecordRepair?:boolean;className?:string}){
  const {activeOrganizationId,hasModule,hasPermission}=useAuth();
  const [open,setOpen]=useState<"chat"|"memory"|"guided"|null>(null);
+ const [maximized,setMaximized]=useState(false);
  if(activeOrganizationId!==organizationId||!hasModule("uni")||!hasPermission("uni.use"))return null;
  const conversation=open==="chat"||open==="guided";
  const canRecord=canRecordRepair&&!technicianContext&&hasPermission("uni.knowledge.manage");
@@ -71,9 +72,9 @@ export function UniOrderEntry({organizationId,orderId,orderNumber,technicianCont
    </DropdownMenu>
   </div>
   <AdminDialog open={Boolean(open)} onClose={()=>setOpen(null)} title={open==="memory"?"Registrar memória técnica":open==="guided"?"Uni · Diagnóstico guiado":"Uni · Assistência técnica"}
-   hideHeader={conversation} className={conversation?UNI_DIALOG_CLASS:"max-w-3xl"} bodyClassName={conversation?UNI_DIALOG_BODY_CLASS:undefined}>
+   hideHeader={conversation} coverShell={conversation&&maximized} className={conversation?(maximized?UNI_DIALOG_MAXIMIZED_CLASS:UNI_DIALOG_CLASS):"max-w-3xl"} bodyClassName={conversation?UNI_DIALOG_BODY_CLASS:undefined}>
    {open==="memory"&&canRecord&&<UniRepairMemoryForm key={orderId} organizationId={organizationId} orderId={orderId} onClose={()=>setOpen(null)}/>}
-   {conversation&&<UniChatPanel key={organizationId+":"+orderId+":"+open} organizationId={organizationId} orderId={orderId} orderNumber={orderNumber} technicianContext={technicianContext} guided={open==="guided"} onClose={()=>setOpen(null)} inDialog/>}
+   {conversation&&<UniChatPanel key={organizationId+":"+orderId+":"+open} organizationId={organizationId} orderId={orderId} orderNumber={orderNumber} technicianContext={technicianContext} guided={open==="guided"} onClose={()=>setOpen(null)} inDialog onReopen={()=>setOpen(open)} maximized={maximized} onToggleMaximize={()=>setMaximized(value=>!value)}/>}
   </AdminDialog>
  </>;
 }

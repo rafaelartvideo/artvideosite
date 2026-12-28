@@ -772,7 +772,7 @@ export function AdminDashboard({
       <TermsAcceptanceGate initialPending={pendingTerms} />
       <CompanySegmentsOnboardingGate hasPendingTerms={pendingTerms.length > 0} />
       </UnionWhatsAppActivityProvider>
-      {uniOpen && canAccessUniTool && activeOrganizationId && <Suspense fallback={null}><UniDrawer organizationId={activeOrganizationId} onClose={() => setUniOpen(false)}
+      {uniOpen && canAccessUniTool && activeOrganizationId && <Suspense fallback={null}><UniDrawer organizationId={activeOrganizationId} onClose={() => setUniOpen(false)} onReopen={() => setUniOpen(true)}
         screen={{ tab: activeTab === "tools" && route.resourceId ? route.resourceId : activeTab, resource_id: route.resourceId }}
         orderId={activeTab === "orders" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(route.resourceId || "") && hasPermission("orders.view") && hasPermission("orders.details.view") ? route.resourceId || undefined : undefined} /></Suspense>}
     </AdminLayout>
