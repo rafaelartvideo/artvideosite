@@ -198,6 +198,17 @@ const coveredReturn = async (from, items = [{ inventory_item_id: part, quantity:
   const result = await complete(order);
   return { order, result };
 };
+// Nenhuma função do sistema marca cortesia hoje: a classificação é gravada direto no retorno aberto.
+const courtesyReturn = async (from, items = [{ inventory_item_id: part, quantity: 1 }]) => {
+  const order = await openReturn(from);
+  await db.query("begin");
+  await db.query("set local session_replication_role = replica");
+  await db.query("update public.service_orders set return_classification='courtesy' where id=$1", [order]);
+  await db.query("commit");
+  await solve(order, items);
+  const result = await complete(order);
+  return { order, result };
+};
 const today = await value("select (now() at time zone 'America/Sao_Paulo')::date::text");
 
 // ---------------------------------------------------------------- comportamento atual (antes)
@@ -209,6 +220,12 @@ const legacyBefore = await certificate(legacy.order);
 const legacyRootCertificate = await certificate(legacyRoot);
 check(legacyBefore.s === today && legacyBefore.e > legacyRootCertificate.e, `hoje o retorno coberto reinicia o prazo: ${legacyRootCertificate.e} virou ${legacyBefore.e}`);
 check(Number(legacy.result.final_total) === 0 && Number(legacy.result.discount_amount) === Number(legacy.result.subtotal) && Number(legacy.result.subtotal) === 100, `retorno coberto não cobra e grava cobertura como desconto: ${JSON.stringify({ sub: legacy.result.subtotal, desc: legacy.result.discount_amount, total: legacy.result.final_total })}`);
+
+const oldCourtesyRoot = await rootWithCertificate(30);
+const oldCourtesy = await courtesyReturn(oldCourtesyRoot);
+await issue(oldCourtesy.order);
+const oldCourtesyBefore = await certificate(oldCourtesy.order);
+check(oldCourtesyBefore.s === today && oldCourtesyBefore.e > (await certificate(oldCourtesyRoot)).e, "hoje a cortesia também reinicia o prazo");
 
 const originalDashboard = await value("select pg_get_functiondef('public.load_admin_dashboard_overview_v3(uuid,integer,boolean,boolean,boolean,boolean,boolean,boolean,timestamptz,uuid,timestamptz,uuid,integer)'::regprocedure)");
 await db.query(originalDashboard.replace("FUNCTION public.load_admin_dashboard_overview_v3(", "FUNCTION public.dashboard_before_test("));
@@ -224,6 +241,8 @@ await db.query("set search_path = public, extensions");
 check(JSON.stringify(await certificate(legacy.order)) === JSON.stringify(legacyBefore), "certificado emitido antes da migration não muda");
 await issue(legacy.order);
 check(JSON.stringify(await certificate(legacy.order)) === JSON.stringify(legacyBefore), "pedir o certificado de novo devolve o mesmo, sem alterar");
+await issue(oldCourtesy.order);
+check(JSON.stringify(await certificate(oldCourtesy.order)) === JSON.stringify(oldCourtesyBefore), "certificado de cortesia já emitido não muda");
 check(completeBefore === await value("select md5(prosrc) from pg_proc where proname='complete_service_order_v2'"), "a conclusão de OS não foi alterada");
 
 // ---------------------------------------------------------------- garantia
@@ -243,6 +262,56 @@ await issue(r2.order);
 cert = await certificate(r2.order);
 check(cert.s === rootCertificate.s && cert.e === rootCertificate.e, `R2 encadeado também mantém o prazo original: ${cert.s}..${cert.e}`);
 
+section("Retorno de cortesia");
+const courtesyRoot = await rootWithCertificate(30);
+const courtesyRootCertificate = await certificate(courtesyRoot);
+const c1 = await courtesyReturn(courtesyRoot);
+check(Number(c1.result.final_total) === 0 && Number(c1.result.discount_amount) === 100, `cortesia não cobra: ${JSON.stringify(c1.result)}`);
+await issue(c1.order);
+let courtesyCertificate = await certificate(c1.order);
+check(courtesyCertificate.s === courtesyRootCertificate.s && courtesyCertificate.e === courtesyRootCertificate.e && courtesyCertificate.d === courtesyRootCertificate.d && courtesyCertificate.l === courtesyRootCertificate.l, `cortesia mantém o prazo original: ${courtesyRootCertificate.e} x ${courtesyCertificate.e}`);
+check(courtesyCertificate.snapshot.return_classification === "courtesy" && courtesyCertificate.snapshot.original_warranty_expires_at === courtesyRootCertificate.e, "certificado identifica a cortesia e a OS original");
+const c2 = await courtesyReturn(c1.order);
+await issue(c2.order);
+check((await certificate(c2.order)).e === courtesyRootCertificate.e, "segunda cortesia encadeada continua no prazo original");
+const mixed = await coveredReturn(c2.order);
+await issue(mixed.order);
+check((await certificate(mixed.order)).e === courtesyRootCertificate.e, "coberto depois de cortesia continua no prazo original");
+const orphanRootCourtesy = await rootWithCertificate(10);
+const orphanCourtesy = await courtesyReturn(orphanRootCourtesy);
+await db.query("begin");
+await db.query("set local session_replication_role = replica");
+await db.query("delete from public.service_order_warranty_certificates where service_order_id=$1", [orphanRootCourtesy]);
+await db.query("commit");
+await denied(gestor, "select public.issue_service_order_warranty_v1($1,$2,null)", [ORG, orphanCourtesy.order], /certificado de garantia original/, "cortesia sem certificado original não emite prazo novo");
+const paidCourtesyRoot = await rootWithCertificate(10);
+const paidCourtesy = await openReturn(paidCourtesyRoot);
+await db.query("begin");
+await db.query("set local session_replication_role = replica");
+await db.query("update public.service_orders set return_classification='courtesy' where id=$1", [paidCourtesy]);
+await db.query("commit");
+await solve(paidCourtesy);
+await denied(gestor, "select public.complete_service_order_v2($1,null,'amount',0,$2::jsonb)", [paidCourtesy, JSON.stringify({ warranty: { option_id: warranty180, amount: "60" } })], /Garantia adicional indisponível/, "cortesia não contrata garantia paga");
+
+section("Cadeia com um retorno pago no meio");
+const chainRoot = await rootWithCertificate(30);
+const chainPaid = await openReturn(chainRoot);
+await classify(chainPaid, "different_part");
+await approve(chainPaid);
+await db.query("select set_config('app.quote_commercial_mutation','allow',false)");
+await addService(chainPaid);
+await db.query("select set_config('app.quote_commercial_mutation','',false)");
+await solve(chainPaid);
+await complete(chainPaid);
+await issue(chainPaid);
+const chainCovered = await coveredReturn(chainPaid);
+await issue(chainCovered.order);
+const rootEnd = (await certificate(chainRoot)).e;
+const paidEnd = (await certificate(chainPaid)).e;
+const coveredEnd = (await certificate(chainCovered.order)).e;
+check(paidEnd > rootEnd && coveredEnd === rootEnd, `regra atual: coberto depois de um retorno pago usa o prazo da OS original (${rootEnd}), não o do pago (${paidEnd}): ${coveredEnd}`);
+
+section("Retorno pago e prazo vencido");
 const paidRoot = await rootWithCertificate(30);
 const unrelated = await openReturn(paidRoot);
 check(await classify(unrelated, "different_part") === "unrelated", "outra peça vira retorno não coberto");
@@ -303,11 +372,7 @@ await addService(manufacturer);
 await solve(manufacturer);
 const manufacturerResult = await complete(manufacturer);
 check(Number(manufacturerResult.final_total) === 0 && Number(manufacturerResult.discount_amount) === 200, "atendimento sem cobrança grava o valor como desconto na OS");
-const courtesy = (await coveredReturn(await rootWithCertificate(5))).order;
-await db.query("begin");
-await db.query("set local session_replication_role = replica");
-await db.query("update public.service_orders set return_classification='courtesy' where id=$1", [courtesy]);
-await db.query("commit");
+const courtesy = c1.order;
 
 const args = "($1,30,true,true,true,true,true,true,null,null,null,null,100)";
 const dashboard = (user, name = "load_admin_dashboard_overview_v3", org = ORG) => call(user, `select public.${name}${args}`, [org]);
@@ -447,6 +512,14 @@ await as(gestor, "select public.cancel_service_order($1,$2)", [cancelled, "Clien
 await denied(gestor, SET, [ORG, cancelled, 30, 0, ""], /23514/, "retorno cancelado não recebe custo novo");
 const cancelledSummary = await call(gestor, SUM, [ORG, cancelRoot]);
 check(Number(cancelledSummary.totals.return_labor_cost) === 25 && Number(cancelledSummary.totals.charged_total) === 200, "custo já gasto em retorno cancelado permanece e nada é cobrado por ele");
+
+const openRoot = await rootWithCertificate(10);
+const stillOpen = await openReturn(openRoot);
+await classify(stillOpen, "same_part");
+await solve(stillOpen, [{ inventory_item_id: part, quantity: 1 }]);
+const provisional = Number(await value("select final_total from public.service_orders where id=$1", [stillOpen]));
+const openSummary = await call(gestor, SUM, [ORG, openRoot]);
+check(provisional > 0 && Number(openSummary.cycles.find((c) => c.id === stillOpen).charged_total) === 0 && Number(openSummary.totals.charged_total) === 200, `retorno coberto ainda aberto não conta como cobrança (itens somam ${provisional}): ${JSON.stringify(openSummary.totals)}`);
 
 // ---------------------------------------------------------------- reversão
 section("Reversão documentada");

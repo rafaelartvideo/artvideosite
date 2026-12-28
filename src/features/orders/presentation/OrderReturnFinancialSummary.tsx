@@ -153,7 +153,7 @@ export function OrderReturnFinancialSummary({ order, hasPermission }: {
         </div>
       </div>
       <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full min-w-[480px] text-left text-xs">
+        <table className="mobile-table-preserve w-full min-w-[480px] text-left text-xs">
           <thead className="bg-muted/40 text-muted-foreground"><tr>
             <th className="px-3 py-2">OS</th><th className="px-3 py-2">Classificação</th>
             <th className="px-3 py-2 text-right">Cobrança</th><th className="px-3 py-2 text-right">Peças (custo)</th>
@@ -169,7 +169,7 @@ export function OrderReturnFinancialSummary({ order, hasPermission }: {
         </table>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Cobrança não significa pagamento recebido. Custos de peças vêm das movimentações de estoque;
+        Cobrança considera só atendimentos concluídos e não significa pagamento recebido. Custos de peças vêm das movimentações de estoque;
         mão de obra e outros custos são informados manualmente. Não representa lucro líquido.
         {totals.missing_cost_movements > 0 ? " Existem movimentações sem custo registrado." : ""}
       </p>

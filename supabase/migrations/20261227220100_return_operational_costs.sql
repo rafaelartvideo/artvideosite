@@ -112,7 +112,7 @@ BEGIN
     WHERE id=v_root_id AND organization_id=p_organization_id;
   WITH cycles AS (
     SELECT s.id,s.os_number,s.return_sequence,s.return_root_id,s.return_classification,
-           s.completed_at,s.final_total
+           s.completed_at,s.cancelled_at,s.final_total
     FROM public.service_orders s
     WHERE s.organization_id=p_organization_id AND (s.id=v_root_id OR s.return_root_id=v_root_id)
   ), movement_totals AS (
@@ -134,7 +134,10 @@ BEGIN
     GROUP BY m.service_order_id
   ), rows AS (
     SELECT c.id,c.os_number,c.return_sequence,c.return_root_id,c.return_classification,
-           c.completed_at,coalesce(c.final_total,0) charged_total,
+           c.completed_at,
+           -- OS aberta só soma os itens em final_total: ainda não é cobrança.
+           CASE WHEN c.completed_at IS NOT NULL AND c.cancelled_at IS NULL
+                THEN coalesce(c.final_total,0) ELSE 0 END charged_total,
            coalesce(m.parts_cost,0) parts_cost,
            coalesce(cost.labor_cost,0) labor_cost,
            coalesce(cost.other_cost,0) other_cost,

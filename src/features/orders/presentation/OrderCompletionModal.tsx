@@ -472,12 +472,12 @@ export function OrderCompletionModal({
             <p className="mb-3 text-xs font-black uppercase tracking-[0.1em] text-foreground">Certificado de garantia</p>
           <div className="space-y-3">
             <p className="text-sm leading-relaxed text-muted-foreground">
-              {detail.return_root_id && detail.return_classification === "covered"
-                ? "Retorno coberto: será emitido um certificado próprio do R1/R2, mantendo o prazo de garantia do certificado original, sem reiniciar sua contagem."
+              {detail.return_root_id && ["covered", "courtesy"].includes(detail.return_classification)
+                ? "Retorno sem cobrança: será emitido um certificado próprio do R1/R2, mantendo o prazo de garantia do certificado original, sem reiniciar sua contagem."
                 : "Escolha a garantia que será aplicada nesta OS. O certificado ficará disponível para imprimir novamente após a conclusão."}
             </p>
             <FSelect label="Prazo da garantia" value={completion.warrantyOptionId}
-              disabled={saving || Boolean(detail.return_root_id && detail.return_classification === "covered")} loading={completion.warrantyLoading}
+              disabled={saving || Boolean(detail.return_root_id && ["covered", "courtesy"].includes(detail.return_classification))} loading={completion.warrantyLoading}
               options={completion.warrantyOptions.length ? completion.warrantyOptions.map(option => ({
                 value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.price == null ? " · Sem preço" : " · " + formatCurrency(Number(option.price))) + (option.is_default ? " (padrão)" : ""),
               })) : [{ value: "", label: completion.warrantyLoading ? "Selecionar garantia..." : "Garantia padrão · 90 dias" }]}
