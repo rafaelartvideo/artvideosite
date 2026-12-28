@@ -6,6 +6,8 @@ import { ConfirmDialog, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { DialogMinimizeButton } from "@/shared/ui/primitives/dialog";
 import { invokeUni, prepareUniImage, streamUni } from "../infrastructure/uni-client";
 import { useUniVoice } from "../application/useUniVoice";
+import { useUniRealtime } from "../application/useUniRealtime";
+import { UniVoiceMode } from "./UniVoiceMode";
 import { useUniLocalPrefs } from "../application/use-uni-local-prefs";
 import { decisionPatch, failurePatch, supersedeExpenses } from "../domain/uni-actions-state.mjs";
 import { conversationFromHistory, greeting, isNearBottom, readPrompt, uniState, uniSuggestions, UNI_STATE_LABELS } from "../domain/uni-chat-view.mjs";
@@ -118,6 +120,7 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
   invokeUni({action:"uni_preferences_get",organization_id:organizationId}).then(data=>{if(id===generation.current){setPreferences(data);consent.current=data.image_consent===true;}}).catch(()=>{/* O chat funciona sem preferências. */});
   return ()=>{generation.current++;abort.current?.abort();};
  },[organizationId,orderId,technicianContext,guided]);
+ useEffect(()=>{setVoiceOpen(false);},[organizationId,orderId]);
 
  // A conversa acompanha o final apenas quando o usuário já está perto dele.
  useLayoutEffect(()=>{
@@ -266,6 +269,25 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
   finally{if(id===generation.current){setReading(false);lock.current=false;}}
  };
  const speak=(text:string,id?:number)=>voice.speak(text,{id:String(id??""),rate:local.rate,voiceURI:local.voiceURI||undefined});
+ // Relê a conversa aberta pela voz sem tirar a tela do lugar: os cartões chegam com o estado real.
+ const syncVoice=async(id:string|null)=>{
+  if(!id)return;const current=generation.current;
+  try{
+   const data=await invokeUni({action:"uni_history",...base,thread_id:id});
+   if(current!==generation.current)return;
+   const loaded=conversationFromHistory(data.turns,data.actions,{partial:Boolean(data.next_before)});
+   pendingActions.current=loaded.rest;stick.current=true;setThreadId(id);setOlderBefore(data.next_before||null);setMessages(numbered(loaded.messages));
+  }catch{/* Conversa sem histórico salvo: não há o que mostrar. */}
+  if(historyOpen)void loadThreads();
+ };
+ const [voiceOpen,setVoiceOpen]=useState(false);
+ const call=useUniRealtime({organizationId,orderId,onToolRound:id=>void syncVoice(id),onEnd:id=>window.setTimeout(()=>void syncVoice(id),1500),params:()=>({
+  ...base,full:advanced,save_history:local.voiceHistory,
+  ...(records?{records:records.items.map(item=>({source:item.source,id:item.id})),records_order_id:records.orderId,image_consent:consent.current,document_consent:records.items.some(item=>item.type!=="image")}:{}),
+ })});
+ const liveVoice=status?.features?.realtime_voice===true;
+ const startCall=()=>{voice.stopSpeech();setError("");setVoiceOpen(true);resetConversation();call.start();};
+ const closeCall=()=>{call.reset();setVoiceOpen(false);};
 
  // Uma pergunta e a sua resposta: mensagem digitada ou opção escolhida.
  const exchange=async(question:{text:string;attachments?:string[]},request:(signal:AbortSignal,update:(change:(message:UniChatMessage)=>UniChatMessage)=>void,id:number)=>Promise<any>,onFailure:()=>void)=>{
@@ -408,6 +430,7 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
     attachments={attachments} maxAttachments={MAX_ATTACHMENTS} onRemoveAttachment={removeAttachment} onViewAttachment={viewAttachment} reading={reading}
     onAttach={attachFiles} onRequestAttach={withConsent} allowImages={allowImages} allowDocuments={allowDocuments}
     onRecords={canPickRecords?()=>{setError("");setShowRecords(true);}:undefined}
+    onLiveVoice={liveVoice?startCall:undefined}
     allowAdvanced={status?.allow_advanced===true} advanced={advanced} onAdvanced={setAdvanced}
     allowResearch={!orderId&&status?.allow_web_search===true} research={research} onResearch={value=>{setResearch(value);setConfirmed(false);clearAttachments();}} confirmed={confirmed} onConfirmed={setConfirmed}/>
   </div>
@@ -415,9 +438,12 @@ export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,tec
   {documentConsent&&<ConfirmDialog title="Enviar documentos à IA" confirmLabel="Enviar" tone="primary" message="Os documentos são enviados ao provedor de IA para análise e podem conter dados pessoais (nome, CPF, endereço). Envie apenas o necessário. Confirma o envio?" onConfirm={()=>{const action=documentConsent;setDocumentConsent(null);action();}} onCancel={()=>setDocumentConsent(null)}/>}
   {viewing&&createPortal(<UnionWhatsAppMediaViewer url={viewing.url} name={viewing.name} type={viewing.type} pdfSource={viewing.pdf} onClose={()=>setViewing(null)} placement={viewerHost()===document.body?"viewport":"drawer"}/>,viewerHost())}
   {showSettings&&<UniSettingsDialog onClose={()=>setShowSettings(false)} tools={status?.tools} adminSections={adminSections}
-   preferences={<UniPreferences organizationId={organizationId} value={preferences} local={local} aiVoice={status?.features?.read_aloud===true} onLocal={saveLocal} onTestVoice={()=>speak(`Olá! Eu sou o Uni, o assistente inteligente do Union World.`)}
+   preferences={<UniPreferences organizationId={organizationId} value={preferences} local={local} aiVoice={status?.features?.read_aloud===true} liveVoice={status?.features?.realtime_voice===true} onLocal={saveLocal} onTestVoice={()=>speak(`Olá! Eu sou o Uni, o assistente inteligente do Union World.`)}
     onSaved={setPreferences} onPurged={()=>{setThreads([]);resetConversation();}}/>}/>}
   {consentFor&&<ConfirmDialog title="Enviar imagens à IA" confirmLabel="Concordo" tone="primary" message="As imagens são enviadas ao provedor de IA para análise. Confirme que não mostram documentos, rostos ou outros dados pessoais de clientes." onConfirm={acceptConsent} onCancel={()=>setConsentFor(null)}/>}
   {deleting&&<ConfirmDialog message={`Excluir permanentemente a conversa “${deleting.title}”?`} onConfirm={()=>deleteThread(deleting)} onCancel={()=>setDeleting(null)}/>}
+  {voiceOpen&&<UniVoiceMode call={call.state} company={company} onMute={call.setMuted} onOutputMute={call.setOutputMuted} onEnd={call.end} onRestart={startCall} onClose={closeCall}
+    mascot={local.hideMascot?<UniMark size={56} className="text-primary"/>:<UniMascot speaking={call.state.phase==="speaking"} listening={call.state.phase==="listening"&&!call.state.muted} busy={call.state.phase==="thinking"} acting={call.state.phase==="consulting"} unavailable={call.state.phase==="ended"} wordPulse={call.wordPulse} calm={local.calm} compact={shortScreen}/>}
+    cards={messages.filter(m=>m.role==="assistant"&&(m.actions?.length||m.consulted?.some(item=>item.card))).slice(-1).map(m=><UniMessage key={m.id} cardsOnly message={m} organizationId={organizationId} copied={false} busy={deciding} promptOpen={false} reading="idle" onCopy={()=>{}} onSpeak={()=>{}} onPause={()=>{}} onResume={()=>{}} onStop={()=>{}} onDecide={decide} onChoose={choose}/>)[0]}/>}
  </section>;
 }

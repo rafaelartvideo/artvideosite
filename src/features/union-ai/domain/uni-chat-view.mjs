@@ -134,5 +134,6 @@ export function normalizeLocalPrefs(value) {
     calm: source.calm === true,
     rate: rate >= 0.7 && rate <= 1.6 ? rate : 1,
     voiceURI: typeof source.voiceURI === "string" ? source.voiceURI.slice(0, 200) : "",
+    voiceHistory: source.voiceHistory !== false,
   };
 }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Camera, Check, FileText, FolderOpen, ImagePlus, Loader2, Mic, Paperclip, Plus, RefreshCw, Search, Send, Sparkles, Square, X } from "lucide-react";
+import { AudioLines, Camera, Check, FileText, FolderOpen, ImagePlus, Loader2, Mic, Paperclip, Plus, RefreshCw, Search, Send, Sparkles, Square, X } from "lucide-react";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import type { VoiceCapture } from "../application/useUniVoice";
@@ -23,6 +23,8 @@ export type UniComposerProps={
  draft:string;onDraft:(value:string)=>void;inputRef:RefObject<HTMLTextAreaElement|null>;placeholder:string;
  onSend:()=>void;onStopAnswer:()=>void;busy:boolean;locked:boolean;ready:boolean;error:string;
  voice:VoiceCapture&{start:()=>void;finish:()=>void;cancel:()=>void;retry:()=>void};
+ /** Presente só quando a conversa por voz está contratada e liberada. */
+ onLiveVoice?:()=>void;
  attachments:UniAttachment[];maxAttachments:number;onRemoveAttachment:(key:string)=>void;onViewAttachment:(key:string)=>void;reading:boolean;
  onAttach:(files:File[])=>void;onRequestAttach:(open:()=>void)=>void;onRecords?:()=>void;allowImages:boolean;allowDocuments:boolean;
  allowAdvanced:boolean;advanced:boolean;onAdvanced:(value:boolean)=>void;
@@ -89,7 +91,8 @@ export function UniComposer(props:UniComposerProps){
      <textarea ref={inputRef} aria-label="Mensagem para o Uni" value={draft} rows={1} maxLength={4000} onChange={e=>props.onDraft(e.target.value)}
       onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();props.onSend();}}} placeholder={props.placeholder}
       className="min-h-9 min-w-0 flex-1 resize-none !border-0 !bg-transparent px-1 py-2 text-base leading-5 !shadow-none outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-[13px] placeholder:text-muted-foreground focus-visible:!ring-0 sm:px-2 sm:text-sm sm:placeholder:text-sm"/>
-     <AdminIconButton variant="ghost" ariaLabel="Falar" title="Falar" disabled={locked||!ready} onClick={()=>voice.start()}><Mic size={18}/></AdminIconButton>
+     <AdminIconButton variant="ghost" ariaLabel="Falar" title="Ditar: a fala vira texto para você revisar" disabled={locked||!ready} onClick={()=>voice.start()}><Mic size={18}/></AdminIconButton>
+     {props.onLiveVoice&&<AdminIconButton variant="ghost" ariaLabel="Conversar por voz" title="Conversar por voz em tempo real" disabled={locked||!ready||research} onClick={props.onLiveVoice}><AudioLines size={18}/></AdminIconButton>}
      {busy?<AdminButton variant="secondary" size="sm" className="!size-9 !p-0" aria-label="Interromper resposta" title="Interromper resposta" onClick={props.onStopAnswer}><Square size={15}/></AdminButton>
       :<AdminButton type="submit" size="sm" className="!size-9 !p-0" aria-label="Enviar" title="Enviar" disabled={locked||!ready||!draft.trim()||(research&&!props.confirmed)}><Send size={16}/></AdminButton>}
     </div>}

@@ -26,14 +26,16 @@ function ActionCard({action,busy,onDecide}:{action:UniAction;busy:boolean;onDeci
 }
 type Props={message:UniChatMessage;organizationId:string;copied:boolean;reading:UniReading;busy:boolean;promptOpen:boolean;
  onCopy:()=>void;onSpeak:()=>void;onPause:()=>void;onResume:()=>void;onStop:()=>void;
- onDecide:(action:UniAction,confirm:boolean,allowDuplicate?:boolean)=>Promise<void>;onChoose:(prompt:UniPrompt,choice:UniChoice)=>void;onPick?:(message:string)=>void;onNavigate?:()=>void};
-export function UniMessage({message,organizationId,copied,reading,busy,promptOpen,onCopy,onSpeak,onPause,onResume,onStop,onDecide,onChoose,onPick,onNavigate}:Props){
+ onDecide:(action:UniAction,confirm:boolean,allowDuplicate?:boolean)=>Promise<void>;onChoose:(prompt:UniPrompt,choice:UniChoice)=>void;onPick?:(message:string)=>void;onNavigate?:()=>void;
+ /** Só os cartões e as prévias, para o modo de voz. */
+ cardsOnly?:boolean};
+export function UniMessage({message,organizationId,copied,reading,busy,promptOpen,onCopy,onSpeak,onPause,onResume,onStop,onDecide,onChoose,onPick,onNavigate,cardsOnly=false}:Props){
  if(message.role==="user")return <div className="flex justify-end"><div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary px-4 py-2 text-sm text-primary-foreground">{message.text}{message.attachments?.length?<span className="mt-1 block text-xs opacity-80">Anexos: {message.attachments.join(", ")}</span>:null}</div></div>;
  return <div className="min-w-0 text-sm leading-relaxed">
-  <UniMarkdown text={message.text}/>
+  {!cardsOnly&&<UniMarkdown text={message.text}/>}
   {message.consulted?.map((item,index)=>item.card?<div key={index} className="mt-3"><UniDataCard card={item.card} busy={busy} onPick={promptOpen?onPick:undefined} onNavigate={onNavigate}/></div>:null)}
-  {!!message.consulted?.length&&<p className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground"><Database size={12} aria-hidden="true"/> Consultado no CRM: {message.consulted.map(item=>item.label).join(" · ")}</p>}
-  {!!message.sources?.length&&<details className="mt-2 text-xs"><summary className="cursor-pointer font-semibold text-muted-foreground hover:text-foreground">Referências recuperadas ({message.sources.length})</summary>
+  {!cardsOnly&&!!message.consulted?.length&&<p className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground"><Database size={12} aria-hidden="true"/> Consultado no CRM: {message.consulted.map(item=>item.label).join(" · ")}</p>}
+  {!cardsOnly&&!!message.sources?.length&&<details className="mt-2 text-xs"><summary className="cursor-pointer font-semibold text-muted-foreground hover:text-foreground">Referências recuperadas ({message.sources.length})</summary>
    <p className="mt-1 text-muted-foreground">Consulte a fonte e confirme a compatibilidade com o equipamento.</p>
    <ul className="mt-1 space-y-1">{message.sources.map((source,i)=><li key={i} className="rounded-md border border-border p-2">{source.url?.startsWith("https://")?<a href={source.url} target="_blank" rel="noopener noreferrer" className="underline">{source.title}</a>:source.title} <span className="text-muted-foreground">· {source.scope==="company"?"Base da empresa":source.scope==="union"?"Base Union":"Web"}{source.kind&&sourceKinds[source.kind]?" · "+sourceKinds[source.kind]:""}</span>{(source.brand||source.model)&&<p className="mt-1 text-muted-foreground">{[source.brand,source.model].filter(Boolean).join(" · ")}</p>}</li>)}</ul>
   </details>}
@@ -41,7 +43,7 @@ export function UniMessage({message,organizationId,copied,reading,busy,promptOpe
    ?<UniExpenseCard key={action.id} action={action} organizationId={organizationId} busy={busy} onDecide={onDecide}/>
    :<ActionCard key={action.id} action={action} busy={busy} onDecide={onDecide}/>)}
   {message.prompt&&promptOpen&&<UniChoicePrompt prompt={message.prompt} disabled={busy} onChoose={onChoose}/>}
-  {!message.pending&&<div className="mt-1 flex flex-wrap items-center gap-0.5 text-[11px] text-muted-foreground">
+  {!cardsOnly&&!message.pending&&<div className="mt-1 flex flex-wrap items-center gap-0.5 text-[11px] text-muted-foreground">
    <AdminIconButton variant="ghost" className="!size-7" ariaLabel="Copiar resposta" title={copied?"Copiado":"Copiar resposta"} onClick={onCopy}>{copied?<Check size={14}/>:<Copy size={14}/>}</AdminIconButton>
    {reading==="idle"?<AdminIconButton variant="ghost" className="!size-7" ariaLabel="Ouvir resposta" title="Ouvir resposta" onClick={onSpeak}><Volume2 size={14}/></AdminIconButton>:<>
     <AdminIconButton variant="ghost" className="!size-7" loading={reading==="loading"} ariaLabel={reading==="loading"?"Preparando a voz":reading==="paused"?"Continuar leitura":"Pausar leitura"} title={reading==="loading"?"Preparando a voz":reading==="paused"?"Continuar leitura":"Pausar leitura"} onClick={reading==="paused"?onResume:onPause}>{reading==="paused"?<Play size={14}/>:<Pause size={14}/>}</AdminIconButton>

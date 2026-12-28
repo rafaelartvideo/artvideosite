@@ -80,7 +80,7 @@ test("rolagem automática só perto do final", () => {
 });
 
 test("preferências do aparelho inválidas voltam ao padrão", () => {
-  assert.deepEqual(normalizeLocalPrefs(null), { historyOpen: true, hideMascot: false, calm: false, rate: 1, voiceURI: "" });
+  assert.deepEqual(normalizeLocalPrefs(null), { historyOpen: true, hideMascot: false, calm: false, rate: 1, voiceURI: "", voiceHistory: true });
   assert.equal(normalizeLocalPrefs({ historyOpen: false, rate: 9 }).rate, 1);
   assert.equal(normalizeLocalPrefs({ historyOpen: false }).historyOpen, false);
 });

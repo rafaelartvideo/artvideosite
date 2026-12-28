@@ -21,8 +21,8 @@ function usePortugueseVoices(){
 }
 
 /** Preferências pessoais: as de leitura valem neste aparelho; as de resposta acompanham o usuário na empresa. */
-export function UniPreferences({organizationId,value,local,aiVoice=false,onLocal,onTestVoice,onSaved,onPurged}:{
- aiVoice?:boolean;
+export function UniPreferences({organizationId,value,local,aiVoice=false,liveVoice=false,onLocal,onTestVoice,onSaved,onPurged}:{
+ aiVoice?:boolean;liveVoice?:boolean;
  organizationId:string;value:UniPrefs|null;local:UniLocalPrefs;onLocal:(patch:Partial<UniLocalPrefs>)=>void;onTestVoice:()=>void;
  onSaved:(value:UniPrefs)=>void;onPurged:()=>void;
 }){
@@ -51,6 +51,7 @@ export function UniPreferences({organizationId,value,local,aiVoice=false,onLocal
    </div>
    <AdminButton variant="secondary" size="sm" onClick={onTestVoice}><Volume2 size={14}/> Ouvir um exemplo</AdminButton>
    <div className="space-y-3">
+    {liveVoice&&<FToggle label="Salvar conversas por voz no histórico" description="Guarda o que o Uni falou e os cartões consultados. A sua fala não é transcrita." checked={local.voiceHistory} onChange={voiceHistory=>onLocal({voiceHistory})}/>}
     <FToggle label="Mostrar o mascote" checked={!local.hideMascot} onChange={show=>onLocal({hideMascot:!show})}/>
     <FToggle label="Reduzir as animações do Uni" description="Além da configuração do sistema." checked={local.calm} onChange={calm=>onLocal({calm})}/>
     <FToggle label="Manter o histórico aberto ao lado" description="Em telas largas." checked={local.historyOpen} onChange={historyOpen=>onLocal({historyOpen})}/>
