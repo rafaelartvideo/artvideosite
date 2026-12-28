@@ -175,13 +175,12 @@ class JourneyStats extends StatelessWidget {
     return UwEqualRow(
       children: [
         UwStatTile(
-          icon: Icons.schedule_rounded,
           value: '${groupStops(journey.stops).length}',
           label: 'Paradas',
           color: context.uw.pickup,
         ),
-        UwStatTile(icon: Icons.schedule_rounded, value: '${p.total - p.done}', label: 'Pendentes', color: context.uw.warning),
-        UwStatTile(icon: Icons.schedule_rounded, value: '${p.done}', label: 'Concluídos', color: context.uw.success),
+        UwStatTile(value: '${p.total - p.done}', label: 'Pendentes', color: context.uw.warning),
+        UwStatTile(value: '${p.done}', label: 'Concluídos', color: context.uw.success),
       ],
     );
   }

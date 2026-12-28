@@ -227,7 +227,16 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     if (reason != null) await tracking.recover(canRestart: _canRestartTracker, reason: reason);
   }
 
-  File? labelFile(Stop stop) => stop.labelPath == null ? null : labels.cached(stop.labelPath!);
+  /// Foto real do equipamento da parada: a etiqueta; sem etiqueta, a foto do cadastro na OS.
+  File? labelFile(Stop stop) =>
+      (stop.labelPath == null ? null : labels.cached(stop.labelPath!)) ??
+      labels.cached(_photoKey(stop, MediaGroup.label)) ??
+      labels.cached(_photoKey(stop, MediaGroup.equipment));
+
+  String _photoKey(Stop stop, MediaGroup group) => 'stop:${stop.id}:${group.code}';
+
+  /// Paradas cujas fotos já foram consultadas há pouco, para não repetir a cada atualização.
+  final Map<String, DateTime> _photoChecked = {};
 
   final Map<String, (Future<String?>, DateTime)> _mediaUrls = {};
 
@@ -628,34 +637,39 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     notifyListeners();
   }
 
+  /// Baixa a foto de cada parada. A jornada só informa a etiqueta de entrega pendente; coleta,
+  /// parada concluída e jornada aberta antes da atualização usam a lista de mídias da parada.
   Future<void> _cacheLabels(int session, String uid) async {
     final current = _server;
     if (current == null || !online) return;
     final keep = <String>{};
-    for (final stop in current.stops) {
+    for (final stop in current.stops.where((s) => !s.isCancelled)) {
       final path = stop.labelPath;
-      if (path == null) continue;
-      keep.add(path);
-      if (labels.cached(path) != null) continue;
+      final labelKey = _photoKey(stop, MediaGroup.label);
+      final equipmentKey = _photoKey(stop, MediaGroup.equipment);
+      keep.addAll([?path, labelKey, equipmentKey]);
       if (_stale(session, uid)) return;
       try {
-        final url = await backend.signedLabelUrl(path);
-        if (url == null || _stale(session, uid)) continue;
-        final client = HttpClient();
-        try {
-          final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
-          final response = await request.close().timeout(const Duration(seconds: 20));
-          if (response.statusCode == 200) {
-            final bytes = await response.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
-            if (bytes.isNotEmpty && bytes.length < 8 * 1024 * 1024 && !_stale(session, uid)) {
-              await labels.save(path, bytes);
-            }
-          }
-        } finally {
-          client.close();
+        if (path != null) {
+          if (labels.cached(path) == null) await _downloadPhoto(session, uid, path, await backend.signedLabelUrl(path));
+          if (labels.cached(path) != null) continue;
         }
+        if (labels.cached(labelKey) != null) continue;
+        final checked = _photoChecked[stop.id];
+        if (checked != null && _clock().difference(checked) < const Duration(minutes: 10)) continue;
+        final photos = (await stopMedia(stop)).where((m) => !m.isVideo);
+        final label = photos.where((m) => m.group == MediaGroup.label).firstOrNull;
+        final media = label ?? photos.where((m) => m.group == MediaGroup.equipment).firstOrNull;
+        if (media != null) {
+          final key = label != null ? labelKey : equipmentKey;
+          if (labels.cached(key) == null) {
+            await _downloadPhoto(session, uid, key, await backend.signedMediaUrl(media.bucket, media.path));
+            if (labels.cached(key) == null) continue;
+          }
+        }
+        _photoChecked[stop.id] = _clock();
       } catch (_) {
-        // A etiqueta é um apoio; a falha não atrapalha a jornada.
+        // A foto é um apoio; a falha não atrapalha a jornada.
       }
     }
     if (_stale(session, uid)) {
@@ -664,6 +678,20 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     }
     await labels.prune(keep);
     if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _downloadPhoto(int session, String uid, String key, String? url) async {
+    if (url == null || _stale(session, uid)) return;
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) return;
+      final bytes = await response.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+      if (bytes.isNotEmpty && bytes.length < 8 * 1024 * 1024 && !_stale(session, uid)) await labels.save(key, bytes);
+    } finally {
+      client.close();
+    }
   }
 
   // ── Fila de envio ─────────────────────────────────────────────────────────────────────
