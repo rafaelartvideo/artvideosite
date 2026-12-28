@@ -19,9 +19,18 @@ class PayBreakdown extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       for (final group in groupPayLines(lines))
-        UwValueRow(
-          group.detail.isEmpty ? '   ${group.label}' : '   ${group.label} · ${group.detail}',
-          formatMoney(group.amount),
+        // O valor ocupa só o que precisa: a descrição fica com o resto da linha.
+        Padding(
+          padding: const EdgeInsets.only(left: UwSpace.md, top: UwSpace.xs, bottom: UwSpace.xs),
+          child: MergeSemantics(
+            child: Row(
+              children: [
+                Expanded(child: Text(group.detail.isEmpty ? group.label : '${group.label} · ${group.detail}')),
+                const SizedBox(width: UwSpace.sm),
+                Text(formatMoney(group.amount), style: const TextStyle(fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
         ),
     ],
   );
