@@ -11,8 +11,7 @@ bool uwIsNarrow(BuildContext context, double width, {double min = 300}) =>
 
 /// Número com rótulo, para resumos na mesma linha (paradas, pendentes, concluídas).
 class UwStatTile extends StatelessWidget {
-  const UwStatTile({super.key, required this.icon, required this.value, required this.label, required this.color});
-  final IconData icon;
+  const UwStatTile({super.key, required this.value, required this.label, required this.color});
   final String value;
   final String label;
   final Color color;
@@ -32,8 +31,6 @@ class UwStatTile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(height: UwSpace.xs),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(value, style: context.text.headlineSmall?.copyWith(color: color, height: 1.2)),

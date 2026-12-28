@@ -176,11 +176,11 @@ class EquipmentCard extends StatelessWidget {
           ],
         ),
         const Divider(height: UwSpace.xl),
-        _Field('Cliente', stop.customerName),
+        _Field(Icons.person_outline_rounded, 'Cliente', stop.customerName),
         const SizedBox(height: UwSpace.xs),
-        _Field('Equipamento', equipment),
+        _Field(Icons.devices_other_rounded, 'Equipamento', equipment),
         if (showAddress) ...[const SizedBox(height: UwSpace.sm), _Address(address: stop.address, meta: meta)],
-        if (stop.notes.isNotEmpty) ...[const SizedBox(height: UwSpace.sm), _Field('Observações', stop.notes)],
+        if (stop.notes.isNotEmpty) ...[const SizedBox(height: UwSpace.sm), _Field(Icons.notes_rounded, 'Observações', stop.notes)],
         if (outcome.isNotEmpty) ...[const SizedBox(height: UwSpace.xs), Text(outcome, style: muted)],
         if (hasTags) ...[
           const SizedBox(height: UwSpace.sm),
@@ -269,9 +269,10 @@ class EquipmentCard extends StatelessWidget {
   }
 }
 
-/// Rótulo sobre o valor, como no cartão da parada.
+/// Ícone e rótulo sobre o valor, como no cartão da parada.
 class _Field extends StatelessWidget {
-  const _Field(this.label, this.value);
+  const _Field(this.icon, this.label, this.value);
+  final IconData icon;
   final String label;
   final String value;
 
@@ -280,7 +281,14 @@ class _Field extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: context.text.bodySmall?.copyWith(fontSize: 13, color: context.uw.muted)),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: context.uw.muted),
+            const SizedBox(width: UwSpace.xs),
+            Flexible(child: Text(label, style: context.text.bodySmall?.copyWith(fontSize: 13, color: context.uw.muted))),
+          ],
+        ),
         Text(value.isEmpty ? 'Não informado' : value, style: context.text.titleSmall),
       ],
     ),
