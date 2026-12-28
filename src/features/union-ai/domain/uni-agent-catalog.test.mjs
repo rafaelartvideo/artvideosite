@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {existsSync,readFileSync} from "node:fs";
 import {aiSections} from "./ai-admin-access.mjs";
-import {formatUsd} from "./format-usd.mjs";
+import {budgetState,formatUsd} from "./format-usd.mjs";
 
 const read=path=>readFileSync(path,"utf8");
 const access=(modules,permissions,extra={})=>aiSections({hasModule:m=>modules.includes(m),hasPermission:p=>permissions.includes(p),...extra});
@@ -47,4 +47,11 @@ test("custo de uma geração barata não aparece zerado",()=>{
  assert.match(formatUsd(0.0000465),/0,000047/);
  assert.match(formatUsd(0),/0,00$/);
  assert.match(formatUsd(5),/5,00$/);
+});
+
+test("orçamento: alerta aos 80% e bloqueio quando não resta saldo, contando as reservas",()=>{
+ assert.equal(budgetState(5,3.99),"ok");
+ assert.equal(budgetState(5,4),"alert");
+ assert.equal(budgetState(5,5),"blocked");
+ assert.equal(budgetState(0,0),"blocked");
 });

@@ -9,3 +9,10 @@ export function formatUsd(value) {
     minimumFractionDigits: 2, maximumFractionDigits: small ? 6 : 4,
   }).format(amount);
 }
+
+/** Alerta a partir de 80% do orçamento; bloqueado quando não resta saldo (o servidor recusa o consumo). */
+export function budgetState(budget, used) {
+  const limit = Number(budget) || 0, spent = Number(used) || 0;
+  if (spent >= limit) return "blocked";
+  return spent >= limit * 0.8 ? "alert" : "ok";
+}

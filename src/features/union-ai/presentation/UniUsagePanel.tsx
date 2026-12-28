@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { invokeUni } from "../infrastructure/uni-client";
-import { formatUsd } from "../domain/format-usd.mjs";
+import { budgetState, formatUsd } from "../domain/format-usd.mjs";
 const usd=(n:unknown)=>formatUsd(n);
 type UserUsage={user_id:string;name?:string|null;requests:number;transcriptions?:number;cost_usd:number;web_calls:number};
 type Report={monthly_budget_usd:number;usage:{spent_usd:number;reserved_usd:number;unconfirmed_usd?:number;transcriptions?:number;input_tokens?:number;output_tokens?:number;requests:number;web_calls:number;embedding_tokens?:number;index_jobs?:number;by_user:UserUsage[];by_channel?:{channel:string;requests:number;cost_usd:number}[];by_tool?:{tool:string;uses:number;users:number}[];by_model?:{model:string;purpose:string;requests:number;cost_usd:number}[];speeches?:number;voice_sessions?:number;voice_seconds?:number;by_kind?:KindUsage[];by_month?:{month:string;requests:number;cost_usd:number}[]}};
@@ -22,10 +22,12 @@ export function UniUsagePanel({organizationId}:{organizationId:string}){
   finally{if(id===generation.current)setBusy(false);}
  };
  useEffect(()=>{setReport(null);void refresh();return()=>{generation.current++;};},[organizationId]);
+ const state=report?budgetState(report.monthly_budget_usd,report.usage.spent_usd+report.usage.reserved_usd):"ok";
  return <Section title="Consumo do agente Uni" actions={<BtnSecondary disabled={busy} onClick={()=>void refresh()}><RefreshCw size={14}/> Atualizar</BtnSecondary>}>
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {!report&&busy?<p className="text-sm text-muted-foreground">Preparando consumo…</p>:null}
   {report&&<div className="space-y-4">
+   {state!=="ok"&&<p role="alert" className={"rounded-lg border px-3 py-2 text-sm "+(state==="blocked"?"border-destructive/40 bg-destructive/10 text-destructive":"border-amber-500/40 bg-amber-500/10 text-foreground")}>{state==="blocked"?"Sem saldo no orçamento do mês: novas consultas do Uni estão bloqueadas.":"O Uni já usou 80% ou mais do orçamento deste mês."}</p>}
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Gasto",usd(report.usage.spent_usd)],["Reservas pendentes",usd(report.usage.reserved_usd)],["Limite contratado",usd(report.monthly_budget_usd)],["Consultas / pesquisas",String(report.usage.requests)+" / "+String(report.usage.web_calls)]].map(([label,value])=><div key={label} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold tabular-nums">{value}</p></div>)}</div>
    <p className="text-xs text-muted-foreground">A Union define o limite comercial. As reservas pendentes são consideradas no bloqueio de consumo; após 24 horas sem confirmação do provedor, entram como gasto não confirmado. Os valores são em dólar e calculados pelo consumo informado pelo provedor. A leitura de documentos tem controle próprio e não entra neste limite.</p>
    <p className="text-xs text-muted-foreground">Tokens de entrada: {Number(report.usage.input_tokens||0).toLocaleString("pt-BR")} · de saída: {Number(report.usage.output_tokens||0).toLocaleString("pt-BR")} · Transcrições de voz: {report.usage.transcriptions??0} · Não confirmado: {usd(report.usage.unconfirmed_usd)}</p>
