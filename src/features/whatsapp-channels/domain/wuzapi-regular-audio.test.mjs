@@ -5,19 +5,21 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
+const lidStoreUrl = new URL("../../../../services/union-wuzapi-bridge/lid-store.mjs", import.meta.url).href;
 const bridge = readFileSync(new URL("../../../../services/union-wuzapi-bridge/server.mjs", import.meta.url), "utf8");
 
 async function mediaHarness(provider) {
+  const {createLidResolver,validLidRequest,isLid}=await import(lidStoreUrl);
   const sessions=new Map(),calls=[];
   const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
   const source=bridge.replace(/^import .*;\r?\n/gm, "").split("createServer(async (req, res) => {")[0];
   const api=await new AsyncFunction("deps",`
-    const {process,mkdir,readFile,join,createHash,fetch}=deps;
+    const {process,mkdir,readFile,join,createHash,fetch,createLidResolver,validLidRequest,isLid}=deps;
     ${source}
     return {operate,pending:()=>typeof mediaPending==='undefined'?null:mediaPending};
   `)({
     process:{env:{UNION_WUZAPI_BRIDGE_SECRET:"s".repeat(32),WUZAPI_ADMIN_TOKEN:"a".repeat(16)}},
-    mkdir:async()=>{},join,createHash,
+    mkdir:async()=>{},join,createHash,createLidResolver,validLidRequest,isLid,
     readFile:async path=>JSON.stringify(sessions.get(path.match(/([a-f0-9-]{36})\.json$/)?.[1])),
     fetch:async (url,options)=>{
       assert.match(url,/^http:\/\/127\.0\.0\.1:18080\/chat\/download(image|audio|video|document|sticker)$/);
@@ -141,18 +143,19 @@ test("pending media tracking is bounded without rejecting legitimate overflow do
 // Execute the production dispatcher and provider adapter without opening a
 // listening socket or touching real session files/provider credentials.
 async function contactHarness(provider) {
+  const {createLidResolver,validLidRequest,isLid}=await import(lidStoreUrl);
   let now = 1000000;
   const sessions = new Map();
   const calls = [];
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const source = bridge.replace(/^import .*;\r?\n/gm, "").split("createServer(async (req, res) => {")[0];
   const api = await new AsyncFunction("deps", `
-    const {process,mkdir,readFile,join,createHash,fetch,Date}=deps;
+    const {process,mkdir,readFile,join,createHash,fetch,Date,createLidResolver,validLidRequest,isLid}=deps;
     ${source}
     return {operate, contactsCache};
   `)({
     process:{env:{UNION_WUZAPI_BRIDGE_SECRET:"s".repeat(32),WUZAPI_ADMIN_TOKEN:"a".repeat(16)}},
-    mkdir:async()=>{}, join, createHash,
+    mkdir:async()=>{}, join, createHash,createLidResolver,validLidRequest,isLid,
     readFile:async path => {
       const id = path.match(/([a-f0-9-]{36})\.json$/)?.[1];
       if (!sessions.has(id)) throw Object.assign(new Error("missing"),{code:"ENOENT"});
@@ -311,6 +314,7 @@ test("cached short names do not retain a huge provider string backing store",()=
     import {createHash} from "node:crypto";
     import {join} from "node:path";
     const bridge=${JSON.stringify(bridge)};
+    const lidStoreUrl=${JSON.stringify(lidStoreUrl)};
     ${contactHarness.toString()}
     const h=await contactHarness(async()=>({
       "5511999999999@s.whatsapp.net":{FullName:"N".repeat(24*1024*1024)+"!"},
