@@ -28,6 +28,7 @@
   --z-page: 35;            /* páginas internas (AdminPage) */
   --z-overlay: 140;        /* overlay dos modais do CRM */
   --z-dialog: 150;         /* conteúdo dos modais do CRM */
+  --z-alert: 200;          /* confirmações: sempre sobre os modais */
   --z-popover: 300;        /* selects, menus e popovers (acima dos modais) */
   --z-toast: 400;          /* notificações e feedbacks globais */
 
