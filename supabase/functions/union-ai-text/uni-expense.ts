@@ -14,7 +14,7 @@ export async function pendingExpense(db:any,organizationId:string,userId:string)
   .eq("kind",EXPENSE_KIND).eq("status","pending").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(1);
  return Array.isArray(data)?data[0]||null:null;
 }
-function readInput(args:any):ExpenseInput{
+export function readInput(args:any):ExpenseInput{
  const input:ExpenseInput={};
  for(const field of EXPENSE_TEXT_FIELDS){
   const value=args?.[field];
@@ -33,9 +33,9 @@ export async function prepareExpense(context:ToolContext,args:any):Promise<ToolO
  }
  const {data:foundation,error}=await userClient.rpc("load_finance_foundation_v1",{p_organization_id:organizationId});
  if(error||!foundation)throw new Error("tool_query_failed");
- const built=buildExpense(input,foundation as Foundation,{now:new Date(),canSettle:permissions.has("finance.settlements.create")});
- if(!built.ok)return {label:"Despesa incompleta",data:{situacao:"faltam_dados",faltando:built.faltando,problemas:built.problemas,opcoes:built.opcoes,ja_informado:input,aviso:"Nada foi gravado nem preparado. Pergunte ao funcionário e chame de novo com todos os dados."}};
- const {entry,settlement}=built,preview=[...built.preview];
+ const built=buildExpense(input,foundation as Foundation,{now:new Date(),canSettle:permissions.has("finance.settlements.create"),timeZone:context.company?.timeZone});
+ if(!built.ok)return {label:"Despesa incompleta",...(built.prompt?{prompt:{tool:"preparar_despesa",...built.prompt,draft:input}}:{}),data:{situacao:"faltam_dados",faltando:built.faltando,problemas:built.problemas,opcoes:built.opcoes,ja_informado:input,aviso:"Nada foi gravado nem preparado. Pergunte ao funcionário e chame de novo com todos os dados."+(built.prompt?" As opções aparecem como botões na tela: faça a pergunta em uma frase, sem listar as opções.":"")}};
+ const {entry,settlement}=built,preview=[...(context.company?.name?[{label:"Empresa",value:context.company.name}]:[]),...built.preview];
  if(permissions.has("finance.payables.view")){
   const {data:similar}=await userClient.from("financial_entries").select("description").eq("organization_id",organizationId).eq("entry_type","payable")
    .eq("original_amount",entry.original_amount).eq("issue_date",entry.issue_date).is("cancelled_at",null).is("reversed_at",null).limit(1);
@@ -51,5 +51,6 @@ export async function prepareExpense(context:ToolContext,args:any):Promise<ToolO
  if(insertError||!action)throw new Error("tool_query_failed");
  context.expenseProposed=true;
  await auditUni(db,organizationId,userId,"expense_proposed",action.id,{amount:entry.original_amount,channel:context.channel||"crm_web",paid:Boolean(settlement)});
- return {label:"Despesa preparada para conferência",action,data:{situacao:"aguardando_confirmacao",previa:preview,aviso:"Nada foi gravado. O funcionário precisa tocar em Confirmar no cartão. Uma resposta em texto ou voz não grava."}};
+ // A resposta escrita fica neutra: quem mostra o estado (pendente, lançada, descartada) é o cartão.
+ return {label:"Despesa preparada para conferência",action,data:{situacao:"aguardando_confirmacao",previa:preview,aviso:"Nada foi gravado: só o botão do cartão grava. Responda apenas \"Preparei a prévia abaixo para conferência.\", sem repetir os dados e sem dizer se foi gravado, pois o cartão mostra o estado."}};
 }

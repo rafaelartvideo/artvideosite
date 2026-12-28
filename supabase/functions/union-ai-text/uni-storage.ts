@@ -72,8 +72,11 @@ export async function handleUniHistory(db:any,scope:UniScope,body:any,respond:(b
  if(body.action==="uni_history"){
   if(body.before!=null&&(typeof body.before!=="string"||!uniUUID.test(body.before)))return respond({error:"Cursor inválido."},400);
   const page=await loadUniHistoryPage(db,scope,thread.id,body.before);
-  const {data:actions}=body.before?{data:[]}:await db.from("uni_actions").select("id,kind,summary,payload,status,expires_at,fingerprint").eq("thread_id",thread.id).eq("organization_id",scope.organizationId).eq("user_id",scope.userId).eq("status","pending").gt("expires_at",new Date().toISOString()).order("created_at").limit(5);
-  return respond({success:true,thread,...page,actions:actions||[]});
+  // Todos os cartões da conversa, com o estado real: pendente, expirado, descartado ou concluído.
+  const {data:actions}=body.before?{data:[]}:await db.from("uni_actions").select("id,kind,summary,payload,status,expires_at,fingerprint,result,created_at").eq("thread_id",thread.id).eq("organization_id",scope.organizationId).eq("user_id",scope.userId).order("created_at",{ascending:false}).limit(20);
+  const now=Date.now();
+  return respond({success:true,thread,...page,actions:(Array.isArray(actions)?actions:[]).reverse().map(({result,...action}:any)=>({...action,
+   status:action.status==="pending"&&Date.parse(action.expires_at)<=now?"expired":action.status,message:result?.message||undefined,entry_id:result?.entry_id||undefined}))});
  }
  if(body.action==="uni_rename"){
   const title=String(body.title??"").replace(/\s+/g," ").trim().slice(0,100);
@@ -98,10 +101,10 @@ export async function findUniKnowledge(db:any,organizationId:string,query:string
  return Array.isArray(data)?data.slice(0,4):[];
 }
 
-export async function handleUniManagement(db:any,scope:UniScope,body:any,permissions:Set<unknown>,settings:any,respond:(body:unknown,status?:number)=>Response){
+export async function handleUniManagement(db:any,scope:UniScope,body:any,permissions:Set<unknown>,settings:any,respond:(body:unknown,status?:number)=>Response,identity:Record<string,unknown>={}){
  const reply=(error:string,status=400)=>respond({error},status);
  const canManage=permissions.has("uni.knowledge.manage");
- if(body.action==="uni_status")return respond({success:true,allow_advanced:settings?.allow_advanced===true,allow_web_search:settings?.allow_web_search===true,can_manage_knowledge:canManage});
+ if(body.action==="uni_status")return respond({success:true,allow_advanced:settings?.allow_advanced===true,allow_web_search:settings?.allow_web_search===true,can_manage_knowledge:canManage,...identity});
  if(body.action==="uni_usage"){
   if(!permissions.has("uni.usage.view")&&!permissions.has("settings.update"))return reply("Sem acesso ao consumo da empresa.",403);
   const {data,error}=await db.rpc("uni_agent_usage_summary",{p_org:scope.organizationId});

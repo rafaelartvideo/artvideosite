@@ -6,8 +6,10 @@ import type { ToolSpec } from "./uni-provider.ts";
 import { redact } from "./uni-redact.ts";
 import { prepareExpense } from "./uni-expense.ts";
 
-export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>;channel?:string;expenseProposed?:boolean};
-export type ToolOutcome={data:unknown;label:string;action?:ProposedAction};
+export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>;channel?:string;expenseProposed?:boolean;company?:{name:string;timeZone:string}};
+/** Pergunta com respostas prontas, devolvida por uma ferramenta. `draft` é o que já foi informado. */
+export type ToolPrompt={tool:string;field:string;title:string;type:"options"|"date";options:{value:string;label:string}[];draft:Record<string,unknown>};
+export type ToolOutcome={data:unknown;label:string;action?:ProposedAction;prompt?:ToolPrompt};
 export type ProposedAction={id:string;kind:string;summary:string;payload:Record<string,unknown>;status:string;expires_at:string;fingerprint?:string};
 // leitura: só consulta. proposta: prepara uma operação que só a confirmação do funcionário executa.
 type Tool=ToolSpec&{status:string;effect?:"proposta";allowed:(p:Set<unknown>)=>boolean;run:(context:ToolContext,args:any)=>Promise<ToolOutcome>};

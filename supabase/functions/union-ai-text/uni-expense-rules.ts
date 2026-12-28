@@ -9,8 +9,10 @@ export type Foundation={
  paymentMethods:(Named&{method_type?:string;default_financial_account_id?:string|null})[];
 };
 export type PreviewLine={label:string;value:string};
+/** Pergunta com respostas prontas. Os valores são os identificadores reais dos cadastros da empresa. */
+export type ExpensePrompt={field:"categoria"|"pago"|"forma_pagamento"|"conta"|"vencimento";title:string;type:"options"|"date";options:{value:string;label:string}[]};
 export type ExpenseBuild=
- | {ok:false;faltando:string[];problemas:string[];opcoes:Record<string,string[]>}
+ | {ok:false;faltando:string[];problemas:string[];opcoes:Record<string,string[]>;prompt:ExpensePrompt|null}
  | {ok:true;entry:Record<string,unknown>;settlement:Record<string,unknown>|null;preview:PreviewLine[];summary:string};
 
 const MAX_AMOUNT=10_000_000;
@@ -30,7 +32,13 @@ export const formatBRL=(value:number)=>{
  const [integer,decimals]=value.toFixed(2).split(".");
  return "R$ "+integer.replace(/\B(?=(\d{3})+(?!\d))/g,".")+","+decimals;
 };
-export const todayInBrazil=(now:Date)=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Sao_Paulo",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+export const DEFAULT_TIME_ZONE="America/Sao_Paulo";
+/** Fuso gravado na empresa, quando for um nome válido; senão o de Brasília. */
+export function timeZoneOf(value:unknown):string{
+ if(typeof value!=="string"||!value)return DEFAULT_TIME_ZONE;
+ try{new Intl.DateTimeFormat("en-CA",{timeZone:value});return value;}catch{return DEFAULT_TIME_ZONE;}
+}
+export const todayInBrazil=(now:Date,timeZone=DEFAULT_TIME_ZONE)=>new Intl.DateTimeFormat("en-CA",{timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
 const shift=(day:string,days:number)=>new Date(Date.parse(day+"T12:00:00Z")+days*86_400_000).toISOString().slice(0,10);
 export function parseDay(value:unknown,today:string):string|null{
  const text=String(value??"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -57,6 +65,9 @@ const words=(value:unknown)=>String(value??"").normalize("NFD").replace(/[\u0300
  .map(word=>word.replace(/oes$/,"ao").replace(/ais$/,"al").replace(/eis$/,"el").replace(/([aeiou])s$/,"$1"));
 /** Só devolve um cadastro quando a correspondência é única; na dúvida devolve as opções. */
 export function matchByName<T extends Named>(list:T[],term:unknown):{match:T|null;candidates:T[]}{
+ // Resposta escolhida num botão chega como o próprio identificador do cadastro.
+ const byId=list.find(item=>item.id===term);
+ if(byId)return {match:byId,candidates:[byId]};
  const wanted=words(term);
  if(!wanted.length)return {match:null,candidates:[]};
  const exact=list.filter(item=>words(item.name).join(" ")===wanted.join(" "));
@@ -76,8 +87,11 @@ function matchMethod(methods:Foundation["paymentMethods"],term:string){
 }
 const names=(list:Named[])=>list.map(item=>item.name).slice(0,40);
 
-export function buildExpense(input:ExpenseInput,foundation:Foundation,{now,canSettle}:{now:Date;canSettle:boolean}):ExpenseBuild{
- const today=todayInBrazil(now),faltando:string[]=[],problemas:string[]=[],opcoes:Record<string,string[]>={};
+const choices=(list:Named[])=>list.slice(0,200).map(item=>({value:item.id,label:item.name}));
+export function buildExpense(input:ExpenseInput,foundation:Foundation,{now,canSettle,timeZone}:{now:Date;canSettle:boolean;timeZone?:string}):ExpenseBuild{
+ const today=todayInBrazil(now,timeZone),faltando:string[]=[],problemas:string[]=[],opcoes:Record<string,string[]>={};
+ // Candidatos a botão, por campo ainda sem resposta.
+ const asks:Partial<Record<ExpensePrompt["field"],ExpensePrompt["options"]>>={};
  const active=<T extends Named>(list:T[]|undefined)=>(list||[]).filter(item=>item.is_active!==false);
  const categories=active(foundation.categories).filter(item=>item.nature==="expense"),accounts=active(foundation.accounts),methods=active(foundation.paymentMethods);
  const description=String(input.descricao??"").replace(/\s+/g," ").trim().slice(0,200);
@@ -86,42 +100,48 @@ export function buildExpense(input:ExpenseInput,foundation:Foundation,{now,canSe
  if(!String(input.valor??"").trim())faltando.push("valor");
  else if(amount===null)problemas.push("Valor não reconhecido. Informe em reais, por exemplo 150,00.");
  const issue=input.data?parseDay(input.data,today):today;
- if(!issue)problemas.push("Data do lançamento não reconhecida.");
+ if(!issue)problemas.push("Data de emissão não reconhecida.");
  let category:Named|null=null;
- if(!String(input.categoria??"").trim()){faltando.push("categoria");opcoes.categorias=names(categories);}
+ if(!String(input.categoria??"").trim()){faltando.push("categoria");opcoes.categorias=names(categories);asks.categoria=choices(categories);}
  else{
   const found=matchByName(categories,input.categoria);
   category=found.match;
-  if(!category){problemas.push(found.candidates.length?"Há mais de uma categoria parecida. Pergunte qual usar.":"Categoria não encontrada entre as categorias de despesa da empresa.");opcoes.categorias=names(found.candidates.length?found.candidates:categories);}
+  if(!category){problemas.push(found.candidates.length?"Há mais de uma categoria parecida. Pergunte qual usar.":"Categoria não encontrada entre as categorias de despesa da empresa.");opcoes.categorias=names(found.candidates.length?found.candidates:categories);asks.categoria=choices(found.candidates.length?found.candidates:categories);}
  }
  const paid=input.pago;
  let method:Foundation["paymentMethods"][number]|null=null,account:Named|null=null,paymentDay:string|null=null,due:string|null=null;
  if(input.forma_pagamento){
   const found=matchMethod(methods,input.forma_pagamento);
   method=found.match;
-  if(!method){problemas.push("Forma de pagamento não identificada. Pergunte qual usar.");opcoes.formas_pagamento=names(found.candidates.length?found.candidates:methods);}
+  if(!method){problemas.push("Forma de pagamento não identificada. Pergunte qual usar.");opcoes.formas_pagamento=names(found.candidates.length?found.candidates:methods);asks.forma_pagamento=choices(found.candidates.length?found.candidates:methods);}
  }
- if(paid!==true&&paid!==false){faltando.push("se a despesa já foi paga ou fica em aberto");}
+ if(paid!==true&&paid!==false){faltando.push("se a despesa já foi paga ou fica em aberto");asks.pago=[{value:"true",label:"Já foi paga"},{value:"false",label:"Fica em aberto"}];}
  else if(paid){
   if(!canSettle)problemas.push("Este perfil lança despesas, mas não registra baixas. É possível lançar em aberto, informando o vencimento.");
-  if(!input.forma_pagamento){faltando.push("forma de pagamento");opcoes.formas_pagamento=names(methods);}
+  if(!input.forma_pagamento){faltando.push("forma de pagamento");opcoes.formas_pagamento=names(methods);asks.forma_pagamento=choices(methods);}
   paymentDay=input.data_pagamento?parseDay(input.data_pagamento,today):issue;
   if(input.data_pagamento&&!paymentDay)problemas.push("Data do pagamento não reconhecida.");
   else if(paymentDay&&paymentDay>today)problemas.push("A data do pagamento não pode ser futura. Para agendar, lance em aberto com vencimento.");
   if(input.conta){
    const found=matchByName(accounts,input.conta);
    account=found.match;
-   if(!account){problemas.push("Conta financeira não identificada. Pergunte qual usar.");opcoes.contas=names(found.candidates.length?found.candidates:accounts);}
+   if(!account){problemas.push("Conta financeira não identificada. Pergunte qual usar.");opcoes.contas=names(found.candidates.length?found.candidates:accounts);asks.conta=choices(found.candidates.length?found.candidates:accounts);}
   }else if(method){
    account=accounts.find(item=>item.id===method!.default_financial_account_id)||(accounts.length===1?accounts[0]:null);
-   if(!account){faltando.push("conta de onde saiu o dinheiro");opcoes.contas=names(accounts);}
+   if(!account){faltando.push("conta de onde saiu o dinheiro");opcoes.contas=names(accounts);asks.conta=choices(accounts);}
   }
  }else{
   due=input.vencimento?parseDay(input.vencimento,today):null;
-  if(!input.vencimento)faltando.push("data de vencimento");
+  if(!input.vencimento){faltando.push("data de vencimento");asks.vencimento=[];}
   else if(!due)problemas.push("Data de vencimento não reconhecida.");
  }
- if(faltando.length||problemas.length||amount===null||!issue||!category)return {ok:false,faltando,problemas,opcoes};
+ if(faltando.length||problemas.length||amount===null||!issue||!category){
+  // Uma pergunta por vez, só depois que descrição e valor (que dependem de texto) estão certos.
+  const titles={categoria:"Qual é a categoria?",pago:"A despesa já foi paga?",forma_pagamento:"Qual foi a forma de pagamento?",conta:"De qual conta saiu o dinheiro?",vencimento:"Qual é o vencimento?"} as const;
+  const field=description&&amount!==null&&(canSettle||paid!==true)?(Object.keys(titles) as ExpensePrompt["field"][]).find(key=>asks[key]):undefined;
+  const prompt:ExpensePrompt|null=field?{field,title:titles[field],type:field==="vencimento"?"date":"options",options:asks[field]!}:null;
+  return {ok:false,faltando,problemas,opcoes,prompt};
+ }
 
  const supplier=String(input.fornecedor??"").replace(/\s+/g," ").trim().slice(0,150),note=String(input.observacao??"").trim().slice(0,500);
  const entry:Record<string,unknown>={
@@ -137,7 +157,7 @@ export function buildExpense(input:ExpenseInput,foundation:Foundation,{now,canSe
   {label:"Valor",value:formatBRL(amount)},
   {label:"Categoria",value:category.name},
   {label:"Situação",value:paid?"Paga (com baixa)":"Em aberto (contas a pagar)"},
-  {label:"Data do lançamento",value:showDay(issue)},
+  {label:"Emissão",value:showDay(issue)},
   paid?{label:"Pago em",value:showDay(paymentDay!)}:{label:"Vencimento",value:showDay(due!)},
   ...(method?[{label:paid?"Forma de pagamento":"Forma prevista",value:method.name}]:[]),
   ...(account?[{label:"Conta",value:account.name}]:[]),
