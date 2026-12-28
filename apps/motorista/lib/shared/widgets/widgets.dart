@@ -3,19 +3,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/notifications/message_source.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 
-/// Etiqueta de situação (cor semântica + texto: nunca só cor).
+/// Etiqueta de situação (cor semântica + ícone e texto: nunca só cor).
 class StatusPill extends StatelessWidget {
-  const StatusPill(this.label, {super.key, this.color});
+  const StatusPill(this.label, {super.key, this.color, this.icon});
   final String label;
   final Color? color;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
     final tone = color ?? context.scheme.primary;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: tone.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
-      child: Text(label, style: TextStyle(color: tone, fontSize: 12, fontWeight: FontWeight.w700)),
+      padding: const EdgeInsets.symmetric(horizontal: UwSpace.sm, vertical: UwSpace.xs),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(uwRadius)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[Icon(icon, size: 14, color: tone), const SizedBox(width: UwSpace.xs)],
+          Flexible(child: Text(label, style: TextStyle(color: tone, fontSize: 12, fontWeight: FontWeight.w700))),
+        ],
+      ),
     );
   }
 }
@@ -64,8 +71,8 @@ class SyncChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => pending
-      ? StatusPill('Pendente de envio', color: context.uw.warning)
-      : StatusPill('Sincronizado', color: context.uw.success);
+      ? StatusPill('Pendente de envio', color: context.uw.warning, icon: Icons.cloud_upload_outlined)
+      : StatusPill('Sincronizado', color: context.uw.success, icon: Icons.cloud_done_outlined);
 }
 
 void showMessage(BuildContext context, String text) {

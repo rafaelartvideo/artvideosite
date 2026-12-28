@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/media/photo_capture.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/presentation/attachment_actions.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
@@ -14,20 +15,21 @@ import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/shared/widgets/attachment_field.dart';
 import 'package:motorista_union/shared/widgets/media_viewer.dart';
+import 'package:motorista_union/shared/widgets/uw_components.dart';
 import 'package:motorista_union/shared/widgets/uw_fields.dart';
 import 'package:motorista_union/shared/widgets/uw_sheet.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
-const expenseCategories = {
-  'fuel': 'Combustível',
-  'toll': 'Pedágio',
-  'parking': 'Estacionamento',
-  'maintenance': 'Manutenção',
-  'other': 'Outras',
-};
-
 Future<void> showExpenses(BuildContext context, MotoristaController controller, Journey journey) =>
     showUwSheet<void>(context, builder: (_) => ExpensesSheet(controller: controller, journey: journey));
+
+IconData _categoryIcon(String category) => switch (category) {
+  'fuel' => Icons.local_gas_station_outlined,
+  'toll' => Icons.toll_outlined,
+  'parking' => Icons.local_parking_rounded,
+  'maintenance' => Icons.build_outlined,
+  _ => Icons.receipt_outlined,
+};
 
 /// Total, registro e histórico das despesas da jornada. O motorista não edita nem cancela:
 /// as regras financeiras só permitem registrar.
@@ -196,35 +198,39 @@ class _ExpensesSheetState extends State<ExpensesSheet> {
         ? null
         : MediaItem.remoteImage(title: 'Comprovante', url: () => _c.backend.signedReceiptUrl(path));
     final when = parseDate(expense['created_at']);
+    final category = str(expense['category']);
+    final liters = toDouble(expense['liters']);
+    final description = str(expense['description']);
     return Padding(
       padding: const EdgeInsets.only(bottom: UwSpace.sm),
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(UwSpace.md),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '${expenseCategories[str(expense['category'])] ?? 'Despesa'} · ${formatMoney(expense['amount'])}',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      [str(expense['description']), if (when != null) formatDateTime(when)].join(' · '),
-                      style: context.text.bodySmall?.copyWith(color: context.uw.muted),
-                    ),
-                    if (pending) ...[const SizedBox(height: UwSpace.xs), const SyncChip(pending: true)],
-                  ],
-                ),
+              UwValueRow(expenseCategories[category] ?? 'Despesa', formatMoney(expense['amount']), icon: _categoryIcon(category)),
+              Text(
+                [
+                  if (description.isNotEmpty) description,
+                  if (when != null) formatDateTime(when),
+                  if (liters != null) '${liters.toStringAsFixed(1).replaceAll('.', ',')} L',
+                ].join(' · '),
+                style: context.text.bodySmall?.copyWith(color: context.uw.muted),
               ),
-              if (viewer != null)
-                IconButton(
-                  tooltip: 'Ver comprovante',
-                  icon: const Icon(Icons.receipt_long_outlined),
-                  onPressed: () => openMediaViewer(context, [viewer]),
-                ),
+              const SizedBox(height: UwSpace.sm),
+              Row(
+                children: [
+                  Flexible(child: SyncChip(pending: pending)),
+                  const Spacer(),
+                  if (viewer != null)
+                    IconButton(
+                      tooltip: 'Ver comprovante',
+                      icon: const Icon(Icons.receipt_long_outlined),
+                      onPressed: () => openMediaViewer(context, [viewer]),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -235,8 +241,7 @@ class _ExpensesSheetState extends State<ExpensesSheet> {
   @override
   Widget build(BuildContext context) {
     final pending = _pending;
-    final total = [for (final o in pending) asJson(o.payload), ..._saved]
-        .fold<double>(0, (sum, e) => sum + (toDouble(e['amount']) ?? 0));
+    final totals = ExpenseTotals.of([for (final o in pending) asJson(o.payload), ..._saved]);
     final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
     return UwSheetBody(
       title: 'Despesas da jornada',
@@ -265,12 +270,15 @@ class _ExpensesSheetState extends State<ExpensesSheet> {
       children: [
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(UwSpace.lg),
+            padding: const EdgeInsets.all(UwSpace.md),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Total das despesas', style: muted),
-                Text(formatMoney(total), style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
+                Text('Total registrado', style: muted),
+                Text(formatMoney(totals.total), style: context.text.headlineSmall),
+                const SizedBox(height: UwSpace.xs),
+                UwValueRow('Combustível', formatMoney(totals.fuel), icon: Icons.local_gas_station_outlined),
+                UwValueRow('Outras despesas', formatMoney(totals.other), icon: Icons.receipt_outlined),
               ],
             ),
           ),
@@ -309,7 +317,7 @@ class _ExpensesSheetState extends State<ExpensesSheet> {
         const SizedBox(height: UwSpace.lg),
         Text('Histórico', style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: UwSpace.sm),
-        if (_loading) const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        if (_loading) const UwSkeleton(count: 2),
         if (!_loading && pending.isEmpty && _saved.isEmpty) Text('Nenhuma despesa nesta jornada.', style: muted),
         for (final op in pending) _tile(asJson(op.payload), pending: true, localReceipt: op.receiptPath),
         for (final e in _saved) _tile(e, pending: false),

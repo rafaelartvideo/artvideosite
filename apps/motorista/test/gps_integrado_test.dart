@@ -168,11 +168,10 @@ void main() {
 
     test('estado do GPS é o real', () {
       final now = DateTime.utc(2026, 12, 24, 12);
-      GpsState state({bool online = true, bool running = true, bool syncing = false, DateTime? seen}) => gpsStateOf(
+      GpsState state({bool online = true, bool running = true, DateTime? seen}) => gpsStateOf(
         online: online,
         running: running,
         serviceEnabled: true,
-        syncing: syncing,
         lastSeen: seen,
         serverTime: now,
         staleAfterSeconds: 180,
@@ -180,8 +179,8 @@ void main() {
       expect(state(seen: now), GpsState.active);
       expect(state(), GpsState.locating);
       expect(state(seen: now.subtract(const Duration(minutes: 4))), GpsState.noSignal);
-      expect(state(seen: now, syncing: true), GpsState.syncing);
-      expect(state(seen: now, online: false), GpsState.offline);
+      // Sem internet o GPS continua gravando: a falta de conexão não é falha de GPS.
+      expect(state(seen: now.subtract(const Duration(minutes: 30)), online: false), GpsState.active);
       expect(state(seen: now, running: false), GpsState.noSignal);
     });
 
@@ -252,14 +251,16 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('Iniciar jornada'), findsOneWidget);
-      expect(find.text('1 parada · 2 equipamentos'), findsOneWidget);
+      for (final label in ['Paradas', 'Pendentes', 'Concluídas']) {
+        expect(find.text(label), findsOneWidget);
+      }
       expect(find.byType(PermissionsBanner), findsOneWidget);
       // A lista é preguiçosa: rola até o fim para montar o cartão da parada e conferir estouros.
-      await tester.drag(find.byType(ListView), const Offset(0, -900));
-      await tester.pump();
-      expect(tester.takeException(), isNull);
-      expect(find.text('Coleta'), findsOneWidget);
-      expect(find.text('Entrega'), findsOneWidget);
+      for (final tag in ['Coleta', 'Entrega']) {
+        await tester.scrollUntilVisible(find.text(tag), 200, scrollable: find.byType(Scrollable).first);
+        expect(find.text(tag), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
       expect(find.byIcon(Icons.call_outlined), findsNothing);
       // A barra fica abaixo da lista, sem cobrir o conteúdo.
       final list = tester.getRect(find.byType(ListView));

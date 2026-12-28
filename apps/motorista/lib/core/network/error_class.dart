@@ -20,6 +20,8 @@ ErrorClass classifyError(Object error) {
   if (error is SocketException || error is TimeoutException || error is http.ClientException || error is HandshakeException) {
     return ErrorClass.network;
   }
+  // Renovação da sessão sem rede: não é sessão expirada e não pode deslogar o motorista.
+  if (error is AuthRetryableFetchException) return ErrorClass.network;
   if (error is AuthException) {
     final code = error.statusCode ?? '';
     if (code.startsWith('5') || error.message.toLowerCase().contains('network')) return ErrorClass.network;

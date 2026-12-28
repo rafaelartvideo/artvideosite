@@ -121,7 +121,8 @@ void main() {
   });
 
   test('não inicia sem internet', () async {
-    c.online = false;
+    backend.offline = true;
+    await c.refresh();
     await c.startJourney();
     expect(backend.begun, 0);
     expect(c.message, contains('internet'));

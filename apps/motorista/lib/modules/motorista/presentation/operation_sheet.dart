@@ -8,6 +8,7 @@ import 'package:motorista_union/modules/motorista/presentation/motorista_widgets
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/shared/widgets/attachment_field.dart';
+import 'package:motorista_union/shared/widgets/uw_components.dart';
 import 'package:motorista_union/shared/widgets/uw_fields.dart';
 import 'package:motorista_union/shared/widgets/uw_sheet.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
@@ -172,9 +173,14 @@ class _OperationSheetState extends State<OperationSheet> {
             Text(_stop.orderLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
           ],
         ),
-        const SizedBox(height: UwSpace.xs),
-        Text(_stop.equipment.label),
-        if (_stop.address.isNotEmpty) Text(_stop.address, style: context.text.bodySmall?.copyWith(color: context.uw.muted)),
+        const SizedBox(height: UwSpace.sm),
+        UwInfoGrid([
+          ('Equipamento', _stop.equipment.type),
+          ('Marca', _stop.equipment.brand),
+          ('Modelo', _stop.equipment.model),
+          ('Cliente', _stop.customerName),
+          if (_stop.address.isNotEmpty) ('Endereço', _stop.address),
+        ]),
         const SizedBox(height: UwSpace.lg),
         UwTextField(
           label: _stop.isPickup ? 'Quem entregou o equipamento' : 'Quem recebeu o equipamento',

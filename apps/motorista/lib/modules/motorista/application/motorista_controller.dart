@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/core/media/photo_capture.dart';
+import 'package:motorista_union/core/network/connection.dart';
 import 'package:motorista_union/core/notifications/message_source.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
@@ -89,7 +90,27 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   @override
   String message = '';
   bool busy = false;
-  bool online = true;
+
+  /// Comunicação com o servidor; sozinho tenta de novo com espera crescente.
+  late final ConnectionMonitor link = ConnectionMonitor(retry: () => refresh(light: true))..addListener(notifyListeners);
+  bool get online => link.reachable;
+
+  /// O servidor respondeu, mas a leitura da jornada ou o envio falhou.
+  bool loadFailed = false;
+
+  SyncState get syncState => syncStateOf(
+    problem: link.problem,
+    loadFailed: loadFailed,
+    sending: engine.draining,
+    pending: pendingCount,
+    rejected: failedOps.length,
+  );
+
+  /// Tentativa pedida pelo motorista no aviso de falha.
+  Future<void> retrySync() async {
+    await refresh();
+    if (engine.hasWork) await drainOutbox();
+  }
   bool finishing = false;
   DateTime? lastSyncAt;
   PermissionReport permissionReport = const PermissionReport.unknown();
@@ -152,7 +173,6 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     online: online,
     running: tracking.running,
     serviceEnabled: permissionReport.serviceEnabled,
-    syncing: engine.draining || pendingCount > 0,
     lastSeen: _server?.trackerLastSeen,
     serverTime: _server?.serverTime,
     staleAfterSeconds: tracking.settings.staleAfterSeconds,
@@ -182,6 +202,22 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       _mediaUrls.remove(media.key);
     }));
     return request;
+  }
+
+  // ── Despesas ───────────────────────────────────────────────────────────────────────────
+  /// Despesas já enviadas da jornada; sem internet, as da última leitura.
+  Future<List<Json>> shiftExpenses(String shift) async {
+    final uid = userId;
+    final session = _session;
+    final key = 'expenses_${uid}_$shift';
+    try {
+      final data = await backend.expenses(org, shift);
+      if (_stale(session, uid)) return const [];
+      await local.write(key, {'rows': data});
+      return data;
+    } catch (_) {
+      return rows((await local.read(key))?['rows']);
+    }
   }
 
   // ── Ocorrências ───────────────────────────────────────────────────────────────────────
@@ -227,7 +263,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       final text = description.trim();
       if (!incidentCategories.containsKey(category)) throw StateError('Escolha o tipo da ocorrência.');
       if (text.isEmpty) throw StateError('Descreva o que aconteceu.');
-      if (!online) throw StateError('Conecte-se à internet para registrar a ocorrência.');
+      await _requireServer('Conecte-se à internet para registrar a ocorrência.');
       await backend.reportIncident(org, stop.id, category, text);
     });
     if (error == null) await loadIncidents();
@@ -239,17 +275,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     await engine.load(userId);
     final cached = await local.read('tracking_settings_$org');
     if (cached != null) tracking.settings = TrackingSettings.fromJson(cached);
-    _netSub = _connectivity?.listen((isOnline) {
-      final regained = isOnline && !online;
-      if (regained) {
-        online = true;
-        notifyListeners();
-        unawaited(refresh());
-      } else if (!isOnline) {
-        online = false;
-        notifyListeners();
-      }
-    });
+    // O aviso do sistema só dispara uma nova avaliação; quem decide é a resposta do servidor.
+    _netSub = _connectivity?.listen(link.networkChanged);
     _startTimers();
     await refresh();
   }
@@ -294,6 +321,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   void setForeground(bool value) {
     _foreground = value;
+    link.setForeground(value);
     if (value && loaded) {
       unawaited(refreshPermissions());
       unawaited(refresh());
@@ -324,6 +352,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _confirmed = false;
     loaded = false;
     history = [];
+    _summaries.clear();
     _incidents = {};
     message = '';
     notifyListeners();
@@ -337,6 +366,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       await local.deletePrefix('snapshot_${uid}_');
       await local.deletePrefix('history_${uid}_');
       await local.deletePrefix('history_detail_${uid}_');
+      await local.deletePrefix('expenses_${uid}_');
     }
     await labels.prune(const {});
   }
@@ -405,31 +435,35 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     }
   }
 
+  /// Sempre tenta o servidor: é a própria tentativa que diz se a conexão voltou.
   Future<void> _loadSnapshot(String uid, int session) async {
     final key = 'snapshot_${uid}_$org';
-    if (online) {
-      try {
-        final snap = await backend.snapshot(org);
-        if (_stale(session, uid)) return;
-        final previous = _server;
-        _server = snap == null ? null : Journey.fromSnapshot(org, snap);
-        _confirmed = true;
-        lastSyncAt = _clock();
-        message = '';
-        if (loaded) _announce(journeyChanges(previous, _server));
-        await local.write(key, {'journey': snap, 'saved_at': lastSyncAt!.toUtc().toIso8601String()});
+    try {
+      final snap = await backend.snapshot(org);
+      if (_stale(session, uid)) return;
+      link.succeeded();
+      loadFailed = false;
+      final previous = _server;
+      _server = snap == null ? null : Journey.fromSnapshot(org, snap);
+      _confirmed = true;
+      lastSyncAt = _clock();
+      message = '';
+      if (loaded) _announce(journeyChanges(previous, _server));
+      await local.write(key, {'journey': snap, 'saved_at': lastSyncAt!.toUtc().toIso8601String()});
+      return;
+    } catch (e) {
+      if (_stale(session, uid)) return;
+      final kind = classifyError(e);
+      if (kind == ErrorClass.auth) {
+        await _expire('Sessão expirada. Entre novamente.');
         return;
-      } catch (e) {
-        final kind = classifyError(e);
-        if (kind == ErrorClass.auth) {
-          await _expire('Sessão expirada. Entre novamente.');
-          return;
-        }
-        if (kind == ErrorClass.rejected) {
-          message = friendlyMessage(e);
-        } else {
-          online = false;
-        }
+      }
+      if (kind == ErrorClass.rejected) {
+        link.succeeded();
+        loadFailed = true;
+        message = friendlyMessage(e);
+      } else {
+        _communicationFailed(e);
       }
     }
     _confirmed = false;
@@ -457,13 +491,15 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     if (shift == _listeningShift) return;
     _unlisten?.call();
     _unlisten = null;
-    _listeningShift = shift;
+    _listeningShift = '';
+    // Sem servidor a assinatura fica para a próxima leitura que der certo.
     if (shift.isEmpty || !online) return;
     try {
       _unlisten = backend.listenChanges(org, shift, () {
         _debounce?.cancel();
         _debounce = Timer(const Duration(milliseconds: 700), () => unawaited(refresh(light: true)));
       });
+      _listeningShift = shift;
     } catch (_) {
       // Sem tempo real, o intervalo de atualização cobre.
     }
@@ -568,12 +604,13 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     final outcome = await engine.drain();
     switch (outcome) {
       case DrainOutcome.offline:
-        online = false;
+        _communicationFailed(engine.lastFailure);
       case DrainOutcome.authRequired:
         await _expire('Sessão expirada. Entre novamente para enviar os registros guardados.');
         return false;
       case DrainOutcome.completed:
-        online = true;
+        // Só um envio de verdade prova que o servidor respondeu.
+        if (engine.ops.length != before) link.succeeded();
       case DrainOutcome.idle:
         break;
     }
@@ -595,7 +632,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Future<void> startJourney() => _action(() async {
     final current = _server;
     if (current == null || current.started) return;
-    if (!online) throw StateError('Sem internet. Conecte-se para iniciar a jornada.');
+    await _requireServer('Sem comunicação com o servidor. Confira a internet e tente novamente.');
     await refreshPermissions();
     if (!permissionReport.canStart) throw StateError(permissionReport.guidance.first);
     try {
@@ -632,7 +669,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Future<String?> finishJourney(String notes) => _action(() async {
     final current = _server;
     if (current == null) return;
-    if (!online) throw StateError('Conecte-se à internet para encerrar a jornada.');
+    await _requireServer('Conecte-se à internet para encerrar a jornada.');
     await _drain();
     if (engine.ops.any((o) => !o.failed && o.kind != OpKind.syncEvidence)) {
       throw StateError('Aguarde o envio dos registros pendentes antes de encerrar.');
@@ -945,7 +982,44 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     }
   }
 
+  final Map<String, Future<Json?>> _summaries = {};
+
+  /// Detalhe de uma jornada encerrada (não muda mais): do aparelho quando já foi lido.
+  Future<Json?> historySummary(String shift) => _summaries[shift] ??= _readSummary(shift);
+
+  Future<Json?> _readSummary(String shift) async {
+    final uid = userId;
+    final session = _session;
+    final key = 'history_detail_${uid}_$shift';
+    try {
+      final cached = await local.read(key);
+      if (cached != null) return cached;
+      final data = await backend.historyDetail(org, shift);
+      if (_stale(session, uid)) return null;
+      await local.write(key, data);
+      return data;
+    } catch (_) {
+      unawaited(_summaries.remove(shift));
+      return null;
+    }
+  }
+
   // ── Infraestrutura ────────────────────────────────────────────────────────────────────
+  void _communicationFailed(Object? error) {
+    final problem = error == null ? null : linkProblemOf(error);
+    if (problem == null) {
+      loadFailed = true;
+    } else {
+      link.failed(problem);
+    }
+  }
+
+  /// Antes de recusar uma ação por falta de conexão, confere de novo com o servidor.
+  Future<void> _requireServer(String otherwise) async {
+    if (!online) await refresh(light: true);
+    if (!online) throw StateError(otherwise);
+  }
+
   /// Executa uma ação por vez. Devolve a mensagem de erro, ou `null` se ela terminou bem.
   Future<String?> _action(Future<void> Function() run) async {
     if (busy) return 'Aguarde a ação em andamento terminar.';
@@ -958,8 +1032,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     } on StateError catch (e) {
       error = message = e.message;
     } catch (e) {
-      final kind = classifyError(e);
-      if (kind == ErrorClass.network) online = false;
+      final problem = linkProblemOf(e);
+      if (problem != null) link.failed(problem);
       error = message = friendlyMessage(e);
     } finally {
       busy = false;
@@ -988,6 +1062,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _debounce?.cancel();
     _unlisten?.call();
     unawaited(_netSub?.cancel());
+    link.dispose();
     tracking.dispose();
     engine.dispose();
     super.dispose();

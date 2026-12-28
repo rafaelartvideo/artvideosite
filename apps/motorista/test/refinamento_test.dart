@@ -249,6 +249,8 @@ void main() {
         await tester.pump();
         final open = find.text(label);
         await tester.scrollUntilVisible(open, 200, scrollable: find.byType(Scrollable).first);
+        await tester.ensureVisible(open);
+        await tester.pumpAndSettle();
         await tester.tap(open);
         await tester.pumpAndSettle();
         tester.view.viewInsets = const FakeViewPadding(bottom: 560);
@@ -280,6 +282,10 @@ void main() {
       expect(find.text('Jornadas encerradas'), findsOneWidget);
       await tester.tap(find.descendant(of: nav, matching: find.text('Perfil')));
       await tester.pumpAndSettle();
+      expect(find.text('Motorista'), findsOneWidget);
+      expect(find.text('Veículo'), findsOneWidget);
+      final profile = find.ancestor(of: find.text('Motorista'), matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text('Sair da conta'), 200, scrollable: profile);
       expect(find.text('Sair da conta'), findsOneWidget);
       await tester.tap(find.byTooltip('Ajustes'));
       await tester.pumpAndSettle();
