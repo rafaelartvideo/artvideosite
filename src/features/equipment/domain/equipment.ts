@@ -22,7 +22,7 @@ export type EquipmentDraft = {
   technicalFields: Array<{ technical_field_id: string; required: boolean; is_identifier?: boolean; sort_order: number }>;
   /** Undefined means links were not edited or loaded; never overwrite them. */
   serviceIds?: string[];
-  warrantyOptions?: Array<{ label: string; warranty_days: number; is_default: boolean; price?: number | string | null }>;
+  warrantyOptions?: Array<{ label: string; warranty_days: number; is_default: boolean; price?: number | string | null; percentage?: number | string | null }>;
   warrantyEdited?: boolean;
   brands: EquipmentDraftBrand[];
 };
@@ -99,3 +99,4 @@ export type EquipmentCatalog = {
   checklistStages: Array<{ id: string; profile_id: string; code: string; name: string; stage_type: string; sort_order: number; is_active: boolean }>;
   equipmentChecklistItems: EquipmentChecklistItem[];
 };
+

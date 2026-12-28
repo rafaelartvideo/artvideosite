@@ -479,11 +479,13 @@ export function OrderCompletionModal({
             <FSelect label="Prazo da garantia" value={completion.warrantyOptionId}
               disabled={saving || Boolean(detail.return_root_id && ["covered", "courtesy"].includes(detail.return_classification))} loading={completion.warrantyLoading}
               options={completion.warrantyOptions.length ? completion.warrantyOptions.map(option => ({
-                value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.price == null ? " · Sem preço" : " · " + formatCurrency(Number(option.price))) + (option.is_default ? " (padrão)" : ""),
+                value: option.id, label: option.label + " · " + option.warranty_days + " dias" + (option.percentage != null ? " · " + Number(option.percentage).toLocaleString("pt-BR") + "%" : option.price == null ? " · Sem preço" : " · " + formatCurrency(Number(option.price))) + (option.is_default ? " (padrão)" : ""),
               })) : [{ value: "", label: completion.warrantyLoading ? "Selecionar garantia..." : "Garantia padrão · 90 dias" }]}
               onChange={(event: any) => completion.setWarrantyOptionId(event.target.value)} />
             {completion.selectedPaidWarranty && <FCurrencyInput label="Valor da garantia" value={completion.warrantyPriceInput} onChange={event=>completion.setWarrantyPriceInput(event.target.value)} disabled={saving || !completion.canEditWarrantyPrice} error={completion.warrantyPriceError || undefined} required/>}
-            {completion.selectedPaidWarranty && !completion.canEditWarrantyPrice && <p className="text-xs text-muted-foreground">Valor definido no equipamento. Seu perfil não permite alterá-lo.</p>}
+            {completion.selectedPaidWarranty && completion.warrantyPercentage != null && <p className="text-xs text-muted-foreground">{Number(completion.warrantyPercentage).toLocaleString("pt-BR")}% sobre o valor da OS após descontos, sem incluir a garantia.</p>}
+            {completion.selectedPaidWarranty && completion.canEditWarrantyPrice && completion.warrantyPriceOverridden && <button type="button" disabled={saving} className="text-xs font-semibold text-primary hover:underline" onClick={completion.resetWarrantyPrice}>Restaurar valor automático ({formatCurrency(completion.automaticWarrantyPrice)})</button>}
+            {completion.selectedPaidWarranty && !completion.canEditWarrantyPrice && <p className="text-xs text-muted-foreground">Seu perfil não permite alterar o valor da garantia.</p>}
             {completion.warrantyError && <p role="alert" className="text-sm font-semibold text-red-600">{completion.warrantyError}</p>}
           </div>
           </div>}
@@ -518,3 +520,4 @@ export function OrderCompletionModal({
     </div>
   </AdminDialog>;
 }
+

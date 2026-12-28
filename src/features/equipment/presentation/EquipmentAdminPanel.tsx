@@ -165,7 +165,7 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     name: type?.name || "",
     is_active: type?.is_active ?? true,
     checklist_profile_id: type?.checklist_profile_id ?? null,
-    warrantyOptions: type ? (warrantyOptionsQuery.data ?? []).filter(option => option.equipment_type_id === type.id).map(option => ({ label: option.label, warranty_days: option.warranty_days, is_default: option.is_default, price: option.price ?? null }))
+    warrantyOptions: type ? (warrantyOptionsQuery.data ?? []).filter(option => option.equipment_type_id === type.id).map(option => ({ label: option.label, warranty_days: option.warranty_days, is_default: option.is_default, price: option.price ?? null, percentage: option.percentage ?? null }))
       : [{ label: "Garantia do serviço", warranty_days: 90, is_default: true, price: null }],
     warrantyEdited: !type,
     checklistItems: (catalog?.equipmentChecklistItems ?? []).filter(item => item.equipment_type_id === type?.id).map(item => ({ ...item })),
@@ -507,6 +507,8 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           nextErrors["warranty-"+ti] = "Confira os nomes e os prazos (1 a 3650 dias), sem duplicações.";
         if (option.price != null && (String(option.price).trim() === "" || !Number.isFinite(Number(option.price)) || Number(option.price) <= 0 || Number(option.price) > 999999999999.99 || option.is_default || Number(option.warranty_days) <= 90))
           nextErrors["warranty-"+ti] = "Informe um valor positivo apenas para cobertura adicional acima de 90 dias. A garantia padrão deve ser sem preço.";
+        if (option.percentage != null && (option.price != null || !/^\d{1,3}(\.\d{1,2})?$/.test(String(option.percentage)) || Number(option.percentage) <= 0 || Number(option.percentage) > 100 || option.is_default || Number(option.warranty_days) <= 90))
+          nextErrors["warranty-"+ti] = "Informe uma porcentagem entre 0,01% e 100% apenas para cobertura adicional acima de 90 dias.";
         warrantyNames.add(name);
       }
       if (draft.checklistItems.length && !draft.checklist_profile_id) {
@@ -625,25 +627,33 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
           </AdminButton> : undefined}>
             <p className="mb-3 text-xs text-muted-foreground">Cadastre os prazos deste equipamento. A garantia padrão permanece sem preço; somente a cobertura adicional pode ser cobrada.</p>
             <div className="divide-y divide-border">
-              {(type.warrantyOptions ?? []).map((option, wi) => <div key={wi} className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0 lg:flex-nowrap">
+              {(type.warrantyOptions ?? []).map((option, wi) => <div key={wi} className="flex min-w-0 flex-wrap items-end gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-[140px] flex-1"><FInput label="Nome da garantia" required value={option.label} placeholder="Ex.: Serviço executado"
                   disabled={saving} onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, label: e.target.value } : current), warrantyEdited: true })}/></div>
                 <div className="w-20 shrink-0"><FInput label="Dias" required type="number" min="1" max="3650" step="1" value={option.warranty_days} disabled={saving}
                   onChange={(e:any) => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => index === wi ? { ...current, warranty_days: e.target.value as any } : current), warrantyEdited: true })}/></div>
                 <label className="flex h-10 shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
                   <input type="radio" name={"warranty-default-"+ti} checked={option.is_default} disabled={saving}
-                    onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi, price: index === wi ? null : current.price })), warrantyEdited: true })}/>
+                    onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi, price: index === wi ? null : current.price, percentage: index === wi ? null : current.percentage })), warrantyEdited: true })}/>
                   Padrão
                 </label>
                 <div className="flex h-10 shrink-0 items-center">
-                  <FToggle label="Cobrar garantia" checked={option.price != null} disabled={saving || option.is_default || Number(option.warranty_days) <= 90}
-                    onChange={checked => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:checked?(current.price ?? ""):null}:current), warrantyEdited:true })}/>
+                  <FToggle label="Cobrar garantia" checked={option.price != null || option.percentage != null} disabled={saving || option.is_default || (Number(option.warranty_days) <= 90 && option.price == null && option.percentage == null)}
+                    onChange={checked => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:checked?"":null,percentage:null}:current), warrantyEdited:true })}/>
                 </div>
-                {option.price != null && <div className="w-32 shrink-0"><FCurrencyInput label="Valor" required value={option.price} disabled={saving}
-                  onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value}:current),warrantyEdited:true})}/></div>}
+                {(option.price != null || option.percentage != null) && <>
+                  <div className="w-36 shrink-0"><FSelect label="Cobrança" value={option.percentage != null ? "percentage" : "fixed"} disabled={saving}
+                    options={[{value:"fixed",label:"Valor fixo (R$)"},{value:"percentage",label:"Porcentagem (%)"}]}
+                    onChange={(e:any)=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value==="fixed"?"":null,percentage:e.target.value==="percentage"?"":null}:current),warrantyEdited:true})}/></div>
+                  <div className="w-28 shrink-0">{option.percentage != null
+                    ? <FDecimalInput label="Porcentagem (%)" required decimalPlaces={2} value={option.percentage} disabled={saving}
+                        onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,percentage:e.target.value}:current),warrantyEdited:true})}/>
+                    : <FCurrencyInput label="Valor" required value={option.price} disabled={saving}
+                        onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value}:current),warrantyEdited:true})}/>}</div>
+                </>}
                 <button type="button" title="Excluir prazo" disabled={saving} onClick={() => {
                     const remaining = type.warrantyOptions!.filter((_,index)=>index!==wi);
-                    if (option.is_default && remaining.length) { const free = remaining.findIndex(item => item.price == null); const first = free < 0 ? 0 : free; remaining[first] = { ...remaining[first], is_default: true, price: null }; }
+                    if (option.is_default && remaining.length) { const free = remaining.findIndex(item => item.price == null && item.percentage == null); const first = free < 0 ? 0 : free; remaining[first] = { ...remaining[first], is_default: true, price: null, percentage: null }; }
                     updateDraft(ti, { warrantyOptions: remaining, warrantyEdited: true });
                   }}
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/10"><Trash2 size={15}/></button>
@@ -901,3 +911,4 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
     </AdminDialog>
   </div>;
 }
+
