@@ -114,3 +114,13 @@ test("registro atrasado e registro repetido são avisados", () => {
   assert.match(deliveryPaymentWarnings(received({ late: true, conflict: true }), 300)[0], /depois que a entrega/);
   assert.match(deliveryPaymentWarnings(received({ conflict: true, history: [{ amount: 300 }] }), 300).join(" "), /Registros anteriores/);
 });
+
+
+test("confirmação de pagamento na entrega no CRM exige valor normal e à vista", () => {
+  const required = { requireCash: true };
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "", max: 1 }, options, required), /valor à vista/);
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "0", max: 1 }, options, required), /valor à vista/);
+  assert.equal(deliveryTermsError({ amount: "300.00", cash: "300.00", max: 1 }, {...options,can_discount:false}, required), "");
+  assert.equal(deliveryTermsError({ amount: "300.00", cash: "270.00", max: 3 }, options, required), "");
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "301.00", max: 1 }, options, required), /maior que o valor/);
+});

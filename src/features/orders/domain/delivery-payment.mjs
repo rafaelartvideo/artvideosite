@@ -6,7 +6,7 @@ const cents = (value) => Math.round(Number(value || 0) * 100);
 const money = (value) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 
 /** Mensagem do primeiro erro nas condições, ou "" quando podem ser registradas. */
-export function deliveryTermsError(form, options) {
+export function deliveryTermsError(form, options, { requireCash = false } = {}) {
   const amount = cents(form.amount);
   const cash = String(form.cash ?? "").trim() === "" ? null : cents(form.cash);
   const balance = options?.suggested_amount == null ? null : cents(options.suggested_amount);
@@ -15,7 +15,8 @@ export function deliveryTermsError(form, options) {
   const cashChanged = amountChanged || cents(form.saved.cash) !== cents(form.cash);
   if (balance !== null && balance <= 0) return "Não há saldo a receber nesta OS.";
   if (balance === null && amountChanged && !options?.can_discount) return "O valor desta OS ainda não está definido: somente quem pode concluir OS informa a cobrança.";
-  if (amount <= 0) return "Informe o valor do pagamento.";
+  if (!Number.isFinite(amount) || amount <= 0) return "Informe o valor do pagamento.";
+  if (requireCash && (cash === null || !Number.isFinite(cash) || cash <= 0)) return "Informe o valor à vista.";
   if (balance !== null && amount > balance) return "O valor passa do saldo a receber da OS: " + money(balance / 100) + ".";
   if (balance !== null && amountChanged && amount < balance && !options.can_discount) return "Somente quem pode concluir OS autoriza cobrar menos que o saldo.";
   if (cash !== null && cashChanged) {
@@ -96,3 +97,4 @@ export function driverPaymentError(job, form) {
 export function driverInstallmentLimit(job, method, condition) {
   return condition === "normal" && method?.type === "credit_card" ? Number(job.payment_max_installments || 1) : 1;
 }
+
