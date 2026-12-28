@@ -42,7 +42,7 @@ class LabelThumb extends StatelessWidget {
   }
 }
 
-/// Coleta (azul, seta para baixo à esquerda) ou entrega (verde, seta para cima à direita).
+/// Coleta (azul) ou entrega (verde), sempre com o nome escrito: nunca só a cor.
 class OperationTag extends StatelessWidget {
   const OperationTag({super.key, required this.pickup});
   final bool pickup;
@@ -52,15 +52,8 @@ class OperationTag extends StatelessWidget {
     final color = pickup ? context.uw.pickup : context.uw.delivery;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: UwSpace.sm, vertical: UwSpace.xs),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(uwRadius)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(pickup ? Icons.south_west_rounded : Icons.north_east_rounded, size: 13, color: color),
-          const SizedBox(width: 3),
-          Text(pickup ? 'Coleta' : 'Entrega', style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
-        ],
-      ),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
+      child: Text(pickup ? 'Coleta' : 'Entrega', style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w700)),
     );
   }
 }

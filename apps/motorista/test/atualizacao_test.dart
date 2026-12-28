@@ -50,7 +50,6 @@ void main() {
 
       h.tracker.tracking = serviceAlive;
       final starts = h.tracker.starts;
-      final updates = h.tracker.updates;
       final after = await h.build();
       await settle();
 
@@ -60,12 +59,8 @@ void main() {
       expect(after.tracking.running, isTrue);
       expect(h.backend.enrolled, enrolled, reason: 'nenhum rastreador novo');
       expect(h.tracker.device, device);
-      if (serviceAlive) {
-        // Reaplicar a configuração recria os componentes do SDK e religa o serviço.
-        expect(h.tracker.updates, updates + 1);
-      } else {
-        expect(h.tracker.starts, starts + 1);
-      }
+      // Marcado como ligado ou não, o serviço é religado de verdade uma única vez.
+      expect(h.tracker.starts, starts + 1);
 
       h.backend.offline = false;
       await after.retrySync();

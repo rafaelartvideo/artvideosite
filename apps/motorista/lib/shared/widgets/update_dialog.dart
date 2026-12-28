@@ -27,15 +27,20 @@ class UpdateDialog extends StatelessWidget {
       // A atualização foi instalada ou deixou de existir: o modal se fecha sozinho.
       if (entry == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (context.mounted) Navigator.of(context).maybePop();
+          if (context.mounted) Navigator.of(context).pop();
         });
         return const SizedBox.shrink();
       }
       final notice = updates.installNotice;
       final mandatory = updates.mandatory;
+      final deferrable = updates.deferrable;
       final stage = updates.stage;
       return PopScope(
-        canPop: !mandatory && !updates.busy,
+        // O botão voltar do Android vale como "Mais tarde", quando dá para adiar.
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && deferrable && !updates.busy) _later(context);
+        },
         child: AlertDialog(
           scrollable: false,
           title: Column(
@@ -91,7 +96,7 @@ class UpdateDialog extends StatelessWidget {
               ),
             ),
           ),
-          actions: _actions(context, stage, mandatory),
+          actions: [_actions(context, stage, deferrable)],
         ),
       );
     },
@@ -148,38 +153,36 @@ class UpdateDialog extends StatelessWidget {
     }
   }
 
-  List<Widget> _actions(BuildContext context, UpdateStage stage, bool mandatory) {
-    void later() {
-      updates.dismiss();
-      Navigator.of(context).maybePop();
-    }
-
-    if (stage == UpdateStage.downloading) {
-      return [TextButton(onPressed: updates.cancelDownload, child: const Text('Cancelar download'))];
-    }
-    if (updates.busy || stage == UpdateStage.installing) {
-      return const [TextButton(onPressed: null, child: Text('Aguarde…'))];
-    }
-    if (stage == UpdateStage.awaitingPermission) {
-      return [
-        TextButton(onPressed: later, child: const Text('Cancelar')),
-        FilledButton(onPressed: updates.continueInstall, child: const Text('Já autorizei')),
-      ];
-    }
-    if (stage == UpdateStage.readyToInstall) {
-      return [
-        if (!mandatory) TextButton(onPressed: later, child: const Text('Fechar')),
-        FilledButton(onPressed: updates.continueInstall, child: const Text('Abrir instalador')),
-      ];
-    }
-    return [
-      if (!mandatory) TextButton(onPressed: later, child: const Text('Mais tarde')),
-      FilledButton(
-        onPressed: updates.startUpdate,
-        child: Text(stage == UpdateStage.failed ? 'Tentar novamente' : 'Atualizar agora'),
-      ),
-    ];
+  void _later(BuildContext context) {
+    updates.dismiss();
+    Navigator.of(context).pop();
   }
+
+  /// "Mais tarde" à esquerda e a ação principal à direita, na mesma linha e com a mesma altura.
+  Widget _actions(BuildContext context, UpdateStage stage, bool deferrable) {
+    Widget later(String label) => OutlinedButton(onPressed: () => _later(context), child: _label(label));
+    Widget main(String label, VoidCallback? onPressed) => FilledButton(onPressed: onPressed, child: _label(label));
+    final buttons = switch (stage) {
+      UpdateStage.downloading => [OutlinedButton(onPressed: updates.cancelDownload, child: _label('Cancelar download'))],
+      _ when updates.busy || stage == UpdateStage.installing => [main('Aguarde…', null)],
+      UpdateStage.awaitingPermission => [later('Cancelar'), main('Já autorizei', updates.continueInstall)],
+      UpdateStage.readyToInstall => [if (deferrable) later('Fechar'), main('Abrir instalador', updates.continueInstall)],
+      _ => [
+        if (deferrable) later('Mais tarde'),
+        main(stage == UpdateStage.failed ? 'Tentar novamente' : 'Instalar', updates.startUpdate),
+      ],
+    };
+    return Row(
+      children: [
+        for (final (i, button) in buttons.indexed) ...[
+          if (i > 0) const SizedBox(width: UwSpace.sm),
+          Expanded(child: SizedBox(height: uwControlHeight, child: button)),
+        ],
+      ],
+    );
+  }
+
+  Widget _label(String text) => FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
 }
 
 class _Row extends StatelessWidget {

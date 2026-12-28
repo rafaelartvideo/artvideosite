@@ -23,23 +23,22 @@ class UwStatTile extends StatelessWidget {
     label: '$label: $value',
     excludeSemantics: true,
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: UwSpace.sm, vertical: UwSpace.sm),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(uwRadius)),
+      padding: const EdgeInsets.symmetric(horizontal: UwSpace.sm, vertical: UwSpace.md),
+      decoration: BoxDecoration(
+        color: context.uw.tile,
+        borderRadius: BorderRadius.circular(uwRadius),
+        border: Theme.of(context).brightness == Brightness.light ? Border.all(color: context.scheme.outlineVariant) : null,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(height: UwSpace.xs),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 16, color: color),
-                const SizedBox(width: UwSpace.xs),
-                Text(value, style: context.text.titleLarge?.copyWith(color: color, fontWeight: FontWeight.w800)),
-              ],
-            ),
+            child: Text(value, style: context.text.headlineSmall?.copyWith(color: color, height: 1.2)),
           ),
-          FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: context.text.bodySmall)),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: const TextStyle(fontSize: 13))),
         ],
       ),
     ),
@@ -134,7 +133,7 @@ class UwValueRow extends StatelessWidget {
           if (icon != null) ...[Icon(icon, size: 16, color: context.uw.muted), const SizedBox(width: UwSpace.sm)],
           Expanded(child: Text(label)),
           const SizedBox(width: UwSpace.sm),
-          Flexible(
+          Expanded(
             child: Text(
               value,
               textAlign: TextAlign.end,
@@ -161,7 +160,7 @@ class UwTileButton extends StatelessWidget {
   Widget _button() => OutlinedButton(
     onPressed: onPressed,
     style: OutlinedButton.styleFrom(
-      minimumSize: const Size(48, 56),
+      minimumSize: const Size(48, 50),
       padding: const EdgeInsets.symmetric(horizontal: UwSpace.xs, vertical: UwSpace.sm),
     ),
     child: Column(

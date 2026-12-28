@@ -2,15 +2,14 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
-import 'package:motorista_union/modules/motorista/domain/journey.dart';
+import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
+import 'package:motorista_union/modules/motorista/presentation/stop_map.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 /// Posição atual e paradas no mapa. Não calcula rotas: a navegação continua no Google Maps.
 class MapTab extends StatefulWidget {
@@ -20,13 +19,6 @@ class MapTab extends StatefulWidget {
 
   @override
   State<MapTab> createState() => _MapTabState();
-}
-
-class _Marked {
-  const _Marked(this.number, this.group, this.point);
-  final int number;
-  final StopGroup group;
-  final LatLng? point;
 }
 
 class _MapTabState extends State<MapTab> {
@@ -58,37 +50,22 @@ class _MapTabState extends State<MapTab> {
     if (center && fix != null && _ready) _map.move(LatLng(fix.latitude, fix.longitude), 15);
   }
 
-  List<_Marked> _stops() {
-    final journey = widget.controller.journey;
-    if (journey == null) return const [];
-    return [
-      for (final (i, group) in groupStops(journey.stops).indexed)
-        _Marked(
-          i + 1,
-          group,
-          group.stops
-              .where((s) => s.latitude != null && s.longitude != null)
-              .map((s) => LatLng(s.latitude!, s.longitude!))
-              .firstOrNull,
-        ),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.controller,
     builder: (context, _) {
-      final stops = _stops();
+      final journey = widget.controller.journey;
+      final stops = journey == null ? const <RouteStop>[] : routeStops(journey);
       final me = _me;
       final mine = me == null ? null : LatLng(me.latitude, me.longitude);
-      final points = [?mine, for (final s in stops) ?s.point];
+      final onMap = mine != null || stops.any((s) => s.position != null);
       final inset = MediaQuery.paddingOf(context).bottom;
       final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
       return Column(
         children: [
           Expanded(
             flex: 3,
-            child: points.isEmpty
+            child: !onMap
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(UwSpace.xl),
@@ -101,51 +78,13 @@ class _MapTabState extends State<MapTab> {
                   )
                 : Stack(
                     children: [
-                      FlutterMap(
-                        mapController: _map,
-                        options: MapOptions(
-                          onMapReady: () => _ready = true,
-                          initialCenter: points.first,
-                          initialZoom: 15,
-                          initialCameraFit: points.length < 2
-                              ? null
-                              : CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.all(48), maxZoom: 16),
-                          interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-                        ),
-                        children: [
-                          TileLayer(
-                            urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: appPackage,
-                            tileProvider: widget.tileProvider,
-                          ),
-                          MarkerLayer(
-                            markers: [
-                              for (final s in stops)
-                                if (s.point != null) Marker(point: s.point!, width: 32, height: 32, child: _Pin(marked: s)),
-                              if (mine != null)
-                                Marker(
-                                  point: mine,
-                                  width: 24,
-                                  height: 24,
-                                  child: Semantics(
-                                    label: 'Sua posição',
-                                    child: DecoratedBox(
-                                      decoration: BoxDecoration(
-                                        color: context.scheme.primary,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(color: Colors.white, width: 3),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          // A licença do OpenStreetMap pede o crédito sempre visível.
-                          SimpleAttributionLayer.singleLink(
-                            text: '© OpenStreetMap contributors',
-                            onTap: () => launchUrl(Uri.https('www.openstreetmap.org', '/copyright')),
-                          ),
-                        ],
+                      StopMap(
+                        controller: widget.controller,
+                        stops: stops,
+                        map: _map,
+                        me: mine,
+                        tileProvider: widget.tileProvider,
+                        onReady: () => _ready = true,
                       ),
                       Positioned(
                         right: UwSpace.md,
@@ -177,7 +116,7 @@ class _MapTabState extends State<MapTab> {
                     child: Card(
                       clipBehavior: Clip.antiAlias,
                       child: ListTile(
-                        leading: _Pin(marked: s),
+                        leading: _Pin(stop: s),
                         title: Text(
                           s.group.address.isEmpty ? 'Endereço não informado' : s.group.address,
                           style: context.text.titleSmall,
@@ -194,20 +133,20 @@ class _MapTabState extends State<MapTab> {
                               Text(
                                 [
                                   plural(s.group.stops.length, 'equipamento', 'equipamentos'),
-                                  if (s.point == null) 'sem posição no mapa',
+                                  if (s.position == null) 'sem posição no mapa',
                                 ].join(' · '),
                                 style: muted,
                               ),
                             ],
                           ),
                         ),
-                        onTap: s.point == null || !_ready ? null : () => _map.move(s.point!, 16),
+                        onTap: s.position == null || !_ready ? null : () => _map.move(LatLng(s.position!.$1, s.position!.$2), 16),
                         trailing: IconButton(
                           tooltip: 'Navegar',
                           icon: const Icon(Icons.navigation_rounded),
-                          onPressed: s.group.address.isEmpty && s.point == null
+                          onPressed: s.destination == null
                               ? null
-                              : () => openMaps(context, s.group.address, latitude: s.point?.latitude, longitude: s.point?.longitude),
+                              : () => openMaps(context, s.group.address, latitude: s.position?.$1, longitude: s.position?.$2),
                         ),
                       ),
                     ),
@@ -221,29 +160,17 @@ class _MapTabState extends State<MapTab> {
   );
 }
 
+/// Número da parada na lista, com a mesma cor do marcador.
 class _Pin extends StatelessWidget {
-  const _Pin({required this.marked});
-  final _Marked marked;
+  const _Pin({required this.stop});
+  final RouteStop stop;
 
   @override
-  Widget build(BuildContext context) {
-    final done = marked.group.stops.every((s) => s.closed || s.driverDone);
-    final pickupOnly = marked.group.stops.every((s) => s.isPickup);
-    final deliveryOnly = marked.group.stops.every((s) => !s.isPickup);
-    // Parada mista usa a cor neutra: verde só para entrega ou concluída.
-    final color = done
-        ? context.uw.success
-        : pickupOnly
-        ? context.uw.pickup
-        : deliveryOnly
-        ? context.uw.delivery
-        : context.scheme.primary;
-    return CircleAvatar(
-      radius: 16,
-      backgroundColor: color,
-      child: done
-          ? Icon(Icons.check_rounded, size: 18, color: context.scheme.onPrimary)
-          : Text('${marked.number}', style: TextStyle(fontWeight: FontWeight.w800, color: context.scheme.onPrimary)),
-    );
-  }
+  Widget build(BuildContext context) => CircleAvatar(
+    radius: 16,
+    backgroundColor: stop.pending ? stopColor(context, stop.group.stops) : context.uw.muted,
+    child: stop.pending
+        ? Text('${stop.number}', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white))
+        : const Icon(Icons.check_rounded, size: 18, color: Colors.white),
+  );
 }

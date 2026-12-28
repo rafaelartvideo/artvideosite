@@ -68,32 +68,42 @@ class TrackingSettings {
 }
 
 /// Situação real do GPS exibida ao motorista.
-enum GpsState { active, locating, noSignal }
+enum GpsState { inactive, locating, active, weak, noSignal, noPermission }
 
 extension GpsStateLabel on GpsState {
   String get label => switch (this) {
+    GpsState.inactive => 'Rastreamento inativo',
+    GpsState.locating => 'Localizando',
     GpsState.active => 'GPS ativo',
-    GpsState.locating => 'Obtendo localização',
+    GpsState.weak => 'Sinal fraco',
     GpsState.noSignal => 'Sem sinal',
+    GpsState.noPermission => 'Sem permissão',
   };
 }
 
-/// Situação do GPS, separada da internet: sem conexão o aparelho continua gravando as posições.
-/// [lastSeen] e [serverTime] vêm do servidor, para o relógio do aparelho não distorcer a idade;
-/// por isso só valem quando a leitura é atual ([online]).
+/// Acima desta margem de erro a posição existe, mas é imprecisa demais para ser tratada como boa.
+const weakAccuracyMeters = 50;
+
+/// Situação do GPS a partir do que o aparelho realmente tem. A internet não entra na conta: sem
+/// conexão o SDK continua gravando, e a falta de rede tem indicador próprio. "GPS ativo" exige
+/// uma posição recente lida no aparelho, não apenas o serviço ligado.
 GpsState gpsStateOf({
-  required bool online,
-  required bool running,
+  required bool tracked,
+  required bool permitted,
   required bool serviceEnabled,
-  required DateTime? lastSeen,
-  required DateTime? serverTime,
+  required bool running,
+  required bool searching,
+  required DateTime? fixAt,
+  required double? accuracy,
+  required DateTime now,
   required int staleAfterSeconds,
 }) {
-  if (!serviceEnabled || !running) return GpsState.noSignal;
-  if (!online) return GpsState.active;
-  if (lastSeen == null) return GpsState.locating;
-  if (serverTime != null && serverTime.difference(lastSeen).inSeconds > staleAfterSeconds) return GpsState.noSignal;
-  return GpsState.active;
+  if (!tracked) return GpsState.inactive;
+  if (!permitted) return GpsState.noPermission;
+  if (!serviceEnabled) return GpsState.noSignal;
+  final recent = fixAt != null && now.difference(fixAt).inSeconds <= staleAfterSeconds;
+  if (!running || !recent) return searching ? GpsState.locating : GpsState.noSignal;
+  return (accuracy ?? 0) > weakAccuracyMeters ? GpsState.weak : GpsState.active;
 }
 
 /// Motivo para não usar uma posição como origem da jornada; `null` quando ela serve.

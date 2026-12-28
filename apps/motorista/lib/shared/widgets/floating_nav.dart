@@ -42,7 +42,7 @@ class FloatingNavBar extends StatelessWidget {
   final bool collapsed;
   final ValueChanged<int> onSelected;
 
-  static const height = 64.0;
+  static const height = 60.0;
   static const margin = 12.0;
 
   @override
@@ -54,19 +54,20 @@ class FloatingNavBar extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(UwSpace.lg, 0, UwSpace.lg, margin),
         child: SizedBox(
           height: height,
-          child: Align(
+          child: LayoutBuilder(
+            builder: (context, box) => Align(
             alignment: Alignment.bottomCenter,
             child: AnimatedContainer(
               duration: duration,
               curve: Curves.easeOut,
               height: collapsed ? 52 : height,
-              width: collapsed ? items.length * 56.0 : items.length * 84.0,
+              width: collapsed ? items.length * 56.0 : box.maxWidth,
               padding: const EdgeInsets.all(UwSpace.xs),
               decoration: BoxDecoration(
-                color: context.scheme.surface,
+                color: context.uw.nav,
                 borderRadius: BorderRadius.circular(99),
-                border: Border.all(color: context.scheme.outlineVariant),
-                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.16), blurRadius: 8, offset: const Offset(0, 2))],
+                // No claro a borda separa o menu do fundo; no escuro a cor já basta.
+                border: Theme.of(context).brightness == Brightness.light ? Border.all(color: context.scheme.outlineVariant) : null,
               ),
               child: Row(
                 children: [
@@ -75,6 +76,7 @@ class FloatingNavBar extends StatelessWidget {
                 ],
               ),
             ),
+          ),
           ),
         ),
       ),
@@ -101,7 +103,7 @@ class _Item extends StatelessWidget {
       child: Tooltip(
         message: item.label,
         child: Material(
-          color: selected ? context.scheme.primary.withValues(alpha: 0.16) : Colors.transparent,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(99),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -121,7 +123,10 @@ class _Item extends StatelessWidget {
                             width: double.infinity,
                             child: FittedBox(
                               fit: BoxFit.scaleDown,
-                              child: Text(item.label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color)),
+                              child: Text(
+                                item.label,
+                                style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.w700 : FontWeight.w500, color: color),
+                              ),
                             ),
                           ),
                   ),

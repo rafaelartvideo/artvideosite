@@ -28,6 +28,12 @@ abstract class LocationPort {
   /// `null` quando não há posição confiável (GPS desligado, sem permissão ou sem sinal).
   Future<LocationFix?> current();
 
+  /// Última posição que o aparelho já tem, sem ligar o GPS nem pedir permissão.
+  Future<LocationFix?> lastKnown();
+
+  /// Uma leitura nova para conferir o sinal. Não pede permissão e não abre outro rastreador.
+  Future<LocationFix?> probe();
+
   /// Posição atual para iniciar a jornada: só uma leitura nova e precisa serve (nunca a última
   /// conhecida). Falha com [StateError] que diz o motivo real.
   Future<LocationFix> fresh({required int maxAccuracyMeters});
@@ -61,6 +67,35 @@ class NativeNotifier implements NotifierPort {
 }
 
 class DeviceLocation implements LocationPort {
+  static LocationFix _toFix(Position p) =>
+      LocationFix(latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy, at: p.timestamp);
+
+  @override
+  Future<LocationFix?> lastKnown() async {
+    try {
+      final position = await Geolocator.getLastKnownPosition();
+      return position == null ? null : _toFix(position);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<LocationFix?> probe() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return null;
+      final permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) return null;
+      return _toFix(
+        await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 20)),
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Future<LocationFix> fresh({required int maxAccuracyMeters}) async {
     if (!await Geolocator.isLocationServiceEnabled()) {

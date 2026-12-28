@@ -8,15 +8,20 @@ Future<T?> showUwSheet<T>(BuildContext context, {required WidgetBuilder builder}
   isScrollControlled: true,
   useSafeArea: true,
   useRootNavigator: true,
-  showDragHandle: true,
+  // A alça e o X são desenhados juntos por [UwSheetBody], na mesma faixa.
+  showDragHandle: false,
   builder: builder,
 );
 
 /// Conteúdo de um modal: título, corpo rolável e, quando houver, ação fixa acima do teclado.
 class UwSheetBody extends StatelessWidget {
-  const UwSheetBody({super.key, required this.title, required this.children, this.header, this.footer});
+  const UwSheetBody({super.key, required this.title, required this.children, this.header, this.footer, this.leading, this.trailing});
   final String title;
   final Widget? header;
+
+  /// Ícone antes do título e marcador no fim da linha dele.
+  final Widget? leading;
+  final Widget? trailing;
   final List<Widget> children;
   final Widget? footer;
 
@@ -29,25 +34,20 @@ class UwSheetBody extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const UwSheetBar(),
           Padding(
-            padding: const EdgeInsets.fromLTRB(UwSpace.lg, 0, UwSpace.xs, UwSpace.sm),
-            child: Row(
+            padding: const EdgeInsets.fromLTRB(UwSpace.lg, 0, UwSpace.lg, UwSpace.md),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(title, style: context.text.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-                      ?header,
-                    ],
-                  ),
+                Row(
+                  children: [
+                    if (leading != null) ...[leading!, const SizedBox(width: UwSpace.md)],
+                    Expanded(child: Text(title, style: context.text.titleLarge)),
+                    if (trailing != null) ...[const SizedBox(width: UwSpace.sm), trailing!],
+                  ],
                 ),
-                IconButton(
-                  tooltip: 'Fechar',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                ),
+                ?header,
               ],
             ),
           ),
@@ -64,6 +64,40 @@ class UwSheetBody extends StatelessWidget {
             ),
         ],
       ),
+    ),
+  );
+}
+
+/// Alça centralizada e X no canto superior direito, na mesma faixa horizontal.
+class UwSheetBar extends StatelessWidget {
+  const UwSheetBar({super.key});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 48,
+    child: Stack(
+      children: [
+        Align(
+          alignment: const Alignment(0, -0.45),
+          child: ExcludeSemantics(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(color: context.uw.muted, borderRadius: BorderRadius.circular(99)),
+            ),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          right: UwSpace.xs,
+          bottom: 0,
+          child: IconButton(
+            tooltip: 'Fechar',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+        ),
+      ],
     ),
   );
 }
