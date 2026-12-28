@@ -29,6 +29,7 @@ create function private.can_access_finance(p_organization_id uuid,p_permission_k
  $$select private.has_organization_permission(p_organization_id,p_permission_key)$$;
 \i :finance_sql
 \ir ../migrations/20261228210000_uni_operations.sql
+\ir ../migrations/20261229000000_uni_entry_origin.sql
 
 -- A: empresa piloto. B: outra empresa. 11: piloto. 22: sem baixa. 33: outra empresa.
 insert into public.organizations values ('00000000-0000-4000-8000-00000000000a','a','active','{}'),('00000000-0000-4000-8000-00000000000b','b','active','{}');
@@ -82,6 +83,14 @@ begin
  first_entry := r->>'entry_id';
  if r->>'status'<>'executed' or first_entry is null then raise exception 'despesa não executada: %',r; end if;
  if (select count(*) from public.financial_entries)<>1 or (select original_amount from public.financial_entries)<>150.00 then raise exception 'lançamento incorreto'; end if;
+ if (select origin_type from public.financial_entries)<>'manual' or (select source_details->>'created_via' from public.financial_entries)<>'uni'
+  or (select source_details->>'channel' from public.financial_entries)<>'mobile' or (select source_details->>'uni_action_id' from public.financial_entries)<>a1::text
+  then raise exception 'origem do Uni não registrada'; end if;
+ -- A lista do Financeiro encontra os lançamentos do Uni pela origem, sem perder a busca por 'manual'.
+ insert into public.test_grants values ('00000000-0000-4000-8000-00000000000a',pilot,'finance.payables.view');
+ if (select count(*) from public.search_financial_entry_page_ids_v4('00000000-0000-4000-8000-00000000000a','payable',p_search=>'pelo Uni'))<>1
+  or (select count(*) from public.search_financial_entry_page_ids_v4('00000000-0000-4000-8000-00000000000a','payable',p_search=>'manual'))<>1
+  then raise exception 'busca por origem incorreta'; end if;
  if (select settled_amount from public.financial_installments)<>150.00 or (select settled_at from public.financial_installments) is null then raise exception 'baixa não aplicada'; end if;
  if (select count(*) from public.financial_movements where direction='debit' and amount=150.00)<>1 then raise exception 'movimento de saída ausente'; end if;
  if (select count(*) from public.uni_audit where event='expense_created' and actor_id=pilot and metadata->>'channel'='mobile')<>1 then raise exception 'auditoria ausente'; end if;
@@ -137,5 +146,6 @@ begin
         ('00000000-0000-4000-8000-00000000000a',pilot,'openai','m','{}',0.1,'success',0.01,'crm_web','{preparar_despesa,consultar_estoque}');
  r := public.uni_agent_usage_summary('00000000-0000-4000-8000-00000000000a');
  if jsonb_array_length(r->'by_channel')<>2 or r->'by_tool'->0->>'tool'<>'preparar_despesa' or (r->'by_tool'->0->>'uses')::int<>2 then raise exception 'consumo por canal/ferramenta incorreto: %',r; end if;
+ if r->'by_model'->0->>'model'<>'m' or (r->'by_model'->0->>'requests')::int<>2 or (r->'by_model'->0->>'cost_usd')::numeric<>0.03 then raise exception 'consumo por modelo incorreto: %',r; end if;
 end$$;
 select 'Uni operations fixture passed' as result;

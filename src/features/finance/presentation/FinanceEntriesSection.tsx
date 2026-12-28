@@ -75,7 +75,8 @@ function warrantyNeedsDetails(entry: Pick<FinancialEntry,"source_details">) {
 }
 
 function originText(entry: FinancialEntry) {
-  if (entry.origin_type === "manual") return "Manual";
+  // Lançamentos criados pelo assistente continuam sendo "manual" na contabilidade; o canal fica em source_details.
+  if (entry.origin_type === "manual") return sourceValue(entry, "created_via") === "uni" ? "Uni" : "Manual";
   if (entry.origin_type === "service_order") {
     const osNumber = sourceValue(entry, "os_number");
     if (sourceValue(entry,"billing_model")==="partner_warranty")
@@ -451,7 +452,7 @@ export function FinanceEntriesSection({ entryType, selectedEntryId, onSelectEntr
         <AdminSearchTextField label={isReceivable ? "Cliente / parceiro" : "Nome do favorecido"} value={name} onChange={setName} placeholder="Nome" />
         <AdminSearchTextField label={isReceivable ? "CPF / CNPJ" : "CPF / CNPJ do fornecedor"} inputMode="numeric"
           value={documentSearch} onChange={setDocumentSearch} placeholder="CPF ou CNPJ" />
-        <AdminSearchTextField label="Origem" value={originSearch} onChange={setOriginSearch} placeholder="Descrição ou origem do lançamento" />
+        <AdminSearchTextField label="Origem" value={originSearch} onChange={setOriginSearch} placeholder="Descrição ou origem (ex.: pelo Uni)" />
         <FSelect label="Situação" value={operationalFilter} options={[
           { value: "pending", label: "Pendentes / parciais" },
           { value: "all", label: "Todas" },
