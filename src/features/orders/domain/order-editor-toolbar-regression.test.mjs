@@ -230,17 +230,21 @@ test("resposta antiga não substitui a busca atual nem reaparece após limpar o 
   }
 });
 
-test("Detalhes da OS distribui ações principais em duas colunas no mobile", async () => {
+test("Detalhes da OS aproveita toda a largura no desktop e mantém a grade responsiva no mobile", async () => {
   const details = read("src/features/orders/presentation/OrderDetailsPage.tsx");
   assert.ok((await transformWithEsbuild(details, "OrderDetailsPage.tsx", { loader: "tsx" })).code.length > 0);
-  const start = details.indexOf('className="grid w-full min-w-0 grid-cols-2 auto-rows-fr gap-2');
-  const end = details.indexOf('<OrderChecklistToolbarButton', start);
+  const start = details.indexOf('data-order-details-header');
+  const end = details.indexOf('{ORDER_EMAIL_ACTION_VISIBLE && emailMessage', start);
   assert.ok(start >= 0 && end > start);
   const toolbar = details.slice(start, end);
-  for (const token of ["md:flex", "md:flex-wrap", "max-md:[&>div>button]:min-h-11", "max-md:[&>div>button]:w-full", "max-md:[&>div>button]:whitespace-normal", "Imprimir", "OrderFiscalPreviewButton", "OrderLogisticsSection", "Solicitações de peças"]) {
+  assert.equal((toolbar.match(/grid-cols-2 auto-rows-fr/g) || []).length, 1, "Todas as ações compartilham uma única grade/linha");
+  assert.ok(toolbar.includes('data-order-header-identity'));
+  assert.ok(toolbar.includes('data-order-header-actions'));
+  for (const token of ["md:w-max", "md:flex-none", "md:max-w-full", "md:ml-auto", "md:flex-wrap", "max-md:[&>div>button]:min-h-11", "max-md:[&>div>button]:w-full", "max-md:[&>div>button]:whitespace-normal", "Imprimir", "OrderFiscalPreviewButton", "OrderLogisticsSection", "Solicitações de peças", "OrderChecklistToolbarButton", "Documentos", "Histórico"]) {
     assert.ok(toolbar.includes(token), "Ação ou estilo ausente: " + token);
   }
-  assert.ok(!toolbar.includes("flex-nowrap"));
+  assert.ok(!toolbar.includes("md:border-l"), "Não reservar espaço para a divisória entre os grupos");
+  assert.match(read("src/app/Admin.tsx"), /id: "(?:uni|union-ia)"[^\n]*icon: Bot/);
 });
 
 test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da OS",async()=>{

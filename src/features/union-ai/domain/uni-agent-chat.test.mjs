@@ -278,3 +278,14 @@ test("índice persistente permanece desativado por padrão e usa escopo autoriza
  assert.ok(chat.indexOf('db.rpc("uni_agent_reserve"')<chat.indexOf("await embedTexts("));
  assert.ok(chat.includes('permissions.has("uni.knowledge.manage")'));
 });
+
+
+test("Uni usa a marca do robô na OS, no chat e nas ferramentas", () => {
+ const mark=read("src/features/union-ai/presentation/UniBrand.tsx");
+ const tool=read("src/features/union-ai/presentation/UniToolPage.tsx");
+ const chat=read("src/features/union-ai/presentation/UniChatPanel.tsx");
+ assert.match(mark, /<Bot size=\{size\} aria-hidden="true" data-uni-mark/);
+ assert.match(tool, /<UniMark size=\{19\}/);
+ assert.match(tool, /<UniMark size=\{14\}\/> Uni/);
+ assert.match(chat, /<UniMark size=\{16\}/);
+});

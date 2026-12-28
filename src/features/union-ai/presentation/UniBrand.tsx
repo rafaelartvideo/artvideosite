@@ -1,9 +1,9 @@
-import { Sparkles } from "lucide-react";
+import { Bot } from "lucide-react";
 
 /**
  * Marca do Uni, usada em cabeçalhos, toolbar, menus e configurações.
- * PENDENTE: o arquivo da logo aprovada ainda não está no projeto. Ao recebê-lo, a troca é só aqui.
+ * O robô é a marca visual do assistente no CRM.
  */
 export function UniMark({size=16,className=""}:{size?:number;className?:string}){
- return <Sparkles size={size} aria-hidden="true" data-uni-mark className={className}/>;
+ return <Bot size={size} aria-hidden="true" data-uni-mark className={className}/>;
 }

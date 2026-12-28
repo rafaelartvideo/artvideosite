@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, BookOpen, ChevronDown, Coins, ClipboardCheck, FileText, Globe, KeyRound, MessageSquare, Users, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronDown, Coins, ClipboardCheck, FileText, Globe, KeyRound, MessageSquare, Users } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
@@ -47,7 +47,7 @@ export function UniToolPage({onBack}:{onBack:()=>void}){
  const visible=tab&&tab!=="chat"&&administration.includes(tab)?tab:administration[0];
  return <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-6">
   <header className="flex items-center gap-2"><AdminIconButton variant="ghost" ariaLabel="Voltar" title="Voltar" onClick={onBack}><ArrowLeft size={17}/></AdminIconButton>
-   <Sparkles size={19} className="text-primary"/><div><h1 className="text-xl font-bold text-foreground">Uni</h1><p className="text-xs text-muted-foreground">Assistente inteligente do Union World</p></div></header>
+   <UniMark size={19} className="text-primary"/><div><h1 className="text-xl font-bold text-foreground">Uni</h1><p className="text-xs text-muted-foreground">Assistente inteligente do Union World</p></div></header>
   {administration.length>1&&<AdminSubsectionTabs value={visible} items={administration.map(id=>({id,...SECTIONS[id]}))} onChange={setTab} ariaLabel="Seções do Uni"/>}
   <div key={activeOrganizationId+":"+visible}>{adminPanel(visible,activeOrganizationId)}</div>
  </div>;
