@@ -10,7 +10,7 @@ const rulesCode = (await transformWithEsbuild(read(rulesPath),rulesPath,{loader:
 const rulesUrl = "data:text/javascript;base64,"+Buffer.from(rulesCode).toString("base64");
 const rules = await import(rulesUrl);
 
-test("retorno lê fotos da raiz na mesma empresa; OS comum lê as próprias fotos",async()=>{
+test("retorno delega fotos da raiz ao banco; OS comum valida as próprias fotos",async()=>{
  const calls=[];
  const config=rules.resolveRules([]);
  let order={order_rules_snapshot:config,customer_notes:"Defeito",diagnosis:"Falha",solution:"Reparo",return_root_id:"raiz"};
@@ -28,12 +28,12 @@ test("retorno lê fotos da raiz na mesma empresa; OS comum lê as próprias foto
   ({assertOrderRulesForStage}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64")));
  } finally { delete globalThis[mockKey]; }
  await assertOrderRulesForStage("empresa-a","retorno","finish");
- assert.ok(calls.some(c=>c[0]==="service_order_media"&&c[1]==="service_order_id"&&c[2]==="raiz"));
- assert.ok(calls.some(c=>c[0]==="service_order_media"&&c[1]==="organization_id"&&c[2]==="empresa-a"));
- assert.ok(calls.some(c=>c[0]==="service_order_media"&&c[1]==="sort_order"&&c[2]===1000));
+ assert.ok(!calls.some(c=>c[0]==="service_order_media"));
  calls.length=0;order={...order,return_root_id:null};media=[];
  await assert.rejects(assertOrderRulesForStage("empresa-a","normal","finish"),/Foto da etiqueta/);
  assert.ok(calls.some(c=>c[0]==="service_order_media"&&c[1]==="service_order_id"&&c[2]==="normal"));
+ assert.ok(calls.some(c=>c[0]==="service_order_media"&&c[1]==="organization_id"&&c[2]==="empresa-a"));
+ assert.ok(calls.some(c=>c[0]==="service_order_media"&&c[1]==="sort_order"&&c[2]===1000));
  order={...order,return_root_id:"raiz",diagnosis:""};media=[{sort_order:500}];
  await assert.rejects(assertOrderRulesForStage("empresa-a","retorno","finish"),/Diagnóstico/);
 });
