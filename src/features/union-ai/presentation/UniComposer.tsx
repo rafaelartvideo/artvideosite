@@ -78,7 +78,7 @@ export function UniComposer(props:UniComposerProps){
      </DropdownMenu>
      <textarea ref={inputRef} aria-label="Mensagem para o Uni" value={draft} rows={1} maxLength={4000} onChange={e=>props.onDraft(e.target.value)}
       onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();props.onSend();}}} placeholder={props.placeholder}
-      className="min-h-9 min-w-0 flex-1 resize-none !border-0 !bg-transparent px-2 py-2 text-base leading-5 !shadow-none outline-none placeholder:text-sm placeholder:text-muted-foreground focus-visible:!ring-0 sm:text-sm"/>
+      className="min-h-9 min-w-0 flex-1 resize-none !border-0 !bg-transparent px-1 py-2 text-base leading-5 !shadow-none outline-none placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap placeholder:text-[13px] placeholder:text-muted-foreground focus-visible:!ring-0 sm:px-2 sm:text-sm sm:placeholder:text-sm"/>
      <AdminIconButton variant="ghost" ariaLabel="Falar" title="Falar" disabled={locked||!ready} onClick={()=>voice.start()}><Mic size={18}/></AdminIconButton>
      {busy?<AdminButton variant="secondary" size="sm" className="!size-9 !p-0" aria-label="Interromper resposta" title="Interromper resposta" onClick={props.onStopAnswer}><Square size={15}/></AdminButton>
       :<AdminButton type="submit" size="sm" className="!size-9 !p-0" aria-label="Enviar" title="Enviar" disabled={locked||!ready||!draft.trim()||(research&&!props.confirmed)}><Send size={16}/></AdminButton>}
