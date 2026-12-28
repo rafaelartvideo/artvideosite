@@ -47,6 +47,7 @@ Reutilizar a rotina de domínio que a tela já usa; criar a regra pura testável
 
 - Ferramenta `preparar_despesa`, visível só para quem tem `finance.payables.create`. Despesa paga exige também `finance.settlements.create`.
 - Execução por `uni_confirm_expense`, que chama `save_financial_entry` e, se paga, `register_financial_settlement`. Se qualquer parte falhar, nada é gravado.
+- Origem (migration `20261229000000`, não aplicada): `origin_type` continua `manual`, que é a natureza contábil; o canal fica em `financial_entries.source_details` (`created_via`, `channel`, `uni_action_id`). A tela mostra "Uni" e a busca por "pelo Uni" filtra esses lançamentos. Lançamentos anteriores não são alterados.
 - Obrigatórios: descrição, valor, categoria, paga ou em aberto; se paga, forma e conta (usa a conta padrão da forma quando existe); se em aberto, vencimento.
 - Duplicidade: mesma data e valor com a mesma descrição ou categoria pede uma segunda confirmação explícita. Confirmar duas vezes a mesma proposta devolve o mesmo lançamento.
 - Comprovante: anexado ao lançamento pelo cartão, pelo mesmo caminho do Financeiro. Uma foto enviada na conversa pode ajudar o modelo a ler os dados, mas não é anexada sozinha.
@@ -89,6 +90,10 @@ Nas configurações do Uni, cada ferramenta operacional poderá ser ligada ou de
 | `uni_action_confirm` | `action_id`, `fingerprint`, `allow_duplicate` | `status`, `message`, `entry_id`, `link`, `duplicate` |
 | `uni_action_cancel` | `action_id` | `status` |
 | `uni_transcribe` | `audio` (base64), `mime`, `channel` | `text` |
+| `uni_choose` | `field`, `value`, `label`, `draft`, `request_id`, `thread_id` | `text`, `actions[]`, `prompt` |
+| `uni_status` | — | `company.name`, `user.first_name`, `tools[]` (`name`, `effect`), limites contratados |
+
+`uni_chat` e `uni_choose` podem devolver `prompt` (`field`, `title`, `type`, `options[]`, `draft`): uma pergunta com respostas prontas. Os campos aceitos são `categoria`, `pago`, `forma_pagamento`, `conta` e `vencimento`. `uni_history` devolve todos os cartões da conversa com o estado real (`pending`, `expired`, `cancelled`, `executed`, `failed`).
 
 `channel` aceita `crm_web` (padrão) e `mobile`. Os canais `whatsapp` e `pbx` existem no banco, mas só o servidor poderá usá-los.
 
@@ -102,7 +107,7 @@ Reutiliza a tabela acima: grava o áudio, chama `uni_transcribe`, mostra o texto
 
 ## Consumo (Implementado)
 
-Por empresa (orçamento mensal), usuário (limites diário e por minuto), canal e ferramenta. O custo é por pergunta, não por ferramenta: o relatório por ferramenta mostra usos e usuários.
+Por empresa (orçamento mensal), usuário (limites diário e por minuto), canal, ferramenta e modelo (`by_model`, na migration `20261229000000`). O custo é por pergunta, não por ferramenta: o relatório por ferramenta mostra usos e usuários.
 
 ## Canais e automações futuras (Planejado, nada implementado)
 

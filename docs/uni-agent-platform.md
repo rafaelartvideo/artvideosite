@@ -1,6 +1,6 @@
 # Uni — agente da Union World
 
-Estado em 28/12/2026. **Em produção:** as cinco migrations do Uni, as funções `union-ai-text` (v31) e `union-ai-expense` (v18) e o módulo habilitado só na Artvideo, com acesso individual do Rafael. **Só na branch:** a tela (o CRM publicado ainda não tem o Uni). A despesa por linguagem natural aguarda homologação manual, e as chamadas reais aos modelos do Uni ainda não foram comprovadas. Arquitetura em [uni-architecture.md](uni-architecture.md).
+Estado em 28/12/2026. **Em produção:** as cinco migrations do Uni, as funções `union-ai-text` (v31) e `union-ai-expense` (v18) e o módulo habilitado só na Artvideo, com acesso individual do Rafael. **Só na branch:** a tela (o CRM publicado ainda não tem o Uni). A despesa por linguagem natural foi homologada pelo responsável em 28/12 (lançamento real com baixa via Pix). **Correções da homologação (só na branch, função e migration ainda não publicadas):** voz, layout da conversa, opções clicáveis, empresa no contexto, estados dos cartões e origem "Uni" no Financeiro. A voz corrigida ainda não foi testada com microfone em aparelho real. Arquitetura em [uni-architecture.md](uni-architecture.md).
 
 ## O que o Uni faz
 
@@ -9,7 +9,10 @@ Estado em 28/12/2026. **Em produção:** as cinco migrations do Uni, as funçõe
 - Mascote 3D em WebGL com os estados disponível, pensando, analisando imagem, pesquisando, consultando o CRM, ouvindo, falando, erro e indisponível; reage a mouse e toque; recolhível; pausa fora da tela; respeita movimento reduzido; tem substituto sem WebGL.
 - Até 3 imagens por pergunta (câmera, galeria ou fotos da OS), reduzidas a 1600 px sem EXIF, com consentimento explícito antes do primeiro envio. Vídeos não são analisados.
 - Diagnóstico guiado por OS, base técnica com rascunho/aprovado/arquivado, memória de reparo concluído e pesquisa pública de manuais sob confirmação.
-- Voz: ditado local quando o navegador suporta; caso contrário grava até 60 s e transcreve no servidor. Leitura em voz alta pelo sintetizador do navegador, com boca acompanhando as palavras. Não há conversa contínua por voz.
+- Voz: grava com `getUserMedia` e `MediaRecorder` (até 60 s) e transcreve no servidor; o ditado nativo do navegador não é usado, porque podia ficar preso em "Ouvindo…" sem disparar evento. Há nível real do áudio, tempo, concluir, cancelar sem enviar, prazo em cada etapa e nova tentativa da transcrição. O texto entra no campo, sem envio automático. Leitura em voz alta pelo sintetizador do navegador, com pausar, continuar, parar, voz em português e velocidade. Não há conversa contínua por voz.
+- Tela: altura inteira, um cabeçalho, só a conversa rola, histórico lateral recolhível (sobreposto em telas estreitas), composição fixa e configurações em modal (preferências pessoais, ferramentas disponíveis e administração).
+- Opções clicáveis para categoria, situação, forma, conta e vencimento. O servidor monta as opções com os identificadores reais e confere de novo a escolha (`uni_choose`), sem chamar o modelo.
+- Empresa e primeiro nome do usuário vêm do banco, depois de conferido o vínculo; o navegador não os informa.
 
 ## Ferramentas do CRM
 
@@ -46,7 +49,7 @@ Modelos e preços conferidos na documentação oficial em 27/12/2026; conferir n
 ## Onde está o código
 
 - Servidor: `supabase/functions/union-ai-text/uni-*.ts`. `uni-provider.ts` é a única fronteira com o provedor: trocar de provedor é escrever outro adaptador e atualizar `uni_model_prices`.
-- Banco: `supabase/migrations/20261227230000_uni_agent_foundation.sql` e `20261227230100_uni_conversations_knowledge.sql` (só criam objetos).
+- Banco: `supabase/migrations/20261227230000_uni_agent_foundation.sql`, `20261227230100_uni_conversations_knowledge.sql`, as três de `20261228` e `20261229000000_uni_entry_origin.sql` (**não aplicada**).
 - Tela: `src/features/union-ai/`.
 - Testes: `npm run test:uni` (provedor e banco simulados) e `supabase/tests/uni-agent-fixture.sql` (PostgreSQL descartável, no check de PR).
 

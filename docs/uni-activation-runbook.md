@@ -161,6 +161,52 @@ Usuário do piloto, `npm run dev:crm`, empresa Artvideo. **Os dados são reais**
 
 Pagamento em dinheiro usa o "Caixa PDV", que exige caixa aberto.
 
+## Homologação das correções (voz, layout, opções e origem)
+
+### Parte A: sem mudar nada em produção
+
+Usa a função v31 já publicada. A transcrição e as perguntas consomem o limite e **são chamadas reais**.
+
+```powershell
+cd C:\Users\Usuario\artvideosite-wt\uni-agent-catalog; npm run dev:crm
+```
+
+Entrar com o usuário do piloto, na Artvideo, primeiro no Brave do Windows e depois no Chrome.
+
+| # | Teste | Esperado |
+|---|---|---|
+| 1 | Microfone, permitir, falar, "Concluir" | Barras acompanham a voz, o tempo corre, o texto entra no campo e nada é enviado |
+| 2 | Digitar algo antes e gravar | O texto digitado permanece; a transcrição vem depois |
+| 3 | Gravar e cancelar; gravar e fechar o Uni | O indicador de microfone do navegador apaga; nada é transcrito |
+| 4 | Negar a permissão | Aviso claro e campo liberado; nada fica em "Ouvindo…" |
+| 5 | Três gravações seguidas | Todas funcionam |
+| 6 | "Ouvir" uma resposta, pausar, continuar, parar, fechar | O som para na hora |
+| 7 | Janela larga, estreita e celular; tema claro e escuro | Uma só rolagem, sem rolagem horizontal; histórico sobreposto quando estreito |
+
+Com a v31, não aparecem o nome da empresa, a lista de ferramentas nem as opções clicáveis, e o histórico só traz cartões pendentes. Isso é esperado até a Parte B.
+
+### Parte B: exige autorização (banco → função)
+
+Preparar o terminal como no início deste arquivo. A função publicada deve ser a `union-ai-text` v31; outra versão significa que alguém publicou depois: parar.
+
+```powershell
+npx --no-install supabase functions list --remote=$ref
+npx --no-install supabase db query --remote=$ref --file "$wt\supabase\migrations\20261229000000_uni_entry_origin.sql"
+npx --no-install supabase migration repair --status applied 20261229000000 --remote=$ref --workdir $wt
+npx --no-install supabase functions deploy union-ai-text --remote=$ref --use-api --workdir $wt
+```
+
+A migration só redefine três funções (`uni_confirm_expense`, `uni_agent_usage_summary` e `search_financial_entry_page_ids_v4`); para voltar, reaplicar as definições anteriores. A função v31 é igual ao commit `09ba2b690`:
+
+```powershell
+$old = "$env:TEMP\uni-v31"; New-Item -ItemType Directory -Force $old | Out-Null
+git -C $wt archive --format=zip -o "$old\f.zip" 09ba2b690 supabase/functions/union-ai-text supabase/config.toml
+Expand-Archive "$old\f.zip" $old -Force
+npx --no-install supabase functions deploy union-ai-text --remote=$ref --use-api --workdir $old
+```
+
+Depois, no CRM local: perguntar "em qual empresa estou?" (responde Artvideo); pedir uma despesa sem categoria e sem forma de pagamento e responder pelos botões; reabrir a conversa e conferir o estado dos cartões. Para conferir a origem e o comprovante é preciso **um lançamento real**: usar valor pequeno e cancelar depois pelo Financeiro. Não mexer na despesa de teste de R$ 2,00 de 28/12.
+
 ## Depois da homologação
 
 Mesclar o PR #293 e publicar o CRM (passo 7 acima), somente com autorização.
