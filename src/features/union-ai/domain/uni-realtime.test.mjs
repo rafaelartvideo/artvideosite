@@ -2,10 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createVoiceCall, VOICE_END_MESSAGES } from "./uni-realtime.mjs";
+import { releaseUniContext } from "./uni-context-release.mjs";
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function setup({ permission = true, answer, startError = "" } = {}) {
+function setup({ permission = true, answer, startError = "", heartbeat } = {}) {
   let clock = 0, ids = 0;
   const timers = new Map(), tracks = [], peers = [], stops = [], states = [], rounds = [];
   class Peer {
@@ -41,7 +42,7 @@ function setup({ permission = true, answer, startError = "" } = {}) {
     clock = until;
   };
   const call = createVoiceCall({
-    env,
+    env, heartbeat,
     start: answer || (async sdp => { if (startError) throw Error(startError); assert.equal(sdp, "v=0 offer"); return { sdp: "v=0 answer", session_id: "s1", thread_id: "th", max_seconds: 120 }; }),
     stop: async id => stops.push(id), onChange: state => states.push(state), onToolRound: id => rounds.push(id),
   });
@@ -127,4 +128,47 @@ test("encerrar enquanto o servidor abre a chamada desliga a sessão criada e nã
   assert.deepEqual(s.stops, ["late"]);
   assert.equal(s.tracks[0].stopped, true);
   assert.equal(s.peers.length, 1);
+});
+
+test("o sinal de presença encerra a chamada quando o servidor a fecha ou deixa de responder", async () => {
+  for (const [beat, expected, turns] of [
+    [async () => ({ active: false, reason: "budget" }), VOICE_END_MESSAGES.budget, 1],
+    [async () => { throw Error("sem rede"); }, VOICE_END_MESSAGES.unreachable, 3],
+  ]) {
+    const s = setup({ heartbeat: beat });
+    await s.call.start(); s.open();
+    for (let i = 0; i < turns; i++) {
+      assert.notEqual(s.call.state.phase, "ended");
+      s.advance(10_000); await flush();
+    }
+    assert.equal(s.call.state.phase, "ended");
+    assert.equal(s.call.state.message, expected);
+    assert.equal(s.timers.size, 0, "nenhum temporizador fica para trás");
+  }
+  const beats = [], alive = setup({ heartbeat: async id => { beats.push(id); return { active: true }; } });
+  await alive.call.start(); alive.open();
+  alive.advance(30_000); await flush();
+  assert.ok(beats.length >= 1 && beats.every(id => id === "s1"));
+  assert.notEqual(alive.call.state.phase, "ended");
+});
+
+test("a própria fala aparece na legenda quando o servidor a transcreve", async () => {
+  const s = setup();
+  await s.call.start(); s.open();
+  s.event({ type: "conversation.item.input_audio_transcription.completed", transcript: "Qual o saldo?" });
+  assert.deepEqual(s.call.state.captions, ["Você: Qual o saldo?"]);
+});
+
+test("trocar de empresa avisa o servidor uma vez, sobre a empresa deixada", async () => {
+  const target = new EventTarget(), released = [];
+  const stop = releaseUniContext(target, ["novo", "legado"], async id => { released.push(id); });
+  const change = (previousOrganizationId, organizationId) => ["novo", "legado"].forEach(name =>
+    target.dispatchEvent(Object.assign(new Event(name), { detail: { previousOrganizationId, organizationId } })));
+  change("a", "b");
+  await flush();
+  change("b", "a");
+  change("a", null);
+  assert.deepEqual(released, ["a", "b"]);
+  stop(); change("a", "b");
+  assert.equal(released.length, 2);
 });

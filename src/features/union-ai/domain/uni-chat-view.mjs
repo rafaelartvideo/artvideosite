@@ -135,5 +135,7 @@ export function normalizeLocalPrefs(value) {
     rate: rate >= 0.7 && rate <= 1.6 ? rate : 1,
     voiceURI: typeof source.voiceURI === "string" ? source.voiceURI.slice(0, 200) : "",
     voiceHistory: source.voiceHistory !== false,
+    // Transcrever a própria fala tem custo e guarda mais conteúdo: só quando a pessoa liga.
+    voiceTranscript: source.voiceTranscript === true,
   };
 }

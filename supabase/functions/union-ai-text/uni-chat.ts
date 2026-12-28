@@ -1,7 +1,7 @@
 import { semanticRerank, embedTexts, persistentIndexEnabled, handleUniIndex } from "./uni-semantic.ts";
 import { auditUni, createUniThread, findUniKnowledge, handleUniHistory, handleUniManagement, loadUniThread, loadUniTurns, saveUniTurn } from "./uni-storage.ts";
 import { handleUniActions, UNI_ACTION_NAMES } from "./uni-actions.ts";
-import { handleUniVoice, UNI_VOICE_ACTIONS } from "./uni-voice.ts";
+import { handleUniVoice, handleUniVoiceClose, UNI_VOICE_ACTIONS, UNI_VOICE_CLOSE_ACTIONS } from "./uni-voice.ts";
 import { resolveProvider } from "./uni-provider.ts";
 import { runAgent } from "./uni-agent.ts";
 import { availableTools, runTool, toolEffect } from "./uni-tools.ts";
@@ -87,6 +87,8 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  if(picked.length&&(body.technician_context===true||typeof recordsOrderId!=="string"||!UUID.test(recordsOrderId)||(orderId&&recordsOrderId!==orderId)
    ||picked.some(p=>!p||typeof p.source!=="string"||p.source.length>20||typeof p.id!=="string"||!UUID.test(p.id))))
   return respond({error:"Selecione até "+MAX_RECORDS+" anexos de uma única OS."},400);
+ // Encerrar não depende de licença nem de permissão: a posse é conferida na própria sessão.
+ if(UNI_VOICE_CLOSE_ACTIONS.includes(body.action))return await handleUniVoiceClose({db,organizationId,userId,body,respond});
  // Admissão antes de ler qualquer OS; a RPC de reserva confere de novo empresa e contratação.
  const [{data:license,error:licenseError},{data:system,error:systemError}]=await Promise.all([
   db.from("organization_modules").select("is_enabled").eq("organization_id",organizationId).eq("module_key","uni").maybeSingle(),

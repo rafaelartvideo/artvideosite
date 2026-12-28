@@ -6,7 +6,7 @@ import { FUTURE_FEATURES, UNI_FEATURES, licensedFeatures, loadEntitlement } from
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Faixas aceitas para os limites comerciais; os mesmos valores valem para planos e empresas.
 const LIMITS:Record<string,[number,number]>={monthly_budget_usd:[0,500],daily_request_limit:[1,500],per_minute_limit:[1,30],
- voice_monthly_minutes:[0,6000],voice_max_session_seconds:[60,1800],voice_max_idle_seconds:[15,300],voice_max_concurrent:[1,10]};
+ voice_monthly_minutes:[0,6000],voice_max_session_seconds:[60,3600],voice_max_idle_seconds:[15,300],voice_max_concurrent:[1,10]};
 const VOICE_LIMITS=["voice_monthly_minutes","voice_max_session_seconds","voice_max_idle_seconds","voice_max_concurrent"];
 function readLimits(input:any,keys:string[]){
  const result:Record<string,number>={};

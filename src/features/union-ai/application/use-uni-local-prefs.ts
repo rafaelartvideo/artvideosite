@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { normalizeLocalPrefs } from "../domain/uni-chat-view.mjs";
 
-export type UniLocalPrefs={historyOpen:boolean;hideMascot:boolean;calm:boolean;rate:number;voiceURI:string;voiceHistory:boolean};
+export type UniLocalPrefs={historyOpen:boolean;hideMascot:boolean;calm:boolean;rate:number;voiceURI:string;voiceHistory:boolean;voiceTranscript:boolean};
 
 /** Preferências de tela e de voz deste aparelho, separadas por usuário. Nada vai ao servidor. */
 export function useUniLocalPrefs(userId:string|undefined){

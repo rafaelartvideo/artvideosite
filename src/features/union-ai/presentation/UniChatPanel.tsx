@@ -315,11 +315,13 @@ function UniChatView({organizationId,orderId,orderNumber:givenNumber,technicianC
  };
  const [voiceOpen,setVoiceOpen]=useState(false);
  const call=useUniRealtime({organizationId,orderId,onToolRound:id=>void syncVoice(id),onEnd:id=>window.setTimeout(()=>void syncVoice(id),1500),params:()=>({
-  ...base,full:advanced,save_history:local.voiceHistory,
+  ...base,full:advanced,save_history:local.voiceHistory,transcribe:local.voiceHistory&&local.voiceTranscript,
+  // A voz continua a conversa aberta: o servidor confere a posse antes de usar o trecho anterior.
+  ...(threadId?{thread_id:threadId}:{}),
   ...(records?{records:records.items.map(item=>({source:item.source,id:item.id})),records_order_id:records.orderId,image_consent:consent.current,document_consent:records.items.some(item=>item.type!=="image")}:{}),
  })});
  const liveVoice=status?.features?.realtime_voice===true;
- const startCall=()=>{voice.stopSpeech();setError("");setVoiceOpen(true);resetConversation();call.start();};
+ const startCall=()=>{voice.stopSpeech();setError("");setVoiceOpen(true);call.start();};
  const closeCall=()=>{call.reset();setVoiceOpen(false);};
 
  const handoffState=():UniHandoff=>({threadId,draft,photos,documents,records,consent:consent.current,advanced,screen});
@@ -488,7 +490,7 @@ function UniChatView({organizationId,orderId,orderNumber:givenNumber,technicianC
   {documentConsent&&<ConfirmDialog title="Enviar documentos à IA" confirmLabel="Enviar" tone="primary" message="Os documentos são enviados ao provedor de IA para análise e podem conter dados pessoais (nome, CPF, endereço). Envie apenas o necessário. Confirma o envio?" onConfirm={()=>{const action=documentConsent;setDocumentConsent(null);action();}} onCancel={()=>setDocumentConsent(null)}/>}
   {viewing&&createPortal(<UnionWhatsAppMediaViewer url={viewing.url} name={viewing.name} type={viewing.type} pdfSource={viewing.pdf} onClose={()=>setViewing(null)} placement={viewerHost()===document.body?"viewport":"drawer"}/>,viewerHost())}
   {showSettings&&<UniSettingsDialog onClose={()=>setShowSettings(false)} tools={status?.tools} adminSections={adminSections}
-   preferences={<UniPreferences organizationId={organizationId} value={preferences} local={local} aiVoice={status?.features?.read_aloud===true} liveVoice={status?.features?.realtime_voice===true} onLocal={saveLocal} onTestVoice={()=>speak(`Olá! Eu sou o Uni, o assistente inteligente do Union World.`)}
+   preferences={<UniPreferences organizationId={organizationId} value={preferences} local={local} aiVoice={status?.features?.read_aloud===true} liveVoice={status?.features?.realtime_voice===true} voiceTranscript={status?.features?.voice_transcript===true} onLocal={saveLocal} onTestVoice={()=>speak(`Olá! Eu sou o Uni, o assistente inteligente do Union World.`)}
     onSaved={setPreferences} onPurged={()=>{setThreads([]);resetConversation();}}/>}/>}
   {consentFor&&<ConfirmDialog title="Enviar imagens à IA" confirmLabel="Concordo" tone="primary" message="As imagens são enviadas ao provedor de IA para análise. Confirme que não mostram documentos, rostos ou outros dados pessoais de clientes." onConfirm={acceptConsent} onCancel={()=>setConsentFor(null)}/>}
   {deleting&&<ConfirmDialog message={`Excluir permanentemente a conversa “${deleting.title}”?`} onConfirm={()=>deleteThread(deleting)} onCancel={()=>setDeleting(null)}/>}

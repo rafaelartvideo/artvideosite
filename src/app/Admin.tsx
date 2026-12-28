@@ -24,6 +24,7 @@ import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptan
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
 import { useAiSections } from "@/features/union-ai/application/use-ai-sections";
+import { useUniContextRelease } from "@/features/union-ai/application/use-uni-context-release";
 
 const ApplicationsPage = lazy(() => import("@/features/applications/presentation/ApplicationsPage").then(({ ApplicationsPage }) => ({ default: ApplicationsPage })));
 const WorkstationsPage = lazy(() => import("@/features/workstations/presentation/WorkstationsPage").then(({ WorkstationsPage }) => ({ default: WorkstationsPage })));
@@ -148,6 +149,7 @@ export function AdminDashboard({
   pendingTerms: PendingOrganizationTerm[];
 }) {
   const { user, profile, role, loading, signOut, hasPermission, hasModule, organizations, activeOrganizationId, setActiveOrganization } = useAuth();
+  useUniContextRelease();
   const location = useLocation();
   const navigate = useNavigate();
   const route = resolveAdminRoute(location.pathname);

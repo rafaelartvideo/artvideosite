@@ -10,7 +10,7 @@ const LIMIT_FIELDS:[keyof UniLimits,string,number,number,number,boolean][]=[
  ["daily_request_limit","Pedidos por dia / funcionário",1,500,1,false],
  ["per_minute_limit","Pedidos por minuto / funcionário",1,30,1,false],
  ["voice_monthly_minutes","Minutos de voz por mês",0,6000,1,true],
- ["voice_max_session_seconds","Duração máxima da conversa (s)",60,1800,30,true],
+ ["voice_max_session_seconds","Duração máxima da conversa (s; 900 = 15 min, 3600 = 60 min)",60,3600,30,true],
  ["voice_max_idle_seconds","Encerrar após silêncio de (s)",15,300,5,true],
  ["voice_max_concurrent","Conversas por voz simultâneas",1,10,1,true],
 ];

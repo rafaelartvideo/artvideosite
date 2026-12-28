@@ -3,7 +3,7 @@
 export type FeatureKey=
  |"chat_text"|"dictation"|"read_aloud"|"realtime_voice"|"advanced_models"|"web_search"
  |"image_analysis"|"document_analysis"|"finance_query"|"finance_operations"|"orders_query"|"orders_operations"
- |"guided_diagnosis"|"stock_tools"|"customer_tools"|"logistics_tools"|"knowledge_base"|"technical_memory";
+ |"guided_diagnosis"|"stock_tools"|"customer_tools"|"logistics_tools"|"knowledge_base"|"technical_memory"|"voice_transcript";
 export type Feature={key:FeatureKey;label:string;group:string;included:boolean;column?:"allow_advanced"|"allow_web_search"};
 // `included` é o que uma empresa já habilitada tem sem configuração nova: nada que gere um custo novo entra ligado.
 export const UNI_FEATURES:Feature[]=[
@@ -11,6 +11,7 @@ export const UNI_FEATURES:Feature[]=[
  {key:"dictation",label:"Ditado por voz",group:"Conversa",included:true},
  {key:"read_aloud",label:"Leitura em voz alta com voz de IA",group:"Conversa",included:false},
  {key:"realtime_voice",label:"Conversa por voz em tempo real",group:"Conversa",included:false},
+ {key:"voice_transcript",label:"Transcrição da fala no histórico",group:"Conversa",included:false},
  {key:"advanced_models",label:"Análise avançada",group:"Inteligência",included:false,column:"allow_advanced"},
  {key:"web_search",label:"Pesquisa de manuais na web",group:"Inteligência",included:false,column:"allow_web_search"},
  {key:"image_analysis",label:"Análise de imagens",group:"Inteligência",included:true},

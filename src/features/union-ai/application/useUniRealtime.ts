@@ -28,6 +28,8 @@ export function useUniRealtime({organizationId,orderId,params,onToolRound,onEnd}
    },
    start:(sdp:string,signal:AbortSignal)=>{owner=latest.current.organizationId;return invokeUni({action:"uni_voice_start",organization_id:owner,sdp,...latest.current.params()},signal);},
    stop:(sessionId:string)=>invokeUni({action:"uni_voice_stop",organization_id:owner,session_id:sessionId}),
+   // Presença: sem ela o servidor desliga a chamada sozinho.
+   heartbeat:(sessionId:string)=>invokeUni({action:"uni_voice_heartbeat",organization_id:owner,session_id:sessionId}),
    onChange:setState,onWord:()=>setWordPulse(n=>n+1),
    onToolRound:(threadId:string|null)=>latest.current.onToolRound(threadId),
    onEnd:(_reason:string,threadId:string|null)=>latest.current.onEnd(threadId),
