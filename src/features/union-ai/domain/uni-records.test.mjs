@@ -91,7 +91,13 @@ test("nada que gere custo novo entra ligado e a empresa só restringe o que foi 
  assert.match(licensing.featureDenial(entitlement,USER,"dictation"),/não liberado/);
  assert.match(licensing.featureDenial(entitlement,USER,"read_aloud"),/não contratado/);
  const clean=licensing.cleanCompanyRules({disabled:["inexistente","dictation"],users:{read_aloud:[USER],realtime_voice:[USER,"estranho"]}},entitlement,new Set([USER]));
- assert.deepEqual(clean,{disabled:["dictation"],users:{realtime_voice:[USER]}});
+ assert.deepEqual(clean,{disabled:["dictation"],users:{realtime_voice:[USER]},limits:{}});
+ const limited=licensing.cleanCompanyRules({limits:{monthly_budget_usd:100,daily_request_limit:10.9,voice_monthly_minutes:-1}},{monthly_budget_usd:5,daily_request_limit:40,voice_monthly_minutes:30},new Set());
+ assert.deepEqual(limited.limits,{monthly_budget_usd:5,daily_request_limit:10});
+ // Exceção da empresa vale sobre o plano.
+ const plan={plan_features:{read_aloud:true,realtime_voice:true},features:{read_aloud:false}};
+ assert.equal(licensing.licensedFeatures(plan).realtime_voice,true);
+ assert.equal(licensing.licensedFeatures(plan).read_aloud,false);
 });
 
 test("ferramenta de recurso não contratado não é oferecida nem executada",async()=>{

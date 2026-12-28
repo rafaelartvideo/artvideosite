@@ -65,6 +65,7 @@ jobs:
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-agent-fixture.sql
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-activation-fixture.sql
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-decoupling-fixture.sql
+          pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-licensing-fixture.sql
           node scripts/uni/extract-finance-sql.mjs > "$RUNNER_TEMP/uni-finance.sql"
           pg_virtualenv psql -v ON_ERROR_STOP=1 -v finance_sql="$RUNNER_TEMP/uni-finance.sql" -f supabase/tests/uni-operations-fixture.sql
 

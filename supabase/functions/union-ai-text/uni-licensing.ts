@@ -39,7 +39,8 @@ const object=(value:unknown):Record<string,any>=>value&&typeof value==="object"&
 
 /** O que a Union World liberou para a empresa. */
 export function licensedFeatures(entitlement:any):Record<FeatureKey,boolean>{
- const overrides=object(entitlement?.features);
+ // Plano comercial primeiro; a exceção gravada para a empresa vale sobre ele.
+ const overrides={...object(entitlement?.plan_features),...object(entitlement?.features)};
  return Object.fromEntries(UNI_FEATURES.map(feature=>[feature.key,
   feature.column?entitlement?.[feature.column]===true:typeof overrides[feature.key]==="boolean"?overrides[feature.key]:feature.included])) as Record<FeatureKey,boolean>;
 }
@@ -58,6 +59,15 @@ export function featureDenial(entitlement:any,userId:string,key:FeatureKey):stri
  if(!effectiveFeatures(entitlement,userId)[key])return featureLabel(key)+": recurso não liberado para o seu usuário pela empresa.";
  return null;
 }
+/** Contrato da empresa com o plano dela. `select("*")` funciona antes e depois da migration de planos. */
+export async function loadEntitlement(db:any,organizationId:string){
+ const {data,error}=await db.from("uni_agent_entitlements").select("*").eq("organization_id",organizationId).maybeSingle();
+ if(error||!data?.plan_key)return {data,error};
+ const plan=await db.from("uni_plans").select("features,is_active").eq("key",data.plan_key).maybeSingle();
+ if(plan.error)return {data:null,error:plan.error};
+ return {data:{...data,plan_features:plan.data?.is_active?plan.data.features:{}},error:null};
+}
+export const COMPANY_LIMITS=["monthly_budget_usd","daily_request_limit","voice_monthly_minutes"] as const;
 /** Regras da empresa enviadas pelo administrador dela: só recursos contratados e funcionários ativos. */
 export function cleanCompanyRules(input:unknown,entitlement:any,members:Set<string>){
  const value=object(input),licensed=licensedFeatures(entitlement);
@@ -67,5 +77,12 @@ export function cleanCompanyRules(input:unknown,entitlement:any,members:Set<stri
   if(!KEYS.has(key)||!licensed[key as FeatureKey]||!Array.isArray(list))continue;
   users[key]=[...new Set(list.filter((id:unknown)=>typeof id==="string"&&members.has(id)))] as string[];
  }
- return {disabled,users};
+ // Limites internos só apertam o contratado.
+ const limits:Record<string,number>={};
+ for(const key of COMPANY_LIMITS){
+  const wanted=object(value.limits)[key],contracted=Number(entitlement?.[key]);
+  if(typeof wanted!=="number"||!Number.isFinite(wanted)||wanted<0||!Number.isFinite(contracted))continue;
+  limits[key]=Math.min(key==="monthly_budget_usd"?Math.round(wanted*100)/100:Math.floor(wanted),contracted);
+ }
+ return {disabled,users,limits};
 }

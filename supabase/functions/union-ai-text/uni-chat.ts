@@ -7,7 +7,7 @@ import { availableTools, runTool, toolEffect } from "./uni-tools.ts";
 import { pendingExpense, readInput } from "./uni-expense.ts";
 import { timeZoneOf, todayInBrazil } from "./uni-expense-rules.ts";
 import { redact } from "./uni-redact.ts";
-import { effectiveFeatures, featureDenial } from "./uni-licensing.ts";
+import { UNI_FEATURES, cleanCompanyRules, effectiveFeatures, featureDenial, licensedFeatures, loadEntitlement } from "./uni-licensing.ts";
 import { ANALYZABLE, MAX_RECORDS, RECORD_GROUPS, RecordsDenied, RecordsInvalid, loadOrderRecords, recordKey, recordParts, signRecords, type UniRecord } from "./uni-records.ts";
 // Agente separado: nunca grava na OS por conta própria e o cliente não escolhe o identificador do modelo.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -96,7 +96,7 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  if(permissionError||!Array.isArray(effective))return respond({error:"Não foi possível verificar as permissões."},403);
  const permissions=new Set<unknown>(effective.map((p:any)=>p.permission_key));
  if(!permissions.has("uni.use"))return respond({error:"Sem permissão para utilizar o Uni."},403);
- const {data:entitlement,error:entitlementError}=await db.from("uni_agent_entitlements").select("*").eq("organization_id",organizationId).maybeSingle();
+ const {data:entitlement,error:entitlementError}=await loadEntitlement(db,organizationId);
  if(entitlementError||!entitlement)return respond({error:"Licenciamento do Uni ainda indisponível."},403);
  const features=effectiveFeatures(entitlement,userId);
  const denial=(key:Parameters<typeof featureDenial>[2])=>featureDenial(entitlement,userId,key);
@@ -114,6 +114,27 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  if(isChat){
   const refused=denial("chat_text")||(guided?denial("guided_diagnosis"):null)||(photos.length?denial("image_analysis"):null)||(documents.length?denial("document_analysis"):null);
   if(refused)return respond({error:refused},403);
+ }
+ // A empresa restringe o que contratou e define quem usa; nunca amplia.
+ if(body.action==="uni_company_rules_get"||body.action==="uni_company_rules_save"){
+  if(!permissions.has("settings.update"))return respond({error:"Somente o administrador da empresa define o acesso ao Uni."},403);
+  const members=await db.from("organization_members").select("user_id").eq("organization_id",organizationId).eq("status","active").limit(500);
+  if(members.error)return respond({error:"Funcionários indisponíveis."},503);
+  const ids=(members.data||[]).map((m:any)=>m.user_id);
+  if(body.action==="uni_company_rules_save"){
+   const rules=cleanCompanyRules(body.rules,entitlement,new Set(ids));
+   const {error}=await db.from("uni_agent_entitlements").update({company_rules:rules,updated_by:userId,updated_at:new Date().toISOString()}).eq("organization_id",organizationId);
+   if(error)return respond({error:"Não foi possível salvar as regras."},503);
+   await auditUni(db,organizationId,userId,"company_rules_changed",null,{disabled:rules.disabled.length,restricted:Object.keys(rules.users).length,limits:rules.limits});
+   return respond({success:true,rules});
+  }
+  const people=ids.length?await db.from("profiles").select("id,full_name").in("id",ids):{data:[],error:null};
+  if(people.error)return respond({error:"Funcionários indisponíveis."},503);
+  const licensed=licensedFeatures(entitlement);
+  return respond({success:true,rules:entitlement.company_rules||{},
+   features:UNI_FEATURES.map(f=>({key:f.key,label:f.label,group:f.group,licensed:licensed[f.key]})),
+   members:(people.data||[]).map((p:any)=>({id:p.id,name:p.full_name||"Sem nome"})).sort((a:any,b:any)=>a.name.localeCompare(b.name,"pt-BR")),
+   contracted:{monthly_budget_usd:Number(entitlement.monthly_budget_usd||0),daily_request_limit:entitlement.daily_request_limit??null,voice_monthly_minutes:entitlement.voice_monthly_minutes??0}});
  }
  const identity=await loadIdentity(db,organizationId,userId);
  // A memória de reparo é um rascunho revisado pelo usuário, nunca cópia automática de dados de clientes.
