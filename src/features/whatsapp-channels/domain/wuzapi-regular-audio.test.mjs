@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { createLidResolver, validLidRequest, isLid } from "../../../../services/union-wuzapi-bridge/lid-store.mjs";
 
 const bridge = readFileSync(new URL("../../../../services/union-wuzapi-bridge/server.mjs", import.meta.url), "utf8");
 
@@ -12,13 +13,12 @@ async function mediaHarness(provider) {
   const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
   const source=bridge.replace(/^import .*;\r?\n/gm, "").split("createServer(async (req, res) => {")[0];
   const api=await new AsyncFunction("deps",`
-    const {process,mkdir,readFile,join,createHash,fetch,createLidResolver}=deps;
+    const {process,mkdir,readFile,join,createHash,fetch,createLidResolver,validLidRequest,isLid}=deps;
     ${source}
     return {operate,pending:()=>typeof mediaPending==='undefined'?null:mediaPending};
   `)({
     process:{env:{UNION_WUZAPI_BRIDGE_SECRET:"s".repeat(32),WUZAPI_ADMIN_TOKEN:"a".repeat(16)}},
-    mkdir:async()=>{},join,createHash,
-    createLidResolver:()=>async()=>[],
+    mkdir:async()=>{},join,createHash,createLidResolver,validLidRequest,isLid,
     readFile:async path=>JSON.stringify(sessions.get(path.match(/([a-f0-9-]{36})\.json$/)?.[1])),
     fetch:async (url,options)=>{
       assert.match(url,/^http:\/\/127\.0\.0\.1:18080\/chat\/download(image|audio|video|document|sticker)$/);
@@ -148,13 +148,12 @@ async function contactHarness(provider) {
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const source = bridge.replace(/^import .*;\r?\n/gm, "").split("createServer(async (req, res) => {")[0];
   const api = await new AsyncFunction("deps", `
-    const {process,mkdir,readFile,join,createHash,fetch,Date,createLidResolver}=deps;
+    const {process,mkdir,readFile,join,createHash,fetch,Date,createLidResolver,validLidRequest,isLid}=deps;
     ${source}
     return {operate, contactsCache};
   `)({
     process:{env:{UNION_WUZAPI_BRIDGE_SECRET:"s".repeat(32),WUZAPI_ADMIN_TOKEN:"a".repeat(16)}},
-    mkdir:async()=>{}, join, createHash,
-    createLidResolver:()=>async()=>[],
+    mkdir:async()=>{}, join, createHash, createLidResolver, validLidRequest, isLid,
     readFile:async path => {
       const id = path.match(/([a-f0-9-]{36})\.json$/)?.[1];
       if (!sessions.has(id)) throw Object.assign(new Error("missing"),{code:"ENOENT"});
@@ -312,6 +311,7 @@ test("cached short names do not retain a huge provider string backing store",()=
     import assert from "node:assert/strict";
     import {createHash} from "node:crypto";
     import {join} from "node:path";
+    import {createLidResolver,validLidRequest,isLid} from ${JSON.stringify(new URL("../../../../services/union-wuzapi-bridge/lid-store.mjs", import.meta.url).href)};
     const bridge=${JSON.stringify(bridge)};
     ${contactHarness.toString()}
     const h=await contactHarness(async()=>({
