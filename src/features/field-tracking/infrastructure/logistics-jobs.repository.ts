@@ -51,7 +51,15 @@ export async function listJobHistory(org:string,page:number,filter:LogisticsHist
   if(error)throw error;
   return {rows:(data??[]) as LogisticsJob[],total:count??0};
 }
+// Novas condições confirmadas pelo CRM sempre levam os dois valores; registros antigos
+// sem condições continuam legíveis e não são alterados automaticamente.
+function requireDeliveryValues(terms: Partial<DeliveryPaymentTerms>) {
+  if (terms.payment_amount == null || !Number.isFinite(terms.payment_amount) || terms.payment_amount <= 0 ||
+      terms.payment_cash_amount == null || !Number.isFinite(terms.payment_cash_amount) || terms.payment_cash_amount <= 0 ||
+      terms.payment_cash_amount > terms.payment_amount) throw Error("Informe o valor do pagamento e o valor à vista válido.");
+}
 export async function requestJob(org:string,orderId:string,input:{kind:JobKind;address:string;window_start:string;window_end:string;collect_payment?:boolean}&Partial<DeliveryPaymentTerms>) {
+  if(input.collect_payment)requireDeliveryValues(input);
   const {error}=await supabase.from("logistics_jobs").insert({...input,organization_id:org,order_id:orderId});
   if(error) throw error;
 }
@@ -61,6 +69,7 @@ export async function getDeliveryPaymentOptions(org:string,orderId:string):Promi
   return data as unknown as DeliveryPaymentOptions;
 }
 export async function setDeliveryPaymentTerms(org:string,jobId:string,terms:DeliveryPaymentTerms) {
+  requireDeliveryValues(terms);
   const {error}=await supabase.rpc("logistics_set_payment_terms_v1",{p_org:org,p_job:jobId,p_amount:terms.payment_amount,p_cash:terms.payment_cash_amount,p_max:terms.payment_max_installments});
   if(error) throw error;
 }
@@ -130,3 +139,4 @@ export async function editLogisticsRequest(org:string,job:LogisticsJob,input:{ki
  const {data,error}=await query.select("id");
  if(error)throw error;if(data?.length!==1)throw Error("A solicitação foi alterada por outro usuário. Atualize e tente novamente.");
 }
+

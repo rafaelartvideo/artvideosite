@@ -19,7 +19,7 @@ export function useDeliveryPaymentOptions(org: string, orderId: string, enabled:
 }
 
 export function deliveryTermsFormError(form: DeliveryTermsForm, options?: DeliveryPaymentOptions) {
-  return options ? deliveryTermsError(form, options) : "Aguarde a consulta do saldo da OS.";
+  return options ? deliveryTermsError(form, options, { requireCash: true }) : "Aguarde a consulta do saldo da OS.";
 }
 
 export function DeliveryPaymentTermsFields({ form, onChange, options, loadError, disabled }: {
@@ -27,17 +27,20 @@ export function DeliveryPaymentTermsFields({ form, onChange, options, loadError,
 }) {
   const balance = options?.suggested_amount ?? null;
   useEffect(() => {
-    if (options && form.amount === null) onChange({ ...form, amount: balance !== null && balance > 0 ? balance.toFixed(2) : "" });
+    if (options && form.amount === null) {
+      const amount = balance !== null && balance > 0 ? balance.toFixed(2) : "";
+      onChange({ ...form, amount, cash: form.cash || amount });
+    }
   }, [options, form.amount]);
-  const error = options && form.amount !== null ? deliveryTermsError(form, options) : "";
+  const error = options && form.amount !== null ? deliveryTermsError(form, options, { requireCash: true }) : "";
   const restricted = Boolean(options && !options.can_discount);
   return <div className="min-w-0 space-y-2" aria-label="Condições do pagamento na entrega">
     {loadError ? <p role="alert" className="text-xs font-semibold text-destructive">{systemErrorMessage(loadError)}</p> : null}
     <FCurrencyInput label="Valor do pagamento" required value={form.amount ?? ""} loading={!options && !loadError}
       disabled={disabled || !options || (restricted && (balance === null || form.amount === balance.toFixed(2)))}
-      onChange={(event) => onChange({ ...form, amount: event.target.value })} />
+      onChange={(event) => onChange({ ...form, amount: event.target.value, cash: !form.cash || form.cash === form.amount ? event.target.value : form.cash })} />
     <div className="grid min-w-0 grid-cols-1 gap-3 min-[360px]:grid-cols-2">
-      <FCurrencyInput label="Valor à vista (opcional)" value={form.cash} disabled={disabled || !options || restricted}
+      <FCurrencyInput label="Valor à vista" required value={form.cash} disabled={disabled || !options || restricted}
         onChange={(event) => onChange({ ...form, cash: event.target.value })} />
       <FSelect label="Máximo de parcelas" value={form.max} disabled={disabled || !options}
         onChange={(event: { target: { value: string } }) => onChange({ ...form, max: event.target.value })}
@@ -63,40 +66,60 @@ export function DeliveryPaymentTermsSection({ checked, onCheckedChange, disabled
   </section>;
 }
 
-/** Condições e recebimento de uma entrega já solicitada. */
-export function DeliveryPaymentStatus({ org, job, canEdit }: { org: string; job: LogisticsJob; canEdit: boolean }) {
-  const [form, setForm] = useState<DeliveryTermsForm | null>(null);
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const options = useDeliveryPaymentOptions(org, job.order_id ?? "", Boolean(form && job.order_id));
-  const qc = useQueryClient();
+/** Indicador compacto usado nos dois cabeçalhos de logística. */
+export function DeliveryPaymentBadge({ job }: { job: LogisticsJob }) {
+  if (!job.collect_payment || job.kind !== "delivery") return null;
+  return <span className="inline-flex shrink-0 items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-emerald-700 dark:text-emerald-300">Pagamento na entrega</span>;
+}
+
+export function canEditDeliveryPayment(job: LogisticsJob) {
+  return job.kind === "delivery" && job.collect_payment && Boolean(job.order_id) &&
+    !job.payment_received && ["requested","assigned","loaded","arrived"].includes(job.status) &&
+    (job.payment_amount != null || job.status !== "requested");
+}
+export const deliveryPaymentActionLabel = (job: LogisticsJob) =>
+  job.payment_amount == null || job.payment_cash_amount == null ? "Informar valores" : "Alterar valores";
+
+/** Resumo somente leitura, sem aviso laranja nem botões soltos. */
+export function DeliveryPaymentStatus({ job }: { job: LogisticsJob }) {
   const received = job.payment_received;
-  const open = !["delivered", "received", "cancelled", "collected"].includes(job.status);
+  return <div className="min-w-0 space-y-2 text-xs">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {[["Valor do pagamento", job.payment_amount], ["Valor à vista", job.payment_cash_amount]].map(([label,value]) =>
+        <div key={String(label)}><p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p><p className="text-sm font-medium text-foreground">{value == null ? "Não informado" : money(Number(value))}</p></div>)}
+      <div><p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Máximo de parcelas</p><p className="text-sm font-medium">{job.payment_max_installments ?? 1}x</p></div>
+    </div>
+    {received && <p className="break-words text-foreground">Recebido pelo motorista: <strong>{money(Number(received.amount))}</strong> · {received.method_name} · {received.installments}x · {received.condition === "cash" ? "valor à vista" : "valor normal"}</p>}
+    {received?.conflict && <p role="alert" className="font-semibold text-destructive">{received.late ? "Informado depois do encerramento da entrega." : "Não confere com as condições atuais."} Confira na conclusão da OS.</p>}
+  </div>;
+}
+
+/** Edição em uma tela do mesmo modal; mantém o histórico e as permissões do servidor. */
+export function DeliveryPaymentEditor({ org, job, onBack, onBusyChange }: { org: string; job: LogisticsJob; onBack: () => void; onBusyChange: (busy: boolean) => void }) {
+  const [form, setForm] = useState<DeliveryTermsForm>(() => {
+    const amount = job.payment_amount != null ? Number(job.payment_amount).toFixed(2) : null;
+    const cash = job.payment_cash_amount != null ? Number(job.payment_cash_amount).toFixed(2) : "";
+    return { amount, cash: cash || amount || "", max: String(job.payment_max_installments ?? 1), ...(amount ? { saved: { amount, cash } } : {}) };
+  });
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const options = useDeliveryPaymentOptions(org, job.order_id ?? "", Boolean(job.order_id));
+  const qc = useQueryClient();
+  useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
   const save = async () => {
-    if (!form || busy || deliveryTermsFormError(form, options.data)) return;
+    if (busy || !canEditDeliveryPayment(job) || deliveryTermsFormError(form, options.data)) return;
     setBusy(true); setError("");
     try {
       await setDeliveryPaymentTerms(org, job.id, deliveryTermsPayload(form));
-      await qc.invalidateQueries({ queryKey: ["logistics-jobs", org] });
-      setForm(null);
+      await Promise.all(["logistics-jobs","logistics-route-jobs","logistics-my-jobs"].map(key=>qc.invalidateQueries({queryKey:[key,org]})));
+      onBack();
     } catch (e) { setError(systemErrorMessage(e)); } finally { setBusy(false); }
   };
-  return <div className="min-w-0 space-y-2 text-xs">
-    <p className="font-semibold text-amber-700 dark:text-amber-300">Pagamento na entrega{job.payment_amount != null ? ": " + money(Number(job.payment_amount)) : ": o motorista anexa o comprovante."}
-      {job.payment_cash_amount != null ? " · à vista " + money(Number(job.payment_cash_amount)) : ""}
-      {(job.payment_max_installments ?? 1) > 1 ? " · até " + job.payment_max_installments + "x" : ""}</p>
-    {received && <p className="break-words text-foreground">Recebido pelo motorista: <strong>{money(Number(received.amount))}</strong> · {received.method_name} · {received.installments}x · {received.condition === "cash" ? "valor à vista" : "valor normal"}</p>}
-    {received?.conflict && <p role="alert" className="font-semibold text-destructive">{received.late ? "Informado depois do encerramento da entrega." : "Não confere com as condições atuais."} Confira na conclusão da OS.</p>}
-    {!received && open && canEdit && job.order_id && (form ? <>
-      <DeliveryPaymentTermsFields form={form} onChange={setForm} options={options.data} loadError={options.error} disabled={busy} />
-      {error && <p role="alert" className="font-semibold text-destructive">{error}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <AdminButton type="button" variant="secondary" size="sm" disabled={busy} onClick={() => { setForm(null); setError(""); }}>Cancelar</AdminButton>
-        <AdminButton type="button" size="sm" loading={busy} disabled={busy || Boolean(deliveryTermsFormError(form, options.data))} onClick={() => void save()}>Salvar valores</AdminButton>
-      </div>
-    </> : <AdminButton type="button" variant="tertiary" size="sm" onClick={() => {
-      const amount = job.payment_amount != null ? Number(job.payment_amount).toFixed(2) : null;
-      const cash = job.payment_cash_amount != null ? Number(job.payment_cash_amount).toFixed(2) : "";
-      setForm({ amount, cash, max: String(job.payment_max_installments ?? 1), ...(amount ? { saved: { amount, cash } } : {}) });
-    }}>{job.payment_amount != null ? "Alterar valores" : "Informar valores"}</AdminButton>)}
+  return <div className="space-y-3">
+    <DeliveryPaymentTermsFields form={form} onChange={setForm} options={options.data} loadError={options.error} disabled={busy} />
+    {error && <p role="alert" className="text-xs font-semibold text-destructive">{error}</p>}
+    <div className="flex justify-end gap-2 border-t border-border pt-3">
+      <AdminButton type="button" variant="secondary" disabled={busy} onClick={onBack}>Voltar</AdminButton>
+      <AdminButton type="button" loading={busy} disabled={busy || !canEditDeliveryPayment(job) || Boolean(deliveryTermsFormError(form, options.data))} onClick={() => void save()}>Salvar valores</AdminButton>
+    </div>
   </div>;
 }
