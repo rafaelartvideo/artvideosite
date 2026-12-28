@@ -30,8 +30,9 @@ class Harness {
   late final FakePhotos photos = FakePhotos(dir);
   late final MemoryLocalStore local = MemoryLocalStore(dir);
 
-  Future<MotoristaController> build() async {
+  Future<MotoristaController> build({Stream<bool>? connectivity}) async {
     final c = MotoristaController(
+      connectivity: connectivity,
       backend: backend,
       local: local,
       engine: SyncEngine(store: OutboxStore(local), runner: backend.run),

@@ -42,3 +42,21 @@ bool periodNeedsMore(List<Json> rows, int total, HistoryPeriod period, DateTime 
   final oldest = rows.isEmpty ? null : parseDate(rows.last['ended_at']);
   return oldest == null || oldest.isAfter(now.subtract(Duration(days: days)));
 }
+
+/// Coletas, entregas e despesas de uma jornada encerrada (só operações não canceladas).
+class HistoryTotals {
+  const HistoryTotals({this.pickups = 0, this.deliveries = 0, this.expenses = 0});
+
+  factory HistoryTotals.of(Json detail) {
+    var pickups = 0, deliveries = 0;
+    for (final job in rows(detail['jobs'])) {
+      if (str(job['status']) == 'cancelled') continue;
+      str(job['kind']) == 'delivery' ? deliveries++ : pickups++;
+    }
+    return HistoryTotals(pickups: pickups, deliveries: deliveries, expenses: toDouble(detail['expenses_total']) ?? 0);
+  }
+
+  final int pickups;
+  final int deliveries;
+  final double expenses;
+}

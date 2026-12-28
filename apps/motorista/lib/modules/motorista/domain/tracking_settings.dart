@@ -68,33 +68,32 @@ class TrackingSettings {
 }
 
 /// Situação real do GPS exibida ao motorista.
-enum GpsState { active, locating, noSignal, offline, syncing }
+enum GpsState { active, locating, noSignal }
 
 extension GpsStateLabel on GpsState {
   String get label => switch (this) {
     GpsState.active => 'GPS ativo',
     GpsState.locating => 'Obtendo localização',
     GpsState.noSignal => 'Sem sinal',
-    GpsState.offline => 'Sem internet',
-    GpsState.syncing => 'Sincronizando',
   };
 }
 
-/// [lastSeen] e [serverTime] vêm do servidor, para o relógio do aparelho não distorcer a idade.
+/// Situação do GPS, separada da internet: sem conexão o aparelho continua gravando as posições.
+/// [lastSeen] e [serverTime] vêm do servidor, para o relógio do aparelho não distorcer a idade;
+/// por isso só valem quando a leitura é atual ([online]).
 GpsState gpsStateOf({
   required bool online,
   required bool running,
   required bool serviceEnabled,
-  required bool syncing,
   required DateTime? lastSeen,
   required DateTime? serverTime,
   required int staleAfterSeconds,
 }) {
   if (!serviceEnabled || !running) return GpsState.noSignal;
-  if (!online) return GpsState.offline;
+  if (!online) return GpsState.active;
   if (lastSeen == null) return GpsState.locating;
   if (serverTime != null && serverTime.difference(lastSeen).inSeconds > staleAfterSeconds) return GpsState.noSignal;
-  return syncing ? GpsState.syncing : GpsState.active;
+  return GpsState.active;
 }
 
 /// Motivo para não usar uma posição como origem da jornada; `null` quando ela serve.

@@ -78,12 +78,24 @@ ThemeData buildTheme(Brightness brightness) {
     surfaceContainerHigh: surface,
   );
   const radius = BorderRadius.all(Radius.circular(uwRadius));
+  // Escala única: página 22, seção 18, card 16, texto 14, rótulo 13, apoio 12.
+  const textTheme = TextTheme(
+    headlineSmall: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+    titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+    titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+    titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+    bodyLarge: TextStyle(fontSize: 14),
+    bodyMedium: TextStyle(fontSize: 14),
+    bodySmall: TextStyle(fontSize: 12),
+    labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+  );
   final outline = OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: scheme.outlineVariant));
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: background,
+    textTheme: textTheme,
     visualDensity: VisualDensity.standard,
     canvasColor: surface,
     extensions: [
@@ -127,12 +139,13 @@ ThemeData buildTheme(Brightness brightness) {
       style: FilledButton.styleFrom(
         minimumSize: const Size.fromHeight(uwControlHeight),
         shape: const RoundedRectangleBorder(borderRadius: radius),
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         minimumSize: const Size.fromHeight(uwControlHeight),
+        foregroundColor: scheme.onSurface,
         shape: const RoundedRectangleBorder(borderRadius: radius),
         side: BorderSide(color: scheme.outlineVariant),
       ),
@@ -169,5 +182,16 @@ ThemeData buildTheme(Brightness brightness) {
     ),
     dividerTheme: DividerThemeData(color: scheme.outlineVariant, space: 1),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(minimumSize: const Size(48, 48), side: BorderSide(color: scheme.outlineVariant)),
+    ),
+    chipTheme: ChipThemeData(
+      side: BorderSide(color: scheme.outlineVariant),
+      shape: const StadiumBorder(),
+    ),
+    checkboxTheme: const CheckboxThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(4))),
+    ),
+    listTileTheme: const ListTileThemeData(minVerticalPadding: UwSpace.sm),
   );
 }

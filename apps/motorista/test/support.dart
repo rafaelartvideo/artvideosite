@@ -55,6 +55,7 @@ class FakeBackend implements DriverBackend {
   int enrolled = 0;
   bool trackerValid = true;
   Completer<void>? snapshotGate;
+  Object? snapshotError;
 
   void _net() {
     if (offline) throw const SocketException('offline');
@@ -72,6 +73,7 @@ class FakeBackend implements DriverBackend {
   @override
   Future<Json?> snapshot(String org) async {
     _net();
+    if (snapshotError case final error?) throw error;
     await snapshotGate?.future;
     return snap;
   }

@@ -1,13 +1,26 @@
 # Distribuição do aplicativo Union World (Android)
 
-Situação em 27/12/2026. As regras do Google mudam: confira os links antes de agir.
+Situação em 28/12/2026. As regras do Google mudam: confira os links antes de agir.
 
 ## Resumo
 
-- Identificador definitivo: `br.com.unionworld.app` (1.7.0). APK de teste gerado; **nada publicado**.
-- Aviso do Google Play Protect: **não resolvido e ainda não reproduzido**. É preciso o texto exato do aviso mostrado no
-  aparelho.
-- Distribuição hoje: APK direto (release `union-motorista-app`, CRM › Aplicativos e QR Code).
+- Identificador definitivo: `br.com.unionworld.app`. Publicado na 1.8.0 (build 42) em 27/12/2026.
+- Aviso do Google Play Protect: **visto no aparelho e não resolvido** (texto abaixo).
+- Distribuição: APK direto (release `union-motorista-app`, CRM › Aplicativos e QR Code). Mesclar na `main` não
+  publica: é preciso executar o workflow com **publicar**.
+
+## Aviso registrado no aparelho (28/12/2026)
+
+> "O app foi bloqueado para proteger seu dispositivo. O Play Protect nunca viu um app desse desenvolvedor. Ele pode
+> não ser seguro."
+
+O aviso fala de um desenvolvedor que o Play Protect ainda não conhece. **Não** é uma classificação do aplicativo
+como malware. O guia do Google não traz essa frase em português; o texto mais próximo que ele descreve é o pedido de
+análise de um aplicativo nunca visto, para o qual o próprio guia diz que o formulário de recurso não remove o aviso.
+Nada no projeto desativa ou contorna o Play Protect, e o certificado oficial não muda.
+
+O caminho oficial para o desenvolvedor passar a ser conhecido é a verificação descrita abaixo (ou a distribuição
+pela Play). Nenhum dos dois garante, sozinho e de imediato, o fim do aviso.
 
 ## O que foi verificado no APK
 
@@ -58,8 +71,10 @@ Enviar o APK ao VirusTotal o compartilha com terceiros.
 
 Desde 30/09/2026 o Brasil exige desenvolvedor verificado **para instalações feitas por lojas participantes**. Segundo o
 [FAQ](https://developer.android.com/developer-verification/guides/faq), a instalação direta do APK ainda não é afetada; o
-Google anuncia expansão global em 2027, e outra página diz que a regra vale qualquer que seja a origem. Registrar o
-aplicativo antes disso evita o bloqueio.
+Google anuncia expansão global em 2027. Registrar o aplicativo antes disso evita o bloqueio.
+
+Há também uma conta de **distribuição limitada** (até 50 aparelhos, sem taxa e sem documento), criada para estudantes e
+uso pessoal; para uma empresa, o caminho é a conta completa.
 
 Registro fora da Play ([Android Developer Console](https://developer.android.com/developer-verification/guides/android-developer-console)):
 
@@ -101,10 +116,14 @@ Antes de enviar à Play é preciso preparar uma variante própria:
 3. Conferir no mapa que a última posição está atualizada (as posições ainda na fila do SDK não aparecem no app).
 4. Desinstalar o antigo, instalar o novo, entrar e autorizar as permissões.
 
-## Antes de publicar a 1.7.0
+## A cada publicação
 
-- [ ] Instalar o APK de teste e registrar o texto do aviso do Play Protect (ou que não houve).
-- [ ] Testar login, permissões, jornada com GPS em segundo plano, fotos e envio sem internet.
-- [ ] Decidir: distribuir o APK direto ou pela Play.
-- [ ] Criar o app no Firebase já com `br.com.unionworld.app`, se o push for ativado.
-- [ ] Só então publicar: Actions › Build Union World APK › executar na `main` com **publicar** (mesclar na `main` não publica).
+- [ ] `flutter analyze` e `flutter test` aprovados e a versão com seção no `CHANGELOG.md`.
+- [ ] Actions › Build Union World APK › executar na `main` com **publicar** (mesclar na `main` não publica).
+- [ ] Conferir o `latest.json`, o SHA-256 do arquivo baixado e a tela CRM › Aplicativos.
+- [ ] No aparelho: instalar por cima, login, permissões, jornada com GPS em segundo plano, fotos e envio sem internet.
+
+## Pendências de distribuição
+
+- Registrar a organização na verificação de desenvolvedor (depende do responsável: conta, D-U-N-S e taxa).
+- Decidir entre seguir com o APK direto ou usar o teste interno da Play.

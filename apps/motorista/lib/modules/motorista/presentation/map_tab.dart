@@ -172,23 +172,44 @@ class _MapTabState extends State<MapTab> {
                   ),
                 if (stops.isEmpty) Text('Nenhuma parada na jornada atual.', style: muted),
                 for (final s in stops)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _Pin(marked: s),
-                    title: Text(s.group.address.isEmpty ? 'Endereço não informado' : s.group.address),
-                    subtitle: Text(
-                      [
-                        plural(s.group.stops.length, 'equipamento', 'equipamentos'),
-                        if (s.point == null) 'sem posição no mapa',
-                      ].join(' · '),
-                    ),
-                    onTap: s.point == null || !_ready ? null : () => _map.move(s.point!, 16),
-                    trailing: IconButton(
-                      tooltip: 'Navegar',
-                      icon: const Icon(Icons.navigation_rounded),
-                      onPressed: s.group.address.isEmpty && s.point == null
-                          ? null
-                          : () => openMaps(context, s.group.address, latitude: s.point?.latitude, longitude: s.point?.longitude),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: UwSpace.sm),
+                    child: Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: ListTile(
+                        leading: _Pin(marked: s),
+                        title: Text(
+                          s.group.address.isEmpty ? 'Endereço não informado' : s.group.address,
+                          style: context.text.titleSmall,
+                        ),
+                        subtitle: Padding(
+                          padding: const EdgeInsets.only(top: UwSpace.xs),
+                          child: Wrap(
+                            spacing: UwSpace.sm,
+                            runSpacing: UwSpace.xs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (s.group.hasPickup) const OperationTag(pickup: true),
+                              if (s.group.hasDelivery) const OperationTag(pickup: false),
+                              Text(
+                                [
+                                  plural(s.group.stops.length, 'equipamento', 'equipamentos'),
+                                  if (s.point == null) 'sem posição no mapa',
+                                ].join(' · '),
+                                style: muted,
+                              ),
+                            ],
+                          ),
+                        ),
+                        onTap: s.point == null || !_ready ? null : () => _map.move(s.point!, 16),
+                        trailing: IconButton(
+                          tooltip: 'Navegar',
+                          icon: const Icon(Icons.navigation_rounded),
+                          onPressed: s.group.address.isEmpty && s.point == null
+                              ? null
+                              : () => openMaps(context, s.group.address, latitude: s.point?.latitude, longitude: s.point?.longitude),
+                        ),
+                      ),
                     ),
                   ),
               ],
@@ -208,11 +229,15 @@ class _Pin extends StatelessWidget {
   Widget build(BuildContext context) {
     final done = marked.group.stops.every((s) => s.closed || s.driverDone);
     final pickupOnly = marked.group.stops.every((s) => s.isPickup);
+    final deliveryOnly = marked.group.stops.every((s) => !s.isPickup);
+    // Parada mista usa a cor neutra: verde só para entrega ou concluída.
     final color = done
         ? context.uw.success
         : pickupOnly
         ? context.uw.pickup
-        : context.uw.delivery;
+        : deliveryOnly
+        ? context.uw.delivery
+        : context.scheme.primary;
     return CircleAvatar(
       radius: 16,
       backgroundColor: color,

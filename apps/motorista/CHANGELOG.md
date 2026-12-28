@@ -3,7 +3,17 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
-## 1.8.0
+## 1.9.0
+
+- Corrigido: o aplicativo não fica mais preso em "Sem internet" com o celular conectado. Ele tenta de novo sozinho, ao voltar para a tela e na troca entre Wi-Fi e dados móveis.
+- Indicador no topo mostra sincronizado, enviando, pendente, sem internet ou falha de comunicação.
+- Jornada mais compacta, com paradas, pendentes e concluídas.
+- Cada equipamento mostra equipamento, marca, modelo e cliente identificados, com Fotos, Ocorrência e Google Maps na mesma linha.
+- Resumo financeiro da jornada e despesas separadas em combustível e outras.
+- Perfil com motorista, veículo, consumo e números das últimas jornadas.
+- Histórico com filtros compactos, coletas, entregas e despesas em cada jornada.
+- Tela de permissões alinhada.
+- A situação do GPS não se confunde mais com a falta de internet.
 
 - Avisos do aplicativo ligados ao novo serviço de notificações.
 - Quando a sessão expira, o aparelho deixa de receber os avisos daquela conta.

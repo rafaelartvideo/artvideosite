@@ -206,7 +206,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
       return Scaffold(
         appBar: AppBar(title: const Text('Permissões do aplicativo')),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          padding: const EdgeInsets.fromLTRB(UwSpace.lg, UwSpace.xs, UwSpace.lg, UwSpace.lg),
           children: [
             Text(
               'Configure as permissões necessárias para utilizar o Union World durante suas jornadas.',
@@ -263,40 +263,34 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
         : 'Recomendada';
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.all(UwSpace.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Icon(item.icon, size: 22, color: context.scheme.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(item.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(item.description, style: TextStyle(color: context.uw.muted, fontSize: 12)),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Icon(item.granted ? Icons.check_circle_rounded : Icons.error_outline_rounded, size: 16, color: tone),
-                      const SizedBox(width: 4),
-                      Flexible(child: Text(status, style: TextStyle(color: tone, fontSize: 12, fontWeight: FontWeight.w700))),
-                    ],
-                  ),
-                  if (!item.granted) ...[
-                    const SizedBox(height: 8),
-                    ActionButton(
-                      style: ActionStyle.outlined,
-                      label: blocked ? 'Abrir configurações' : item.actionLabel,
-                      icon: blocked ? Icons.open_in_new_rounded : Icons.chevron_right_rounded,
-                      loading: _busy == item.id,
-                      onPressed: () => _run(item),
-                    ),
-                  ],
-                ],
-              ),
+            Row(
+              children: [
+                Icon(item.icon, size: 22, color: context.scheme.primary),
+                const SizedBox(width: UwSpace.sm),
+                Expanded(child: Text(item.name, style: context.text.titleSmall)),
+              ],
             ),
+            const SizedBox(height: UwSpace.xs),
+            Text(item.description, style: context.text.bodySmall?.copyWith(color: context.uw.muted)),
+            const SizedBox(height: UwSpace.sm),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: StatusPill(status, color: tone, icon: item.granted ? Icons.check_circle_rounded : Icons.error_outline_rounded),
+            ),
+            if (!item.granted) ...[
+              const SizedBox(height: UwSpace.sm),
+              ActionButton(
+                style: ActionStyle.outlined,
+                label: blocked ? 'Abrir configurações' : item.actionLabel,
+                icon: blocked ? Icons.open_in_new_rounded : Icons.chevron_right_rounded,
+                loading: _busy == item.id,
+                onPressed: () => _run(item),
+              ),
+            ],
           ],
         ),
       ),

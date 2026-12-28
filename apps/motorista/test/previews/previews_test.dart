@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/application/permissions.dart';
 import 'package:motorista_union/modules/motorista/presentation/home.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/floating_nav.dart';
@@ -72,9 +73,14 @@ ThemeData _theme(Brightness brightness) {
   final base = buildTheme(brightness);
   return base.copyWith(
     appBarTheme: base.appBarTheme.copyWith(titleTextStyle: base.appBarTheme.titleTextStyle?.copyWith(fontFamily: 'Roboto')),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: base.outlinedButtonTheme.style?.copyWith(
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w600)),
+      ),
+    ),
     filledButtonTheme: FilledButtonThemeData(
       style: base.filledButtonTheme.style?.copyWith(
-        textStyle: const WidgetStatePropertyAll(TextStyle(fontFamily: 'Roboto', fontWeight: FontWeight.w700)),
+        textStyle: const WidgetStatePropertyAll(TextStyle(fontFamily: 'Roboto', fontSize: 14, fontWeight: FontWeight.w700)),
       ),
     ),
   );
@@ -176,6 +182,28 @@ void main() {
   for (final brightness in Brightness.values) {
     final theme = brightness == Brightness.dark ? 'escuro' : 'claro';
 
+    testWidgets('permissões e sem internet ($theme)', (tester) async {
+      h.backend.snap = _snapshot();
+      h.permissions.report = const PermissionReport(
+        serviceEnabled: true,
+        location: true,
+        background: false,
+        notifications: false,
+        batteryUnrestricted: false,
+      );
+      final c = await open(tester, brightness);
+      if (find.text('Continuar').evaluate().isNotEmpty) {
+        await shot(tester, '12-permissoes-$theme');
+        await back(tester);
+      }
+      h.backend.offline = true;
+      await tester.runAsync(c.refresh);
+      await shot(tester, '13-sem-comunicacao-$theme');
+      h.backend.offline = false;
+      await tester.runAsync(c.refresh);
+      c.dispose();
+    });
+
     testWidgets('jornada, confirmação, ocorrência e despesas ($theme)', (tester) async {
       h.backend.snap = _snapshot();
       h.backend.expenseRows = [
@@ -199,10 +227,10 @@ void main() {
       await shot(tester, '05-ocorrencia-$theme');
       await back(tester);
 
-      await tester.drag(find.byType(ListView).first, const Offset(0, 900));
-      await settle(tester);
+      await tester.scrollUntilVisible(find.text('Despesas da jornada'), 200, scrollable: find.byType(Scrollable).first);
+      await shot(tester, '06-financeiro-$theme');
       await tap(tester, find.text('Despesas da jornada'));
-      await shot(tester, '06-despesas-$theme');
+      await shot(tester, '06b-despesas-$theme');
       await back(tester);
       c.dispose();
     });

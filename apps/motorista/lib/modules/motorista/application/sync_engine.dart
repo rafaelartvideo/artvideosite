@@ -34,6 +34,9 @@ class SyncEngine extends ChangeNotifier {
   List<PendingOp> get failed => _ops.where((o) => o.failed).toList();
   bool get draining => _draining;
   String get lastError => _lastError;
+
+  /// Erro que interrompeu o último envio, para distinguir falta de internet de outra falha.
+  Object? lastFailure;
   bool get hasWork => _ops.any((o) => !o.failed);
   String newId() => _uuid.v4();
 
@@ -135,6 +138,7 @@ class SyncEngine extends ChangeNotifier {
           }
           switch (classifyError(error)) {
             case ErrorClass.network:
+              lastFailure = error;
               _lastError = friendlyMessage(error);
               await _persist();
               return DrainOutcome.offline;
