@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Captions, CaptionsOff, Mic, MicOff, PhoneOff, RefreshCw, Volume2, VolumeX, X } from "lucide-react";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { UniStatus, type UniState } from "./UniStatusDot";
@@ -9,11 +9,15 @@ const STATE:Record<UniCallState["phase"],UniState>={idle:"available",requesting:
 const BARS=[.45,.75,1,.75,.45];
 
 /** Modo de conversa por voz: cobre o chat enquanto a chamada existe. Os cartões do CRM continuam aqui. */
-export function UniVoiceMode({call,mascot,cards,company,onMute,onOutputMute,onEnd,onRestart,onClose}:{
- call:UniCallState;mascot:ReactNode;cards?:ReactNode;company:string;
+export function UniVoiceMode({call,mascot,cards,cardsKey,company,onMute,onOutputMute,onEnd,onRestart,onClose}:{
+ call:UniCallState;mascot:ReactNode;cards?:ReactNode;cardsKey?:string;company:string;
  onMute:(value:boolean)=>void;onOutputMute:(value:boolean)=>void;onEnd:()=>void;onRestart:()=>void;onClose:()=>void;
 }){
  const [captions,setCaptions]=useState(true);
+ // Um cartão novo (por exemplo, a prévia com o botão de confirmar) não pode ficar escondido abaixo da dobra.
+ // Rola só o necessário, para manter o mascote à vista quando couber.
+ const body=useRef<HTMLDivElement>(null),cardsBox=useRef<HTMLDivElement>(null);
+ useEffect(()=>{const scroll=body.current,box=cardsBox.current;if(!scroll||!box)return;const view=scroll.getBoundingClientRect(),card=box.getBoundingClientRect();scroll.scrollTop+=Math.max(0,Math.min(card.top-view.top,card.bottom-view.bottom));},[cardsKey]);
  const ended=call.phase==="ended",live=call.phase!=="ended"&&call.phase!=="idle";
  const label=ended?"Conversa encerrada":call.muted&&call.phase==="listening"?"Microfone desligado":call.interrupted?"Interrompido, ouvindo…":undefined;
  return <div role="region" aria-label="Conversa por voz com o Uni" className="absolute inset-0 z-20 flex min-h-0 flex-col bg-card">
@@ -22,7 +26,7 @@ export function UniVoiceMode({call,mascot,cards,company,onMute,onOutputMute,onEn
    {!!call.maxSeconds&&<span className="text-xs tabular-nums text-muted-foreground" aria-label="Duração da conversa">{clock(call.elapsed)} / {clock(call.maxSeconds)}</span>}
    {ended&&<AdminIconButton variant="ghost" ariaLabel="Voltar ao chat" title="Voltar ao chat" onClick={onClose}><X size={16}/></AdminIconButton>}
   </header>
-  <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+  <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
    <div className="mx-auto flex max-w-2xl flex-col items-center gap-3">
     {mascot}
     <UniStatus state={STATE[call.phase]} label={label}/>
@@ -33,7 +37,7 @@ export function UniVoiceMode({call,mascot,cards,company,onMute,onOutputMute,onEn
      {call.captions.map((text,i)=><p key={i} className={i===call.captions.length-1&&!call.partial?"text-foreground":"text-muted-foreground"}>{text}</p>)}
      {call.partial&&<p className="text-foreground">{call.partial}</p>}
     </div>}
-    {cards&&<div className="w-full">{cards}</div>}
+    {cards&&<div ref={cardsBox} className="w-full">{cards}</div>}
    </div>
   </div>
   <footer className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border p-3">
