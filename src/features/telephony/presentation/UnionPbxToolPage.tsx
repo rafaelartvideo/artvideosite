@@ -28,6 +28,7 @@ import {externalDialingAllowed,type ExternalDialGrant} from '../application/exte
 import { holdCall, transferCall, type CallControlSession } from "../application/call-controls";
 import { sendPbxDigit, type PbxDigitSession } from "../application/dtmf";
 import { pbxRequest } from "../application/pbx-request";
+import { usePbxRemoteCommands, claimRemotePbxCommand, finishRemotePbxCommand, type RemotePbxCommand, type RemotePbxResult } from "../application/remote-connection-commands";
 import {usePbxTabPresence} from "../application/pbx-tab-presence";
 import { bindRemoteAudio } from "../application/remote-audio";
 import { bindOutgoingRingback, createCallRingback } from "../application/call-ringback";
@@ -768,6 +769,69 @@ setTestFlowError('');
     }
   };
 
+
+  // A remote action is explicit, expiring and scoped to this employee.
+  // It registers SIP only; microphone and answering remain operator actions.
+  const remoteCommands=usePbxRemoteCommands(intentKey&&user?.id&&managedExtension&&!manualMode?activeOrganizationId:null,user?.id);
+  const remoteOperation=useRef<{command:RemotePbxCommand;token:string;scope:string;timer?:ReturnType<typeof setTimeout>}|null>(null);
+  const remoteLatest=useRef({intentKey,managedExtension,registration,callState,manualMode,otherTab,outputPending});
+  remoteLatest.current={intentKey,managedExtension,registration,callState,manualMode,otherTab,outputPending};
+  const finishRemote=(result:RemotePbxResult)=>{
+    const running=remoteOperation.current;
+    if(!running)return;
+    remoteOperation.current=null;
+    if(running.timer)clearTimeout(running.timer);
+    void finishRemotePbxCommand(running.command,running.token,result).catch(()=>{});
+  };
+  useEffect(()=>{
+    const running=remoteOperation.current;
+    if(running&&running.scope!==intentKey){
+      if(running.timer)clearTimeout(running.timer);
+      remoteOperation.current=null;
+    }
+    return()=>{const item=remoteOperation.current;if(item?.timer)clearTimeout(item.timer);remoteOperation.current=null;};
+  },[intentKey]);
+  useEffect(()=>{
+    const running=remoteOperation.current;
+    if(!running||running.scope!==intentKey||running.command.action!=="connect"||!running.timer)return;
+    if(registration==="registered"&&uaRef.current?.isRegistered?.())finishRemote("connected");
+    else if(registration==="error")finishRemote("failed");
+  },[registration,intentKey]);
+  useEffect(()=>{
+    if(!intentKey||!managedExtension||manualMode||managedExtension.provisioning_status!=="applied"||remoteOperation.current)return;
+    if(otherTab||registration==="connecting"||credentialAbortRef.current)return;
+    const ownsRegistration=registration==="registered"&&uaRef.current?.isRegistered?.()&&lockedEndpointRef.current===managedExtension.endpoint_name;
+    const command=remoteCommands.rows.find(item=>item.status==="pending"&&Date.parse(item.expires_at)>Date.now()&&
+      (item.action==="connect"||ownsRegistration));
+    if(!command)return;
+    const token=crypto.randomUUID(), scope=intentKey, extension=managedExtension;
+    const running:{command:RemotePbxCommand;token:string;scope:string;timer?:ReturnType<typeof setTimeout>}={command,token,scope};
+    remoteOperation.current=running;
+    void (async()=>{
+      try{
+        const accepted=await claimRemotePbxCommand(command,extension.endpoint_name,token,Boolean(ownsRegistration));
+        if(remoteOperation.current!==running)return;
+        if(!accepted){remoteOperation.current=null;return;}
+        const current=remoteLatest.current;
+        if(current.intentKey!==scope||current.managedExtension?.endpoint_name!==extension.endpoint_name||current.manualMode){finishRemote("failed");return;}
+        if(sessionRef.current||current.callState!=="idle"||current.outputPending||answerPendingRef.current||armedDialRef.current){finishRemote("busy");return;}
+        if(command.action==="disconnect"){
+          // Never terminate a call or another device's SIP registration.
+          if(!uaRef.current?.isRegistered?.()||lockedEndpointRef.current!==extension.endpoint_name){finishRemote("failed");return;}
+          stop();finishRemote("disconnected");return;
+        }
+        if(uaRef.current?.isRegistered?.()&&lockedEndpointRef.current===extension.endpoint_name){finishRemote("connected");return;}
+        if(!navigator.locks){finishRemote("unsupported");return;}
+        if(current.otherTab||credentialAbortRef.current||current.registration==="connecting"){finishRemote("failed");return;}
+        if(uaRef.current){stop();}
+        running.timer=setTimeout(()=>{
+          if(remoteOperation.current===running)finishRemote("failed");
+        },145000);
+        setMiniClosed(false);
+        await connectManaged(extension,true);
+      }catch{if(remoteOperation.current===running)finishRemote("failed");}
+    })();
+  },[remoteCommands.rows,intentKey,managedExtension,manualMode,otherTab,registration,callState,outputPending]);
 
   // Restore only this tab's managed login intent; never auto-dial a destination.
   useEffect(() => {
