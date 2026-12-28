@@ -12,12 +12,13 @@ async function mediaHarness(provider) {
   const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
   const source=bridge.replace(/^import .*;\r?\n/gm, "").split("createServer(async (req, res) => {")[0];
   const api=await new AsyncFunction("deps",`
-    const {process,mkdir,readFile,join,createHash,fetch}=deps;
+    const {process,mkdir,readFile,join,createHash,fetch,createLidResolver}=deps;
     ${source}
     return {operate,pending:()=>typeof mediaPending==='undefined'?null:mediaPending};
   `)({
     process:{env:{UNION_WUZAPI_BRIDGE_SECRET:"s".repeat(32),WUZAPI_ADMIN_TOKEN:"a".repeat(16)}},
     mkdir:async()=>{},join,createHash,
+    createLidResolver:()=>async()=>[],
     readFile:async path=>JSON.stringify(sessions.get(path.match(/([a-f0-9-]{36})\.json$/)?.[1])),
     fetch:async (url,options)=>{
       assert.match(url,/^http:\/\/127\.0\.0\.1:18080\/chat\/download(image|audio|video|document|sticker)$/);
@@ -147,12 +148,13 @@ async function contactHarness(provider) {
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   const source = bridge.replace(/^import .*;\r?\n/gm, "").split("createServer(async (req, res) => {")[0];
   const api = await new AsyncFunction("deps", `
-    const {process,mkdir,readFile,join,createHash,fetch,Date}=deps;
+    const {process,mkdir,readFile,join,createHash,fetch,Date,createLidResolver}=deps;
     ${source}
     return {operate, contactsCache};
   `)({
     process:{env:{UNION_WUZAPI_BRIDGE_SECRET:"s".repeat(32),WUZAPI_ADMIN_TOKEN:"a".repeat(16)}},
     mkdir:async()=>{}, join, createHash,
+    createLidResolver:()=>async()=>[],
     readFile:async path => {
       const id = path.match(/([a-f0-9-]{36})\.json$/)?.[1];
       if (!sessions.has(id)) throw Object.assign(new Error("missing"),{code:"ENOENT"});
