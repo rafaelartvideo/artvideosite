@@ -213,42 +213,65 @@ Mesclar o PR #293 e publicar o CRM (passo 7 acima), somente com autorização.
 
 ## Publicação da fase de voz e licenciamento (exige autorização)
 
-Ordem: banco → função → site. Preparar o terminal como no início deste arquivo. Não usar `supabase db push`.
+Ordem: banco → funções → piloto. O CRM só vai ao ar com o merge; a homologação da voz pode ser feita antes, com `npm run dev:crm` na branch (usa o backend de produção; `localhost` permite microfone). Preparar o terminal como no início deste arquivo. Não usar `supabase db push`.
+
+**0. Conferir e guardar.** `union-ai-text` deve ser a v31 e `union-ai-expense` a v18 (não muda nesta fase). A cópia da v31, baixada da produção em 28/12/2026 e idêntica ao commit `09ba2b690`, está em `C:\Users\Usuario\uni-rollback\2026-12-28-v31`, junto de `funcoes_antes_das_migrations.sql` (as quatro funções substituídas, como estavam).
 
 ```powershell
-npx --no-install supabase functions list --remote=$ref   # union-ai-text deve ser a v31; outra versão: parar
+npx --no-install supabase functions list --remote=$ref
+```
+
+**1. Banco**, um arquivo por vez, parando no primeiro erro:
+
+```powershell
 foreach ($m in "20261229000000_uni_entry_origin","20261229010000_uni_licensing_speech_voice") {
   npx --no-install supabase db query --remote=$ref --file "$wt\supabase\migrations\$m.sql"
   npx --no-install supabase migration repair --status applied $m.Split("_")[0] --remote=$ref --workdir $wt
 }
-npx --no-install supabase functions deploy union-ai-text --remote=$ref --use-api --workdir $wt
+npx --no-install supabase db query --remote=$ref --file "$wt\supabase\scripts\uni\91_verify_voice.sql"
 ```
 
-Parar no primeiro erro. As duas migrations são aditivas, e a função v31 continua funcionando com elas. Leitura com voz de IA e conversa por voz **continuam desligadas** até a Union ligá-las na licença; a voz também exige minutos maiores que zero. O orçamento da Artvideo não muda (US$ 5).
+Esperado: `vigia_agendada` ativa a cada 20 segundos, nenhuma sessão, recursos não definidos.
 
-**Voltar:** publicar a função v31 (comandos em "Homologação das correções", parte B) e, se o site já saiu, reverter o merge do PR. As migrations podem ficar. Para só desligar a voz, desmarcar o recurso na licença: a chamada em andamento é encerrada na próxima conferência (20 s).
+**2. Funções** (as duas). A vigia não usa login de usuário: `supabase/config.toml` define `verify_jwt = false` só para ela; conferir na lista depois de publicar.
+
+```powershell
+npx --no-install supabase functions deploy union-ai-text --remote=$ref --use-api --workdir $wt
+npx --no-install supabase functions deploy union-ai-voice-watchdog --remote=$ref --use-api --workdir $wt
+```
+
+Uma chamada à vigia sem o segredo deve responder 401. Depois, testar texto e ditado no CRM.
+
+**3. Piloto** (somente Artvideo e somente o Rafael Gestor): editar o e-mail numa **cópia** de `30_voice_pilot.sql` fora do repositório e aplicar. O script mantém o orçamento em US$ 5 (aborta se for outro), libera voz, leitura com voz de IA e transcrição só para essa pessoa, 10 minutos no mês, chamada de até 10 minutos, uma por vez, sem avançado e sem pesquisa web, e não concede permissão a ninguém.
+
+**Voltar** (nesta ordem):
+
+1. `81_pause_voice.sql`: desliga a voz e marca as chamadas abertas; a vigia as encerra em até 20 s. Conferir `sessoes_abertas = 0`.
+2. Se o problema for a função: publicar a v31 com `npx --no-install supabase functions deploy union-ai-text --remote=$ref --use-api --workdir C:\Users\Usuario\uni-rollback\2026-12-28-v31`.
+3. `85_unschedule_voice_watchdog.sql`: retira o agendamento (recusa se houver sessão aberta). A função da vigia pode ficar publicada: sem agendamento ninguém a chama.
+4. Só se o comportamento antigo das funções do banco for necessário: aplicar `funcoes_antes_das_migrations.sql`. Tabelas e colunas novas ficam; são aditivas.
+5. Se o site já saiu: reverter o merge do PR.
 
 ## Homologação com microfone real (depois de publicar, com autorização)
 
-Ligar `realtime_voice` e `read_aloud` só para o usuário do piloto, com poucos minutos (ex.: 10). Cada teste consome de verdade.
+Cada teste consome de verdade. Fazer na Artvideo com o usuário do piloto.
 
 | # | Fazer | Esperado |
 |---|---|---|
 | 1 | "Conversar por voz" e permitir o microfone | Ícone de microfone do navegador aceso; "Ouvindo…" |
-| 2 | Perguntar "quais contas vencem esta semana?" sem tocar em nada | Ele detecta o fim da fala, consulta e responde falando, com o cartão na tela |
-| 3 | Interromper no meio da resposta | O som para e ele passa a ouvir |
-| 4 | Pedir uma despesa de R$ 1,00 e responder "sim" | A prévia aparece e **nada é gravado** até o botão; depois, descartar |
-| 5 | Silenciar o microfone e o som; religar | Indicadores corretos; nada é ouvido enquanto mudo |
-| 6 | Ficar em silêncio até o limite | Encerra sozinho e apaga o ícone do microfone |
-| 7 | Conversar até o limite de duração | Encerra com aviso |
-| 8 | Desligar o Wi-Fi por 5 s; depois por 20 s | Reconecta; depois encerra com aviso |
-| 9 | Abrir uma segunda aba e iniciar outra chamada | Recusada |
-| 10 | Encerrar, fechar a aba e trocar de empresa em três chamadas | Microfone liberado nas três |
-| 11 | Viva-voz do notebook e do celular | Sem eco que faça o Uni se interromper |
-| 12 | Conferir Consumo e o painel do provedor | Duração, tokens de áudio e custo coerentes |
-| 13 | "Ouvir" uma resposta, pausar, continuar, parar e ouvir de novo | Voz em português; a repetição não gera novo consumo |
-
-Se o item 1 falhar com erro de conexão, registrar o log da função: é a primeira execução real do canal de supervisão.
+| 2 | Perguntar "quais contas vencem esta semana?" sem tocar em nada | Detecta o fim da fala, consulta e responde falando, com o cartão |
+| 3 | **Conversar 6 minutos seguidos**, com perguntas antes e depois de 2 e 4 min | Nenhuma interrupção; `91_verify_voice.sql` mostra `trechos` 3 ou mais e `falhas_de_renovacao=0`. **É o teste que decide se o desenho basta** |
+| 4 | Interromper no meio da resposta | O som para e ele passa a ouvir |
+| 5 | Pedir uma despesa de R$ 1,00 e responder "sim" | A prévia aparece e **nada é gravado** até o botão; depois, descartar |
+| 6 | Escrever uma pergunta, abrir a voz e perguntar "o que eu acabei de perguntar?"; depois continuar por texto | A conversa é a mesma nos dois sentidos |
+| 7 | Ligar "salvar histórico" e "incluir a minha fala" | Legendas "Você: …" e histórico com as duas falas. Se não aparecerem, registrar o log: a transcrição neste tipo de chamada não foi comprovada |
+| 8 | Silenciar o microfone e o som; ficar em silêncio até o limite | Nada é ouvido enquanto mudo; encerra sozinho e apaga o ícone |
+| 9 | Desligar o Wi-Fi por 2 minutos durante uma chamada | O CRM encerra; a vigia registra `abandoned` em até 90 s, sem o navegador |
+| 10 | Abrir uma segunda aba e iniciar outra chamada; trocar de empresa durante uma chamada | Segunda recusada; a troca encerra a chamada |
+| 11 | Viva-voz do notebook e do celular; bloquear a tela do celular | Sem eco que faça o Uni se interromper; anotar o que acontece com a tela bloqueada |
+| 12 | Perguntar sobre uma foto e um PDF escolhidos em "Registros da OS" | Fotos do técnico e DANFE aparecem na lista; a análise descreve o conteúdo real |
+| 13 | Conferir Consumo e o painel do provedor | Duração, tokens e custo coerentes (diferença anotada) |
+| 14 | "Ouvir" uma resposta, pausar, continuar, parar e ouvir de novo | Voz em português; a repetição não gera novo consumo |
 
 ## Limites de consumo
 

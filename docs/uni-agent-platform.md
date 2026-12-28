@@ -30,6 +30,7 @@ O servidor já recusa as ações antigas; o CRM publicado mostra os botões anti
 - E-mail, telefone e documento são mascarados antes do envio ao provedor. O nome do cliente vai ao provedor quando o funcionário tem acesso a cadastros. Fotos vão como foram tiradas: o consentimento pede que não mostrem documentos ou rostos.
 - Retenção de conversas por empresa (7 a 730 dias, padrão 180), exclusão do próprio histórico, trilha em `uni_audit` e limpeza diária `uni_maintenance()` (agendada por `pg_cron` quando disponível).
 - Mudança de permissão do funcionário esconde conversas do escopo anterior.
+- Na voz, o áudio não é guardado. O texto da chamada em andamento fica em `uni_voice_events` e é apagado no encerramento; o que permanece segue a retenção das conversas. A fala da pessoa só é transcrita quando a empresa contrata e ela liga.
 - `store:false` não impede os registros de monitoramento de abuso da OpenAI, guardados por até 30 dias. Por padrão, dados da API não treinam modelos.
 
 ## Licença, consumo e custos
@@ -50,6 +51,7 @@ Modelos e preços conferidos na documentação oficial em 27/12/2026; conferir n
 
 - Servidor: `supabase/functions/union-ai-text/uni-*.ts`. `uni-provider.ts` é a única fronteira com o provedor: trocar de provedor é escrever outro adaptador e atualizar `uni_model_prices`.
 - Banco: `supabase/migrations/20261227230000_uni_agent_foundation.sql`, `20261227230100_uni_conversations_knowledge.sql`, as três de `20261228`, `20261229000000_uni_entry_origin.sql` e `20261229010000_uni_licensing_speech_voice.sql` (**as duas últimas não aplicadas**).
+- Voz: `uni-voice.ts` (supervisão em trechos) e `supabase/functions/union-ai-voice-watchdog/` (chamadas órfãs).
 - Tela: `src/features/union-ai/`.
 - Testes: `npm run test:uni` (provedor e banco simulados) e `supabase/tests/uni-agent-fixture.sql` (PostgreSQL descartável, no check de PR).
 
@@ -59,7 +61,7 @@ Scripts em `supabase/scripts/uni/`. Nada disso roda sozinho: nenhum workflow apl
 
 1. `00_preflight.sql` (somente leitura).
 2. Aplicar **somente** as duas migrations com `supabase db query --remote=<ref> --file …` e registrá-las com `supabase migration repair --status applied`. Não usar `supabase db push`: o histórico de produção diverge dos arquivos. A primeira desliga, só durante o próprio insert, o gatilho que daria as permissões `uni.*` aos cargos Gestor, e aborta se algum cargo as receber. Depois dela o gatilho volta ao normal: ativar qualquer módulo ou criar ou alterar um cargo Gestor na organização operadora, ou numa empresa com o Uni, passa a incluir `uni.*`.
-3. Publicar a função `union-ai-text` e testar a Union IA existente, que usa a mesma função.
+3. Publicar `union-ai-text` e `union-ai-voice-watchdog` e testar o texto no CRM.
 4. Mesclar o PR para publicar o site. Com o módulo inativo, nada do Uni aparece.
 5. `10_enable_artvideo.sql`: ativa o catálogo, habilita só a Artvideo e cadastra os limites do piloto. **Não habilitar o módulo pela tela nem por `insert`/`update` direto**: o gatilho de ativação concederia aos cargos Gestor todas as permissões que faltam, inclusive financeiro e clientes. A tela de licença existe apenas na ficha de empresa parceira, então a Artvideo é configurada por este script.
 6. `20_grant_pilot.sql`: concessão individual às pessoas do piloto (editar uma cópia; e-mails não são versionados).
@@ -80,4 +82,5 @@ A função exige vínculo ativo com a empresa em todas as chamadas: a equipe da 
 
 - Busca semântica é varredura exata de vetores (sem `pgvector`/HNSW) e sem fragmentação de documentos longos.
 - Interromper a resposta para a tela e as próximas rodadas; o que o provedor já processou é cobrado.
-- Vídeos, PABX e anexos que não sejam fotos ficam fora desta entrega.
+- Vídeos aparecem na lista de registros, mas não são analisados. O PABX fica fora desta entrega. Documentos aceitos: PDF e XML de nota, até 8 MB cada.
+- A duração longa da voz depende de o provedor aceitar reabrir o canal de supervisão; ver a arquitetura.

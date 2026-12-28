@@ -66,40 +66,86 @@ A leitura em voz alta é à parte (`read_aloud`, desligada por padrão): `gpt-au
 ## Conversa por voz em tempo real (Implementado na branch, não publicado)
 
 ```
-navegador ──(oferta SDP)──► union-ai-text: uni_voice_start
-                              ├─ licença, permissão, uni_voice_reserve (orçamento, minutos, concorrência)
-                              ├─ POST /v1/realtime/calls (chave só no servidor)
-                              └─ canal de supervisão (sideband) em tarefa de segundo plano
-navegador ◄──── áudio WebRTC direto com o provedor ────► OpenAI
+navegador ──(oferta SDP)──► union-ai-text: uni_voice_start ── uni_voice_reserve ── POST /v1/realtime/calls
+navegador ◄──── áudio WebRTC direto com o provedor ────► OpenAI ◄── canal de supervisão (sideband)
+navegador ──(presença a cada 10 s)──► uni_voice_heartbeat ──► novo trecho de supervisão quando preciso
+pg_cron (20 s) ──► union-ai-voice-watchdog ──► desliga chamadas órfãs
 ```
 
-- As ferramentas rodam só no servidor, com o mesmo catálogo e as mesmas permissões do texto. O navegador recebe os cartões relendo o histórico.
-- A confirmação de operação continua sendo o botão no cartão. Um "sim" falado não grava.
-- O consumo vem do `response.done` do provedor, nunca do navegador. A chamada é desligada por limite de tempo, silêncio, orçamento (90% da reserva), licença ou permissão retirada, pedido do usuário, queda ou encerramento da instância. Se o canal de supervisão não abrir, a chamada não é entregue.
-- A fala do usuário **não é transcrita** (evita custo extra): o histórico guarda o que o Uni disse e os cartões.
-- Modelos: `gpt-realtime-2.1-mini` (padrão) e `gpt-realtime-2.1` (avançado, só com licença), em `uni_model_prices`.
+### Por que havia o limite de 140 segundos
 
-### As Edge Functions bastam?
+1. Um único supervisor, numa tarefa de segundo plano da Edge Function, que tem tempo máximo de execução (150 s no plano gratuito, 400 s nos pagos, por instância; CPU de 2 s; 150 s de requisição ociosa).
+2. As ferramentas consultam o CRM com o acesso do próprio funcionário (RLS), e esse acesso expira em cerca de 1 hora.
 
-Bastam para conversas curtas. A tarefa em segundo plano do Supabase tem tempo máximo (150 s no plano gratuito e 400 s no pago, conforme a documentação), por isso a conversa dura no máximo 140 s por padrão; `UNI_VOICE_SUPERVISOR_SECONDS` sobe até 390 em plano pago. O plano do projeto não foi conferido, e o canal de supervisão ainda não foi testado em produção.
+### Como ficou: supervisão em trechos
 
-Limites reais do desenho:
+- Cada trecho é uma execução curta (120 s por padrão; `UNI_VOICE_SEGMENT_SECONDS`, 45 a 390). Perto do fim, o sinal de presença abre o trecho seguinte, com acesso renovado. O áudio não passa pelo supervisor, então a troca não interrompe a fala.
+- O banco é a única fonte de verdade: `uni_voice_sessions` (canal, prazo, consumo) e `uni_voice_events` (cada fala, consulta e consumo entra uma vez só, mesmo que dois trechos recebam o mesmo evento).
+- Duração configurável pela Union até 3.600 s. O provedor encerra qualquer sessão aos 60 minutos; o CRM encerra aos 59.
 
-- Se a instância morrer sem o aviso de encerramento, a chamada pode seguir sem supervisão até o provedor encerrá-la. A reserva é cobrada como estimativa quando a sessão vence.
-- O canal de dados do navegador pode enviar `session.update` e mudar instruções da própria sessão. Ferramentas, permissões e orçamento continuam conferidos no servidor.
+**Ainda não comprovado:** a documentação da OpenAI mostra o canal de supervisão aberto na criação da chamada, mas não diz se um **segundo** canal pode ser aberto numa chamada em andamento. Só uma chamada real com pelo menos duas renovações confirma (conferir `ultima_chamada` em `91_verify_voice.sql`). Se não puder, a chamada é encerrada depois de três tentativas (nunca segue sem supervisão) e será preciso o serviço permanente descrito abaixo.
 
-**Serviço auxiliar (Planejado, não provisionado):** necessário para conversas acima de cerca de 6 minutos ou para supervisão que sobreviva a reinícios. Desenho: um processo Node pequeno e permanente que recebe do `uni_voice_start` o `call_id` e a sessão, assume o canal de supervisão e usa as mesmas RPCs (`uni_voice_reserve`, `uni_voice_finish`), sem acesso direto a tabelas de negócio. Requisitos: servidor sempre ligado, segredo da OpenAI e chave de serviço guardados nele, monitoramento e desligamento de chamadas órfãs na inicialização. Custo: o de um servidor pequeno mensal (conferir no provedor antes de contratar). Só provisionar com autorização.
+### Controle da sessão (não depende do navegador)
+
+| Risco | Controle |
+|---|---|
+| Navegador fechado, travado ou sem rede | Sem presença por 45 s o trecho desliga; por 60 s a vigia desliga |
+| Supervisor morre | O próximo sinal de presença abre outro; sem retomada em 40 s a vigia desliga |
+| Tempo máximo e silêncio | Prazo gravado na sessão; o silêncio continua contando entre trechos |
+| Orçamento | O consumo é somado a cada resposta e a reserva cresce em blocos de 5 minutos; sem saldo, desliga |
+| Licença, módulo, vínculo ou permissão retirados | Conferidos no trecho (20 s) e a cada sinal de presença |
+| Concorrência | Uma chamada por pessoa e o limite simultâneo da empresa, na mesma transação da reserva |
+| Sessão abandonada | A vigia fecha a conta; o que ninguém observou é cobrado como estimativa "não confirmada" |
+| Reinício ou publicação da função | O trecho solta o canal sem desligar; o seguinte retoma |
+| Falha ao desligar no provedor | Fica registrada em `uni_audit` e é tentada de novo até passar do teto do provedor |
+
+A vigia só é chamada quando há sessão aberta. A URL e um segredo gerado pela própria migration ficam em `private.uni_voice_worker`; não há chave nova para configurar. Ela depende de `pg_cron` e `pg_net` (ambos instalados).
+
+### Histórico da conversa
+
+- O áudio bruto nunca é guardado.
+- "Salvar conversas por voz no histórico" guarda o que o Uni falou e os cartões consultados.
+- "Incluir a minha fala" (recurso `voice_transcript`, desligado por padrão e opcional para a pessoa) transcreve em paralelo, sem passar pelo campo de mensagem. Se o provedor recusar a transcrição, a chamada segue sem ela.
+- A voz continua a conversa escrita aberta (o servidor confere a posse e envia o trecho recente), e o texto continua a conversa falada. A retenção é a das demais conversas.
+
+### Troca de empresa
+
+O CRM avisa o servidor (`uni_context_release`): as chamadas da empresa deixada são desligadas e as prévias pendentes são canceladas no banco. Não há corte automático por abrir o Uni em outra empresa, para não derrubar a chamada de quem usa dois aparelhos.
+
+### Limites do desenho
+
+- O canal de dados do navegador pode enviar `session.update` e mudar instruções da própria sessão. Ferramentas, permissões, consumo e orçamento continuam no servidor.
+- Se a renovação falhar e depois recuperar, o intervalo sem canal é estimado pelo tempo, não medido.
+
+### Precisa de um serviço permanente?
+
+**Não, se a reabertura do canal funcionar no teste real.** Só se ela falhar: aí um serviço `union-ai-realtime-supervisor` manteria um canal por chamada do início ao fim, usando as mesmas RPCs (`uni_voice_claim`, `uni_voice_pulse`, `uni_voice_record`, `uni_voice_finish`). A vigia continuaria como rede de segurança.
+
+#### Avaliação da VPS do PABX (nada instalado)
+
+VPS HostGator Ubuntu 22.04, 2 vCPU, 4 GB, 100 GB, usada pelo Asterisk. A carga real **não foi medida** (sem acesso).
+
+| Recurso | Estimativa para o supervisor |
+|---|---|
+| Memória | 60 a 80 MB de base, mais ~1 MB por chamada |
+| CPU | abaixo de 1% de um núcleo por chamada (não processa áudio) |
+| Rede | poucos KB/s por chamada (só eventos) |
+| Disco | desprezível (logs com rotação) |
+
+Isolamento necessário: usuário próprio sem privilégios, unidade systemd com `MemoryMax=256M`, `CPUQuota=25%`, `ProtectSystem=strict`, `NoNewPrivileges`, apenas conexões de saída (nenhuma porta nova), chave da OpenAI de um projeto separado com limite rígido de gasto. Riscos: a chave ficaria num servidor exposto por SIP; um reinício do PABX derrubaria as chamadas; disputa de recursos durante ligações. Antes de usar: medir a carga em horário de pico. Alternativa sem tocar na telefonia: uma máquina pequena separada (custo mensal a cotar).
 
 ### Custo estimado (estimativa, não medida)
 
 Preço oficial por 1 milhão de tokens, conferido em 28/12/2026: mini — áudio US$ 10 entrada, 0,30 em cache, 20 saída; 2.1 — áudio US$ 32, 0,40 e 64. O provedor conta 1 token a cada 100 ms de fala do usuário e 1 a cada 50 ms de fala do Uni.
 
-| Modelo | 1 min de fala do usuário | 1 min de fala do Uni | Conversa de 2 min (meio a meio) |
-|---|---|---|---|
-| mini | ~US$ 0,006 | ~US$ 0,024 | ~US$ 0,03 a 0,05 |
-| 2.1 | ~US$ 0,019 | ~US$ 0,077 | ~US$ 0,10 a 0,15 |
+| Duração (mini) | Voz | Transcrição da própria fala (US$ 0,0045/min falado) |
+|---|---|---|
+| 2 min | ~US$ 0,03 a 0,05 | < US$ 0,01 |
+| 15 min | ~US$ 0,35 a 0,50 | ~US$ 0,03 |
+| 30 min | ~US$ 0,70 a 1,00 | ~US$ 0,07 |
+| 60 min | ~US$ 1,40 a 2,00 | ~US$ 0,14 |
 
-A faixa da conversa inclui o histórico reenviado a cada resposta (a maior parte em cache). Conferir com o consumo real na homologação. A reserva é de US$ 0,06 por minuto (mini) e US$ 0,20 (2.1).
+No 2.1, cerca de 3 vezes mais. O contexto antigo é descartado em blocos (`truncation`, 8.000 tokens após as instruções), o que segura o custo das chamadas longas. A reserva é de US$ 0,06 por minuto (mini) e US$ 0,20 (2.1), em blocos de 5 minutos. Com o orçamento de US$ 5 do piloto, poucas horas de voz o consomem: os minutos do mês são o freio principal. Sem custo novo de infraestrutura fora das invocações de função (cerca de 360 sinais de presença por hora de chamada).
 
 ## Janela destacada (Implementado na branch)
 
