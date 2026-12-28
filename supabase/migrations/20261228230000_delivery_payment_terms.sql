@@ -296,7 +296,8 @@ begin
   end if;
   select x.name into receipt from storage.objects x where x.bucket_id = 'logistics-evidence'
     and x.name like p_org::text || '/' || p_job::text || '/' || uid::text || '/payment-%'
-    and x.created_at >= coalesce(j.assigned_at, j.created_at)
+    -- Desde a criação da entrega: a reatribuição não pode invalidar um comprovante já enviado.
+    and x.created_at >= j.created_at
     order by x.created_at desc, x.name limit 1;
   if receipt is null then raise exception 'Anexe a foto do comprovante de pagamento.' using errcode = '23514'; end if;
 
@@ -308,7 +309,7 @@ begin
       or (current_terms.amount, current_terms.cash, current_terms.max_installments)
          is distinct from (round(p_seen_amount, 2), round(p_seen_cash, 2), p_seen_max),
     'late', late, 'receipt_path', receipt, 'driver_user_id', uid,
-    'paid_at', greatest(least(coalesce(p_at, now()), now()), coalesce(j.assigned_at, j.created_at)), 'recorded_at', now());
+    'paid_at', greatest(least(coalesce(p_at, now()), now()), j.created_at), 'recorded_at', now());
   if previous is not null then
     result := result || jsonb_build_object('history',
       coalesce(previous->'history', '[]'::jsonb) || jsonb_build_array(previous - 'history'));
@@ -390,6 +391,10 @@ begin
       if new.kind<>'pickup' or new.window_start is not null or new.window_end is not null then raise exception 'Informe o período do agendamento.'; end if;
     elsif new.window_end<=new.window_start or ((new.window_start is distinct from old.window_start or new.window_end is distinct from old.window_end) and new.window_end<=now()) then
       raise exception 'Informe uma janela futura válida.';
+    end if;
+    -- Coleta não cobra: as condições saem junto com a troca de operação.
+    if new.kind='pickup' then
+      new.payment_amount:=null; new.payment_cash_amount:=null; new.payment_max_installments:=1; new.payment_authorized:=null;
     end if;
     new.last_actor:=auth.uid();
     new.events:=old.events||jsonb_build_array(jsonb_build_object('action','edited','status',old.status,'at',now(),'actor',auth.uid(),

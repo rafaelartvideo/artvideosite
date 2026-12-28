@@ -1,5 +1,6 @@
 -- Desfaz supabase/migrations/20261228230000_delivery_payment_terms.sql. Só rodar se for preciso reverter.
 -- Voltar antes o site do CRM e o portal: eles consultam as colunas e funções novas.
+-- Antes, confirmar que os aparelhos sincronizaram: recebimento pendente na fila passa a ser recusado.
 -- As colunas ficam (dados de recebimento não são apagados). Depois de rodar, marcar a versão como revertida
 -- no histórico (supabase migration repair --status reverted 20261228230000).
 begin;
@@ -8,6 +9,8 @@ set local lock_timeout = '5s';
 drop trigger if exists ac_require_delivery_payment_record on public.logistics_jobs;
 drop trigger if exists c_validate_delivery_payment_terms on public.logistics_jobs;
 revoke insert (payment_amount, payment_cash_amount, payment_max_installments) on table public.logistics_jobs from authenticated;
+-- A regra sai para não travar edições e para a migration poder ser aplicada de novo. Nenhum dado é apagado.
+alter table public.logistics_jobs drop constraint if exists logistics_jobs_payment_terms_check;
 
 create or replace function private.guard_logistics_driver_transition()
 returns trigger language plpgsql set search_path to '' as $function$

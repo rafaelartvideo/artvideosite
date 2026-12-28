@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/shared/widgets/uw_fields.dart';
 
 import 'package:motorista_union/core/media/photo_capture.dart';
@@ -385,18 +386,20 @@ class _OperationSheetState extends State<OperationSheet> {
                 ? Row(
                     children: [
                       Expanded(
-                        child: OutlinedButton.icon(
+                        child: ActionButton(
+                          style: ActionStyle.outlined,
                           onPressed: _picking ? null : () => _add(_payment, 1, camera: true),
-                          icon: const Icon(Icons.photo_camera_outlined),
-                          label: const Text('Tirar foto'),
+                          icon: Icons.photo_camera_outlined,
+                          label: 'Tirar foto',
                         ),
                       ),
                       const SizedBox(width: UwSpace.sm),
                       Expanded(
-                        child: OutlinedButton.icon(
+                        child: ActionButton(
+                          style: ActionStyle.outlined,
                           onPressed: _picking ? null : () => _add(_payment, 1, camera: false),
-                          icon: const Icon(Icons.attach_file_rounded),
-                          label: const Text('Anexar'),
+                          icon: Icons.attach_file_rounded,
+                          label: 'Anexar',
                         ),
                       ),
                     ],
