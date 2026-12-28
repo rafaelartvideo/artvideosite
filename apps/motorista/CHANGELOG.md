@@ -12,6 +12,7 @@ aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicat
 - O mapa mostra a foto do equipamento e a OS, e agrupa paradas próximas.
 - O que foi preenchido na confirmação é recuperado se o aplicativo fechar ou atualizar.
 - O aviso de nova versão volta a aparecer sozinho ao abrir o aplicativo.
+- Perfil com todas as coletas e entregas concluídas, sua foto e o veículo, mesmo sem jornada aberta. A parada mostra o número de série do equipamento.
 
 ## 1.9.1
 

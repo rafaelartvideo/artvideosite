@@ -25,15 +25,18 @@ class _ProfileTabState extends State<ProfileTab> {
 
   MotoristaController get _c => widget.controller;
 
-  /// Recarrega ao trocar de empresa ou quando uma parada muda os totais.
+  /// Recarrega ao trocar de empresa ou de jornada (muda o veículo) e quando uma parada muda os totais.
   void _load() {
-    final key = '${_c.org}/${_c.journey?.progress.done ?? 0}/${_c.historyTotal}';
+    final key = '${_c.org}/${_c.journey?.id}/${_c.journey?.progress.done ?? 0}/${_c.historyTotal}';
     if (key == _loadedFor) return;
     _loadedFor = key;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final summary = await _c.profileSummary();
       if (!mounted || key != _loadedFor) return;
-      setState(() => _summary = summary);
+      setState(() {
+        _summary = summary;
+        if (summary.photoPath.isEmpty) _photo = null;
+      });
       if (summary.photoPath.isEmpty) return;
       final url = await _c.backend.signedMediaUrl('registration-photos', summary.photoPath);
       if (mounted && key == _loadedFor) setState(() => _photo = url);

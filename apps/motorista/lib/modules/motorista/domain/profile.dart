@@ -1,3 +1,4 @@
+import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 
 /// Números e dados do perfil. O que o servidor não informa fica `null`: nada é estimado.
@@ -8,8 +9,7 @@ class ProfileSummary {
     this.activeSince,
     this.functionName = '',
     this.photoPath = '',
-    this.vehicleName = '',
-    this.vehiclePlate = '',
+    this.vehicle = const VehicleInfo(),
     this.vehiclePhotoPath = '',
   });
 
@@ -21,8 +21,7 @@ class ProfileSummary {
       activeSince: parseDate(json['active_since']),
       functionName: str(json['function_name']),
       photoPath: str(json['photo_path']),
-      vehicleName: str(vehicle['name']),
-      vehiclePlate: str(vehicle['plate']),
+      vehicle: VehicleInfo.fromJson(vehicle),
       vehiclePhotoPath: str(vehicle['photo_path']),
     );
   }
@@ -32,9 +31,12 @@ class ProfileSummary {
   final DateTime? activeSince;
   final String functionName;
   final String photoPath;
-  final String vehicleName;
-  final String vehiclePlate;
+  /// Veículo da jornada aberta ou, sem jornada, o veículo próprio do motorista.
+  final VehicleInfo vehicle;
   final String vehiclePhotoPath;
+
+  String get vehicleName => vehicle.name;
+  String get vehiclePlate => vehicle.plate;
 }
 
 /// Há quanto tempo atua como motorista: "8 meses", "2 anos"; "—" sem informação.

@@ -306,7 +306,7 @@ class _OperationSheetState extends State<OperationSheet> {
           error: _tried && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
           child: EvidenceRow(
             label: 'Evidência da $what',
-            addLabel: 'Adicionar foto ou vídeo',
+            addLabel: 'Adicionar\nfoto ou vídeo',
             items: _evidences,
             max: maxEvidences,
             busy: _picking,

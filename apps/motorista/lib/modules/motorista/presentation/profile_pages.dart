@@ -58,9 +58,9 @@ class _VehiclePageState extends State<VehiclePage> {
     listenable: widget.controller,
     builder: (context, _) {
       final journey = widget.controller.journey;
-      final vehicle = journey?.vehicle;
+      final current = journey?.vehicle;
+      final vehicle = current == null || current.isEmpty ? widget.summary.vehicle : current;
       final odometer = journey?.initialOdometerKm;
-      final empty = vehicle == null || vehicle.isEmpty;
       return _Page(
         title: 'Meu veículo',
         children: [
@@ -78,13 +78,11 @@ class _VehiclePageState extends State<VehiclePage> {
                 ),
               ),
             ),
-          if (empty)
-            UwEmptyState(
+          if (vehicle.isEmpty)
+            const UwEmptyState(
               icon: Icons.no_crash_outlined,
-              title: widget.summary.vehiclePlate.isEmpty
-                  ? 'Nenhum veículo atribuído.'
-                  : [widget.summary.vehicleName, widget.summary.vehiclePlate].where((e) => e.isNotEmpty).join(' · '),
-              message: 'Os dados completos aparecem quando o escritório montar a sua jornada.',
+              title: 'Nenhum veículo atribuído.',
+              message: 'O veículo aparece quando o escritório montar a sua jornada ou cadastrar um veículo seu.',
             )
           else
             Card(

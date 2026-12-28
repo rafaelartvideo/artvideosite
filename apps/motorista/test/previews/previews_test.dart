@@ -271,7 +271,7 @@ void main() {
 
       await tap(tester, find.widgetWithText(FilledButton, 'Confirmar entrega'));
       await shot(tester, '03-confirmar-entrega-$theme');
-      await tap(tester, find.text('Adicionar foto ou vídeo'));
+      await tap(tester, find.text('Adicionar\nfoto ou vídeo'));
       await shot(tester, '04-adicionar-evidencia-$theme');
       await back(tester);
       await back(tester);

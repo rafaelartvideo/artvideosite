@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
 import 'package:motorista_union/modules/motorista/application/confirm_drafts.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
@@ -8,6 +9,8 @@ import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/domain/profile.dart';
+import 'package:motorista_union/modules/motorista/presentation/profile_pages.dart';
+import 'package:motorista_union/shared/theme/theme.dart';
 
 import 'harness.dart';
 import 'support.dart';
@@ -131,5 +134,24 @@ void main() {
     expect(activityLabel(ago(245), now), '8 meses');
     expect(activityLabel(ago(364), now), '11 meses');
     expect(activityLabel(ago(800), now), '2 anos');
+  });
+
+  testWidgets('sem jornada aberta, Meu veículo mostra o veículo que o servidor informa', (tester) async {
+    final summary = ProfileSummary.fromJson({
+      'vehicle': {'name': 'Fiorino', 'plate': 'ABC1D23', 'brand': 'Fiat', 'model': 'Furgão', 'fuel_type': 'flex', 'urban_kml': 11.5},
+    });
+    final dir = Directory.systemTemp.createTempSync('veiculo_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final c = (await tester.runAsync(() => Harness(dir).build()))!;
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: VehiclePage(controller: c, summary: summary)));
+    await tester.pump();
+    expect(find.text('Fiat'), findsOneWidget);
+    expect(find.text('ABC1D23'), findsOneWidget);
+    expect(find.text('11,5 km/L'), findsOneWidget);
+    expect(find.text('Nenhum veículo atribuído.'), findsNothing);
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(Brightness.light), home: VehiclePage(controller: c, summary: const ProfileSummary())));
+    await tester.pump();
+    expect(find.text('Nenhum veículo atribuído.'), findsOneWidget);
+    c.dispose();
   });
 }
