@@ -56,6 +56,10 @@ export async function financeReport(userClient:any,organizationId:string,args:an
  const overdue=open.filter(row=>row.due_date<today);
  const inPeriod=open.filter(row=>(!period.from||row.due_date>=period.from)&&row.due_date<=period.to);
  const total=(list:any[])=>list.reduce((sum,row)=>sum+row.open,0)/100;
+ // A visão geral do Financeiro mostra "hoje" separado dos "próximos 7 dias" (de amanhã em diante).
+ const dueToday=inPeriod.filter(row=>row.due_date===today);
+ const split=period.key==="proximos_7_dias"?{vence_hoje:{quantidade:dueToday.length,total:total(dueToday)},
+  de_amanha_a_7_dias:{quantidade:inPeriod.length-dueToday.length,total:total(inPeriod.filter(row=>row.due_date!==today))}}:{};
  const range=period.from?(period.from===period.to?show(period.from):`${show(period.from)} a ${show(period.to)}`):`até ${show(period.to)}`;
  const kind=payable?"a pagar":"a receber",base=payable?"/admin/finance/payables":"/admin/finance/receivables";
  const listed=inPeriod.slice(0,CARD_ROWS).map(row=>({entryId:String(row.entry?.id||""),due:row.due_date,value:row.open/100,partial:cents(row.settled_amount)>0,
@@ -70,8 +74,8 @@ export async function financeReport(userClient:any,organizationId:string,args:an
  };
  return {label:`Financeiro: contas ${kind} · ${period.label.toLowerCase()}`,card,data:{
   moeda:"BRL",hoje:today,periodo:{nome:period.label,de:period.from,ate:period.to},
-  vencidas:{quantidade:overdue.length,total:total(overdue)},no_periodo:{quantidade:inPeriod.length,total:total(inPeriod)},
+  vencidas:{quantidade:overdue.length,total:total(overdue)},no_periodo:{quantidade:inPeriod.length,total:total(inPeriod)},...split,
   parcelas:listed.map(({entryId:_omit,...item})=>item),incompleto:!complete,
-  observacao:"Saldo em aberto (original menos baixas) de lançamentos aprovados. Juros, multas e descontos só entram no momento da baixa. Informe sempre o período consultado.",
+  observacao:"Saldo em aberto (original menos baixas) de lançamentos aprovados. Juros, multas e descontos só entram no momento da baixa. Informe sempre o período consultado."+(period.key==="proximos_7_dias"?" Este período inclui hoje; o cartão \"próximos 7 dias\" da visão geral do Financeiro não inclui.":""),
  }};
 }

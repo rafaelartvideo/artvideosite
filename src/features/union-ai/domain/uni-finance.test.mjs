@@ -34,6 +34,8 @@ test("baixa parcial é descontada e a soma não perde centavos",async()=>{
  const report=await financeReport(db,ORG,{tipo:"pagar",periodo:"proximos_7_dias"},"America/Sao_Paulo",NOW);
  assert.deepEqual(report.data.vencidas,{quantidade:1,total:69.9});
  assert.deepEqual(report.data.no_periodo,{quantidade:2,total:0.3});
+ // A visão geral mostra hoje separado: a resposta traz os dois recortes para não haver conta do modelo.
+ assert.deepEqual([report.data.vence_hoje,report.data.de_amanha_a_7_dias],[{quantidade:1,total:0.1},{quantidade:1,total:0.2}]);
  assert.equal(report.card.rows.length,2);
  assert.equal(report.card.rows[0].href,"/admin/finance/payables/e2");
  assert.match(report.card.subtitle,/28\/12\/2026 a 04\/01\/2027/);
