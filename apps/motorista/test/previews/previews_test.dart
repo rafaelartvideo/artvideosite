@@ -320,6 +320,64 @@ void main() {
       c.dispose();
     });
 
+    testWidgets('1.9.6: cliente, foto e situação das paradas ($theme)', (tester) async {
+      const labelPath = 'orders/demo/etiqueta.png';
+      final label = (await tester.runAsync(() async {
+        final recorder = ui.PictureRecorder();
+        final canvas = Canvas(recorder);
+        canvas.drawRect(const Rect.fromLTWH(0, 0, 160, 160), Paint()..color = const Color(0xFFF4F1E8));
+        final ink = Paint()..color = const Color(0xFF111827);
+        for (var i = 0; i < 26; i++) {
+          canvas.drawRect(Rect.fromLTWH(16 + i * 5.0, 90, i.isEven ? 3 : 1.5, 46), ink);
+        }
+        canvas.drawRect(const Rect.fromLTWH(16, 24, 110, 14), ink);
+        canvas.drawRect(const Rect.fromLTWH(16, 50, 76, 9), ink);
+        final image = await recorder.endRecording().toImage(160, 160);
+        final data = await image.toByteData(format: ui.ImageByteFormat.png);
+        final bytes = data!.buffer.asUint8List();
+        await LabelCache(Directory('${dir.path}/labels')).save(labelPath, bytes);
+        return bytes;
+      }))!;
+      expect(label, isNotEmpty);
+      const beco = 'Travessa do Sol, 45 - Atalaia';
+      const praca = 'Praça da Bandeira, 8 - Centro';
+      h.backend.snap = {
+        ...snapshotJson(started: true, jobs: [
+          jobJson('a', kind: 'delivery', status: 'delivered', address: _flores, orderNumber: '1042', extra: {
+            'customer_name': 'Maria Souza',
+            'recipient': 'Maria Souza',
+            'label_path': labelPath,
+            'finished_at': '2026-12-28T13:10:00Z',
+            'equipment': {'type': 'Smart TV', 'brand': 'Samsung', 'model': '50"'},
+          }),
+          jobJson('b', kind: 'delivery', status: 'delivered', address: _ipes, orderNumber: '1038', extra: {'customer_name': 'João Pereira'}),
+          jobJson('c', address: _ipes, orderNumber: '1051', extra: {'customer_name': 'João Pereira'}),
+          jobJson('d', address: beco, orderNumber: '1060', extra: {'customer_name': 'Ana Lima', 'displacement_at': '2026-12-28T13:30:00Z'}),
+          jobJson('e', address: praca, orderNumber: '1062', extra: {'customer_name': 'Pedro Alves'}),
+        ]),
+        'plan': {
+          'stops': [
+            {'id': 'a', 'latitude': -23.548, 'longitude': -46.636},
+            {'id': 'b', 'latitude': -23.553, 'longitude': -46.630},
+            {'id': 'c', 'latitude': -23.553, 'longitude': -46.630},
+            {'id': 'd', 'latitude': -23.556, 'longitude': -46.640},
+            {'id': 'e', 'latitude': -23.546, 'longitude': -46.627},
+          ],
+        },
+      };
+      final c = await open(tester, brightness);
+      await shot(tester, '196-01-jornada-$theme');
+      await tab(tester, 'Mapa');
+      await tester.runAsync(() => precacheImage(
+        ResizeImage(FileImage(LabelCache(Directory('${dir.path}/labels')).cached(labelPath)!), width: 140),
+        tester.element(find.byType(FloatingNavBar)),
+      ));
+      await shot(tester, '196-02-mapa-$theme');
+      await tester.drag(find.byType(ListView).last, const Offset(0, -420));
+      await shot(tester, '196-03-mapa-lista-$theme');
+      c.dispose();
+    });
+
     testWidgets('mapa, histórico, perfil e ajustes ($theme)', (tester) async {
       h.backend.snap = _snapshot();
       h.backend.historyRows = [
@@ -364,7 +422,9 @@ void main() {
         'expenses_total': 120.0,
       };
       h.backend.extras = {
-        'jobs': <Json>[],
+        'jobs': <Json>[
+          {'id': 'x', 'customer_name': 'Maria Souza', 'equipment': {'type': 'TV', 'brand': 'LG', 'model': '43"'}},
+        ],
         'media': [
           {'job_id': 'x', 'kind': 'pickup_evidence', 'bucket': 'logistics-evidence', 'path': 'a.jpg', 'mime_type': 'image/jpeg'},
         ],

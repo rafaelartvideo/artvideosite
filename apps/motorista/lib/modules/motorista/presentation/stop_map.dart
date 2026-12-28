@@ -7,8 +7,8 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
-import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_card.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/uw_sheet.dart';
@@ -31,12 +31,22 @@ const _dotSize = 30.0;
   MarkerDetail.full => (width: 120, height: 130, spacing: 110),
 };
 
-/// Cor da parada: coleta azul, entrega verde, mista no tom principal e concluída esmaecida.
-Color stopColor(BuildContext context, List<Stop> stops) {
-  if (stops.every((s) => s.isPickup)) return context.uw.pickup;
-  if (stops.every((s) => !s.isPickup)) return context.uw.delivery;
-  return context.scheme.primary;
-}
+/// Cor do indicador pela situação: pendente cinza, em andamento azul, parcial amarelo,
+/// concluída verde e cancelada vermelho. O tipo (coleta ou entrega) fica na etiqueta ao lado.
+({Color fill, Color ink}) stopStatusColors(BuildContext context, StopProgress progress) => switch (progress) {
+  StopProgress.pending => (fill: const Color(0xFF6B7280), ink: Colors.white),
+  StopProgress.inProgress => (fill: context.uw.pickupFill, ink: Colors.white),
+  StopProgress.partial => (fill: const Color(0xFFEAB308), ink: const Color(0xFF3B2F00)),
+  StopProgress.done => (fill: context.uw.deliveryFill, ink: Colors.white),
+  StopProgress.cancelled => (fill: const Color(0xFFDC2626), ink: Colors.white),
+};
+
+/// Conteúdo da bolinha: check quando concluída, X quando cancelada, senão o número da parada.
+Widget stopStatusMark(StopProgress progress, String number, Color ink, {double size = 18, double? fontSize}) => switch (progress) {
+  StopProgress.done => Icon(Icons.check_rounded, size: size, color: ink),
+  StopProgress.cancelled => Icon(Icons.close_rounded, size: size, color: ink),
+  _ => Text(number, style: TextStyle(color: ink, fontSize: fontSize, fontWeight: FontWeight.w800)),
+};
 
 /// Mapa das paradas, usado na aba Mapa e na rota da jornada.
 class StopMap extends StatefulWidget {
@@ -180,13 +190,14 @@ class StopMarker extends StatelessWidget {
     final equipments = [for (final s in stops) ...s.group.stops];
     final lead = equipments.first;
     final count = equipments.length;
-    final done = stops.every((s) => !s.pending);
-    final color = done ? context.uw.muted : stopColor(context, equipments);
+    final progress = stopProgress(equipments);
+    final (fill: color, :ink) = stopStatusColors(context, progress);
     final number = stops.length == 1 ? '${stops.first.number}' : '${stops.first.number}+';
     final File? photo = equipments.map(controller.labelFile).nonNulls.firstOrNull;
     return Semantics(
       button: true,
-      label: 'Parada $number, ${lead.equipment.label}, ${lead.orderLabel}${count > 1 ? ', $count equipamentos' : ''}',
+      label:
+          'Parada $number, ${progress.label}, ${lead.equipment.label}, ${lead.orderLabel}${count > 1 ? ', $count equipamentos' : ''}',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -213,9 +224,7 @@ class StopMarker extends StatelessWidget {
                 height: _dotSize,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
-                child: done
-                    ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-                    : Text(number, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                child: stopStatusMark(progress, number, ink, size: 16, fontSize: 12),
               ),
             ),
           ],

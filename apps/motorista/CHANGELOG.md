@@ -3,6 +3,11 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.9.6
+- O nome do cliente continua aparecendo depois que a parada é concluída, inclusive no histórico.
+- A foto da etiqueta do equipamento aparece no mapa também nas paradas concluídas e nas coletas.
+- A bolinha da parada mostra a situação: cinza pendente, azul em andamento, amarelo parcial, verde concluída e vermelho cancelada.
+
 ## 1.9.5
 
 - Entrega com pagamento: a parada mostra o valor a receber e a confirmação tem um resumo com valor normal, valor à vista e parcelas autorizadas.

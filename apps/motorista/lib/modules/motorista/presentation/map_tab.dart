@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_map.dart';
@@ -166,11 +167,17 @@ class _Pin extends StatelessWidget {
   final RouteStop stop;
 
   @override
-  Widget build(BuildContext context) => CircleAvatar(
-    radius: 16,
-    backgroundColor: stop.pending ? stopColor(context, stop.group.stops) : context.uw.muted,
-    child: stop.pending
-        ? Text('${stop.number}', style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white))
-        : const Icon(Icons.check_rounded, size: 18, color: Colors.white),
-  );
+  Widget build(BuildContext context) {
+    final progress = stopProgress(stop.group.stops);
+    final colors = stopStatusColors(context, progress);
+    return Semantics(
+      label: 'Parada ${stop.number}, ${progress.label}',
+      excludeSemantics: true,
+      child: CircleAvatar(
+        radius: 16,
+        backgroundColor: colors.fill,
+        child: stopStatusMark(progress, '${stop.number}', colors.ink),
+      ),
+    );
+  }
 }

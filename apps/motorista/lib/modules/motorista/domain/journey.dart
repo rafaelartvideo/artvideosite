@@ -141,6 +141,29 @@ class StopGroup {
   Stop get lead => stops.firstWhere((s) => !s.closed && !s.driverDone, orElse: () => stops.first);
 }
 
+/// Situação de um endereço (ou de vários próximos), para o indicador do mapa e das listas.
+enum StopProgress {
+  pending('pendente'),
+  inProgress('em andamento'),
+  partial('parcialmente concluída'),
+  done('concluída'),
+  cancelled('cancelada');
+
+  const StopProgress(this.label);
+  final String label;
+}
+
+/// Só é "concluída" quando todas as operações não canceladas estiverem cumpridas pelo motorista.
+StopProgress stopProgress(Iterable<Stop> stops) {
+  final active = stops.where((s) => !s.isCancelled).toList();
+  if (active.isEmpty) return StopProgress.cancelled;
+  final done = active.where((s) => s.driverDone || s.closed).length;
+  if (done == active.length) return StopProgress.done;
+  if (done > 0) return StopProgress.partial;
+  final moving = active.any((s) => s.displacementAt != null || s.status == 'arrived');
+  return moving ? StopProgress.inProgress : StopProgress.pending;
+}
+
 const _accents = {
   'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
   'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i', 'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o',
