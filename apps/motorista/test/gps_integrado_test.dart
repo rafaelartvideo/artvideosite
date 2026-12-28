@@ -37,8 +37,10 @@ void main() {
   late FakePermissions permissions;
   late FakeLocation location;
   late FakeNotifier notifier;
+  var ahead = Duration.zero;
 
   setUp(() {
+    ahead = Duration.zero;
     dir = Directory.systemTemp.createTempSync('gps_test_');
     backend = FakeBackend()..snap = snapshotJson(jobs: [jobJson('j1')]);
     tracker = FakeTracker();
@@ -61,7 +63,7 @@ void main() {
       backend: backend,
       local: local,
       engine: SyncEngine(store: OutboxStore(local), runner: backend.run),
-      tracking: TrackingController(port: tracker, local: local, secrets: FakeSecrets()),
+      tracking: TrackingController(port: tracker, local: local, secrets: FakeSecrets(), clock: () => DateTime.now().add(ahead)),
       permissions: permissions,
       location: location,
       photos: FakePhotos(dir),
@@ -166,22 +168,36 @@ void main() {
       expect(journeyChanges(null, after).single.title, 'Nova jornada');
     });
 
-    test('estado do GPS é o real', () {
+    test('estado do GPS vem da posição recente do aparelho, nunca só do serviço ligado', () {
       final now = DateTime.utc(2026, 12, 24, 12);
-      GpsState state({bool online = true, bool running = true, DateTime? seen}) => gpsStateOf(
-        online: online,
+      GpsState state({
+        bool tracked = true,
+        bool permitted = true,
+        bool enabled = true,
+        bool running = true,
+        bool searching = false,
+        Duration? age = Duration.zero,
+        double accuracy = 8,
+      }) => gpsStateOf(
+        tracked: tracked,
+        permitted: permitted,
+        serviceEnabled: enabled,
         running: running,
-        serviceEnabled: true,
-        lastSeen: seen,
-        serverTime: now,
+        searching: searching,
+        fixAt: age == null ? null : now.subtract(age),
+        accuracy: accuracy,
+        now: now,
         staleAfterSeconds: 180,
       );
-      expect(state(seen: now), GpsState.active);
-      expect(state(), GpsState.locating);
-      expect(state(seen: now.subtract(const Duration(minutes: 4))), GpsState.noSignal);
-      // Sem internet o GPS continua gravando: a falta de conexão não é falha de GPS.
-      expect(state(seen: now.subtract(const Duration(minutes: 30)), online: false), GpsState.active);
-      expect(state(seen: now, running: false), GpsState.noSignal);
+      expect(state(), GpsState.active);
+      expect(state(accuracy: 80), GpsState.weak);
+      expect(state(age: null), GpsState.noSignal, reason: 'serviço ligado sem posição não é GPS ativo');
+      expect(state(age: null, searching: true), GpsState.locating);
+      expect(state(age: const Duration(minutes: 4)), GpsState.noSignal);
+      expect(state(running: false), GpsState.noSignal);
+      expect(state(enabled: false), GpsState.noSignal);
+      expect(state(permitted: false), GpsState.noPermission);
+      expect(state(tracked: false), GpsState.inactive);
     });
 
     test('posição antiga ou imprecisa não serve de origem', () {
@@ -218,6 +234,88 @@ void main() {
     home: home,
   );
 
+  group('recuperação do GPS', () {
+    Future<void> turn() => Future<void>.delayed(const Duration(milliseconds: 60));
+
+    LocationFix at(DateTime when) => LocationFix(latitude: -10.9, longitude: -37.0, accuracy: 9, at: when);
+
+    test('jornada reaberta religa o serviço marcado como ligado, pede posição e fica ativo', () async {
+      backend.snap = snapshotJson(started: true, jobs: [jobJson('j1')]);
+      location.fix = at(DateTime.now());
+      tracker.tracking = true; // o SDK diz que está ligado, mas o processo é novo
+      final c = await build();
+      await turn();
+      expect(tracker.stops, 1);
+      expect(tracker.starts, 1);
+      expect(tracker.fixes, greaterThan(0));
+      expect(c.gpsState, GpsState.active);
+      expect(await c.tracking.diagnostics(), anyElement(contains('religado')));
+      // Nenhum outro aplicativo nem segunda atualização: o mesmo estado não religa de novo.
+      await c.refresh();
+      expect(tracker.starts, 1);
+      c.dispose();
+    });
+
+    test('sem posição recente: recupera uma vez e não entra em laço', () async {
+      backend.snap = snapshotJson(started: true, jobs: [jobJson('j1')]);
+      location.fix = null;
+      final c = await build();
+      await turn();
+      final starts = tracker.starts;
+      expect(c.gpsState, GpsState.noSignal);
+      await c.checkSignal();
+      expect(tracker.starts, starts, reason: 'carência logo após ligar');
+      ahead = const Duration(minutes: 4);
+      await c.checkSignal();
+      expect(tracker.starts, starts + 1);
+      expect(await c.tracking.diagnostics(), anyElement(contains('sem posição no aparelho')));
+      c.dispose();
+    });
+
+    test('em segundo plano não recria o serviço', () async {
+      backend.snap = snapshotJson(started: true, jobs: [jobJson('j1')]);
+      location.fix = at(DateTime.now());
+      final c = await build();
+      await turn();
+      c.setForeground(false);
+      final starts = tracker.starts;
+      location.fix = at(DateTime.now().subtract(const Duration(hours: 1)));
+      await c.checkSignal();
+      expect(tracker.starts, starts);
+      c.dispose();
+    });
+
+    test('sem permissão completa não religa (o Android abriria telas de permissão)', () async {
+      permissions.report = const PermissionReport(
+        serviceEnabled: true,
+        location: true,
+        background: false,
+        notifications: true,
+        batteryUnrestricted: true,
+      );
+      backend.snap = snapshotJson(started: true, jobs: [jobJson('j1')]);
+      tracker.tracking = true;
+      final c = await build();
+      await turn();
+      expect(tracker.stops, 0);
+      c.dispose();
+    });
+
+    test('o diagnóstico não guarda coordenadas, endereços nem identificadores', () async {
+      backend.snap = snapshotJson(started: true, jobs: [jobJson('j1')]);
+      location.fix = at(DateTime.now());
+      tracker.tracking = true;
+      final c = await build();
+      await turn();
+      final text = (await c.tracking.diagnostics()).join(' ');
+      expect(text, isNotEmpty);
+      for (final secret in ['-10.9', '-37.0', 'UW-test', 'Rua A', 'org-1', 'user-1', 'shift-1']) {
+        expect(text, isNot(contains(secret)));
+      }
+      c.dispose();
+    });
+  });
+
   testWidgets('ícone do botão fica à direita do texto e o carregamento bloqueia o toque', (tester) async {
     var taps = 0;
     await tester.pumpWidget(app(Scaffold(body: ActionButton(label: 'Continuar', icon: Icons.arrow_forward_rounded, onPressed: () => taps++))));
@@ -251,7 +349,7 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('Iniciar jornada'), findsOneWidget);
-      for (final label in ['Paradas', 'Pendentes', 'Concluídas']) {
+      for (final label in ['Paradas', 'Pendentes', 'Concluídos']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.byType(PermissionsBanner), findsOneWidget);

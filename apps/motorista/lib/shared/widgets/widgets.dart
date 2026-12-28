@@ -5,21 +5,25 @@ import 'package:motorista_union/shared/theme/theme.dart';
 
 /// Etiqueta de situação (cor semântica + ícone e texto: nunca só cor).
 class StatusPill extends StatelessWidget {
-  const StatusPill(this.label, {super.key, this.color, this.icon});
+  const StatusPill(this.label, {super.key, this.color, this.icon, this.leading});
   final String label;
   final Color? color;
   final IconData? icon;
+
+  /// Substitui o ícone (ex.: ícone animado).
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
     final tone = color ?? context.scheme.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: UwSpace.sm, vertical: UwSpace.xs),
-      decoration: BoxDecoration(color: tone.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(uwRadius)),
+      decoration: BoxDecoration(color: tone.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(99)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[Icon(icon, size: 14, color: tone), const SizedBox(width: UwSpace.xs)],
+          if (leading != null) ...[leading!, const SizedBox(width: UwSpace.xs)]
+          else if (icon != null) ...[Icon(icon, size: 14, color: tone), const SizedBox(width: UwSpace.xs)],
           Flexible(child: Text(label, style: TextStyle(color: tone, fontSize: 12, fontWeight: FontWeight.w700))),
         ],
       ),

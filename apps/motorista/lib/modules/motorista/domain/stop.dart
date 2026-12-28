@@ -4,19 +4,26 @@ enum JobKind { pickup, delivery }
 
 /// Equipamento vinculado à operação (OS).
 class Equipment {
-  const Equipment({this.type = '', this.brand = '', this.model = ''});
-  factory Equipment.fromJson(Json json) =>
-      Equipment(type: str(json['type']), brand: str(json['brand']), model: str(json['model']));
+  const Equipment({this.type = '', this.brand = '', this.model = '', this.serial = ''});
+  factory Equipment.fromJson(Json json) => Equipment(
+    type: str(json['type']),
+    brand: str(json['brand']),
+    model: str(json['model']),
+    serial: str(json['serial_number']),
+  );
   final String type;
   final String brand;
   final String model;
+
+  /// Número de série; vazio enquanto o servidor não o envia.
+  final String serial;
 
   String get label {
     final parts = [type, brand, model].where((p) => p.isNotEmpty).toList();
     return parts.isEmpty ? 'Equipamento não informado' : parts.join(' · ');
   }
 
-  Json toJson() => {'type': type, 'brand': brand, 'model': model};
+  Json toJson() => {'type': type, 'brand': brand, 'model': model, 'serial_number': serial};
 }
 
 /// Operação (coleta ou entrega) de uma jornada, como o motorista a enxerga.
@@ -106,7 +113,7 @@ class Stop {
   bool get isPickup => kind == JobKind.pickup;
   bool get isCancelled => status == 'cancelled';
   String get operationLabel => isPickup ? 'Coleta' : 'Entrega';
-  String get orderLabel => orderNumber == null ? 'Pré-OS' : 'OS $orderNumber';
+  String get orderLabel => orderNumber == null ? 'Pré-OS' : 'OS #$orderNumber';
 
   /// O motorista já cumpriu a sua parte (coletou ou entregou).
   bool get driverDone => const ['collected', 'received', 'delivered'].contains(status);

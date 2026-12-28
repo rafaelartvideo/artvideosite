@@ -154,7 +154,8 @@ void main() {
     final semantics = tester.ensureSemantics();
     final c = await open(tester, (c) => JourneyTab(controller: c), size: const Size(400, 3000));
     expect(find.text(_address), findsOneWidget);
-    for (final label in ['Equipamento', 'Marca', 'Modelo', 'Cliente']) {
+    // Tipo, marca e modelo formam um único campo "Equipamento", como na referência.
+    for (final label in ['Equipamento', 'Cliente']) {
       expect(find.text(label), findsNWidgets(3));
     }
     for (final action in ['Fotos', 'Ocorrência', 'Google Maps']) {
@@ -172,7 +173,7 @@ void main() {
     // Resumo conta equipamentos, não endereços: 2 pendentes e 1 concluído em 2 paradas.
     expect(find.bySemanticsLabel('Paradas: 2'), findsOneWidget);
     expect(find.bySemanticsLabel('Pendentes: 2'), findsOneWidget);
-    expect(find.bySemanticsLabel('Concluídas: 1'), findsOneWidget);
+    expect(find.bySemanticsLabel('Concluídos: 1'), findsOneWidget);
     expect(tester.takeException(), isNull);
     semantics.dispose();
     c.dispose();
@@ -184,7 +185,11 @@ void main() {
       {'id': 'e1', 'category': 'toll', 'amount': 12.5, 'description': 'Pedágio'},
     ];
     final c = await open(tester, (c) => JourneyTab(controller: c), size: const Size(400, 3200));
-    expect(find.textContaining('12,50'), findsOneWidget);
+    // O resumo financeiro saiu da tela principal: abre pelo botão do cartão.
+    expect(find.text('Ganhos do motorista'), findsNothing);
+    await tester.tap(find.text('Financeiro'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12,50'), findsWidgets);
     expect(find.text('Ganhos do motorista'), findsOneWidget);
     expect(find.text(notConfigured), findsOneWidget);
     expect(find.text('11,5 km/L'), findsOneWidget);
@@ -199,15 +204,32 @@ void main() {
       const small = Size(320, 640);
 
       var c = await open(tester, (c) => JourneyTab(controller: c), brightness: brightness, size: small, textScale: 1.6);
+      await tester.scrollUntilVisible(find.text('Financeiro'), 120, scrollable: find.byType(Scrollable).first);
+      await tester.tap(find.text('Financeiro'));
+      await tester.pumpAndSettle();
+      expect(find.text('Despesas da jornada'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Fechar'));
+      await tester.pumpAndSettle();
       await reveal(tester, find.text('Confirmar entrega'));
-      await reveal(tester, find.text('Despesas da jornada'));
       c.dispose();
 
       c = await open(tester, (c) => ProfileTab(controller: c), brightness: brightness, size: small, textScale: 1.6);
       await tester.runAsync(() => c.loadHistory(reset: true));
       await tester.pump();
-      await reveal(tester, find.text('Consumo médio'));
+      await reveal(tester, find.text('Meu veículo'));
+      await tester.tap(find.text('Meu veículo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Consumo médio'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await reveal(tester, find.text('Dados pessoais'));
+      await tester.tap(find.text('Dados pessoais'));
+      await tester.pumpAndSettle();
       await reveal(tester, find.text('Sair da conta'));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       c.dispose();
 
       c = await open(tester, (c) => HistoryTab(controller: c), brightness: brightness, size: small, textScale: 1.6);

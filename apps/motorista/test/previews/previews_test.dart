@@ -10,6 +10,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/app_scope.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
+import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/application/permissions.dart';
 import 'package:motorista_union/modules/motorista/presentation/home.dart';
@@ -139,8 +141,8 @@ void main() {
     });
   }
 
-  Future<MotoristaController> open(WidgetTester tester, Brightness brightness) async {
-    tester.view.physicalSize = const Size(786, 1704);
+  Future<MotoristaController> open(WidgetTester tester, Brightness brightness, {Size size = const Size(393, 852)}) async {
+    tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final c = (await tester.runAsync(h.build))!;
@@ -182,6 +184,57 @@ void main() {
   for (final brightness in Brightness.values) {
     final theme = brightness == Brightness.dark ? 'escuro' : 'claro';
 
+    testWidgets('referências ($theme)', (tester) async {
+      h.location.fix = LocationFix(latitude: -10.947, longitude: -37.073, accuracy: 6, at: DateTime.now());
+      final started = DateTime.now().subtract(const Duration(hours: 2, minutes: 35));
+      Json job(String id, String order, String address, {String kind = 'delivery'}) => jobJson(
+        id,
+        kind: kind,
+        address: address,
+        orderNumber: order,
+        extra: {
+          'customer_name': 'Carlos Santos',
+          'equipment': {'type': 'Smart TV', 'brand': 'Samsung', 'model': '55"', 'serial_number': '0XJ3HNA400123B'},
+        },
+      );
+      const street = 'Rua Exemplo, 120 – Centro, Aracaju';
+      h.backend.snap = {
+        ...snapshotJson(
+          started: true,
+          jobs: [
+            job('a', '722', street),
+            job('b', '715', 'Av. Principal, 456 – Bairro Novo, Aracaju', kind: 'pickup'),
+            job('c', '709', 'Rua das Acácias, 80 – Jardins, Aracaju'),
+            job('d', '698', 'Rua Sergipe, 12 – Siqueira Campos, Aracaju'),
+          ],
+        ),
+        'shift': {'id': 'shift-1', 'start_pending': false, 'started_at': started.toUtc().toIso8601String()},
+        'vehicle': {'name': 'Nissan March', 'plate': 'QKV-3609'},
+      };
+      h.backend.profile = {
+        'deliveries': 126,
+        'pickups': 84,
+        'active_since': DateTime.now().subtract(const Duration(days: 245)).toUtc().toIso8601String(),
+      };
+      final c = await open(tester, brightness, size: const Size(412, 915));
+      await shot(tester, 'ref-jornada-$theme');
+      await tap(tester, find.widgetWithText(FilledButton, 'Confirmar entrega'));
+      await shot(tester, 'ref-confirmar-$theme');
+      await back(tester);
+      // Com um rascunho: miniaturas das evidências e o quadro para adicionar.
+      final stop = c.journey!.stops.firstWhere((s) => s.id == 'a');
+      final photo = File('${dir.path}/prova.png')..writeAsBytesSync(base64Decode(_png));
+      await tester.runAsync(
+        () => c.saveDraft(stop, ConfirmDraft(recipient: 'João Pereira', evidences: [DraftFile(photo.path)])),
+      );
+      await tap(tester, find.widgetWithText(FilledButton, 'Confirmar entrega'));
+      await shot(tester, 'ref-confirmar-rascunho-$theme');
+      await back(tester);
+      await tab(tester, 'Perfil');
+      await shot(tester, 'ref-perfil-$theme');
+      c.dispose();
+    });
+
     testWidgets('permissões e sem internet ($theme)', (tester) async {
       h.backend.snap = _snapshot();
       h.permissions.report = const PermissionReport(
@@ -218,8 +271,8 @@ void main() {
 
       await tap(tester, find.widgetWithText(FilledButton, 'Confirmar entrega'));
       await shot(tester, '03-confirmar-entrega-$theme');
-      await tap(tester, find.text('Câmera'));
-      await shot(tester, '04-camera-foto-ou-video-$theme');
+      await tap(tester, find.text('Adicionar\nfoto ou vídeo'));
+      await shot(tester, '04-adicionar-evidencia-$theme');
       await back(tester);
       await back(tester);
 
@@ -227,10 +280,16 @@ void main() {
       await shot(tester, '05-ocorrencia-$theme');
       await back(tester);
 
-      await tester.scrollUntilVisible(find.text('Despesas da jornada'), 200, scrollable: find.byType(Scrollable).first);
+      await tester.drag(find.byType(ListView).first, const Offset(0, 3000));
+      await settle(tester);
+      await tap(tester, find.text('Financeiro'));
       await shot(tester, '06-financeiro-$theme');
       await tap(tester, find.text('Despesas da jornada'));
       await shot(tester, '06b-despesas-$theme');
+      await back(tester);
+      await back(tester);
+      await tap(tester, find.text('Rota da jornada'));
+      await shot(tester, '06c-rota-$theme');
       await back(tester);
       c.dispose();
     });
@@ -297,6 +356,12 @@ void main() {
       await back(tester);
       await tab(tester, 'Perfil');
       await shot(tester, '10-perfil-$theme');
+      await tap(tester, find.text('Meu veículo'));
+      await shot(tester, '10b-meu-veiculo-$theme');
+      await back(tester);
+      await tap(tester, find.text('Ajuda e suporte'));
+      await shot(tester, '10c-ajuda-$theme');
+      await back(tester);
       await tap(tester, find.byTooltip('Ajustes'));
       await shot(tester, '11-ajustes-$theme');
       await back(tester);

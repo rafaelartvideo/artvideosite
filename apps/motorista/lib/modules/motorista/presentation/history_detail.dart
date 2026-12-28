@@ -105,7 +105,7 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
               children: [
                 OperationTag(pickup: job['kind'] == 'pickup'),
                 Text(
-                  '${index + 1}. ${job['order_number'] == null ? 'Pré-OS' : 'OS ${job['order_number']}'}',
+                  '${index + 1}. ${job['order_number'] == null ? 'Pré-OS' : 'OS #${job['order_number']}'}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 StatusPill(

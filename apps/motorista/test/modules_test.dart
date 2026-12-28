@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/app/routing/module_catalog.dart';
 import 'package:motorista_union/app/shell/app.dart';
 import 'package:motorista_union/app/shell/startup_splash.dart';
+import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/core/auth/session_controller.dart';
 import 'package:motorista_union/core/modules/app_module.dart';
@@ -22,8 +23,9 @@ import 'core_support.dart';
 import 'support.dart';
 
 class _NoUpdates implements ManifestSource {
+  UpdateManifest? manifest;
   @override
-  Future<UpdateManifest?> fetch() async => null;
+  Future<UpdateManifest?> fetch() async => manifest;
 }
 
 class _NoDownloads implements ApkDownloader {
@@ -317,6 +319,32 @@ void main() {
       expect(find.text('Descrição motorista'), findsNothing);
       await tester.runAsync(() => w.session.logout());
       await tester.pump();
+    });
+
+    testWidgets('versão nova encontrada antes da sessão: o aviso aparece sozinho depois da carga', (tester) async {
+      final registry = ModuleRegistry([fakeModule('motorista', log, permission: 'field_tracking.share', orgModule: 'field_tracking', background: true)]);
+      final w = wire(registry);
+      final release = {
+        'version': '9.0.0',
+        'build': 900,
+        'published_at': '2026-12-28T12:00:00Z',
+        'url': 'https://github.com/$releaseRepository/releases/download/$releaseTag/app.apk',
+        'sha256': 'a' * 64,
+        'size': 10,
+        'changes': ['Novidade'],
+      };
+      final source = w.services.updates.source as _NoUpdates;
+      source.manifest = UpdateManifest.parse({...release, 'schema': 2, 'history': [release]});
+      await tester.runAsync(w.services.updates.check);
+      await open(tester, w.services, registry);
+      await tester.pumpAndSettle();
+      expect(find.text('Nova versão disponível'), findsOneWidget);
+      await tester.tap(find.text('Mais tarde'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nova versão disponível'), findsNothing);
+      await tester.runAsync(() => w.session.logout());
+      await tester.pumpAndSettle();
+      expect(find.text('Nova versão disponível'), findsNothing);
     });
 
     testWidgets('vários módulos mostram só os autorizados e abrem pela rota', (tester) async {

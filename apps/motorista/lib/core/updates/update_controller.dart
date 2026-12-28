@@ -64,6 +64,8 @@ class UpdateController extends ChangeNotifier {
   bool _checking = false;
   final Set<int> _dismissed = {};
   CancelToken? _cancel;
+  bool _online = true;
+  bool _deferred = false;
 
   // ── Leitura ───────────────────────────────────────────────────────────────────────────
   ReleaseEntry? get available {
@@ -77,6 +79,23 @@ class UpdateController extends ChangeNotifier {
   bool get mandatory => hasUpdate && (manifest!.mandatory || installedBuild < manifest!.minSupportedBuild);
   String get mandatoryReason => manifest?.reason ?? '';
 
+  /// Pode ser adiada: opcional, ou obrigatória que não dá para baixar agora (sem internet ou
+  /// com o download falhando) enquanto há uma operação em andamento. O motorista não fica preso.
+  bool get deferrable => !mandatory || (installNotice != null && (!_online || stage == UpdateStage.failed));
+
+  /// Mudança de rede informada pelo sistema. Com a conexão de volta, consulta de novo e a
+  /// atualização obrigatória adiada volta a aparecer.
+  Future<void> setOnline(bool up) async {
+    if (_disposed || up == _online) return;
+    _online = up;
+    if (up) {
+      _deferred = false;
+      if (stage == UpdateStage.failed) stage = UpdateStage.idle;
+    }
+    notifyListeners();
+    if (up) await onResume();
+  }
+
   String? get installNotice => notice?.call();
   bool get busy => const {UpdateStage.checking, UpdateStage.downloading, UpdateStage.verifying}.contains(stage);
   double get progress => total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
@@ -87,10 +106,11 @@ class UpdateController extends ChangeNotifier {
   List<ReleaseEntry> get history => manifest?.history ?? const [];
 
   /// A tela deve abrir o modal agora? Opcional: uma vez por versão e por abertura do app.
-  /// Obrigatória: sempre.
+  /// Obrigatória: sempre, salvo quando adiada por falta de internet durante uma operação.
   bool get shouldPrompt {
     if (!hasUpdate) return false;
-    return mandatory || !_dismissed.contains(available!.build);
+    if (mandatory) return !(_deferred && installNotice != null);
+    return !_dismissed.contains(available!.build);
   }
 
   // ── Ciclo de vida ─────────────────────────────────────────────────────────────────────
@@ -122,7 +142,8 @@ class UpdateController extends ChangeNotifier {
     }
     try {
       final fetched = await source.fetch();
-      lastCheckAt = _clock();
+      // Só uma consulta que respondeu conta: a que falhou é refeita na volta da conexão.
+      if (fetched != null) lastCheckAt = _clock();
       if (fetched == null) {
         if (manual) _setFailed('Não foi possível consultar as atualizações. Verifique a internet.');
         return UpdateCheckResult.failed;
@@ -144,7 +165,11 @@ class UpdateController extends ChangeNotifier {
   void dismiss() {
     final entry = available;
     if (entry == null) return;
-    if (!mandatory) _dismissed.add(entry.build);
+    if (!mandatory) {
+      _dismissed.add(entry.build);
+    } else if (deferrable) {
+      _deferred = true;
+    }
     if (stage == UpdateStage.failed) stage = UpdateStage.idle;
     notifyListeners();
   }

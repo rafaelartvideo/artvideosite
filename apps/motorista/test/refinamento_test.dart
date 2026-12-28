@@ -189,10 +189,16 @@ void main() {
       await tester.pumpAndSettle();
       final sheet = find.byType(OperationSheet);
       expect(sheet, findsOneWidget);
-      expect(find.descendant(of: sheet, matching: find.text('OS 10')), findsNothing);
-      expect(find.descendant(of: sheet, matching: find.textContaining('comprovante de pagamento')), findsWidgets);
-      final confirm = find.descendant(of: sheet, matching: find.widgetWithText(FilledButton, 'Confirmar entrega'));
-      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      expect(find.descendant(of: sheet, matching: find.text('OS #10')), findsNothing);
+      expect(find.descendant(of: sheet, matching: find.textContaining('Comprovante de pagamento')), findsWidgets);
+      // Os avisos só aparecem ao tentar confirmar, e nada é registrado enquanto faltar algo.
+      expect(find.text('Adicione uma foto ou vídeo.'), findsNothing);
+      await tester.tap(find.descendant(of: sheet, matching: find.widgetWithText(FilledButton, 'Confirmar entrega')));
+      await tester.pumpAndSettle();
+      expect(find.text('Adicione uma foto ou vídeo.'), findsOneWidget);
+      expect(find.text('Anexe o comprovante de pagamento.'), findsOneWidget);
+      expect(sheet, findsOneWidget);
+      expect(c.engine.pending, isEmpty);
       expect(tester.takeException(), isNull);
       c.dispose();
     });
@@ -247,8 +253,12 @@ void main() {
           home: Scaffold(body: JourneyTab(controller: c)),
         ));
         await tester.pump();
+        if (label == 'Despesas da jornada') {
+          await tester.tap(find.text('Financeiro'));
+          await tester.pumpAndSettle();
+        }
         final open = find.text(label);
-        await tester.scrollUntilVisible(open, 200, scrollable: find.byType(Scrollable).first);
+        if (label == 'Confirmar entrega') await tester.scrollUntilVisible(open, 200, scrollable: find.byType(Scrollable).first);
         await tester.ensureVisible(open);
         await tester.pumpAndSettle();
         await tester.tap(open);
@@ -282,11 +292,18 @@ void main() {
       expect(find.text('Jornadas encerradas'), findsOneWidget);
       await tester.tap(find.descendant(of: nav, matching: find.text('Perfil')));
       await tester.pumpAndSettle();
-      expect(find.text('Motorista'), findsOneWidget);
-      expect(find.text('Veículo'), findsOneWidget);
-      final profile = find.ancestor(of: find.text('Motorista'), matching: find.byType(Scrollable)).first;
-      await tester.scrollUntilVisible(find.text('Sair da conta'), 200, scrollable: profile);
+      expect(find.textContaining('Motorista ·'), findsOneWidget);
+      expect(find.text('Meu veículo'), findsOneWidget);
+      final profile = find.ancestor(of: find.text('Meu veículo'), matching: find.byType(Scrollable)).first;
+      await tester.scrollUntilVisible(find.text('Dados pessoais'), 100, scrollable: profile);
+      await tester.ensureVisible(find.text('Dados pessoais'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dados pessoais'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Sair da conta'), 200, scrollable: find.byType(Scrollable).last);
       expect(find.text('Sair da conta'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Ajustes'));
       await tester.pumpAndSettle();
       expect(find.text('Permissões do aplicativo'), findsWidgets);

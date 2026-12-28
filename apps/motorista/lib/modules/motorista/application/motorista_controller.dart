@@ -17,7 +17,10 @@ import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
+import 'package:motorista_union/modules/motorista/application/confirm_drafts.dart';
+import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
+import 'package:motorista_union/modules/motorista/domain/profile.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
@@ -136,6 +139,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Timer? _poll;
   Timer? _retry;
   Timer? _debounce;
+  Timer? _signal;
   StreamSubscription<bool>? _netSub;
   VoidCallback? _unlisten;
   String _listeningShift = '';
@@ -180,13 +184,42 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   /// Situação do GPS para o cabeçalho da jornada.
   GpsState get gpsState => gpsStateOf(
-    online: online,
-    running: tracking.running,
+    tracked: (journey?.started ?? false) || tracking.running,
+    permitted: permissionReport.location && permissionReport.precise,
     serviceEnabled: permissionReport.serviceEnabled,
-    lastSeen: _server?.trackerLastSeen,
-    serverTime: _server?.serverTime,
+    running: tracking.running,
+    searching: tracking.searching,
+    fixAt: tracking.lastFix?.at,
+    accuracy: tracking.lastFix?.accuracy,
+    now: _clock(),
     staleAfterSeconds: tracking.settings.staleAfterSeconds,
   );
+
+  /// O SDK só religa sem abrir telas de permissão quando tudo já foi concedido.
+  bool get _canRestartTracker =>
+      _foreground &&
+      permissionReport.canStart &&
+      permissionReport.background &&
+      permissionReport.notifications &&
+      permissionReport.activity;
+
+  /// Confere o sinal no aparelho e o que o servidor recebeu; religa o GPS se algo parou.
+  Future<void> checkSignal() async {
+    if (_disposed || !_foreground || !(journey?.started ?? false)) return;
+    await tracking.probe(location);
+    if (_disposed || !tracking.running) return;
+    final stale = Duration(seconds: tracking.settings.staleAfterSeconds);
+    final fix = tracking.lastFix;
+    final server = _server;
+    final seen = server?.trackerLastSeen;
+    final serverTime = server?.serverTime;
+    final String? reason = fix == null || _clock().difference(fix.at) > stale
+        ? 'sem posição no aparelho'
+        : online && _confirmed && seen != null && serverTime != null && serverTime.difference(seen) > stale
+        ? 'servidor sem posições recentes'
+        : null;
+    if (reason != null) await tracking.recover(canRestart: _canRestartTracker, reason: reason);
+  }
 
   File? labelFile(Stop stop) => stop.labelPath == null ? null : labels.cached(stop.labelPath!);
 
@@ -288,7 +321,13 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     // O aviso do sistema só dispara uma nova avaliação; quem decide é a resposta do servidor.
     _netSub = _connectivity?.listen(link.networkChanged);
     _startTimers();
+    try {
+      await refreshPermissions();
+    } catch (_) {
+      // a tela de permissões volta a conferir
+    }
     await refresh();
+    unawaited(checkSignal());
   }
 
   void _startTimers() {
@@ -300,6 +339,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _retry = Timer.periodic(outboxRetryInterval, (_) {
       if (engine.hasWork && !engine.draining && online) unawaited(drainOutbox());
     });
+    _signal?.cancel();
+    _signal = Timer.periodic(const Duration(seconds: 20), (_) => unawaited(checkSignal()));
     // Vale também em segundo plano: percebe cancelamento pela gestão e religa o GPS.
     tracking.watch(() async {
       if (!loaded) return;
@@ -332,10 +373,17 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   void setForeground(bool value) {
     _foreground = value;
     link.setForeground(value);
-    if (value && loaded) {
-      unawaited(refreshPermissions());
-      unawaited(refresh());
-    }
+    if (value && loaded) unawaited(_resume());
+  }
+
+  /// Volta do segundo plano: não supõe que o serviço sobreviveu. Atualiza, pede uma posição e
+  /// religa o GPS se ela não chegar.
+  Future<void> _resume() async {
+    await refreshPermissions();
+    await refresh();
+    if (_disposed || !(journey?.started ?? false)) return;
+    await tracking.sendFix();
+    await checkSignal();
   }
 
   /// Encerra o módulo (saída da conta, troca de empresa, acesso revogado): o rastreamento para
@@ -347,6 +395,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _debounce?.cancel();
     _poll?.cancel();
     _retry?.cancel();
+    _signal?.cancel();
     tracking.unwatch();
     _unlisten?.call();
     _unlisten = null;
@@ -377,6 +426,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       await local.deletePrefix('history_${uid}_');
       await local.deletePrefix('history_detail_${uid}_');
       await local.deletePrefix('expenses_${uid}_');
+      await local.deletePrefix('profile_${uid}_');
     }
     await labels.prune(const {});
   }
@@ -518,6 +568,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Future<void> _reconcileTracking() async {
     final uid = backend.userId;
     if (uid == null || uid != userId) return;
+    final wasRunning = tracking.running;
     await tracking.reconcile(
       journey: _server,
       serverConfirmed: _confirmed,
@@ -525,7 +576,9 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       finishing: finishing,
       verify: backend.verifyTracker,
       enroll: backend.enrollTracker,
+      canRestart: _canRestartTracker,
     );
+    if (!wasRunning && tracking.running) unawaited(checkSignal());
     await _reportStatus();
   }
 
@@ -557,7 +610,9 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   }
 
   Future<void> refreshPermissions() async {
-    permissionReport = await permissions.check();
+    final report = await permissions.check();
+    if (_disposed) return;
+    permissionReport = report;
     notifyListeners();
   }
 
@@ -765,6 +820,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       );
     }
     await discardTemporaryPhotos([...photoPaths, ?paymentPhoto]);
+    // Registrado na fila: o rascunho não tem mais o que recuperar.
+    for (final item in items) {
+      await discardDraft(item.stop);
+    }
     unawaited(tracking.sendFix());
     notifyListeners();
     unawaited(drainOutbox());
@@ -816,6 +875,16 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     }
     return fix;
   }
+
+  // ── Rascunhos de confirmação ──────────────────────────────────────────────────────────
+  late final ConfirmDrafts drafts = ConfirmDrafts(local, clock: _clock);
+
+  Future<ConfirmDraft?> readDraft(Stop stop) => drafts.read(userId, org, stop.id);
+
+  Future<void> saveDraft(Stop stop, ConfirmDraft draft) =>
+      draft.hasContent(stop.customerName) ? drafts.save(userId, org, stop.id, draft) : drafts.discard(userId, org, stop.id);
+
+  Future<void> discardDraft(Stop stop) => drafts.discard(userId, org, stop.id);
 
   // ── Fotos ─────────────────────────────────────────────────────────────────────────────
   static const _maxPhotoBytes = 8 * 1024 * 1024;
@@ -963,6 +1032,34 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     }
   }
 
+  // ── Perfil ────────────────────────────────────────────────────────────────────────────
+  /// Totais e dados do perfil. Sem a consulta do servidor, o início da atividade vem da
+  /// jornada mais antiga do histórico (uma única leitura) e os totais ficam sem valor.
+  Future<ProfileSummary> profileSummary() async {
+    final uid = userId;
+    final session = _session;
+    final key = 'profile_${uid}_$org';
+    try {
+      final data = await backend.profileSummary(org);
+      if (data != null) {
+        if (!_stale(session, uid)) await local.write(key, data);
+        return ProfileSummary.fromJson(data);
+      }
+      return ProfileSummary(activeSince: await _oldestJourney());
+    } catch (_) {
+      final cached = await local.read(key);
+      return cached != null ? ProfileSummary.fromJson(cached) : ProfileSummary(activeSince: _server?.startedAt);
+    }
+  }
+
+  Future<DateTime?> _oldestJourney() async {
+    var data = await backend.history(org, 0);
+    final total = (data['total'] as num?)?.toInt() ?? 0;
+    if (total > 10) data = await backend.history(org, (total - 1) ~/ 10);
+    final list = rows(data['rows']);
+    return (list.isEmpty ? null : parseDate(list.last['started_at'] ?? list.last['ended_at'])) ?? _server?.startedAt;
+  }
+
   // ── Histórico ─────────────────────────────────────────────────────────────────────────
   Future<void> loadHistory({bool reset = false}) async {
     final uid = backend.userId;
@@ -1069,6 +1166,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _disposed = true;
     _poll?.cancel();
     _retry?.cancel();
+    _signal?.cancel();
     _debounce?.cancel();
     _unlisten?.call();
     unawaited(_netSub?.cancel());

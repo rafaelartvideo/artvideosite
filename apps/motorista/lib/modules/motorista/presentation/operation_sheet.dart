@@ -1,20 +1,23 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/core/media/photo_capture.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/attachment_actions.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
-import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/shared/widgets/attachment_field.dart';
-import 'package:motorista_union/shared/widgets/uw_components.dart';
-import 'package:motorista_union/shared/widgets/uw_fields.dart';
 import 'package:motorista_union/shared/widgets/uw_sheet.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 const maxEvidences = 6;
 const maxEvidenceVideos = 2;
+
+/// Recuo do conteúdo sob o título de cada bloco (largura do ícone + espaço).
+const _indent = 36.0;
 
 /// Confirma a coleta ou a entrega de UM equipamento, com as evidências dele.
 Future<void> showOperationSheet(BuildContext context, MotoristaController controller, Stop stop) =>
@@ -32,12 +35,24 @@ class OperationSheet extends StatefulWidget {
 class _OperationSheetState extends State<OperationSheet> {
   final _recipient = TextEditingController();
   final _notes = TextEditingController();
+  final _recipientKey = GlobalKey();
+  final _evidenceKey = GlobalKey();
+  final _paymentKey = GlobalKey();
   final List<Attachment> _evidences = [];
   final List<Attachment> _payment = [];
+  Timer? _autosave;
   String _error = '';
   bool _submitted = false;
   bool _picking = false;
 
+  /// Os avisos de campo obrigatório só aparecem depois de tentar confirmar.
+  bool _tried = false;
+  bool _restored = false;
+
+  /// Só depois de ler o rascunho: antes disso, gravar apagaria o que estava guardado.
+  bool _ready = false;
+
+  MotoristaController get _c => widget.controller;
   Stop get _stop => widget.stop;
   bool get _needsPayment => !_stop.isPickup && _stop.collectPayment;
 
@@ -45,63 +60,134 @@ class _OperationSheetState extends State<OperationSheet> {
   void initState() {
     super.initState();
     _recipient.text = _stop.customerName;
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    final draft = await _c.readDraft(_stop);
+    if (!mounted) return;
+    setState(() {
+      _ready = true;
+      if (draft == null) return;
+      _restored = true;
+      _recipient.text = draft.recipient;
+      _notes.text = draft.notes;
+      _evidences.addAll([for (final f in draft.evidences) Attachment(f.path, duration: f.duration)]);
+      _payment.addAll([for (final f in draft.payment) Attachment(f.path, duration: f.duration)]);
+    });
+  }
+
+  ConfirmDraft get _draft => ConfirmDraft(
+    recipient: _recipient.text,
+    notes: _notes.text,
+    evidences: [for (final a in _evidences) DraftFile(a.path, duration: a.duration)],
+    payment: [for (final a in _payment) DraftFile(a.path, duration: a.duration)],
+  );
+
+  void _save() {
+    _autosave?.cancel();
+    _autosave = null;
+    if (_ready && !_submitted) unawaited(_c.saveDraft(_stop, _draft));
+  }
+
+  void _typed(String _) {
+    _autosave?.cancel();
+    _autosave = Timer(const Duration(milliseconds: 500), _save);
+    setState(() {});
   }
 
   @override
   void dispose() {
+    // Fechar o modal não descarta o que foi preenchido.
+    _save();
     _recipient.dispose();
     _notes.dispose();
-    if (!_submitted) widget.controller.discardTemporaryPhotos([for (final a in [..._evidences, ..._payment]) a.path]);
     super.dispose();
   }
 
-  Future<void> _add(List<Attachment> into, int max, Future<List<Attachment>> Function() pick) async {
+  Future<void> _discard() async {
+    await _c.discardDraft(_stop);
+    if (!mounted) return;
+    setState(() {
+      _restored = false;
+      _tried = false;
+      _recipient.text = _stop.customerName;
+      _notes.clear();
+      _evidences.clear();
+      _payment.clear();
+    });
+  }
+
+  Future<void> _add(List<Attachment> into, int max) async {
     if (_picking) return;
+    final camera = await showUwChoice<bool>(
+      context,
+      title: into == _payment ? 'Comprovante de pagamento' : 'Adicionar evidência',
+      options: const [
+        (value: true, icon: Icons.photo_camera_outlined, label: 'Câmera', hint: ''),
+        (value: false, icon: Icons.attach_file_rounded, label: 'Anexar', hint: 'Galeria ou arquivos'),
+      ],
+    );
+    if (camera == null || !mounted) return;
     setState(() {
       _picking = true;
       _error = '';
     });
-    final picked = await pick();
+    final videos = into == _evidences;
+    final picked = camera
+        ? await fromCamera(context, _c, videos: videos)
+        : await fromFiles(context, _c, videos: videos, limit: max - into.length);
     final refused = <String>[];
-    var problem = widget.controller.mediaError;
+    var problem = _c.mediaError;
     for (final item in picked) {
-      final videos = into.where((a) => a.isVideo).length;
+      final count = into.where((a) => a.isVideo).length;
       if (!mounted || into.length >= max) {
         refused.add(item.path);
-      } else if (item.isVideo && videos >= maxEvidenceVideos) {
+      } else if (item.isVideo && count >= maxEvidenceVideos) {
         refused.add(item.path);
         problem = 'No máximo $maxEvidenceVideos vídeos por confirmação.';
       } else {
-        into.add(item);
+        into.add(Attachment(_c.drafts.keep(_stop.id, item.path), duration: item.duration));
       }
     }
-    await widget.controller.discardTemporaryPhotos(refused);
+    await _c.discardTemporaryPhotos(refused);
     if (!mounted) return;
     setState(() {
       _picking = false;
       _error = problem;
     });
+    _save();
   }
 
   void _remove(List<Attachment> from, Attachment item) {
-    widget.controller.discardTemporaryPhotos([item.path]);
+    _c.discardTemporaryPhotos([item.path]);
     setState(() => from.remove(item));
+    _save();
   }
 
-  List<String> get _missing => [
-    if (_recipient.text.trim().length < 2) _stop.isPickup ? 'quem entregou' : 'quem recebeu',
-    if (_evidences.isEmpty) 'uma foto ou vídeo',
-    if (_needsPayment && _payment.isEmpty) 'o comprovante de pagamento',
-  ];
+  bool get _noRecipient => _recipient.text.trim().length < 2;
 
   Future<void> _submit() async {
-    final c = widget.controller;
+    final missing = _noRecipient
+        ? _recipientKey
+        : _evidences.isEmpty
+        ? _evidenceKey
+        : _needsPayment && _payment.isEmpty
+        ? _paymentKey
+        : null;
+    if (missing != null) {
+      setState(() => _tried = true);
+      final at = missing.currentContext;
+      if (at != null) await Scrollable.ensureVisible(at, alignment: 0.1);
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final what = _stop.isPickup ? 'Coleta' : 'Entrega';
     setState(() => _error = '');
+    _autosave?.cancel();
     _submitted = true;
-    final error = await c.confirmOperations(
+    final error = await _c.confirmOperations(
       [StopConfirmation(_stop, recipient: _recipient.text, notes: _notes.text)],
       [for (final a in _evidences) a.path],
       paymentPhoto: _payment.isEmpty ? null : _payment.first.path,
@@ -109,13 +195,14 @@ class _OperationSheetState extends State<OperationSheet> {
     if (error != null) {
       // Mantém o preenchimento e os arquivos para tentar de novo.
       _submitted = false;
+      _save();
       if (mounted) setState(() => _error = error);
       return;
     }
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          c.online
+          _c.online
               ? '$what registrada. Enviando as evidências.'
               : '$what guardada no aparelho. Será enviada quando houver internet.',
         ),
@@ -126,15 +213,18 @@ class _OperationSheetState extends State<OperationSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.controller;
-    final missing = _missing;
-    final what = _stop.isPickup ? 'coleta' : 'entrega';
-    final tone = _stop.isPickup ? context.uw.pickup : context.uw.delivery;
+    final pickup = _stop.isPickup;
+    final what = pickup ? 'coleta' : 'entrega';
+    final tone = pickup ? context.uw.pickup : context.uw.delivery;
+    final fill = pickup ? context.uw.pickupFill : context.uw.deliveryFill;
+    final point = _stop.latitude != null && _stop.longitude != null;
     return UwSheetBody(
       title: 'Confirmar $what',
+      leading: Icon(Icons.local_shipping_outlined, color: tone, size: 26),
+      trailing: OperationTag(pickup: pickup),
       footer: ListenableBuilder(
-        listenable: c,
-        builder: (_, _) => Column(
+        listenable: _c,
+        builder: (context, _) => Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -142,88 +232,249 @@ class _OperationSheetState extends State<OperationSheet> {
               Padding(
                 padding: const EdgeInsets.only(bottom: UwSpace.sm),
                 child: InfoBanner(icon: Icons.error_outline_rounded, color: context.uw.danger, text: _error),
-              )
-            else if (missing.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: UwSpace.sm),
-                child: Text(
-                  'Falta: ${missing.join(', ')}.',
-                  textAlign: TextAlign.center,
-                  style: context.text.bodySmall?.copyWith(color: context.uw.muted),
-                ),
               ),
-            ActionButton(
-              tone: tone,
-              label: 'Confirmar $what',
-              icon: Icons.check_rounded,
-              loading: c.busy,
-              loadingLabel: 'Registrando...',
-              onPressed: missing.isEmpty && !_picking ? _submit : null,
+            FilledButton(
+              onPressed: _c.busy || _picking || !_ready ? null : _submit,
+              style: FilledButton.styleFrom(backgroundColor: fill, foregroundColor: Colors.white),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _c.busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.check_circle_rounded, size: 20),
+                  const SizedBox(width: UwSpace.sm),
+                  Flexible(child: Text(_c.busy ? 'Registrando...' : 'Confirmar $what', overflow: TextOverflow.ellipsis)),
+                ],
+              ),
             ),
           ],
         ),
       ),
       children: [
-        Wrap(
-          spacing: UwSpace.sm,
-          runSpacing: UwSpace.xs,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            OperationTag(pickup: _stop.isPickup),
-            Text(_stop.orderLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
-          ],
-        ),
+        _EquipmentSummary(controller: _c, stop: _stop),
+        if (_restored)
+          Row(
+            children: [
+              Expanded(
+                child: Text('Rascunho recuperado.', style: context.text.bodySmall?.copyWith(color: context.uw.muted)),
+              ),
+              TextButton(onPressed: _discard, child: const Text('Descartar')),
+            ],
+          ),
         const SizedBox(height: UwSpace.sm),
-        UwInfoGrid([
-          ('Equipamento', _stop.equipment.type),
-          ('Marca', _stop.equipment.brand),
-          ('Modelo', _stop.equipment.model),
-          ('Cliente', _stop.customerName),
-          if (_stop.address.isNotEmpty) ('Endereço', _stop.address),
-        ]),
-        const SizedBox(height: UwSpace.lg),
-        UwTextField(
-          label: _stop.isPickup ? 'Quem entregou o equipamento' : 'Quem recebeu o equipamento',
-          controller: _recipient,
-          textCapitalization: TextCapitalization.words,
-          onChanged: (_) => setState(() {}),
+        _InfoRow(icon: Icons.person_outline_rounded, label: 'Cliente', value: _stop.customerName),
+        const Divider(height: UwSpace.lg),
+        _InfoRow(
+          icon: Icons.location_on_outlined,
+          label: 'Endereço',
+          value: _stop.address,
+          trailing: _stop.address.isEmpty && !point
+              ? null
+              : IconButton.outlined(
+                  tooltip: 'Navegar',
+                  style: IconButton.styleFrom(
+                    foregroundColor: context.scheme.primary,
+                    side: BorderSide(color: context.scheme.primary),
+                    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+                  ),
+                  icon: const Icon(Icons.navigation_rounded),
+                  onPressed: () => openMaps(context, _stop.address, latitude: _stop.latitude, longitude: _stop.longitude),
+                ),
+        ),
+        const Divider(height: UwSpace.lg),
+        _Block(
+          key: _recipientKey,
+          icon: Icons.person_outline_rounded,
+          label: pickup ? 'Quem entregou o equipamento' : 'Quem recebeu o equipamento',
+          required: true,
+          error: _tried && _noRecipient ? 'Informe o nome.' : '',
+          child: Semantics(
+            label: pickup ? 'Quem entregou o equipamento' : 'Quem recebeu o equipamento',
+            child: TextField(
+              controller: _recipient,
+              textCapitalization: TextCapitalization.words,
+              onChanged: _typed,
+            ),
+          ),
         ),
         const SizedBox(height: UwSpace.md),
-        UwTextField(label: 'Observações (opcional)', controller: _notes, maxLines: 3, maxLength: 500),
-        const SizedBox(height: UwSpace.lg),
-        AttachmentField(
-          label: 'Evidências',
-          hint: 'Fotos ou vídeos de até $maxVideoSeconds segundos.',
-          items: _evidences,
-          max: maxEvidences,
-          busy: _picking,
-          onCamera: () => _add(_evidences, maxEvidences, () => fromCamera(context, c, videos: true)),
-          onAttach: () => _add(
-            _evidences,
-            maxEvidences,
-            () => fromFiles(context, c, videos: true, limit: maxEvidences - _evidences.length),
+        _Block(
+          key: _evidenceKey,
+          icon: Icons.photo_camera_outlined,
+          label: 'Evidência da $what',
+          required: true,
+          error: _tried && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
+          child: EvidenceRow(
+            label: 'Evidência da $what',
+            addLabel: 'Adicionar\nfoto ou vídeo',
+            items: _evidences,
+            max: maxEvidences,
+            busy: _picking,
+            onAdd: () => _add(_evidences, maxEvidences),
+            onRemove: (a) => _remove(_evidences, a),
           ),
-          onRemove: (a) => _remove(_evidences, a),
         ),
         if (_needsPayment) ...[
-          const SizedBox(height: UwSpace.lg),
-          AttachmentField(
+          const SizedBox(height: UwSpace.md),
+          _Block(
+            key: _paymentKey,
+            icon: Icons.payments_outlined,
             label: 'Comprovante de pagamento',
-            hint: 'Obrigatório: esta entrega tem pagamento no ato.',
-            items: _payment,
-            max: 1,
-            busy: _picking,
-            onCamera: () => _add(_payment, 1, () => fromCamera(context, c, videos: false)),
-            onAttach: () => _add(_payment, 1, () => fromFiles(context, c, videos: false, limit: 1)),
-            onRemove: (a) => _remove(_payment, a),
+            required: true,
+            error: _tried && _payment.isEmpty ? 'Anexe o comprovante de pagamento.' : '',
+            child: EvidenceRow(
+              label: 'Comprovante de pagamento',
+              addLabel: 'Adicionar comprovante',
+              items: _payment,
+              max: 1,
+              busy: _picking,
+              onAdd: () => _add(_payment, 1),
+              onRemove: (a) => _remove(_payment, a),
+            ),
           ),
         ],
         const SizedBox(height: UwSpace.md),
-        Text(
-          'Registramos a hora do aparelho e a sua localização. Sem internet, o envio é feito depois, automaticamente.',
-          style: context.text.bodySmall?.copyWith(color: context.uw.muted),
+        _Block(
+          icon: Icons.sticky_note_2_outlined,
+          label: 'Observações',
+          optional: true,
+          child: Semantics(
+            label: 'Observações (opcional)',
+            child: TextField(
+              controller: _notes,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 500,
+              onChanged: _typed,
+              decoration: const InputDecoration(hintText: 'Adicionar uma observação...', counterText: ''),
+            ),
+          ),
         ),
       ],
     );
   }
+}
+
+/// Foto da etiqueta, OS, equipamento, modelo e série (quando o servidor informa).
+class _EquipmentSummary extends StatelessWidget {
+  const _EquipmentSummary({required this.controller, required this.stop});
+  final MotoristaController controller;
+  final Stop stop;
+
+  @override
+  Widget build(BuildContext context) {
+    final equipment = stop.equipment;
+    final name = [equipment.type, equipment.brand].where((e) => e.isNotEmpty).join(' ');
+    final muted = context.text.bodySmall?.copyWith(fontSize: 13);
+    return Container(
+      padding: const EdgeInsets.all(UwSpace.md),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(uwRadius),
+        border: Border.all(color: context.scheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          LabelThumb(file: controller.labelFile(stop), size: 80, title: stop.orderLabel),
+          const SizedBox(width: UwSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(stop.orderLabel, style: context.text.labelLarge),
+                Text(name.isEmpty ? 'Equipamento não informado' : name, style: context.text.titleMedium),
+                if (equipment.model.isNotEmpty) Text('Modelo: ${equipment.model}', style: muted),
+                if (equipment.serial.isNotEmpty) Text('Série: ${equipment.serial}', style: muted),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ícone à esquerda e texto flexível, que quebra em quantas linhas precisar.
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({required this.icon, required this.label, required this.value, this.trailing});
+  final IconData icon;
+  final String label;
+  final String value;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, color: context.uw.muted),
+      const SizedBox(width: UwSpace.md),
+      Expanded(
+        child: MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: context.text.bodySmall?.copyWith(color: context.uw.muted)),
+              Text(value.isEmpty ? 'Não informado' : value, style: context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
+      if (trailing != null) ...[const SizedBox(width: UwSpace.sm), trailing!],
+    ],
+  );
+}
+
+/// Campo do formulário: ícone e título (asterisco vermelho quando obrigatório) e o conteúdo
+/// recuado; o aviso só aparece quando falta algo.
+class _Block extends StatelessWidget {
+  const _Block({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.child,
+    this.required = false,
+    this.optional = false,
+    this.error = '',
+  });
+  final IconData icon;
+  final String label;
+  final Widget child;
+  final bool required;
+  final bool optional;
+  final String error;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Icon(icon, color: context.uw.muted),
+          const SizedBox(width: UwSpace.md),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                text: label,
+                children: [
+                  if (required) TextSpan(text: ' *', style: TextStyle(color: context.uw.danger)),
+                  if (optional)
+                    TextSpan(
+                      text: ' (opcional)',
+                      style: TextStyle(color: context.uw.muted, fontWeight: FontWeight.w400),
+                    ),
+                ],
+              ),
+              style: context.text.titleSmall,
+              semanticsLabel: '$label${required ? ', obrigatório' : ''}${optional ? ', opcional' : ''}',
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: UwSpace.sm),
+      Padding(padding: const EdgeInsets.only(left: _indent), child: child),
+      if (error.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(left: _indent, top: UwSpace.xs),
+          child: Semantics(liveRegion: true, child: Text(error, style: context.text.bodySmall?.copyWith(color: context.uw.danger))),
+        ),
+    ],
+  );
 }

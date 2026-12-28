@@ -118,6 +118,13 @@ class FakeBackend implements DriverBackend {
   }
 
   Json? extras;
+  Json? profile;
+  @override
+  Future<Json?> profileSummary(String org) async {
+    _net();
+    return profile;
+  }
+
   @override
   Future<Json?> historyExtras(String org, String shift) async {
     _net();
@@ -307,6 +314,14 @@ class FakeLocation implements LocationPort {
   String? freshError;
   @override
   Future<LocationFix?> current() async => fix;
+  int probes = 0;
+  @override
+  Future<LocationFix?> lastKnown() async => fix;
+  @override
+  Future<LocationFix?> probe() async {
+    probes++;
+    return fix;
+  }
   @override
   Future<LocationFix> fresh({required int maxAccuracyMeters}) async {
     if (freshError != null) throw StateError(freshError!);
