@@ -240,10 +240,12 @@ test("Detalhes da OS aproveita toda a largura no desktop e mantém a grade respo
   assert.equal((toolbar.match(/grid-cols-2 auto-rows-fr/g) || []).length, 1, "Todas as ações compartilham uma única grade/linha");
   assert.ok(toolbar.includes('data-order-header-identity'));
   assert.ok(toolbar.includes('data-order-header-actions'));
-  for (const token of ["md:w-max", "md:flex-none", "md:max-w-full", "md:ml-auto", "md:flex-wrap", "max-md:[&>div>button]:min-h-11", "max-md:[&>div>button]:w-full", "max-md:[&>div>button]:whitespace-normal", "Imprimir", "OrderFiscalPreviewButton", "OrderLogisticsSection", "Solicitações de peças", "OrderChecklistToolbarButton", "Documentos", "Histórico"]) {
+  for (const token of ["md:w-auto", "md:flex-none", "md:max-w-[65%]", "md:ml-auto", "md:flex-wrap", "max-md:[&>div>button]:min-h-11", "max-md:[&>div>button]:w-full", "max-md:[&>div>button]:whitespace-normal", "Imprimir", "OrderFiscalPreviewButton", "OrderLogisticsSection", "Solicitações de peças", "OrderChecklistToolbarButton", "Documentos", "Histórico"]) {
     assert.ok(toolbar.includes(token), "Ação ou estilo ausente: " + token);
   }
-  assert.ok(!toolbar.includes("md:border-l"), "Não reservar espaço para a divisória entre os grupos");
+  assert.ok(toolbar.includes("md:border-l"), "Preservar a divisória entre os grupos");
+  assert.match(toolbar, /data-order-header-tools>[\s\S]*?<\/div><div[^>]*data-order-header-tags>/);
+  assert.match(details, /md:flex-row md:items-center[^"]*" data-order-details-header/);
   assert.match(read("src/app/Admin.tsx"), /id: "(?:uni|union-ia)"[^\n]*icon: Bot/);
 });
 
