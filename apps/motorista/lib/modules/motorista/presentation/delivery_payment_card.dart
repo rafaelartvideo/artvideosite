@@ -53,7 +53,8 @@ class DeliveryPaymentCard extends StatelessWidget {
     final total = stop.paymentAmount;
     final cash = stop.paymentCashAmount;
     final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
-    final received = parseBrl(amount.text) ?? 0;
+    final credit = method?.allowsInstallments ?? false;
+    final received = deliveryReceivedAmount(stop, method, condition, parseBrl(amount.text) ?? 0);
     final limit = installmentLimit(stop, method, condition);
     final chosen = installments.clamp(1, limit);
     final open = total == null || condition == PaymentCondition.cash ? 0.0 : total - received;
@@ -102,8 +103,8 @@ class DeliveryPaymentCard extends StatelessWidget {
                     Expanded(
                       child: _Figure(
                         label: 'Parcelamento permitido',
-                        value: 'Até ${maxInstallments}x',
-                        detail: '${_installmentText(total, maxInstallments)} no crédito',
+                        value: _installmentText(total, maxInstallments),
+                        detail: 'No cartão de crédito',
                       ),
                     ),
                 ],
@@ -138,24 +139,26 @@ class DeliveryPaymentCard extends StatelessWidget {
                   key: ValueKey('installments-$chosen-$received'),
                   label: 'Parcelas',
                   value: chosen,
-                  options: {for (var i = 1; i <= limit; i++) i: _installmentText(received > 0 ? received : total, i)},
+                  options: {for (var i = 1; i <= limit; i++) i: _installmentText(total, i)},
                   onChanged: onInstallments,
                 ),
               ],
-              gap,
-              UwTextField(
-                label: 'Valor recebido',
-                controller: amount,
-                prefixText: 'R\$ ',
-                hint: '0,00',
-                enabled: condition == PaymentCondition.normal,
-                keyboardType: TextInputType.number,
-                inputFormatters: const [BrlInputFormatter()],
-                onChanged: onAmount,
-              ),
-              if (open >= 0.01 && received > 0) ...[
-                const SizedBox(height: UwSpace.xs),
-                Text('Ficam ${formatMoney(open)} em aberto na OS.', style: muted),
+              if (method != null && !credit) ...[
+                gap,
+                UwTextField(
+                  label: 'Valor recebido',
+                  controller: amount,
+                  prefixText: 'R\$ ',
+                  hint: '0,00',
+                  enabled: condition == PaymentCondition.normal,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [BrlInputFormatter()],
+                  onChanged: onAmount,
+                ),
+                if (open >= 0.01 && received > 0) ...[
+                  const SizedBox(height: UwSpace.xs),
+                  Text('Ficam ${formatMoney(open)} em aberto na OS.', style: muted),
+                ],
               ],
             ],
           ],

@@ -70,6 +70,7 @@ class UwTextField extends StatelessWidget {
     child: TextField(
       onTapOutside: dismissInputOnTapOutside,
       controller: controller,
+      textAlignVertical: TextAlignVertical.center,
       maxLines: maxLines,
       minLines: 1,
       maxLength: maxLength,
@@ -106,10 +107,16 @@ class UwDropdown<T> extends StatelessWidget {
   Widget build(BuildContext context) => UwLabeled(
     label: label,
     child: DropdownButtonFormField<T>(
+      key: ValueKey(value),
       initialValue: value,
       isExpanded: true,
+      alignment: Alignment.centerLeft,
       borderRadius: BorderRadius.circular(uwRadius),
       dropdownColor: context.scheme.surface,
+      selectedItemBuilder: (context) => [
+        for (final e in options.entries)
+          Align(alignment: Alignment.center, child: Text(e.value, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis)),
+      ],
       items: [
         for (final e in options.entries) DropdownMenuItem(value: e.key, child: Text(e.value, overflow: TextOverflow.ellipsis)),
       ],

@@ -8,8 +8,10 @@ import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
 import 'package:motorista_union/modules/motorista/domain/delivery_payment.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/journey_tab.dart';
+import 'package:motorista_union/modules/motorista/presentation/delivery_payment_card.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
+import 'package:motorista_union/shared/widgets/attachment_field.dart';
 
 import 'harness.dart';
 import 'support.dart';
@@ -57,6 +59,14 @@ void main() {
       expect(paymentError(stop, cash(270)), isNull);
       expect(paymentError(stop, cash(260)), contains('inteiro'));
       expect(paymentError(stop, cash(270, 2)), contains('parcelas'));
+    });
+
+    test('cartão de crédito cobra o total mesmo com valor parcial no rascunho', () {
+      expect(deliveryReceivedAmount(stop, _card, PaymentCondition.normal, 100), 300);
+      expect(deliveryReceivedAmount(stop, _card, PaymentCondition.cash, 100), 270);
+      expect(deliveryReceivedAmount(stop, _pix, PaymentCondition.normal, 100), 100);
+      expect(paymentError(stop, const DeliveryPayment(method: _card, amount: 100, installments: 3)), contains('inteiro'));
+      expect(paymentError(stop, const DeliveryPayment(method: _card, amount: 100)), contains('inteiro'));
     });
 
     test('parcelas só no crédito e até o limite', () {
@@ -164,7 +174,7 @@ void main() {
       h.backend.snap = _snapshot(_job(max: 3));
       final c = await h.build();
       h.backend.offline = true;
-      expect(await confirm(c, const DeliveryPayment(method: _card, amount: 200, installments: 2)), isNull);
+      expect(await confirm(c, const DeliveryPayment(method: _card, amount: 300, installments: 2)), isNull);
       await _settle();
       expect(h.backend.payments, isEmpty);
       expect(c.pendingCount, 1);
@@ -173,6 +183,7 @@ void main() {
       await c.drainOutbox();
       await _settle();
       expect(h.backend.payments.single, containsPair('installments', 2));
+      expect(h.backend.payments.single, containsPair('amount', 300.0));
       expect(h.backend.payments.single, containsPair('seen_amount', 300.0));
       c.dispose();
     });
@@ -181,6 +192,36 @@ void main() {
   test('OS quitada depois da solicitação chega marcada na parada', () {
     final stop = Stop.fromJson(jobJson('d', kind: 'delivery', extra: {'collect_payment': true, 'payment_settled': true}));
     expect((stop.paymentSettled, stop.paymentAmount), (true, null));
+  });
+
+  testWidgets('crédito mostra parcelas sem campo de valor e sem saldo em aberto', (tester) async {
+    final amount = TextEditingController(text: '550,00');
+    final stop = Stop.fromJson(_job(amount: 590, cash: 550, max: 3));
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.dark),
+      home: Scaffold(body: SingleChildScrollView(child: DeliveryPaymentCard(
+        stop: stop, methods: const [_pix, _card], method: _card,
+        condition: PaymentCondition.normal, installments: 3, amount: amount,
+        onMethod: (_) {}, onCondition: (_) {}, onInstallments: (_) {}, onAmount: (_) {},
+        proof: const SizedBox(),
+      ))),
+    ));
+    expect(find.text('Valor recebido'), findsNothing);
+    expect(find.textContaining('em aberto'), findsNothing);
+    expect(find.text('Parcelas'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    amount.dispose();
+  });
+
+  testWidgets('adicionar evidência ocupa toda a largura disponível', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: SizedBox(
+      width: 320,
+      child: EvidenceRow(label: 'Evidência da entrega', addLabel: 'Adicionar foto ou vídeo',
+        items: const [], max: 6, onAdd: () {}, onRemove: (_) {}),
+    )))));
+    expect(tester.getSize(find.byType(InkWell)).width, 320);
+    expect(tester.takeException(), isNull);
   });
 
   group('card', () {
@@ -241,8 +282,8 @@ void main() {
       // "À vista" aparece como valor autorizado e como condição a escolher.
       expect(find.text('À vista', skipOffstage: false), findsNWidgets(2));
       expect(find.text('Parcelamento permitido', skipOffstage: false), findsOneWidget);
-      expect(find.text('Até 3x', skipOffstage: false), findsOneWidget);
-      expect(find.text('3x de ${formatMoney(100)} no crédito', skipOffstage: false), findsOneWidget);
+      expect(find.text('3x de ${formatMoney(100)}', skipOffstage: false), findsOneWidget);
+      expect(find.text('No cartão de crédito', skipOffstage: false), findsOneWidget);
       expect(find.text('Tirar foto', skipOffstage: false), findsOneWidget);
       expect(find.text('Anexar', skipOffstage: false), findsOneWidget);
       // Antes das evidências, como na referência.
@@ -250,13 +291,13 @@ void main() {
         tester.getTopLeft(find.text('Comprovante de pagamento *', findRichText: true, skipOffstage: false)).dy,
         lessThan(tester.getTopLeft(find.text('Evidência da entrega *', findRichText: true, skipOffstage: false)).dy),
       );
-      expect(find.text('300,00', skipOffstage: false), findsOneWidget);
+      expect(find.text('Valor recebido', skipOffstage: false), findsNothing);
       final cash = find.text('À vista', skipOffstage: false).last;
       await tester.ensureVisible(cash);
       await tester.pumpAndSettle();
       await tester.tap(cash);
       await tester.pumpAndSettle();
-      expect(find.text('270,00', skipOffstage: false), findsOneWidget);
+      expect(find.text('Valor recebido', skipOffstage: false), findsNothing);
       expect(tester.takeException(), isNull);
       c.dispose();
     });
