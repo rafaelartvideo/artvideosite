@@ -10,7 +10,7 @@ export function roundMoney(value) {
   return (number < 0 ? -cents : cents) / 100;
 }
 
-const sumMoney = values => roundMoney(values.reduce((total, value) => total + Math.round(Number(value ?? 0) * 100), 0) / 100);
+export const sumMoney = values => roundMoney(values.reduce((total, value) => total + Math.round(Number(value ?? 0) * 100), 0) / 100);
 const positive = value => Number.isFinite(Number(value)) && value !== null && value !== "" && Number(value) > 0;
 const amount = value => (positive(value) ? Number(value) : 0);
 
