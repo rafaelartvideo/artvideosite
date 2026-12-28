@@ -104,7 +104,9 @@ create table public.uni_voice_sessions(
  usage jsonb not null default '{}'::jsonb check(jsonb_typeof(usage)='object'),
  transcribe_seconds numeric(10,2) not null default 0 check(transcribe_seconds>=0),
  transcribe_minute_usd numeric(12,6) not null default 0 check(transcribe_minute_usd>=0),
- accrued_usd numeric(14,8) not null default 0 check(accrued_usd>=0)
+ accrued_usd numeric(14,8) not null default 0 check(accrued_usd>=0),
+ -- Parte de accrued_usd estimada por trechos em que nenhum supervisor ouviu a chamada.
+ unobserved_usd numeric(14,8) not null default 0 check(unobserved_usd>=0)
 );
 create index uni_voice_sessions_open_idx on public.uni_voice_sessions(organization_id,expires_at) where status<>'ended';
 create index uni_voice_sessions_org_idx on public.uni_voice_sessions(organization_id,started_at desc);
@@ -290,8 +292,8 @@ begin
  end if;
  cost:=s.accrued_usd+estimate;
  if u.status='reserved' then
-  update public.uni_agent_usage set status=case when estimate>0 then 'unconfirmed' else 'success' end,
-   cost_source=case when estimate>0 then 'estimated' else 'reported' end,cost_usd=cost,
+  update public.uni_agent_usage set status=case when estimate+s.unobserved_usd>0 then 'unconfirmed' else 'success' end,
+   cost_source=case when estimate+s.unobserved_usd>0 then 'estimated' else 'reported' end,cost_usd=cost,
    input_tokens=coalesce((s.usage->>'text_in')::integer,0),cached_tokens=coalesce((s.usage->>'text_cached')::integer,0),
    output_tokens=coalesce((s.usage->>'text_out')::integer,0),audio_input_tokens=coalesce((s.usage->>'audio_in')::integer,0),
    audio_cached_tokens=coalesce((s.usage->>'audio_cached')::integer,0),audio_output_tokens=coalesce((s.usage->>'audio_out')::integer,0),
@@ -377,9 +379,18 @@ grant execute on function public.uni_voice_reserve(uuid,uuid,boolean,uuid,boolea
 -- Um novo trecho assume o canal. O anterior percebe no próximo pulso e sai sem desligar a chamada.
 create or replace function public.uni_voice_claim(p_session uuid,p_segment_seconds integer)
 returns integer language plpgsql security invoker set search_path='' as $$
-declare next_generation integer;
+declare next_generation integer; s public.uni_voice_sessions%rowtype; gap numeric; estimate numeric;
 begin
  if current_user<>'service_role' then raise exception 'Acesso restrito'; end if;
+ select * into s from public.uni_voice_sessions where id=p_session for update;
+ -- Retomada depois de um buraco: o que aconteceu sem supervisor entra como estimativa pelo tempo.
+ if found and s.status<>'ended' and s.stop_reason is null and s.expires_at>now() and s.generation>0 then
+  gap:=extract(epoch from now()-s.lease_until);
+  if gap>30 then
+   select round((u.price->>'reserve_usd')::numeric*gap/60.0,8) into estimate from public.uni_agent_usage u where u.id=s.reservation_id;
+   update public.uni_voice_sessions set unobserved_usd=unobserved_usd+estimate,accrued_usd=accrued_usd+estimate where id=p_session;
+  end if;
+ end if;
  update public.uni_voice_sessions set generation=generation+1,lease_until=now()+interval '15 seconds',
   segment_ends_at=now()+make_interval(secs=>greatest(30,least(p_segment_seconds,390))),attach_failures=0,status='active'
   where id=p_session and status<>'ended' and stop_reason is null and expires_at>now()
@@ -451,7 +462,7 @@ begin
   from unnest(array['text_in','text_cached','text_out','audio_in','audio_cached','audio_out']) k;
  seconds:=s.transcribe_seconds+p_transcribe_seconds;
  select * into u from public.uni_agent_usage where id=s.reservation_id for update;
- accrued:=public.uni_audio_cost(u.price,totals)+round(seconds/60.0*s.transcribe_minute_usd,8);
+ accrued:=public.uni_audio_cost(u.price,totals)+round(seconds/60.0*s.transcribe_minute_usd,8)+s.unobserved_usd;
  update public.uni_voice_sessions set usage=totals,transcribe_seconds=seconds,accrued_usd=accrued where id=p_session;
  minute:=(u.price->>'reserve_usd')::numeric;
  select * into cfg from public.uni_agent_entitlements where organization_id=s.organization_id;

@@ -194,6 +194,17 @@ begin
  update public.uni_voice_sessions set call_id='rtc_dead',started_at=now()-interval '10 minutes',lease_until=now()-interval '4 minutes' where id=v.session_id;
  perform public.uni_voice_finish(v.session_id,'supervision_lost');
  if (select cost_usd<0.23 or status<>'unconfirmed' from public.uni_agent_usage where id=v.reservation_id) then raise exception 'Trecho sem supervisão não cobrado'; end if;
+ -- Retomada depois de dois minutos sem supervisor: o buraco entra na conta como estimativa e não se perde no próximo registro.
+ select * into v from public.uni_voice_reserve(a,u1);
+ update public.uni_voice_sessions set call_id='rtc_gap',started_at=now()-interval '5 minutes' where id=v.session_id;
+ perform public.uni_voice_claim(v.session_id,120);
+ if (select unobserved_usd from public.uni_voice_sessions where id=v.session_id)<>0 then raise exception 'Primeiro trecho não tem buraco'; end if;
+ update public.uni_voice_sessions set lease_until=now()-interval '2 minutes' where id=v.session_id;
+ perform public.uni_voice_claim(v.session_id,120);
+ perform * from public.uni_voice_record(v.session_id,'usage:g','usage',null,null,'{"audio_out":1000}');
+ if (select unobserved_usd<>0.14 or accrued_usd<>0.16 from public.uni_voice_sessions where id=v.session_id) then raise exception 'Buraco não contado'; end if;
+ perform public.uni_voice_finish(v.session_id,'user');
+ if (select status<>'unconfirmed' or cost_usd<>0.16 from public.uni_agent_usage where id=v.reservation_id) then raise exception 'Fechamento com buraco'; end if;
  -- Conversa criada só para a chamada e que ficou vazia some; a que já existia fica.
  insert into public.uni_threads(organization_id,user_id,permission_scope,title) values(a,u1,'uni.use','Vazia') returning id into th;
  select * into v from public.uni_voice_reserve(a,u1);
