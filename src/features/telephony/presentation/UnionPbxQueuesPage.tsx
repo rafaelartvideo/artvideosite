@@ -13,6 +13,7 @@ import { QueueLiveDetails, usePbxQueueLive } from "./UnionPbxQueueLiveStatus";
 import { UnionPbxReceptionSettings } from "./UnionPbxReceptionSettings";
 import { PbxHelp, PbxSyncStatus, PbxStatus, PbxChoice } from './PbxSettingsUi';
 import { UnionPbxMemberAvailability } from './UnionPbxMemberAvailability';
+import {usePbxRemoteCommands,requestRemotePbxCommand,type RemotePbxAction} from '../application/remote-connection-commands';
 
 type PbxQueue = {
   id: string;
@@ -33,6 +34,8 @@ type PbxExtension = {
   display_name: string;
   desired_enabled: boolean;
   provisioning_status: string;
+  is_managed: boolean;
+  employee_id: string|null;
 };
 type QueueForm = {
   id: string | null;
@@ -74,6 +77,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
   const [notice,setNotice]=useState("");
   const [reload,setReload]=useState(0);
   const live=usePbxQueueLive(canManage ? activeOrganizationId : null,reload);
+  const remote=usePbxRemoteCommands(canManage?activeOrganizationId:null);
   const [formOpen,setFormOpen]=useState(false);
   const [receptionQueue,setReceptionQueue]=useState<string|null>(null);
   const [expandedQueue,setExpandedQueue]=useState<string|null>(null);
@@ -95,7 +99,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
           .select("id,organization_id,name,test_extension,strategy,ring_seconds,max_wait_seconds,enabled,provisioning_status,last_error")
           .eq("organization_id",activeOrganizationId).order("test_extension").limit(50).abortSignal(signal), "Consulta PABX", { signal: requestScope.current.signal }).catch(pbxOperationError),
         pbxRequest(signal => supabase.from("pbx_extensions")
-          .select("id,number,display_name,desired_enabled,provisioning_status")
+          .select("id,number,display_name,desired_enabled,provisioning_status,is_managed,employee_id")
           .eq("organization_id",activeOrganizationId).order("number").limit(300).abortSignal(signal), "Consulta PABX", { signal: requestScope.current.signal }).catch(pbxOperationError),
         pbxRequest(signal=>supabase.rpc("pbx_unlimited_queue_wait_ready",{p_org:activeOrganizationId}).abortSignal(signal),"Capacidade de espera",{signal:requestScope.current.signal}).catch(pbxOperationError),
       ]);
@@ -221,6 +225,17 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     else {setNotice("Nova tentativa solicitada.");setReload(key=>key+1);}
   }
 
+  async function setMemberConnection(queueId:string,extensionId:string,action:RemotePbxAction){
+    if(!activeOrganizationId||!canManage||saving||!remote.ready||!live.ready)return;
+    setSaving(true);setError("");setNotice("");
+    try{
+      await requestRemotePbxCommand(activeOrganizationId,queueId,extensionId,action);
+      setNotice(action==="connect"?"Comando de conexão enviado. Aguardando confirmação do navegador.":"Comando de desconexão enviado. Aguardando confirmação.");
+      remote.refresh();
+    }catch(error){setError(error instanceof Error?error.message:"Não foi possível enviar o comando.");}
+    finally{setSaving(false);}
+  }
+
   async function setMemberPaused(queueId:string,extensionId:string,paused:boolean){
     if(!activeOrganizationId || !canManage || saving || !live.ready)return;
     setSaving(true);setError('');setNotice('');
@@ -335,9 +350,10 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
                 <span className="flex items-center gap-2">Atendentes <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{assigned.length}</span></span><ChevronDown size={16} className={expanded?"rotate-180 transition-transform":"transition-transform"}/>
               </AdminButton>
               {expanded&&<UnionPbxMemberAvailability queueId={queue.id}
-                members={assigned.map(id=>extensionById.get(id)).filter((item):item is PbxExtension=>Boolean(item)).map(item=>({id:item.id,number:item.number,name:item.display_name}))}
+                members={assigned.map(id=>extensionById.get(id)).filter((item):item is PbxExtension=>Boolean(item)).map(item=>({id:item.id,number:item.number,name:item.display_name,remoteEligible:item.is_managed&&Boolean(item.employee_id)&&item.desired_enabled&&item.provisioning_status==="applied"}))}
                 controls={live.controls} status={live.items[queue.id]} now={live.now} ready={live.ready} busy={saving}
-                onChange={(extensionId,paused)=>setMemberPaused(queue.id,extensionId,paused)} />}
+                onChange={(extensionId,paused)=>setMemberPaused(queue.id,extensionId,paused)}
+                remoteCommands={remote.rows} remoteReady={remote.ready} onRemote={(id,action)=>setMemberConnection(queue.id,id,action)} />}
             </div>}
           </article>;
         })}
