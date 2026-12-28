@@ -176,7 +176,7 @@ begin
  return ctx || jsonb_build_object('payment_methods',private.driver_payment_methods(p_org),'jobs',jobs,'plan',coalesce(plan,'{}'::jsonb),'server_time',now());
 end $$;
 
--- Histórico do motorista: mesma função de 20261227210000, informando operação manual e serviço.
+-- Histórico do motorista: mesma função de 20261229020000, informando operação manual e serviço.
 create or replace function public.driver_history_extras_v1(p_org uuid, p_shift uuid)
  returns jsonb language plpgsql stable security definer set search_path to ''
 as $function$
@@ -185,13 +185,15 @@ begin
  if uid is null or not private.driver_owns_shift(p_org, p_shift, true) then
   raise exception 'Jornada encerrada indisponível.' using errcode = '42501';
  end if;
- select coalesce(jsonb_agg(jsonb_build_object('id', j.id, 'equipment', jsonb_build_object(
+ select coalesce(jsonb_agg(jsonb_build_object('id', j.id,
+    'customer_name', coalesce(nullif(btrim(j.pickup_contact), ''), nullif(c.full_name, ''), nullif(c.trade_name, ''), c.legal_name), 'equipment', jsonb_build_object(
     'type', coalesce(nullif(ce.equipment_type_name, ''), et.name, split_part(j.pickup_equipment, ' · ', 1)),
     'brand', coalesce(nullif(ce.equipment_brand_name, ''), eb.name, nullif(split_part(j.pickup_equipment, ' · ', 2), '')),
     'model', coalesce(nullif(ce.equipment_model_name, ''), em.name, o.model)),
     'is_manual', j.is_manual, 'is_service', j.is_service)), '[]'::jsonb) into jobs
   from public.logistics_jobs j
   left join public.service_orders o on o.organization_id = j.organization_id and o.id = j.order_id
+  left join public.customers c on c.organization_id = j.organization_id and c.id = o.customer_id
   left join public.customer_equipments ce on ce.id = o.customer_equipment_id and ce.organization_id = j.organization_id
   left join public.equipment_types et on et.id = coalesce(o.equipment_type_id, j.pickup_equipment_type_id) and et.organization_id = j.organization_id
   left join public.equipment_brands eb on eb.id = o.equipment_brand_id and eb.organization_id = j.organization_id

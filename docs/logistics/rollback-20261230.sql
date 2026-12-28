@@ -106,12 +106,14 @@ begin
  if uid is null or not private.driver_owns_shift(p_org, p_shift, true) then
   raise exception 'Jornada encerrada indisponível.' using errcode = '42501';
  end if;
- select coalesce(jsonb_agg(jsonb_build_object('id', j.id, 'equipment', jsonb_build_object(
+ select coalesce(jsonb_agg(jsonb_build_object('id', j.id,
+    'customer_name', coalesce(nullif(btrim(j.pickup_contact), ''), nullif(c.full_name, ''), nullif(c.trade_name, ''), c.legal_name), 'equipment', jsonb_build_object(
     'type', coalesce(nullif(ce.equipment_type_name, ''), et.name, split_part(j.pickup_equipment, ' · ', 1)),
     'brand', coalesce(nullif(ce.equipment_brand_name, ''), eb.name, nullif(split_part(j.pickup_equipment, ' · ', 2), '')),
     'model', coalesce(nullif(ce.equipment_model_name, ''), em.name, o.model)))), '[]'::jsonb) into jobs
   from public.logistics_jobs j
   left join public.service_orders o on o.organization_id = j.organization_id and o.id = j.order_id
+  left join public.customers c on c.organization_id = j.organization_id and c.id = o.customer_id
   left join public.customer_equipments ce on ce.id = o.customer_equipment_id and ce.organization_id = j.organization_id
   left join public.equipment_types et on et.id = coalesce(o.equipment_type_id, j.pickup_equipment_type_id) and et.organization_id = j.organization_id
   left join public.equipment_brands eb on eb.id = o.equipment_brand_id and eb.organization_id = j.organization_id

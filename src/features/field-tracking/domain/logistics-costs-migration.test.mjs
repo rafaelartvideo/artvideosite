@@ -52,3 +52,9 @@ test("o rollback desliga o comportamento novo sem apagar e deixa a remoção de 
   assert.doesNotMatch(active, /\b(drop table|drop column|drop function|truncate|delete from)\b/i);
   for (const name of ["require_driver_operation_photo", "driver_app_snapshot_v2", "driver_history_extras_v1"]) assert.ok(active.includes(name), name);
 });
+
+test("as funções substituídas partem da versão vigente: o nome do cliente continua no histórico", () => {
+  const extras = sql => sql.slice(sql.indexOf("function public.driver_history_extras_v1"));
+  for (const sql of [manual, rollback]) assert.ok(extras(sql).includes("'customer_name', coalesce(nullif(btrim(j.pickup_contact), '')"));
+  assert.ok(extras(manual).includes("'is_manual', j.is_manual, 'is_service', j.is_service"));
+});
