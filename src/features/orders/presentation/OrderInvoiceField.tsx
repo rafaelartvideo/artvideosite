@@ -12,6 +12,7 @@ import {
   InvoiceLookupError, lookupOrderInvoice, parseOrderInvoiceXml,
   type InvoiceLookupResult, type InvoiceSource,
 } from "../infrastructure/order-invoice.gateway";
+import { evaluateInvoiceWarranty } from "../domain/invoice-warranty-period.mjs";
 import { planEquipmentApplication, type InvoiceDraft } from "../domain/invoice-draft";
 import { suggestEquipmentFromProduct, type CatalogTechnicalField } from "../domain/invoice-equipment-match";
 import { DeviceCaptureBridge } from "./DeviceCaptureBridge";
@@ -68,11 +69,12 @@ const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, m
  * NFC-e abre o portal oficial da UF. Nenhuma chave de API passa por aqui.
  */
 export function OrderInvoiceField({
-  organizationId, requirement, draft, onDraftChange, form, catalog, technicalFieldsForType,
+  organizationId, requirement, warrantyMaxAgeDays, draft, onDraftChange, form, catalog, technicalFieldsForType,
   onApplyEquipment, selectedCustomer, onUseCustomer, disabled = false,
 }: {
   organizationId: string;
   requirement: "optional" | "required";
+  warrantyMaxAgeDays: number;
   draft: InvoiceDraft | null;
   onDraftChange: (draft: InvoiceDraft | null) => void;
   form: any;
@@ -238,18 +240,18 @@ export function OrderInvoiceField({
   const label = "Chave de acesso";
 
   if (draft) {
+    const warranty = evaluateInvoiceWarranty(draft.issueDate, warrantyMaxAgeDays);
     return (
       <div className="min-w-0" data-invoice-field="linked">
         <p className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-        <div className="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3">
+        <div className={`flex h-10 min-w-0 items-center gap-2 rounded-lg border px-3 ${warranty.status === "expired" ? "border-destructive/40 bg-destructive/5" : warranty.status === "within" ? "border-emerald-500/40 bg-emerald-500/10" : "border-border bg-muted/30"}`}>
           {pdfSource ? <button type="button" title="Visualizar DANFE" aria-label="Visualizar DANFE" onClick={() => setPdfOpen(true)} className="flex h-8 w-7 shrink-0 items-center justify-center overflow-hidden rounded border border-border bg-card text-emerald-600 hover:border-primary focus-visible:ring-2 focus-visible:ring-primary"><InvoicePdfThumbnail source={pdfSource} /></button> : <FileCheck2 size={18} className="shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
           <div className="min-w-0 flex-1 text-sm">
             <p className="truncate text-xs font-semibold leading-4" title={[draft.model === "65" ? "NFC-e" : "NF-e", draft.invoiceNumber, draft.emitterName].filter(Boolean).join(" ")}>
               {draft.model === "65" ? "NFC-e" : "NF-e"}{draft.invoiceNumber ? ` ${draft.invoiceNumber}` : ""}{draft.emitterName ? ` · ${draft.emitterName}` : ""}
             </p>
-            <p className="truncate text-[11px] leading-3 text-muted-foreground">
-              {draft.model === "65" ? "Situação da NFC-e a confirmar na SEFAZ · " : ""}
-              {draft.importId || draft.localFiles?.length ? "PDF e XML serão anexados ao salvar" : "Chave registrada no histórico da OS"}
+            <p data-invoice-warranty-status={warranty.status} title={`${warranty.detail} ${draft.model === "65" ? "Situação fiscal da NFC-e a confirmar na SEFAZ. " : ""}${draft.importId || draft.localFiles?.length ? "Os documentos disponíveis serão anexados ao salvar." : "Chave registrada no histórico da OS."}`} className={`truncate text-[11px] font-semibold leading-3 ${warranty.status === "expired" ? "text-destructive" : warranty.status === "within" ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}>
+              {warranty.label}
             </p>
           </div>
           {pdfSource && <AdminButton variant="secondary" size="sm" className="!h-8 shrink-0 !px-2" title="Visualizar DANFE" aria-label="Visualizar DANFE" onClick={() => setPdfOpen(true)}><Eye size={14} /><span className="hidden xl:inline">Visualizar</span></AdminButton>}
@@ -308,7 +310,7 @@ export function OrderInvoiceField({
         />
       </div>
       {error && <p role="alert" className="mt-1 break-words text-[10px] font-semibold leading-relaxed text-red-600 dark:text-red-400">{error}</p>}
-      {busy && <p role="status" className="mt-2 flex items-center gap-2 text-xs font-semibold text-muted-foreground"><Loader2 size={14} className="animate-spin" /> Consultando a nota fiscal. Isso pode levar alguns segundos...</p>}
+      {busy && <p role="status" className="mt-2 flex items-center gap-2 text-xs font-semibold text-muted-foreground"><Loader2 size={14} className="animate-spin" /> Consultando a nota fiscal e validando o prazo de garantia...</p>}
       {!busy && !error && <p id="order-invoice-help" className="mt-1 text-[11px] text-muted-foreground">{required ? "Obrigatória neste atendimento. " : "Opcional. "}Aceita chave de 44 dígitos, QR Code da NFC-e e leitor de código de barras.</p>}
 
       <AdminDialog open={scannerOpen} onClose={() => setScannerOpen(false)} title="Ler nota fiscal" description="Tire uma foto do QR Code, do código de barras ou da chave de acesso da nota." className="max-w-md">
@@ -342,6 +344,7 @@ export function OrderInvoiceField({
       <OrderInvoiceFoundDialog
         open={Boolean(found)}
         result={found?.result ?? null}
+        warrantyMaxAgeDays={warrantyMaxAgeDays}
         catalog={catalog}
         technicalFieldsForType={technicalFieldsForType}
         form={form}
