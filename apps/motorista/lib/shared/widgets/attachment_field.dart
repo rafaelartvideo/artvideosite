@@ -159,3 +159,98 @@ class _Thumb extends StatelessWidget {
     );
   }
 }
+
+/// Miniaturas dos anexos e, ao lado, o quadro tracejado para adicionar mais um.
+class EvidenceRow extends StatelessWidget {
+  const EvidenceRow({
+    super.key,
+    required this.label,
+    required this.addLabel,
+    required this.items,
+    required this.max,
+    required this.onAdd,
+    required this.onRemove,
+    this.busy = false,
+  });
+
+  final String label;
+  final String addLabel;
+  final List<Attachment> items;
+  final int max;
+  final bool busy;
+  final VoidCallback onAdd;
+  final ValueChanged<Attachment> onRemove;
+
+  void _view(BuildContext context, Attachment item) => openMediaViewer(
+    context,
+    [
+      for (final a in items)
+        a.isVideo
+            ? MediaItem.localVideo(File(a.path), title: label)
+            : MediaItem.image(FileImage(File(a.path)), title: label),
+    ],
+    initial: items.indexOf(item),
+  );
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: UwSpace.sm,
+    runSpacing: UwSpace.sm,
+    children: [
+      for (final item in items) _Thumb(item: item, onTap: () => _view(context, item), onRemove: () => onRemove(item)),
+      if (items.length < max)
+        Semantics(
+          button: true,
+          label: addLabel,
+          excludeSemantics: true,
+          child: CustomPaint(
+            foregroundPainter: _Dashed(context.uw.muted),
+            child: InkWell(
+              onTap: busy ? null : onAdd,
+              borderRadius: BorderRadius.circular(uwRadius),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 108, minHeight: 84, maxWidth: 132),
+                child: Padding(
+                  padding: const EdgeInsets.all(UwSpace.sm),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      busy
+                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                          : Icon(Icons.photo_camera_outlined, color: context.uw.muted),
+                      const SizedBox(height: UwSpace.xs),
+                      Text(addLabel, textAlign: TextAlign.center, style: context.text.bodySmall),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Contorno tracejado arredondado.
+class _Dashed extends CustomPainter {
+  const _Dashed(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final outline = Path()..addRRect(RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(uwRadius)));
+    for (final metric in outline.computeMetrics()) {
+      for (var at = 0.0; at < metric.length; at += 9) {
+        canvas.drawPath(metric.extractPath(at, at + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dashed old) => old.color != color;
+}

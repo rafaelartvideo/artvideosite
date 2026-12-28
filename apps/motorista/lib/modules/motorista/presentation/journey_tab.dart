@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter_map/flutter_map.dart' show TileProvider;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/core/network/connection.dart';
@@ -5,7 +8,8 @@ import 'package:motorista_union/modules/motorista/application/motorista_controll
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
-import 'package:motorista_union/modules/motorista/presentation/journey_finance_card.dart';
+import 'package:motorista_union/modules/motorista/presentation/journey_finance_sheet.dart';
+import 'package:motorista_union/modules/motorista/presentation/journey_route_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_card.dart';
 import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
@@ -14,14 +18,18 @@ import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/shared/widgets/uw_components.dart';
 import 'package:motorista_union/shared/widgets/uw_fields.dart';
+import 'package:motorista_union/shared/widgets/uw_motion.dart';
 import 'package:motorista_union/shared/widgets/uw_sheet.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 /// Aba da jornada: a jornada atual, as paradas e a confirmação de cada equipamento.
 /// O rodapé fixo fica só para iniciar e finalizar.
 class JourneyTab extends StatelessWidget {
-  const JourneyTab({super.key, required this.controller, this.leading = const []});
+  const JourneyTab({super.key, required this.controller, this.leading = const [], this.tileProvider});
   final MotoristaController controller;
+
+  /// Trocado só em testes e prévias (mapa da rota).
+  final TileProvider? tileProvider;
 
   /// Cabeçalho e avisos da estrutura principal.
   final List<Widget> leading;
@@ -45,29 +53,36 @@ class JourneyTab extends StatelessWidget {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.fromLTRB(UwSpace.lg, UwSpace.sm, UwSpace.lg, UwSpace.lg + (bar == null ? inset : 0)),
                 children: [
+                  StatusChips(controller: c),
+                  const SizedBox(height: UwSpace.md),
                   ...leading,
                   SyncBanners(controller: c),
                   PermissionsBanner(controller: c),
                   if (journey == null)
                     _EmptyJourney(online: c.online, lastSync: c.lastSyncAt)
                   else ...[
-                    JourneyHeader(controller: c, journey: journey),
+                    JourneyStats(journey: journey),
                     const SizedBox(height: UwSpace.md),
-                    for (final (index, group) in groups.indexed)
+                    JourneyCard(controller: c, journey: journey, tileProvider: tileProvider),
+                    const SizedBox(height: UwSpace.lg),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Semantics(header: true, child: Text('Paradas da jornada', style: context.text.titleSmall)),
+                        ),
+                        Text(plural(groups.length, 'parada', 'paradas'), style: context.text.bodySmall?.copyWith(fontSize: 13)),
+                      ],
+                    ),
+                    const SizedBox(height: UwSpace.md),
+                    for (final group in groups)
                       Padding(
                         padding: const EdgeInsets.only(bottom: UwSpace.md),
-                        child: StopGroupCard(controller: c, journey: journey, group: group, index: index + 1),
+                        child: StopGroupCard(key: ValueKey(group.key), controller: c, journey: journey, group: group),
                       ),
                     if (groups.isEmpty)
                       Padding(
                         padding: const EdgeInsets.all(UwSpace.xl),
                         child: Center(child: Text('Nenhuma operação nesta jornada.', style: TextStyle(color: context.uw.muted))),
-                      ),
-                    // Depois das paradas: o trabalho do dia vem primeiro.
-                    if (journey.started)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: UwSpace.md),
-                        child: JourneyFinanceCard(controller: c, journey: journey),
                       ),
                     if (journey.started && !canFinishJourney(journey.activeStops) && journey.activeStops.every((s) => s.driverDone || s.closed))
                       Text(
@@ -116,24 +131,84 @@ class JourneyTab extends StatelessWidget {
   }
 }
 
-/// Resumo compacto: veículo, situação, GPS, sincronização, números e andamento.
-class JourneyHeader extends StatelessWidget {
-  const JourneyHeader({super.key, required this.controller, required this.journey});
+/// GPS e conexão, lado a lado: são coisas diferentes e cada uma diz a sua.
+class StatusChips extends StatelessWidget {
+  const StatusChips({super.key, required this.controller});
   final MotoristaController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    final (icon, color, label) = switch (c.syncState) {
+      SyncState.noInternet => (Icons.wifi_off_rounded, context.uw.warning, 'Offline'),
+      SyncState.failure => (Icons.sync_problem_rounded, context.uw.danger, 'Falha de comunicação'),
+      SyncState.syncing => (Icons.sync_rounded, context.scheme.primary, 'Sincronizando'),
+      SyncState.pending => (Icons.cloud_upload_outlined, context.uw.warning, '${c.pendingCount} a enviar'),
+      SyncState.synced => (Icons.wifi_rounded, context.uw.success, 'Online'),
+    };
+    return Wrap(
+      spacing: UwSpace.sm,
+      runSpacing: UwSpace.xs,
+      children: [
+        GpsBadge(state: c.gpsState),
+        Tooltip(
+          message: 'Sincronizar agora',
+          child: InkWell(
+            onTap: c.retrySync,
+            borderRadius: BorderRadius.circular(99),
+            child: StatusPill(label, color: color, icon: icon),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Paradas, pendentes e concluídos da jornada.
+class JourneyStats extends StatelessWidget {
+  const JourneyStats({super.key, required this.journey});
   final Journey journey;
 
   @override
   Widget build(BuildContext context) {
     final p = journey.progress;
+    return UwEqualRow(
+      children: [
+        UwStatTile(
+          icon: Icons.schedule_rounded,
+          value: '${groupStops(journey.stops).length}',
+          label: 'Paradas',
+          color: context.uw.pickup,
+        ),
+        UwStatTile(icon: Icons.schedule_rounded, value: '${p.total - p.done}', label: 'Pendentes', color: context.uw.warning),
+        UwStatTile(icon: Icons.schedule_rounded, value: '${p.done}', label: 'Concluídos', color: context.uw.success),
+      ],
+    );
+  }
+}
+
+/// Cartão principal: situação, veículo, tempo aberto, financeiro e rota.
+class JourneyCard extends StatelessWidget {
+  const JourneyCard({super.key, required this.controller, required this.journey, this.tileProvider});
+  final MotoristaController controller;
+  final Journey journey;
+  final TileProvider? tileProvider;
+
+  @override
+  Widget build(BuildContext context) {
     final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
-    final startedAt = journey.startedAt;
-    final openFor = journey.started && startedAt != null ? (journey.serverTime ?? DateTime.now()).difference(startedAt) : Duration.zero;
-    final when = [
-      if (journey.started) 'Iniciada ${openFor.inDays > 0 ? formatDateTime(startedAt) : formatHour(startedAt)}',
-      if (journey.plannedStartAt != null) 'Previsto ${formatDateTime(journey.plannedStartAt)}',
-    ].join(' · ');
-    final name = journey.vehicleName.isEmpty ? 'Jornada atual' : journey.vehicleName;
-    final sync = controller.syncState;
+    final started = journey.started;
+    final startedAt = journey.startedAt?.toLocal();
+    final p = journey.progress;
+    final title = !started
+        ? journeyStatusLabel(journey)
+        : p.total > 0 && p.done == p.total
+        ? 'Operações concluídas'
+        : 'Jornada em andamento';
+    final plate = journey.vehiclePlate.isNotEmpty ? journey.vehiclePlate : journey.vehicleName;
+    final now = DateTime.now();
+    final today = startedAt != null && DateUtils.isSameDay(startedAt, now);
+    final since = !started || startedAt == null ? '' : 'Iniciada ${today ? 'às ${formatHour(startedAt)}' : formatDateTime(startedAt)}';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(UwSpace.md),
@@ -142,87 +217,134 @@ class JourneyHeader extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.local_shipping_outlined, color: context.scheme.primary),
+                Expanded(child: Text(title, style: context.text.titleSmall)),
                 const SizedBox(width: UwSpace.sm),
-                Expanded(
-                  child: Text(
-                    [name, journey.vehiclePlate].where((e) => e.isNotEmpty).join(' · '),
-                    style: context.text.titleMedium,
+                OutlinedButton(
+                  onPressed: () => showJourneyFinance(context, controller, journey),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: UwSpace.md),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [Icon(Icons.account_balance_wallet_outlined, size: 16), SizedBox(width: UwSpace.xs), Text('Financeiro')],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: UwSpace.sm),
-            Wrap(
-              spacing: UwSpace.sm,
-              runSpacing: UwSpace.xs,
-              children: [
-                StatusPill(
-                  journeyStatusLabel(journey),
-                  color: journey.startPending ? context.uw.warning : context.uw.success,
-                  icon: journey.startPending ? Icons.schedule_rounded : Icons.play_circle_outline_rounded,
-                ),
-                if (journey.started) GpsBadge(state: controller.gpsState),
-                if (controller.pendingCount > 0 || sync == SyncState.syncing)
-                  StatusPill(
-                    sync == SyncState.syncing ? 'Sincronizando' : '${controller.pendingCount} a enviar',
-                    color: sync == SyncState.syncing ? context.scheme.primary : context.uw.warning,
-                    icon: sync == SyncState.syncing ? Icons.sync_rounded : Icons.cloud_upload_outlined,
-                  ),
-              ],
-            ),
             const SizedBox(height: UwSpace.md),
-            UwEqualRow(
-              children: [
-                UwStatTile(
-                  icon: Icons.location_on_outlined,
-                  value: '${groupStops(journey.stops).length}',
-                  label: 'Paradas',
-                  color: context.uw.pickup,
-                ),
-                UwStatTile(icon: Icons.schedule_rounded, value: '${p.total - p.done}', label: 'Pendentes', color: context.uw.warning),
-                UwStatTile(icon: Icons.check_circle_outline_rounded, value: '${p.done}', label: 'Concluídas', color: context.uw.success),
-              ],
+            _Line(
+              icon: Icon(Icons.directions_car_outlined, size: 16, color: context.uw.muted),
+              label: plate.isEmpty ? 'Veículo não informado' : plate,
+              value: since,
             ),
-            const SizedBox(height: UwSpace.md),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: LinearProgressIndicator(
-                value: p.total == 0 ? 0 : p.done / p.total,
-                minHeight: 6,
-                backgroundColor: context.scheme.surfaceContainerHighest,
-              ),
-            ),
-            const SizedBox(height: UwSpace.xs),
-            Text('${p.done} de ${plural(journey.equipmentCount, 'equipamento concluído', 'equipamentos concluídos')}', style: muted),
-            if (when.isNotEmpty) Text(when, style: muted),
-            if (journey.originAddress.isNotEmpty && !journey.started) Text('Origem: ${journey.originAddress}', style: muted),
-            if (openFor.inDays > 0) ...[
+            if (started && startedAt != null) ...[
               const SizedBox(height: UwSpace.sm),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.history_toggle_off_rounded, size: 16, color: context.uw.warning),
-                  const SizedBox(width: UwSpace.xs),
-                  Expanded(
-                    child: Text(
-                      'Jornada aberta há ${formatDuration(openFor)}. Finalize quando terminar.',
-                      style: context.text.bodySmall?.copyWith(color: context.uw.warning),
-                    ),
-                  ),
-                ],
-              ),
+              ElapsedLine(startedAt: startedAt, vehicle: journey.vehiclePlate.isEmpty ? '' : journey.vehicleName),
+            ],
+            if (!started && journey.originAddress.isNotEmpty) ...[
+              const SizedBox(height: UwSpace.sm),
+              Text('Origem: ${journey.originAddress}', style: muted),
             ],
             if (journey.started && !controller.tracking.running && controller.tracking.error.isNotEmpty) ...[
               const SizedBox(height: UwSpace.sm),
               Text(controller.tracking.error, style: context.text.bodySmall?.copyWith(color: context.uw.danger)),
               TextButton(onPressed: controller.refresh, child: const Text('Tentar ligar o GPS')),
             ],
+            const SizedBox(height: UwSpace.md),
+            FilledButton(
+              onPressed: journey.activeStops.isEmpty ? null : () => openJourneyRoute(context, controller, tileProvider: tileProvider),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+                backgroundColor: context.uw.routeFill,
+                foregroundColor: Colors.white,
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Icons.route_outlined, size: 18),
+                  SizedBox(width: UwSpace.sm),
+                  Flexible(child: Text('Rota da jornada', overflow: TextOverflow.ellipsis)),
+                  SizedBox(width: UwSpace.sm),
+                  Icon(Icons.chevron_right_rounded, size: 20),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+/// Ícone, texto em destaque e, à direita, a informação complementar.
+class _Line extends StatelessWidget {
+  const _Line({required this.icon, required this.label, required this.value, this.color});
+  final Widget icon;
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    // Com fonte grande em tela estreita, o complemento desce em vez de estourar.
+    child: SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: UwSpace.sm,
+        runSpacing: UwSpace.xs,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              icon,
+              const SizedBox(width: UwSpace.sm),
+              Flexible(child: Text(label, style: context.text.titleSmall?.copyWith(color: color))),
+            ],
+          ),
+          if (value.isNotEmpty) Text(value, style: context.text.bodySmall?.copyWith(fontSize: 13)),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Há quanto tempo a jornada está aberta; atualiza sozinho.
+class ElapsedLine extends StatefulWidget {
+  const ElapsedLine({super.key, required this.startedAt, required this.vehicle});
+  final DateTime startedAt;
+  final String vehicle;
+
+  @override
+  State<ElapsedLine> createState() => _ElapsedLineState();
+}
+
+class _ElapsedLineState extends State<ElapsedLine> {
+  Timer? _minute;
+
+  @override
+  void initState() {
+    super.initState();
+    _minute = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _minute?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _Line(
+    icon: UwClockIcon(color: context.uw.success),
+    label: formatElapsed(DateTime.now().difference(widget.startedAt)),
+    value: widget.vehicle,
+    color: context.uw.success,
+  );
 }
 
 /// Situação do GPS; a falta de internet tem indicador próprio e não aparece aqui.
@@ -239,7 +361,13 @@ class GpsBadge extends StatelessWidget {
       GpsState.noSignal || GpsState.noPermission => (Icons.gps_off_rounded, context.uw.danger),
       GpsState.inactive => (Icons.gps_off_rounded, context.uw.muted),
     };
-    return StatusPill(state.label, color: color, icon: icon);
+    final pulse = state == GpsState.active || state == GpsState.locating;
+    return StatusPill(
+      state.label,
+      color: color,
+      icon: pulse ? null : icon,
+      leading: pulse ? UwPulseIcon(icon: icon, color: color, fast: state == GpsState.locating) : null,
+    );
   }
 }
 

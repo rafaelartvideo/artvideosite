@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'package:motorista_union/shared/theme/theme.dart';
 
 enum ActionStyle { filled, outlined, text }
 
@@ -10,7 +9,7 @@ class ActionButton extends StatelessWidget {
   const ActionButton({
     super.key,
     required this.label,
-    required this.icon,
+    this.icon,
     required this.onPressed,
     this.loading = false,
     this.loadingLabel,
@@ -20,14 +19,15 @@ class ActionButton extends StatelessWidget {
   });
 
   final String label;
-  final IconData icon;
+  /// Sem ícone quando o rótulo sozinho já diz a ação.
+  final IconData? icon;
   final VoidCallback? onPressed;
   final bool loading;
   final String? loadingLabel;
   final ActionStyle style;
   final ButtonStyle? buttonStyle;
 
-  /// Cor de preenchimento com significado (entrega verde, coleta azul).
+  /// Preenchimento com significado (entrega verde, coleta azul); o texto fica branco.
   final Color? tone;
 
   @override
@@ -44,10 +44,13 @@ class ActionButton extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        const SizedBox(width: 8),
-        loading
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : Icon(icon, size: 18),
+        if (loading) ...[
+          const SizedBox(width: 8),
+          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+        ] else if (icon != null) ...[
+          const SizedBox(width: 8),
+          Icon(icon, size: 18),
+        ],
       ],
     );
     final tap = loading ? null : onPressed;
@@ -56,7 +59,7 @@ class ActionButton extends StatelessWidget {
         onPressed: tap,
         style: tone == null
             ? buttonStyle
-            : FilledButton.styleFrom(backgroundColor: tone, foregroundColor: context.scheme.onPrimary),
+            : FilledButton.styleFrom(backgroundColor: tone, foregroundColor: Colors.white),
         child: child,
       ),
       ActionStyle.outlined => OutlinedButton(onPressed: tap, style: buttonStyle, child: child),

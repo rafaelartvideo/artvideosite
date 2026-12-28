@@ -17,7 +17,10 @@ import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
+import 'package:motorista_union/modules/motorista/application/confirm_drafts.dart';
+import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
+import 'package:motorista_union/modules/motorista/domain/profile.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
@@ -423,6 +426,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       await local.deletePrefix('history_${uid}_');
       await local.deletePrefix('history_detail_${uid}_');
       await local.deletePrefix('expenses_${uid}_');
+      await local.deletePrefix('profile_${uid}_');
     }
     await labels.prune(const {});
   }
@@ -816,6 +820,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       );
     }
     await discardTemporaryPhotos([...photoPaths, ?paymentPhoto]);
+    // Registrado na fila: o rascunho não tem mais o que recuperar.
+    for (final item in items) {
+      await discardDraft(item.stop);
+    }
     unawaited(tracking.sendFix());
     notifyListeners();
     unawaited(drainOutbox());
@@ -867,6 +875,16 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     }
     return fix;
   }
+
+  // ── Rascunhos de confirmação ──────────────────────────────────────────────────────────
+  late final ConfirmDrafts drafts = ConfirmDrafts(local, clock: _clock);
+
+  Future<ConfirmDraft?> readDraft(Stop stop) => drafts.read(userId, org, stop.id);
+
+  Future<void> saveDraft(Stop stop, ConfirmDraft draft) =>
+      draft.hasContent(stop.customerName) ? drafts.save(userId, org, stop.id, draft) : drafts.discard(userId, org, stop.id);
+
+  Future<void> discardDraft(Stop stop) => drafts.discard(userId, org, stop.id);
 
   // ── Fotos ─────────────────────────────────────────────────────────────────────────────
   static const _maxPhotoBytes = 8 * 1024 * 1024;
@@ -1012,6 +1030,34 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         // já removida
       }
     }
+  }
+
+  // ── Perfil ────────────────────────────────────────────────────────────────────────────
+  /// Totais e dados do perfil. Sem a consulta do servidor, o início da atividade vem da
+  /// jornada mais antiga do histórico (uma única leitura) e os totais ficam sem valor.
+  Future<ProfileSummary> profileSummary() async {
+    final uid = userId;
+    final session = _session;
+    final key = 'profile_${uid}_$org';
+    try {
+      final data = await backend.profileSummary(org);
+      if (data != null) {
+        if (!_stale(session, uid)) await local.write(key, data);
+        return ProfileSummary.fromJson(data);
+      }
+      return ProfileSummary(activeSince: await _oldestJourney());
+    } catch (_) {
+      final cached = await local.read(key);
+      return cached != null ? ProfileSummary.fromJson(cached) : ProfileSummary(activeSince: _server?.startedAt);
+    }
+  }
+
+  Future<DateTime?> _oldestJourney() async {
+    var data = await backend.history(org, 0);
+    final total = (data['total'] as num?)?.toInt() ?? 0;
+    if (total > 10) data = await backend.history(org, (total - 1) ~/ 10);
+    final list = rows(data['rows']);
+    return (list.isEmpty ? null : parseDate(list.last['started_at'] ?? list.last['ended_at'])) ?? _server?.startedAt;
   }
 
   // ── Histórico ─────────────────────────────────────────────────────────────────────────

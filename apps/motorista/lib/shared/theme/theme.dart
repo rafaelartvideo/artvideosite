@@ -24,6 +24,11 @@ class UwColors extends ThemeExtension<UwColors> {
     required this.muted,
     required this.pickup,
     required this.delivery,
+    required this.tile,
+    required this.pickupFill,
+    required this.deliveryFill,
+    required this.routeFill,
+    required this.nav,
   });
   final Color success;
   final Color warning;
@@ -34,16 +39,43 @@ class UwColors extends ThemeExtension<UwColors> {
   final Color pickup;
   final Color delivery;
 
+  /// Cartões de números, um tom acima do cartão comum.
+  final Color tile;
+
+  /// Preenchimentos sólidos dos botões principais (texto sempre branco).
+  final Color pickupFill;
+  final Color deliveryFill;
+  final Color routeFill;
+
+  /// Fundo do menu inferior flutuante.
+  final Color nav;
+
   @override
-  UwColors copyWith({Color? success, Color? warning, Color? danger, Color? muted, Color? pickup, Color? delivery}) =>
-      UwColors(
-        success: success ?? this.success,
-        warning: warning ?? this.warning,
-        danger: danger ?? this.danger,
-        muted: muted ?? this.muted,
-        pickup: pickup ?? this.pickup,
-        delivery: delivery ?? this.delivery,
-      );
+  UwColors copyWith({
+    Color? success,
+    Color? warning,
+    Color? danger,
+    Color? muted,
+    Color? pickup,
+    Color? delivery,
+    Color? tile,
+    Color? pickupFill,
+    Color? deliveryFill,
+    Color? routeFill,
+    Color? nav,
+  }) => UwColors(
+    success: success ?? this.success,
+    warning: warning ?? this.warning,
+    danger: danger ?? this.danger,
+    muted: muted ?? this.muted,
+    pickup: pickup ?? this.pickup,
+    delivery: delivery ?? this.delivery,
+    tile: tile ?? this.tile,
+    pickupFill: pickupFill ?? this.pickupFill,
+    deliveryFill: deliveryFill ?? this.deliveryFill,
+    routeFill: routeFill ?? this.routeFill,
+    nav: nav ?? this.nav,
+  );
 
   @override
   UwColors lerp(ThemeExtension<UwColors>? other, double t) => this;
@@ -57,19 +89,21 @@ extension UwTheme on BuildContext {
 
 ThemeData buildTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
-  final surface = dark ? const Color(0xFF111827) : Colors.white;
-  final background = dark ? const Color(0xFF0A101C) : const Color(0xFFF5F7FA);
-  final muted = dark ? const Color(0xFF172136) : const Color(0xFFE9EDF4);
+  // Escuro neutro das telas de referência; o claro mantém a mesma hierarquia.
+  final surface = dark ? const Color(0xFF1B2028) : Colors.white;
+  final background = dark ? const Color(0xFF111318) : const Color(0xFFF3F5F9);
+  final muted = dark ? const Color(0xFF20252D) : const Color(0xFFEAEEF4);
+  final secondary = dark ? const Color(0xFFA9B0BC) : const Color(0xFF5B6475);
   final scheme = ColorScheme.fromSeed(
     seedColor: brandBlue,
     brightness: brightness,
   ).copyWith(
-    primary: dark ? const Color(0xFF6C8CFF) : brandBlue,
-    onPrimary: dark ? const Color(0xFF0A101C) : Colors.white,
+    primary: dark ? const Color(0xFF5B8DFF) : brandBlue,
+    onPrimary: dark ? const Color(0xFF0B1020) : Colors.white,
     surface: surface,
-    onSurface: dark ? const Color(0xFFE6EAF2) : const Color(0xFF0F172A),
+    onSurface: dark ? const Color(0xFFE8EAEE) : const Color(0xFF111827),
     surfaceContainerHighest: muted,
-    outlineVariant: dark ? const Color(0xFF243049) : const Color(0xFFDDE3EE),
+    outlineVariant: dark ? const Color(0xFF353B44) : const Color(0xFFDDE3EE),
     error: dark ? const Color(0xFFFF8A8A) : const Color(0xFFC62828),
     // Modais, menus e folhas usam a mesma cor dos cartões (sem o cinza gerado pela paleta).
     surfaceContainerLowest: surface,
@@ -100,12 +134,17 @@ ThemeData buildTheme(Brightness brightness) {
     canvasColor: surface,
     extensions: [
       UwColors(
-        success: dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
-        warning: dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+        success: dark ? const Color(0xFF34D27B) : const Color(0xFF15803D),
+        warning: dark ? const Color(0xFFF5A84B) : const Color(0xFFB45309),
         danger: scheme.error,
-        muted: dark ? const Color(0xFF93A0B8) : const Color(0xFF5B6475),
-        pickup: dark ? const Color(0xFF7FA5FF) : const Color(0xFF1D4ED8),
-        delivery: dark ? const Color(0xFF4ADE80) : const Color(0xFF15803D),
+        muted: secondary,
+        pickup: dark ? const Color(0xFF6EA0FF) : const Color(0xFF1D4ED8),
+        delivery: dark ? const Color(0xFF34D27B) : const Color(0xFF15803D),
+        tile: dark ? const Color(0xFF20252D) : Colors.white,
+        pickupFill: dark ? const Color(0xFF2459B8) : const Color(0xFF1D4ED8),
+        deliveryFill: dark ? const Color(0xFF197B4D) : const Color(0xFF157347),
+        routeFill: dark ? const Color(0xFF244C88) : brandBlue,
+        nav: dark ? const Color(0xFF242A33) : Colors.white,
       ),
     ],
     appBarTheme: AppBarTheme(
@@ -133,7 +172,7 @@ ThemeData buildTheme(Brightness brightness) {
       focusedBorder: OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: scheme.primary, width: 1.5)),
       contentPadding: const EdgeInsets.symmetric(horizontal: UwSpace.lg, vertical: 14),
       constraints: const BoxConstraints(minHeight: uwControlHeight),
-      hintStyle: TextStyle(color: dark ? const Color(0xFF93A0B8) : const Color(0xFF5B6475)),
+      hintStyle: TextStyle(color: secondary),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(

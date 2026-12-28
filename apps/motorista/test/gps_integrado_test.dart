@@ -349,7 +349,7 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.text('Iniciar jornada'), findsOneWidget);
-      for (final label in ['Paradas', 'Pendentes', 'Concluídas']) {
+      for (final label in ['Paradas', 'Pendentes', 'Concluídos']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.byType(PermissionsBanner), findsOneWidget);

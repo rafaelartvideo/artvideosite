@@ -118,6 +118,13 @@ class FakeBackend implements DriverBackend {
   }
 
   Json? extras;
+  Json? profile;
+  @override
+  Future<Json?> profileSummary(String org) async {
+    _net();
+    return profile;
+  }
+
   @override
   Future<Json?> historyExtras(String org, String shift) async {
     _net();

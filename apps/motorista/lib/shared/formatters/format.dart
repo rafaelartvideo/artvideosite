@@ -25,6 +25,14 @@ String formatDuration(Duration d) {
   return '$hours h $minutes min';
 }
 
+/// Tempo de uma jornada aberta: "02h 35min"; acima de um dia, "2d 05h 10min".
+String formatElapsed(Duration d) {
+  final elapsed = d.isNegative ? Duration.zero : d;
+  String two(int v) => v.toString().padLeft(2, '0');
+  final text = '${two(elapsed.inHours.remainder(24))}h ${two(elapsed.inMinutes.remainder(60))}min';
+  return elapsed.inDays > 0 ? '${elapsed.inDays}d $text' : text;
+}
+
 /// Início e término de um período. O término mostra a data quando cai em outro dia, para um
 /// período de vários dias não parecer de algumas horas.
 String formatPeriod(DateTime? start, DateTime? end) {

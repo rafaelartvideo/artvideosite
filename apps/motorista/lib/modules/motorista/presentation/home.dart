@@ -12,7 +12,6 @@ import 'package:motorista_union/modules/motorista/presentation/settings.dart';
 import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
-import 'package:motorista_union/shared/widgets/brand_widgets.dart';
 import 'package:motorista_union/shared/widgets/floating_nav.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
@@ -92,7 +91,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _page(int i) => switch (i) {
-    0 => JourneyTab(controller: widget.controller, leading: const [_UpdateBanner()]),
+    0 => JourneyTab(controller: widget.controller, leading: const [_UpdateBanner()], tileProvider: widget.tileProvider),
     1 => MapTab(controller: widget.controller, tileProvider: widget.tileProvider),
     2 => HistoryTab(controller: widget.controller),
     _ => ProfileTab(controller: widget.controller),
@@ -112,7 +111,7 @@ class _HomeShellState extends State<HomeShell> {
             builder: (_, _) => c.loaded
                 ? Column(
                     children: [
-                      _Header(controller: c),
+                      _Header(controller: c, tab: _tab),
                       Expanded(
                         child: NotificationListener<ScrollUpdateNotification>(
                           onNotification: _onScroll,
@@ -133,7 +132,7 @@ class _HomeShellState extends State<HomeShell> {
         collapsed: _nav.collapsed,
         onSelected: _select,
         items: const [
-          (icon: Icons.route_outlined, selectedIcon: Icons.route_rounded, label: 'Jornada', badge: false),
+          (icon: Icons.local_shipping_outlined, selectedIcon: Icons.local_shipping_rounded, label: 'Jornada', badge: false),
           (icon: Icons.map_outlined, selectedIcon: Icons.map_rounded, label: 'Mapa', badge: false),
           (icon: Icons.history_outlined, selectedIcon: Icons.history_rounded, label: 'Histórico', badge: false),
           (icon: Icons.person_outline_rounded, selectedIcon: Icons.person_rounded, label: 'Perfil', badge: false),
@@ -143,43 +142,28 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
+/// Título da aba e Ajustes. Na Jornada, a conexão fica nos marcadores da própria tela; o
+/// Perfil não repete o título.
 class _Header extends StatelessWidget {
-  const _Header({required this.controller});
+  const _Header({required this.controller, required this.tab});
   final MotoristaController controller;
+  final int tab;
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final session = app.session;
+    final title = const ['Jornada', 'Mapa', 'Histórico', ''][tab];
     return ListenableBuilder(
       listenable: Listenable.merge([session, app.updates, controller.engine]),
       builder: (context, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(UwSpace.lg, UwSpace.sm, UwSpace.sm, 0),
+        padding: const EdgeInsets.fromLTRB(UwSpace.lg, UwSpace.xs, UwSpace.sm, 0),
         child: Row(
           children: [
-            OrganizationAvatar(
-              organizationId: session.access?.organizationId ?? '',
-              name: session.organizationName,
-              size: 40,
-              compact: true,
-            ),
-            const SizedBox(width: UwSpace.md),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Olá, ${session.employeeName.split(' ').first}',
-                    style: context.text.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    session.organizationName,
-                    style: context.text.bodySmall?.copyWith(color: context.uw.muted),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+              child: title.isEmpty
+                  ? const SizedBox.shrink()
+                  : Semantics(header: true, child: Text(title, style: context.text.titleLarge)),
             ),
             // Quem tem outros módulos volta ao seletor daqui.
             if (session.modules.length > 1 && Navigator.of(context).canPop())
@@ -189,7 +173,7 @@ class _Header extends StatelessWidget {
                 onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
               ),
             const OrganizationSwitcher(),
-            SyncIndicator(controller: controller),
+            if (tab == 1 || tab == 2) SyncIndicator(controller: controller),
             IconButton(
               tooltip: 'Ajustes',
               icon: Badge(

@@ -63,6 +63,9 @@ abstract class DriverBackend {
   Future<void> reportDeviceStatus(String org, String shift, Json status);
   Future<void> finishJourney(String org, String shift, String notes);
   Future<Json> history(String org, int page);
+
+  /// Totais e dados do perfil do próprio motorista; `null` quando o servidor ainda não oferece.
+  Future<Json?> profileSummary(String org);
   Future<Json> historyDetail(String org, String shift);
   Future<List<Json>> expenses(String org, String shift);
 
@@ -186,6 +189,16 @@ class DriverApi implements DriverBackend {
   @override
   Future<Json> history(String org, int page) async =>
       asJson(await _rpc('logistics_closed_history', {'p_org': org, 'p_page': page}));
+
+  @override
+  Future<Json?> profileSummary(String org) async {
+    try {
+      return asJson(await _rpc('driver_profile_summary_v1', {'p_org': org}));
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202') rethrow;
+      return null;
+    }
+  }
 
   @override
   Future<Json> historyDetail(String org, String shift) async =>
