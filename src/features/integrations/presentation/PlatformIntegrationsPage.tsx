@@ -1,6 +1,6 @@
 import { lazy, useEffect, useRef, useState } from "react";
 import { Switch } from "@/shared/ui/primitives/switch";
-import { ArrowLeft, ChevronLeft, ChevronRight, CircleAlert, FileText, LockKeyhole, MessageCircle, Phone, Search, Store, Ticket, WandSparkles } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, CircleAlert, FileText, LockKeyhole, MessageCircle, Phone, Search, Store, Ticket, Bot } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -22,7 +22,7 @@ const INTEGRATIONS = [
   { key: "whatsapp", title: "WhatsApp · WuzAPI", category: "Comunicação", description: "Motor de mensagens da Union; cada empresa utiliza uma sessão isolada.", icon: MessageCircle, ready: true },
   { key: "pbx", title: "PABX · SIP/Asterisk", category: "Telefonia", description: "Ramais e filas de telefonia interna com isolamento por empresa.", icon: Phone, ready: true },
   { key: "queue", title: "Union Senhas", category: "Atendimento", description: "Integração da fila eletrônica aos atendimentos e ordens de serviço.", icon: Ticket, ready: true },
-  { key: "ai", title: "Union IA", category: "Inteligência artificial", description: "Recursos de IA disponibilizados pela plataforma conforme o plano.", icon: WandSparkles, ready: true },
+  { key: "ai", title: "Union IA", category: "Inteligência artificial", description: "Recursos de IA disponibilizados pela plataforma conforme o plano.", icon: Bot, ready: true },
 ] as const;
 
 type IntegrationKey = typeof INTEGRATIONS[number]["key"];
