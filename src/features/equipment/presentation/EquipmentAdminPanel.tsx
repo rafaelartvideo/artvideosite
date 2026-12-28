@@ -635,10 +635,9 @@ export function EquipmentAdminPanel({ onBack, routeResourceId, routeSubpage, onR
                     onChange={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current, index) => ({ ...current, is_default: index === wi, price: index === wi ? null : current.price })), warrantyEdited: true })}/>
                   Padrão
                 </label>
-                <div className="flex h-10 shrink-0 items-center gap-1.5 text-xs font-semibold text-foreground">
-                  <span>Sem preço</span>
-                  <AdminActiveStateButton active={option.price == null} entityLabel="sem preço" disabled={saving || option.is_default || Number(option.warranty_days) <= 90}
-                    onClick={() => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:current.price == null?"":null}:current), warrantyEdited:true })}/>
+                <div className="flex h-10 shrink-0 items-center">
+                  <FToggle label="Cobrar garantia" checked={option.price != null} disabled={saving || option.is_default || Number(option.warranty_days) <= 90}
+                    onChange={checked => updateDraft(ti, { warrantyOptions: type.warrantyOptions!.map((current,index)=>index===wi ? {...current,price:checked?(current.price ?? ""):null}:current), warrantyEdited:true })}/>
                 </div>
                 {option.price != null && <div className="w-32 shrink-0"><FCurrencyInput label="Valor" required value={option.price} disabled={saving}
                   onChange={e=>updateDraft(ti,{warrantyOptions:type.warrantyOptions!.map((current,index)=>index===wi?{...current,price:e.target.value}:current),warrantyEdited:true})}/></div>}
