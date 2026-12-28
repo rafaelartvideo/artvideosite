@@ -55,8 +55,11 @@ export async function loadOrderRecords(context:RecordsContext):Promise<OrderReco
    const media=attempts.length?await data(userClient.from("service_order_solution_attempt_media").select("id,solution_attempt_id,created_at,"+MEDIA).in("solution_attempt_id",attempts.map((a:any)=>a.id)).limit(100)):[];
    return media.flatMap((row:any)=>fromMedia("attempt",row,"solution","Tentativa de solução "+(attempts.find((a:any)=>a.id===row.solution_attempt_id)?.attempt_number??""),row.created_at));
   }],
-  ["technician",async()=>(await data(own("service_order_item_task_photos","id,storage_path,created_at").order("created_at")))
-   .flatMap((row:any,i:number)=>item("task",row.id,"technician",{name:"Foto do técnico "+(i+1),bucket:"technician-task-photos",path:row.storage_path,date:row.created_at}))],
+  // A tabela não tem leitura direta: vale a mesma função que a tela da OS usa, que confere acesso e permissão.
+  ["technician",async()=>{
+   const photos=await data<any>(userClient.rpc("list_order_service_task_photos_v1",{p_service_order_id:orderId}));
+   return photos.flatMap((row:any,i:number)=>item("task",row.id,"technician",{name:"Foto do técnico "+(i+1),bucket:"technician-task-photos",path:row.path,date:row.created_at}));
+  }],
   ["quote",async()=>[
    ...(await data(own("service_order_quote_photos","id,"+MEDIA))).flatMap((row:any)=>fromMedia("quote",row,"quote")),
    ...(await data(own("service_order_quote_comment_attachments","id,"+MEDIA))).flatMap((row:any)=>fromMedia("comment",row,"quote","Comentário do orçamento")),
@@ -78,10 +81,10 @@ export async function loadOrderRecords(context:RecordsContext):Promise<OrderReco
  if(context.invoiceLookup&&(permissions.has("orders.create")||permissions.has("orders.edit")))sources.push(["invoices",async()=>{
   const usages=await data(db.from("order_invoice_usages").select("import_id").eq("organization_id",organizationId).eq("order_id",orderId).limit(20));
   if(!usages.length)return [];
-  const imports=await data(db.from("order_invoice_imports").select("id,pdf_path,xml_path,created_at").eq("organization_id",organizationId).in("id",usages.map((u:any)=>u.import_id)));
+  const imports=await data(db.from("order_invoice_imports").select("id,pdf_path,xml_path,imported_at").eq("organization_id",organizationId).in("id",usages.map((u:any)=>u.import_id)));
   return imports.flatMap((row:any)=>[
-   ...item("danfe",row.id,"invoices",{name:"DANFE.pdf",bucket:"order-invoice-imports",path:row.pdf_path,date:row.created_at},"DANFE",true),
-   ...item("nfxml",row.id,"invoices",{name:"Nota fiscal.xml",bucket:"order-invoice-imports",path:row.xml_path,date:row.created_at},"XML da nota",true),
+   ...item("danfe",row.id,"invoices",{name:"DANFE.pdf",bucket:"order-invoice-imports",path:row.pdf_path,date:row.imported_at},"DANFE",true),
+   ...item("nfxml",row.id,"invoices",{name:"Nota fiscal.xml",bucket:"order-invoice-imports",path:row.xml_path,date:row.imported_at},"XML da nota",true),
   ]);
  }]);
  if(permissions.has("finance.documents.view")||permissions.has("finance.documents.manage"))sources.push(["receipts",async()=>{

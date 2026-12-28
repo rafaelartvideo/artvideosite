@@ -9,13 +9,16 @@ const tools=await functionModule("uni-tools.ts");
 const ORG="0ab78b69-3448-4e1f-93b5-3893031d57b0",ORDER="11111111-1111-4111-8111-111111111111",USER="22222222-2222-4222-8222-222222222222";
 
 function client(tables,seen=[]){
- return {from(table){
+ return {async rpc(name,args){
+  seen.push({table:"rpc:"+name,filters:{...args}});
+  return tables["rpc:"+name]==="error"?{data:null,error:{message:"x"}}:{data:tables["rpc:"+name]||[],error:null};
+ },from(table){
   const filters={};const query={};
-  query.select=()=>query;query.limit=()=>query;query.order=()=>query;
+  let columns="";query.select=value=>{columns=String(value);return query;};query.limit=()=>query;query.order=()=>query;
   query.eq=(column,value)=>{filters[column]=value;return query;};
   query.in=(column,values)=>{filters[column]=values;return query;};
   const result=()=>{
-   seen.push({table,filters:{...filters}});
+   seen.push({table,filters:{...filters},columns});
    if(tables[table]==="error")return {data:null,error:{message:"x"}};
    return {data:tables[table]||[],error:null};
   };
@@ -32,7 +35,8 @@ const TABLES={
  financial_entries:[{id:"e1",description:"Peça"}],
  financial_attachments:[{id:"f1",financial_entry_id:"e1",storage_bucket:"financial-documents",storage_path:"r.pdf",file_name:"recibo.pdf",mime_type:"application/pdf",size_bytes:10}],
  order_invoice_usages:[{import_id:"i1"}],
- order_invoice_imports:[{id:"i1",pdf_path:"nf.pdf",xml_path:"nf.xml"}],
+ order_invoice_imports:[{id:"i1",pdf_path:"nf.pdf",xml_path:"nf.xml",imported_at:"2026-12-02T10:00:00Z"}],
+ "rpc:list_order_service_task_photos_v1":[{id:"t1",item_id:"s1",path:"org/s1/foto.webp",created_at:"2026-12-03T10:00:00Z"}],
 };
 const load=(permissions,extra={},seen=[])=>records.loadOrderRecords({db:client({...TABLES,...extra},seen),userClient:client({...TABLES,...extra},seen),organizationId:ORG,userId:USER,orderId:ORDER,
  permissions:new Set(permissions),invoiceLookup:true});
@@ -49,7 +53,13 @@ test("os registros vêm agrupados pela origem e sempre filtrados pela empresa",a
  assert.equal(groups["recibo.pdf"],"receipts");
  assert.equal(groups["DANFE.pdf"],"invoices");
  assert.equal(found.order.number,"OS-10");
- for(const call of seen)if(call.table!=="service_order_solution_attempt_media")assert.equal(call.filters.organization_id,ORG,call.table);
+ for(const call of seen)if(call.table!=="service_order_solution_attempt_media"&&!call.table.startsWith("rpc:"))assert.equal(call.filters.organization_id,ORG,call.table);
+ // Nomes conferidos no banco: a tabela das fotos do técnico não tem leitura direta e a nota usa imported_at.
+ assert.equal(groups["Foto do técnico 1"],"technician");
+ assert.ok(!seen.some(call=>call.table==="service_order_item_task_photos"));
+ assert.deepEqual(seen.find(call=>call.table==="rpc:list_order_service_task_photos_v1").filters,{p_service_order_id:ORDER});
+ assert.match(seen.find(call=>call.table==="order_invoice_imports").columns,/imported_at/);
+ assert.equal(found.records.find(r=>r.name==="DANFE.pdf").date,"2026-12-02T10:00:00Z");
 });
 
 test("sem a permissão da origem os registros nem são consultados",async()=>{
