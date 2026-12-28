@@ -109,7 +109,7 @@ class DriverApi implements DriverBackend {
   /// Jornada aberta do motorista, com paradas, rota e equipamentos; `null` quando não há.
   @override
   Future<Json?> snapshot(String org) async {
-    final value = await _rpc('driver_app_snapshot_v1', {'p_org': org});
+    final value = await _rpc('driver_app_snapshot_v2', {'p_org': org});
     return value == null ? null : asJson(value);
   }
 
@@ -293,6 +293,33 @@ class DriverApi implements DriverBackend {
         await _advance(op, 'arrived');
       case OpKind.confirm:
         final photos = op.evidencePaths;
+        final payment = op.paymentPath;
+        if (payment != null && await File(payment).exists()) {
+          final ext = photoExtension(payment);
+          await _uploadPhoto(
+            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment', ext: ext),
+            await File(payment).readAsBytes(),
+            ext: ext,
+          );
+        }
+        // O recebimento vai primeiro: se a entrega foi cancelada ou confirmada pelo escritório enquanto
+        // o aparelho estava sem internet, o dinheiro recebido ainda chega ao CRM. Repetir não duplica.
+        final info = op.paymentInfo;
+        if (info != null) {
+          await _rpc('driver_record_delivery_payment_v1', {
+            'p_org': org,
+            'p_job': op.jobId,
+            'p_op': op.id,
+            'p_amount': info['amount'],
+            'p_method': info['method_id'],
+            'p_installments': info['installments'],
+            'p_condition': info['condition'],
+            'p_seen_amount': info['seen_amount'],
+            'p_seen_cash': info['seen_cash'],
+            'p_seen_max': info['seen_max'],
+            'p_at': op.payload['at'],
+          });
+        }
         for (final (index, path) in photos.indexed) {
           final file = File(path);
           if (!await file.exists()) continue; // já enviada em uma tentativa anterior
@@ -307,15 +334,6 @@ class DriverApi implements DriverBackend {
               ext: ext,
             );
           }
-        }
-        final payment = op.paymentPath;
-        if (payment != null && await File(payment).exists()) {
-          final ext = photoExtension(payment);
-          await _uploadPhoto(
-            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment', ext: ext),
-            await File(payment).readAsBytes(),
-            ext: ext,
-          );
         }
         await _advance(op, str(op.payload['target']));
       case OpKind.expense:

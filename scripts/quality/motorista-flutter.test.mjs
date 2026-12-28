@@ -51,7 +51,7 @@ test('regras de operação: confirmação única, liberação para entrega e ide
   assert.ok(auth.includes('username-auth'));
   assert.ok(auth.includes('load_auth_access_v1'));
   assert.ok(api.includes('driver_advance_job_v1'));
-  assert.ok(api.includes('driver_app_snapshot_v1'));
+  assert.ok(api.includes('driver_app_snapshot_v2'), 'a v1 fica para as versões publicadas');
 
   const migration = read('supabase/migrations/20261222154518_driver_app_native.sql');
   assert.match(migration, /create or replace function public\.driver_advance_job_v1/i);

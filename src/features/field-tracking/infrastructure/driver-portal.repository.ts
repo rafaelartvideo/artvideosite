@@ -29,3 +29,19 @@ export async function reportDriverJourneyGps(org:string,shift:string,position:Ge
  const c=position.coords;
  const {data,error}=await supabase.rpc("report_driver_journey_gps",{p_org:org,p_shift:shift,p_lat:c.latitude,p_lon:c.longitude,p_accuracy:c.accuracy,p_speed:c.speed,p_heading:c.heading,p_recorded:new Date(position.timestamp).toISOString()});if(error)throw error;return data===true;
 }
+export type DriverPaymentMethod={id:string;name:string;type:string};
+export async function listDriverPaymentMethods(org:string):Promise<DriverPaymentMethod[]>{
+ const {data,error}=await supabase.rpc("driver_payment_methods_v1",{p_org:org});if(error)throw error;return (data??[]) as unknown as DriverPaymentMethod[];
+}
+export type DriverDeliveryTerms={payment_amount:number|null;payment_cash_amount:number|null;payment_max_installments:number;payment_settled?:boolean};
+/** Condições vigentes por parada, já limitadas ao saldo da OS (a mesma leitura do aplicativo). */
+export async function driverDeliveryTerms(org:string):Promise<Record<string,DriverDeliveryTerms>>{
+ const {data,error}=await supabase.rpc("driver_app_snapshot_v2",{p_org:org});
+ if(error)throw error;
+ const jobs=((data as unknown as {jobs?:(DriverDeliveryTerms&{id:string})[]})?.jobs)??[];
+ return Object.fromEntries(jobs.map(({id,payment_amount,payment_cash_amount,payment_max_installments,payment_settled})=>[id,{payment_amount,payment_cash_amount,payment_max_installments,payment_settled}]));
+}
+export async function recordDeliveryPayment(org:string,job:string,op:string,input:{method:string;amount:number;installments:number;condition:"normal"|"cash";seenAmount:number;seenCash:number|null;seenMax:number}){
+ const {error}=await supabase.rpc("driver_record_delivery_payment_v1",{p_org:org,p_job:job,p_op:op,p_amount:input.amount,p_method:input.method,p_installments:input.installments,p_condition:input.condition,p_seen_amount:input.seenAmount,p_seen_cash:input.seenCash,p_seen_max:input.seenMax});
+ if(error)throw error;
+}

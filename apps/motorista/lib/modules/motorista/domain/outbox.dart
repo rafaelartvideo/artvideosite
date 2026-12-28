@@ -91,6 +91,9 @@ class PendingOp {
 
   /// Foto do comprovante de pagamento (entrega com pagamento no ato).
   String? get paymentPath => payload['payment'] == null ? null : '${payload['payment']}';
+
+  /// Recebimento informado pelo motorista (forma, valor, condição e parcelas).
+  Json? get paymentInfo => payload['payment_info'] is Map ? asJson(payload['payment_info']) : null;
 }
 
 /// Próxima operação executável, respeitando a ordem de criação.

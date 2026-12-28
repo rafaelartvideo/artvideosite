@@ -235,6 +235,32 @@ void main() {
       c.dispose();
     });
 
+    testWidgets('pagamento na entrega ($theme)', (tester) async {
+      h.backend.snap = {
+        ...snapshotJson(
+          started: true,
+          jobs: [
+            _job('a', '722', kind: 'delivery', extra: {
+              'collect_payment': true,
+              'payment_amount': 450,
+              'payment_cash_amount': 420,
+              'payment_max_installments': 3,
+            }),
+          ],
+        ),
+        'payment_methods': [
+          {'id': 'pix', 'name': 'Pix', 'type': 'pix'},
+          {'id': 'cc', 'name': 'Cartão de crédito', 'type': 'credit_card'},
+        ],
+      };
+      final c = await open(tester, brightness, size: const Size(412, 915));
+      await shot(tester, 'pagamento-cartao-$theme');
+      await tap(tester, find.widgetWithText(FilledButton, 'Confirmar entrega'));
+      await tester.ensureVisible(find.text('Valor recebido'));
+      await shot(tester, 'pagamento-confirmar-$theme');
+      c.dispose();
+    });
+
     testWidgets('permissões e sem internet ($theme)', (tester) async {
       h.backend.snap = _snapshot();
       h.permissions.report = const PermissionReport(
