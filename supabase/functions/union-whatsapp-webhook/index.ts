@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { contactCardsFromMessage, encodeContactCards, hasContactMessage } from "../_shared/whatsapp-contact-card.mjs";
 import { directWhatsAppJid, verifiedAlternateJid, validPN, validLID } from "../_shared/whatsapp-verified-jid.mjs";
+import { verifiedStorePairs, pendingLidPage } from "../_shared/whatsapp-lid-store.mjs";
 
 // Public WuzAPI webhook. Per-channel HMAC-SHA256 signatures are preferred;
 // existing high-entropy session-token digests are a temporary compatibility
@@ -124,6 +125,79 @@ Deno.serve(async request => {
       !/^[0-9]{10,15}$/.test(String(channel.phone||"")))
       return json({ok:true,ignored:"inactive_channel"});
     const accountPhone=channel.phone;
+    // Only channel-scoped, exact LIDs from authenticated messages or our own
+    // pending rows may reach the globally stored Whatsmeow mapping.
+    const lookupStore=async(lids:string[],timeoutMs:number)=>{
+      if(!lids.length)return [];
+      const secret=Deno.env.get("UNION_WUZAPI_BRIDGE_SECRET")?.trim()||"";
+      const target=new URL(Deno.env.get("UNION_WUZAPI_BRIDGE_URL")||"");
+      if(target.protocol!=="https:"||target.username||target.password||secret.length<32)throw Error("lid_bridge_unavailable");
+      const body=JSON.stringify({action:"lid_resolve",organization_id:channel.organization_id,
+        connection_id:channelId,account_phone:accountPhone,lid_jids:lids});
+      const ts=String(Date.now()),nonce=crypto.randomUUID();
+      const signature=await hmacHex(secret,ts+"."+nonce+"."+body);
+      const response=await fetch(target,{method:"POST",redirect:"error",
+        headers:{"Content-Type":"application/json","X-Union-Timestamp":ts,"X-Union-Nonce":nonce,"X-Union-Signature":signature},
+        body,signal:AbortSignal.timeout(timeoutMs)});
+      if(!response.ok)throw Error("lid_bridge_unavailable");
+      const result=await response.json();
+      if(result?.ok!==true)throw Error("lid_bridge_unavailable");
+      return verifiedStorePairs(result.matches,lids);
+    };
+    const persistStore=async(pairs:{lid_jid:string;phone_jid:string}[])=>{
+      if(!pairs.length)return [];
+      const {data:active,error:channelCheckError}=await admin.from("whatsapp_channel_connections")
+        .select("phone,last_connected_at,state,webhook_ready").eq("id",channelId)
+        .eq("organization_id",channel.organization_id).eq("provider","wuzapi").maybeSingle();
+      if(channelCheckError || active?.phone!==accountPhone || active?.last_connected_at!==channel.last_connected_at ||
+        active?.state!=="connected" || !active?.webhook_ready)throw Error("lid_pairing_changed");
+      const scope=()=>admin.from("union_whatsapp_verified_jid_aliases");
+      const {error:insertError}=await scope().upsert(pairs.map(pair=>({organization_id:channel.organization_id,
+        channel_id:channelId,account_phone:accountPhone,...pair,last_verified_at:new Date().toISOString()})),
+        {onConflict:"channel_id,account_phone,lid_jid",ignoreDuplicates:true});
+      if(insertError)throw insertError;
+      const {data:stored,error:readError}=await scope().select("lid_jid,phone_jid")
+        .eq("organization_id",channel.organization_id).eq("channel_id",channelId)
+        .eq("account_phone",accountPhone).in("lid_jid",pairs.map(pair=>pair.lid_jid));
+      if(readError)throw readError;
+      const known=new Map((stored||[]).map(row=>[row.lid_jid,row.phone_jid]));
+      const accepted=pairs.filter(pair=>known.get(pair.lid_jid)===pair.phone_jid);
+      // Idempotent retry also re-runs reconciliation after a collision was reviewed.
+      // Bounded parallelism avoids 50 serial database round trips.
+      for(let i=0;i<accepted.length;i+=10) {
+        const results=await Promise.all(accepted.slice(i,i+10).map(pair=>scope().update({last_verified_at:new Date().toISOString()})
+          .eq("organization_id",channel.organization_id).eq("channel_id",channelId)
+          .eq("account_phone",accountPhone).eq("lid_jid",pair.lid_jid).eq("phone_jid",pair.phone_jid)));
+        if(results.some(result=>result.error))throw Error("lid_reconcile_write_failed");
+      }
+      return accepted;
+    };
+    // Signed by our bridge, not by a browser. Cursor is only a pagination key:
+    // the server selects pending rows, never accepts a list supplied by a caller.
+    if(payload.type==="UnionLidReconcile"){
+      if(!providerSignature || !contentType.includes("application/json") ||
+        payload.organization_id!==channel.organization_id ||
+        typeof payload.timestamp!=="number" || Math.abs(Date.now()-payload.timestamp)>60000 ||
+        !(payload.cursor==="" || (typeof payload.cursor==="string" && validLID(payload.cursor))))
+        return json({ok:false},401);
+      try {
+        const pending=async(table:string)=>{
+          const query=admin.from(table).select("chat_jid").eq("organization_id",channel.organization_id)
+            .eq("channel_id",channelId).eq("account_phone",accountPhone).is("contact_phone",null)
+            .like("chat_jid","%@lid").order("chat_jid").limit(50);
+          const {data,error}=await (payload.cursor?query.gt("chat_jid",payload.cursor):query);
+          if(error)throw error;
+          return data||[];
+        };
+        const [contacts,conversations]=await Promise.all([pending("union_whatsapp_contacts"),pending("union_whatsapp_conversations")]);
+        const {lids,next_cursor}=pendingLidPage(contacts,conversations);
+        const accepted=await persistStore(await lookupStore(lids,12000));
+        return json({ok:true,reconcile:true,checked:lids.length,mapped:accepted.length,next_cursor});
+      }catch{
+        console.warn("union-whatsapp-webhook: lid_reconcile_deferred");
+        return json({ok:false,code:"lid_reconcile_deferred"},503);
+      }
+    }
     // Non-writing authenticated probe for verifying VPS-to-Supabase delivery.
     // It NEVER inserts a conversation or stores a test message.
     if (payload.type === "UnionProbe") return json({ ok: true, probe: "authenticated" });
@@ -350,20 +424,25 @@ Deno.serve(async request => {
     // WhatsApp privacy JIDs (@lid) aren't phone numbers. Only fill a real
     // number when Whatsmeow provides a verified alternate phone JID.
     const altJid = verifiedAlternateJid(info,chatJid,isFromMe);
-    const verifiedLid=validLID(chatJid)&&validPN(altJid)?chatJid:
+    let verifiedLid=validLID(chatJid)&&validPN(altJid)?chatJid:
       validPN(chatJid)&&validLID(altJid)?altJid:"";
     const verifiedPN=validLID(chatJid)&&validPN(altJid)?altJid:
       validPN(chatJid)&&validLID(altJid)?chatJid:"";
     let savedVerifiedPhone="";
     if(verifiedLid&&verifiedPN){
-      // Só pares PN/LID confirmados no mesmo evento autenticado.
+      // Keep pre-existing conflicting aliases for explicit review, never overwrite.
       const {error:aliasError}=await admin.from("union_whatsapp_verified_jid_aliases")
         .upsert({organization_id:channel.organization_id,channel_id:channelId,
           account_phone:accountPhone,lid_jid:verifiedLid,phone_jid:verifiedPN,
           last_verified_at:new Date().toISOString()},
-          {onConflict:"channel_id,account_phone,lid_jid"});
+          {onConflict:"channel_id,account_phone,lid_jid",ignoreDuplicates:true});
       if(aliasError)throw aliasError;
-      savedVerifiedPhone=verifiedPN;
+      const {data:stored,error:storedError}=await admin.from("union_whatsapp_verified_jid_aliases")
+        .select("phone_jid").eq("organization_id",channel.organization_id)
+        .eq("channel_id",channelId).eq("account_phone",accountPhone).eq("lid_jid",verifiedLid).maybeSingle();
+      if(storedError)throw storedError;
+      if(stored?.phone_jid===verifiedPN)savedVerifiedPhone=verifiedPN;
+      else verifiedLid="";
     }else if(validLID(chatJid)){
       const {data:alias,error:aliasError}=await admin.from("union_whatsapp_verified_jid_aliases")
         .select("phone_jid").eq("organization_id",channel.organization_id)
@@ -371,13 +450,33 @@ Deno.serve(async request => {
         .eq("lid_jid",chatJid).maybeSingle();
       if(aliasError)throw aliasError;
       savedVerifiedPhone=validPN(String(alias?.phone_jid||""))?String(alias.phone_jid):"";
+      if(!savedVerifiedPhone){
+        // Older/temporarily unavailable bridge must not interrupt messages.
+        try{
+          const result=await persistStore(await lookupStore([chatJid],3500));
+          savedVerifiedPhone=result[0]?.phone_jid||"";
+        }catch{ console.warn("union-whatsapp-webhook: lid_lookup_deferred"); }
+      }
     }
-    const phoneJid=validPN(chatJid)?chatJid:validPN(altJid)?altJid:savedVerifiedPhone;
+    if(validLID(chatJid)&&savedVerifiedPhone){
+      // The DB trigger left conflicting rows unfilled; don't bypass it.
+      const candidate=savedVerifiedPhone.split("@")[0];
+      const exactLid=async(table:string)=>{
+        const {data,error}=await admin.from(table).select("contact_phone")
+          .eq("organization_id",channel.organization_id).eq("channel_id",channelId)
+          .eq("account_phone",accountPhone).eq("chat_jid",chatJid).maybeSingle();
+        if(error)throw error;
+        return data;
+      };
+      const [contact,conversation]=await Promise.all([exactLid("union_whatsapp_contacts"),exactLid("union_whatsapp_conversations")]);
+      if([contact,conversation].some(row=>row && row.contact_phone!==candidate))savedVerifiedPhone="";
+    }
+    const phoneJid=validPN(chatJid)?chatJid:savedVerifiedPhone;
     const candidatePhone=phoneJid.split("@")[0];
     const phone=/^[0-9]{10,15}$/.test(candidatePhone)?candidatePhone:null;
     const org = channel.organization_id;
-    // A WuzAPI ChatAlt/SenderAlt phone JID is the only accepted PN↔LID
-    // bridge. We never guess numbers from a public profile or an @lid value.
+    // Accept only authenticated alternate JIDs or exact provider-store evidence.
+    // We never guess numbers from a public profile or an @lid value.
     const possibleJids=[...new Set([chatJid,phoneJid,verifiedLid].filter(Boolean))];
     const {data:storedNames,error:contactError}=await admin.from("union_whatsapp_contacts")
       .select("chat_jid,contact_phone,display_name,device_name,imported_name,profile_name,wuzapi_verified_saved")
@@ -442,10 +541,15 @@ Deno.serve(async request => {
       !exact.last_message_at && !exact.assigned_to &&
       (exact.status==="waiting" || exact.status==="abandoned"));
     if((!thread||emptyLid)&&phone){
-      const {data:byPhone,error:byPhoneError}=await scopedThreads()
-        .eq("contact_phone",phone).order("last_message_at",{ascending:false}).limit(1);
-      if(byPhoneError)throw byPhoneError;
-      if(byPhone?.[0])thread=byPhone[0];
+      const {data:byPn,error:byPnError}=await scopedThreads().eq("chat_jid",phoneJid).maybeSingle();
+      if(byPnError)throw byPnError;
+      if(byPn)thread=byPn;
+      else {
+        const {data:byPhone,error:byPhoneError}=await scopedThreads()
+          .eq("contact_phone",phone).order("last_message_at",{ascending:false}).limit(2);
+        if(byPhoneError)throw byPhoneError;
+        if(byPhone?.length===1)thread=byPhone[0];
+      }
     }
     if(!thread && validPN(chatJid)){
       // Caminho inverso: o provedor pode enviar a primeira mensagem
