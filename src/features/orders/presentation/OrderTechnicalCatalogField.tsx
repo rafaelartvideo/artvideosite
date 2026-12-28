@@ -1,9 +1,9 @@
 import {useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {X} from "lucide-react";
+import {Trash2} from "lucide-react";
 import {OrderTechnicalReadout} from "./OrderTechnicalReadout";
 import {CatalogSearchSelect} from "@/shared/ui/admin/CatalogCombobox";
-import {AdminButton,AdminDialog,BtnPrimary,BtnSecondary} from "@/shared/ui/admin/AdminLayout";
+import {AdminButton,AdminDialog,AdminIconButton,BtnPrimary,BtnSecondary} from "@/shared/ui/admin/AdminLayout";
 import {FTextarea,FInput,FToggle,AdminFieldLabel} from "@/shared/ui/admin/AdminFormControls";
 import {loadTechnicalCatalog,technicalCatalogKey,loadTechnicalRelations,technicalRelationsKey,saveCustomTechnicalOption,type TechnicalCatalogKind} from "@/features/equipment/infrastructure/technical-catalog.repository";
 import {parseTechnicalPairs,formatTechnicalPairs,compatibleTechnicalOptions,technicalDropdownOptions,OTHER_TECHNICAL_OPTION,CUSTOM_TECHNICAL_PREFIX,isCustomTechnicalLabel,isValidCustomTechnicalLabel,isInvalidTechnicalDefect,displayTechnicalLabel} from "@/features/equipment/domain/technical-catalog-text.mjs";
@@ -80,15 +80,17 @@ export function OrderTechnicalPairEditor({order,diagnosis,solution,onChange,disa
    {solutionVisible&&<div className="min-w-0"><AdminFieldLabel label={solutionLabel} required={diagnosisRequired||Boolean(component||defect||action)}/><CatalogSearchSelect ariaLabel={solutionLabel} value={action} disabled={!defect} placeholder="Pesquisar ação compatível" options={technicalDropdownOptions(options.actions.filter(a=>!isInvalidTechnicalDefect(defect,a)),action)} onValueChange={selectAction}/></div>}
    <AdminButton variant="tertiary" disabled={locked||!component||!defect||(solutionVisible&&!action)} onClick={add}>Adicionar</AdminButton>
   </div>
+  {parsed.pairs.length>0&&<div className="min-w-0 divide-y divide-border rounded-lg border border-border">
   {parsed.pairs.map((pair,index)=>{
    const actions=compatibleTechnicalOptions(entries,links,pair.component,pair.defect).actions;
    const invalidDefect=isInvalidTechnicalDefect(pair.defect,pair.action);
-   return <div key={pair.component+" — "+pair.defect} className="grid gap-2 rounded-md border border-border p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-center">
-    <div className="min-w-0 space-y-2"><div><AdminFieldLabel label="Componente"/><p className="break-words text-sm">{displayTechnicalLabel(pair.component)}</p></div><div><AdminFieldLabel label="Defeito constatado"/><p className="break-words text-sm font-medium">{invalidDefect?"Não informado":displayTechnicalLabel(pair.defect)}</p>{invalidDefect&&<p role="alert" className="text-xs text-destructive">Registro anterior: {displayTechnicalLabel(pair.defect)}. Remova e adicione novamente com o defeito correto.</p>}</div></div>
-    {solutionVisible&&<div className="min-w-0"><AdminFieldLabel label={solutionLabel} required/><CatalogSearchSelect ariaLabel={solutionLabel+" — "+pair.defect} value={pair.action} placeholder="Selecionar ação compatível" options={technicalDropdownOptions(actions,pair.action)} onValueChange={v=>{if(v===OTHER_TECHNICAL_OPTION)openOther("solution",pair.component,pair.defect,index);else if(isInvalidTechnicalDefect(pair.defect,v))setMessage("Corrija o defeito constatado antes de vincular uma solução.");else commit(parsed.pairs.map((p,i)=>i===index?{...p,action:v}:p));}}/></div>}
-    <button type="button" className="justify-self-end rounded p-1 hover:bg-muted" aria-label={"Remover "+pair.defect} onClick={()=>commit(parsed.pairs.filter((_,i)=>i!==index))}><X size={16}/></button>
+   return <div key={pair.component+" — "+pair.defect} className={"grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 p-3 first:rounded-t-lg last:rounded-b-lg lg:items-center "+(solutionVisible?"lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]":"lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]")}>
+    <div className="min-w-0 col-start-1 row-start-1"><AdminFieldLabel label="Componente"/><p className="break-words text-sm font-medium">{displayTechnicalLabel(pair.component)}</p></div><div className="min-w-0 col-start-1 row-start-2 lg:col-start-2 lg:row-start-1"><AdminFieldLabel label="Defeito constatado"/><p className="break-words text-sm font-medium">{invalidDefect?"Não informado":displayTechnicalLabel(pair.defect)}</p>{invalidDefect&&<p role="alert" className="text-xs text-destructive">Registro anterior: {displayTechnicalLabel(pair.defect)}. Remova e adicione novamente com o defeito correto.</p>}</div>
+    {solutionVisible&&<div className="min-w-0 col-span-2 lg:col-span-1 lg:col-start-3 lg:row-start-1"><AdminFieldLabel label={solutionLabel} required/><CatalogSearchSelect ariaLabel={solutionLabel+" — "+pair.defect} value={pair.action} placeholder="Selecionar ação compatível" options={technicalDropdownOptions(actions,pair.action)} onValueChange={v=>{if(v===OTHER_TECHNICAL_OPTION)openOther("solution",pair.component,pair.defect,index);else if(isInvalidTechnicalDefect(pair.defect,v))setMessage("Corrija o defeito constatado antes de vincular uma solução.");else commit(parsed.pairs.map((p,i)=>i===index?{...p,action:v}:p));}}/></div>}
+    <AdminIconButton type="button" variant="danger" title="Excluir diagnóstico" ariaLabel={"Excluir diagnóstico: "+displayTechnicalLabel(pair.defect)} className={"col-start-2 row-start-1 justify-self-end lg:self-end "+(solutionVisible?"lg:col-start-4":"lg:col-start-3")} onClick={()=>commit(parsed.pairs.filter((_,i)=>i!==index))}><Trash2 size={15}/></AdminIconButton>
    </div>;
   })}
+  </div>}
   {!parsed.relational&&(diagnosis||solution)&&<div className="space-y-1 rounded-md border border-border p-2 text-xs text-muted-foreground"><p className="font-semibold">Registro anterior (preservado ao adicionar um diagnóstico)</p><p className="whitespace-pre-wrap">{diagnosis}</p>{solutionVisible&&<p className="whitespace-pre-wrap">{solution}</p>}</div>}
   {parsed.pairs.length>0&&<><FTextarea label="Observação do diagnóstico (opcional)" rows={2} value={parsed.diagnosisNote} onChange={(e:any)=>commit(parsed.pairs,String(e.target.value||""))}/>
     {solutionVisible&&<FTextarea label="Observação da solução (opcional)" rows={2} value={parsed.solutionNote} onChange={(e:any)=>commit(parsed.pairs,parsed.diagnosisNote,String(e.target.value||""))}/>}</>}
