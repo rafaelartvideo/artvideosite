@@ -13,6 +13,9 @@ export function parseInline(text){
  }
  return parts;
 }
+const cells=line=>line.trim().replace(/^\||\|$/g,"").split("|").map(cell=>parseInline(cell.trim()));
+const isRow=line=>/^\s*\|.*\|\s*$/.test(line??"");
+const isDivider=line=>isRow(line)&&/^[\s|:-]+$/.test(line)&&line.includes("-");
 export function parseMarkdown(source){
  const blocks=[],lines=String(source??"").replace(/\r/g,"").split("\n");
  let paragraph=[];
@@ -23,6 +26,11 @@ export function parseMarkdown(source){
    flush();const code=[];
    for(i++;i<lines.length&&!lines[i].startsWith("```");i++)code.push(lines[i]);
    blocks.push({type:"codeblock",text:code.join("\n")});continue;
+  }
+  if(isRow(line)&&isDivider(lines[i+1])){
+   flush();const rows=[];
+   for(i+=2;i<lines.length&&isRow(lines[i]);i++)rows.push(cells(lines[i]));
+   i--;blocks.push({type:"table",head:cells(line),rows});continue;
   }
   const heading=line.match(/^#{1,6}\s+(.+)$/),bullet=line.match(/^\s*[-*•]\s+(.+)$/),numbered=line.match(/^\s*(\d{1,3})[.)]\s+(.+)$/);
   if(heading){flush();blocks.push({type:"heading",inline:parseInline(heading[1])});}
@@ -39,6 +47,6 @@ export function parseMarkdown(source){
 }
 /** Texto corrido para leitura em voz alta: sem marcações, endereços ou blocos de código. */
 export function speechText(source){
- return String(source??"").replace(/```[\s\S]*?```/g," ").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/https?:\/\/\S+/g," ")
+ return String(source??"").replace(/```[\s\S]*?```/g," ").replace(/^\s*\|[\s|:-]+\|\s*$/gm,"").replace(/\|/g,", ").replace(/\[([^\]]+)\]\([^)]+\)/g,"$1").replace(/https?:\/\/\S+/g," ")
   .replace(/^\s*#{1,6}\s+/gm,"").replace(/^\s*[-*•]\s+/gm,"").replace(/[*`_>]/g,"").replace(/\n{2,}/g,". ").replace(/\s+/g," ").replace(/\.\s*\./g,".").trim();
 }

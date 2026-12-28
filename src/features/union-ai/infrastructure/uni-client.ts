@@ -2,11 +2,12 @@ import { supabase } from "@/lib/supabase";
 import { createEventParser } from "../domain/uni-stream.mjs";
 
 async function errorMessage(error:any){
+ if(error?.name==="FunctionsFetchError")return "Sem conexão com o Uni. Confira a internet e tente novamente.";
  try{return (await error.context?.json())?.error||"Não foi possível consultar o Uni.";}
  catch{return "Não foi possível consultar o Uni.";}
 }
-export async function invokeUni(body:Record<string,unknown>):Promise<any>{
- const {data,error}=await supabase.functions.invoke("union-ai-text",{body});
+export async function invokeUni(body:Record<string,unknown>,signal?:AbortSignal):Promise<any>{
+ const {data,error}=await supabase.functions.invoke("union-ai-text",{body,...(signal?{signal}:{})});
  if(error)throw Error(await errorMessage(error));
  if(!data?.success)throw Error(data?.error||"Resposta do Uni indisponível.");
  return data;

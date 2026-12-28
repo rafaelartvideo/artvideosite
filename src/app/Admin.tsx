@@ -152,7 +152,7 @@ export function AdminDashboard({
   const navigate = useNavigate();
   const route = resolveAdminRoute(location.pathname);
   const activeTab = route.tab;
-  const viewportWorkspace = activeTab === "fieldTracking" || (activeTab === "tools" && route.resourceId === "union-whatsapp");
+  const viewportWorkspace = activeTab === "fieldTracking" || (activeTab === "tools" && (route.resourceId === "union-whatsapp" || route.resourceId === "uni"));
   const locationState = (location.state as AdminLocationState | null) || null;
   const requestedCrmMode = activeTab === "crm" || new URLSearchParams(location.search).get("mode") === "crm";
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -434,7 +434,7 @@ export function AdminDashboard({
     ...(canAccessMarketplaceTool ? [
       { id: "marketplace", label: "Marketplace Union", icon: Store, description: isPlatformOperatorOrganization ? "Modere lojas, anúncios e categorias do marketplace." : "Configure sua loja e gerencie serviços e produtos publicados.", href: null },
     ] : []),
-    ...(canAccessAiAdmin ? [{ id: "uni", label: canAccessUniTool ? "Uni — Assistente técnico" : "Uni — Inteligência artificial", icon: Sparkles, description: canAccessUniTool ? "Converse com o agente e acompanhe o consumo de IA." : "Consumo, histórico e limites de inteligência artificial.", href: null }] : []),
+    ...(canAccessAiAdmin ? [{ id: "uni", label: canAccessUniTool ? "Uni" : "Uni — Inteligência artificial", icon: Sparkles, description: canAccessUniTool ? "Converse com o agente e acompanhe o consumo de IA." : "Consumo, histórico e limites de inteligência artificial.", href: null }] : []),
     ...(canAccessPbxModule ? [{ id: "union-pbx", label: "PABX Union", icon: Phone, description: canAccessPbxTool ? "Conecte o ramal WebRTC e teste o audio sem sair do CRM." : "Consulte as gravações autorizadas da empresa.", href: null }] : []),
     ...(canAccessQueueTool ? [
       {

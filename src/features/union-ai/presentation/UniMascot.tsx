@@ -4,7 +4,7 @@ import { mascotPose, mascotState } from "../domain/uni-mascot-motion.mjs";
 
 type Vec=[number,number,number];
 type Part={name:string;center:Vec;scale:Vec;color:Vec;group?:"head"|"left"|"right";metal?:number;emit?:number};
-type Props={busy:boolean;speaking?:boolean;listening?:boolean;photo?:boolean;research?:boolean;acting?:boolean;error?:boolean;unavailable?:boolean;compact?:boolean;wordPulse?:number};
+type Props={busy:boolean;speaking?:boolean;listening?:boolean;photo?:boolean;research?:boolean;acting?:boolean;error?:boolean;unavailable?:boolean;compact?:boolean;mini?:boolean;calm?:boolean;wordPulse?:number};
 const white:Vec=[.88,.94,.99],blue:Vec=[.10,.32,.79],dark:Vec=[.035,.07,.14],cyan:Vec=[.20,.79,1],silver:Vec=[.34,.44,.57];
 const PARTS:Part[]=[
  {name:"head",center:[0,.53,0],scale:[.65,.52,.48],color:white,group:"head",metal:.35},
@@ -44,14 +44,15 @@ function mesh(){
  }
  return new Float32Array(p);
 }
-export function UniMascot({compact=false,wordPulse=0,...props}:Props){
+export function UniMascot({compact=false,mini=false,calm=false,wordPulse=0,...props}:Props){
  const mode=mascotState(props) as keyof typeof labels;
  const canvas=useRef<HTMLCanvasElement>(null),current=useRef(mode),redraw=useRef<()=>void>(()=>{});
  current.current=mode;
+ const still=useRef(calm);still.current=calm;
  const lastWord=useRef(0),lastTap=useRef(0);
  useEffect(()=>{lastWord.current=wordPulse?performance.now():0;},[wordPulse]);
  const [fallback,setFallback]=useState(false);
- useEffect(()=>{redraw.current();},[mode,compact]);
+ useEffect(()=>{redraw.current();},[mode,compact,mini,calm]);
  useEffect(()=>{
   const el=canvas.current;if(!el)return;
   const gl=el.getContext("webgl",{alpha:true,antialias:true,premultipliedAlpha:false,powerPreference:"low-power"});if(!gl){setFallback(true);return;}
@@ -81,11 +82,13 @@ export function UniMascot({compact=false,wordPulse=0,...props}:Props){
   const uniforms=Object.fromEntries(["center","scale","color","pivot","yaw","pitch","tilt","bob","aspect","jointYaw","jointTilt","metal","emit"].map(k=>[k,gl.getUniformLocation(program,k)]));
   gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
   const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
+  // Vale o sistema ou a preferência do Uni.
+  const quiet=()=>reduced.matches||still.current;
   let frame=0,visible=true,stopped=false,lastDraw=-100,pointer={x:0,y:0};
   const draw=(time:number)=>{
    if(stopped||!visible||document.hidden)return;
-   if(time-lastDraw>=30||reduced.matches){
-    lastDraw=time;const pose=mascotPose(current.current,time/1000,pointer,reduced.matches,{sinceWord:lastWord.current?(time-lastWord.current)/1000:undefined,sinceTap:lastTap.current?(time-lastTap.current)/1000:undefined});
+   if(time-lastDraw>=30||quiet()){
+    lastDraw=time;const pose=mascotPose(current.current,time/1000,pointer,quiet(),{sinceWord:lastWord.current?(time-lastWord.current)/1000:undefined,sinceTap:lastTap.current?(time-lastTap.current)/1000:undefined});
     const ratio=Math.min(1.6,window.devicePixelRatio||1);
     const w=Math.max(1,Math.round(el.clientWidth*ratio)),h=Math.max(1,Math.round(el.clientHeight*ratio));if(el.width!==w||el.height!==h){el.width=w;el.height=h;}
     gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -104,13 +107,13 @@ export function UniMascot({compact=false,wordPulse=0,...props}:Props){
      gl.drawArrays(gl.TRIANGLES,0,vertices.length/3);
     }
    }
-   if(!reduced.matches&&visible&&!document.hidden)frame=requestAnimationFrame(draw);
+   if(!quiet()&&visible&&!document.hidden)frame=requestAnimationFrame(draw);
   };
   const start=()=>{cancelAnimationFrame(frame);lastDraw=-100;if(visible&&!document.hidden&&!stopped)frame=requestAnimationFrame(draw);};
   redraw.current=start;
   const observer=typeof IntersectionObserver==="undefined"?null:new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting??true;start();});observer?.observe(el);
   const resize=typeof ResizeObserver==="undefined"?null:new ResizeObserver(start);resize?.observe(el);
-  const track=(e:PointerEvent)=>{if(e.pointerType==="touch"||reduced.matches)return;const r=el.getBoundingClientRect();pointer={x:2*(e.clientX-r.left)/Math.max(1,r.width)-1,y:2*(e.clientY-r.top)/Math.max(1,r.height)-1};};
+  const track=(e:PointerEvent)=>{if(e.pointerType==="touch"||quiet())return;const r=el.getBoundingClientRect();pointer={x:2*(e.clientX-r.left)/Math.max(1,r.width)-1,y:2*(e.clientY-r.top)/Math.max(1,r.height)-1};};
   const leave=()=>{pointer={x:0,y:0};};
   const tap=()=>{lastTap.current=performance.now();start();};
   el.addEventListener("pointermove",track);el.addEventListener("pointerleave",leave);el.addEventListener("pointerdown",tap);
@@ -118,9 +121,9 @@ export function UniMascot({compact=false,wordPulse=0,...props}:Props){
   const lost=(event:Event)=>{event.preventDefault();stopped=true;cancelAnimationFrame(frame);setFallback(true);};el.addEventListener("webglcontextlost",lost);
   return ()=>{stopped=true;redraw.current=()=>{};cancelAnimationFrame(frame);observer?.disconnect();resize?.disconnect();document.removeEventListener("visibilitychange",start);reduced.removeEventListener("change",start);el.removeEventListener("webglcontextlost",lost);el.removeEventListener("pointermove",track);el.removeEventListener("pointerleave",leave);el.removeEventListener("pointerdown",tap);dispose();};
  },[]);
- return <div className={`relative flex items-center justify-center ${compact?"h-20 w-24":"h-52 w-56 sm:h-64 sm:w-72"}`} role="img" aria-label={labels[mode]}>
-  <div aria-hidden="true" className="pointer-events-none absolute inset-x-[25%] bottom-[9%] h-4 rounded-[100%] bg-slate-900/15 blur-md dark:bg-black/40"/>
+ return <div className={`relative flex items-center justify-center ${mini?"h-9 w-10":compact?"h-20 w-24":"h-44 w-48 sm:h-52 sm:w-56"}`} role="img" aria-label={labels[mode]}>
+  {!mini&&<div aria-hidden="true" className="pointer-events-none absolute inset-x-[25%] bottom-[9%] h-4 rounded-[100%] bg-slate-900/15 blur-md dark:bg-black/40"/>}
   <canvas ref={canvas} aria-hidden="true" className={fallback?"hidden":"relative h-full w-full"}/>
-  {fallback&&<Bot aria-hidden="true" size={compact?44:96} className="text-primary"/>}
+  {fallback&&<Bot aria-hidden="true" size={mini?20:compact?44:96} className="text-primary"/>}
  </div>;
 }

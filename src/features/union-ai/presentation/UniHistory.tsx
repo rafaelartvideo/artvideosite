@@ -1,28 +1,50 @@
-import { useState } from "react";
-import { Check, Pencil, Search, Trash2, X } from "lucide-react";
-import { AdminButton } from "@/shared/ui/admin/AdminLayout";
+import { useEffect, useRef, useState } from "react";
+import { Check, PanelLeftClose, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
+import { groupThreads } from "../domain/uni-chat-view.mjs";
 
 export type UniThread={id:string;title:string;updated_at:string};
-export function UniHistory({threads,loading,disabled,onSearch,onOpen,onRename,onDelete}:{threads:UniThread[];loading:boolean;disabled:boolean;onSearch:(query:string)=>Promise<void>;onOpen:(thread:UniThread)=>void;onRename:(thread:UniThread,title:string)=>Promise<boolean>;onDelete:(thread:UniThread)=>void}){
+export function UniHistory({threads,activeId,loading,disabled,onSearch,onOpen,onNew,onRename,onDelete,onCollapse}:{
+ threads:UniThread[];activeId:string|null;loading:boolean;disabled:boolean;onSearch:(query:string)=>Promise<void>;onOpen:(thread:UniThread)=>void;onNew:()=>void;
+ onRename:(thread:UniThread,title:string)=>Promise<boolean>;onDelete:(thread:UniThread)=>void;onCollapse:()=>void;
+}){
  const [query,setQuery]=useState(""),[editing,setEditing]=useState<string|null>(null),[title,setTitle]=useState("");
- const field="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1.5 text-sm";
- return <div className="space-y-2 border-b border-border px-4 py-3">
-  <form className="flex gap-2" onSubmit={e=>{e.preventDefault();void onSearch(query);}}>
-   <input aria-label="Pesquisar no histórico" value={query} maxLength={60} onChange={e=>setQuery(e.target.value)} placeholder="Pesquisar nas conversas..." className={field}/>
-   <AdminButton variant="secondary" size="sm" type="submit" disabled={loading}><Search size={14}/> Buscar</AdminButton>
-  </form>
-  <div className="max-h-52 overflow-y-auto">
-   {loading?<p className="text-xs text-muted-foreground">Carregando conversas…</p>:!threads.length?<p className="text-xs text-muted-foreground">Nenhuma conversa encontrada.</p>:threads.map(thread=><div key={thread.id} className="flex items-center justify-between gap-2 border-b border-border py-1.5 last:border-0">
-    {editing===thread.id?<form className="flex min-w-0 flex-1 gap-1" onSubmit={async e=>{e.preventDefault();if(await onRename(thread,title))setEditing(null);}}>
-     <input autoFocus aria-label="Nome da conversa" value={title} maxLength={100} onChange={e=>setTitle(e.target.value)} className={field}/>
-     <AdminButton variant="ghost" size="sm" type="submit" aria-label="Salvar nome" disabled={disabled||!title.trim()}><Check size={14}/></AdminButton>
-     <AdminButton variant="ghost" size="sm" aria-label="Cancelar" onClick={()=>setEditing(null)}><X size={14}/></AdminButton>
-    </form>:<>
-     <button type="button" disabled={disabled} onClick={()=>onOpen(thread)} className="motion-interactive min-w-0 flex-1 truncate text-left text-sm hover:text-primary">{thread.title}</button>
-     <AdminButton variant="ghost" size="sm" aria-label="Renomear conversa" title="Renomear" disabled={disabled} onClick={()=>{setEditing(thread.id);setTitle(thread.title);}}><Pencil size={14}/></AdminButton>
-     <AdminButton variant="ghost" size="sm" aria-label="Excluir conversa" title="Excluir" disabled={disabled} onClick={()=>onDelete(thread)}><Trash2 size={14} className="text-destructive"/></AdminButton>
-    </>}
-   </div>)}
+ const typed=useRef(false);
+ useEffect(()=>{
+  if(!typed.current)return;
+  const timer=window.setTimeout(()=>{void onSearch(query);},350);
+  return ()=>window.clearTimeout(timer);
+ },[query]);
+ const field="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40";
+ // No computador aparecem ao passar o mouse ou ao focar, sem roubar largura do título.
+ const icon="!size-7 md:!hidden md:group-focus-within:!inline-flex md:group-hover:!inline-flex";
+ return <div className="flex h-full min-h-0 flex-col">
+  <div className="flex items-center gap-2 border-b border-border px-3 py-2">
+   <AdminButton size="sm" variant="secondary" className="flex-1" disabled={disabled} onClick={onNew}><Plus size={14}/> Nova conversa</AdminButton>
+   <AdminIconButton variant="ghost" ariaLabel="Recolher histórico" title="Recolher histórico" onClick={onCollapse}><PanelLeftClose size={15}/></AdminIconButton>
   </div>
+  <form className="relative px-3 py-2" onSubmit={e=>{e.preventDefault();void onSearch(query);}}>
+   <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-muted-foreground"/>
+   <input aria-label="Pesquisar no histórico" type="search" value={query} maxLength={60} onChange={e=>{typed.current=true;setQuery(e.target.value);}} placeholder="Pesquisar conversas" className={`${field} w-full pl-7`}/>
+  </form>
+  <nav aria-label="Conversas recentes" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
+   {loading&&!threads.length?<p className="px-1 py-2 text-xs text-muted-foreground">Carregando conversas…</p>
+    :!threads.length?<p className="px-1 py-2 text-xs text-muted-foreground">{query?"Nenhuma conversa encontrada.":"Suas conversas aparecem aqui."}</p>
+    :(groupThreads(threads) as {label:string;items:UniThread[]}[]).map(group=><section key={group.label} className="mt-2 first:mt-0">
+     <h3 className="px-1 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h3>
+     <ul>{group.items.map(thread=><li key={thread.id}>
+      {editing===thread.id?<form className="flex min-w-0 items-center gap-1 py-0.5" onSubmit={async e=>{e.preventDefault();if(await onRename(thread,title))setEditing(null);}}>
+       <input autoFocus aria-label="Nome da conversa" value={title} maxLength={100} onChange={e=>setTitle(e.target.value)} className={field}/>
+       <AdminIconButton variant="ghost" type="submit" className="!size-7" ariaLabel="Salvar nome" title="Salvar" disabled={disabled||!title.trim()}><Check size={14}/></AdminIconButton>
+       <AdminIconButton variant="ghost" className="!size-7" ariaLabel="Cancelar" title="Cancelar" onClick={()=>setEditing(null)}><X size={14}/></AdminIconButton>
+      </form>
+      :<div className={`group flex items-center gap-0.5 rounded-md ${thread.id===activeId?"bg-muted":"hover:bg-muted/60"}`}>
+       <button type="button" disabled={disabled} aria-current={thread.id===activeId?"true":undefined} title={thread.title} onClick={()=>onOpen(thread)} className={`motion-interactive min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${thread.id===activeId?"font-semibold text-foreground":"text-muted-foreground hover:text-foreground"}`}>{thread.title}</button>
+       <AdminIconButton variant="ghost" className={icon} ariaLabel="Renomear conversa" title="Renomear" disabled={disabled} onClick={()=>{setEditing(thread.id);setTitle(thread.title);}}><Pencil size={13}/></AdminIconButton>
+       <AdminIconButton variant="ghost" className={icon} ariaLabel="Excluir conversa" title="Excluir" disabled={disabled} onClick={()=>onDelete(thread)}><Trash2 size={13}/></AdminIconButton>
+      </div>}
+     </li>)}</ul>
+    </section>)}
+  </nav>
  </div>;
 }

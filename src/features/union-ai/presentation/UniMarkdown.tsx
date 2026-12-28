@@ -12,6 +12,10 @@ export function UniMarkdown({text}:{text:string}){
   if(block.type==="heading")return <p key={i} className="font-semibold">{inline(block.inline)}</p>;
   if(block.type==="list")return <ul key={i} className="list-disc space-y-1 pl-5">{block.items.map((item:Inline[],j:number)=><li key={j}>{inline(item)}</li>)}</ul>;
   if(block.type==="ordered")return <ol key={i} start={block.start} className="list-decimal space-y-1 pl-5">{block.items.map((item:Inline[],j:number)=><li key={j}>{inline(item)}</li>)}</ol>;
+  if(block.type==="table")return <div key={i} className="overflow-x-auto rounded-md border border-border"><table className="w-full text-left text-xs">
+   <thead className="bg-muted/60"><tr>{block.head.map((cell:Inline[],j:number)=><th key={j} className="px-2 py-1.5 font-semibold">{inline(cell)}</th>)}</tr></thead>
+   <tbody>{block.rows.map((row:Inline[][],j:number)=><tr key={j} className="border-t border-border">{row.map((cell,k)=><td key={k} className="px-2 py-1.5 align-top">{inline(cell)}</td>)}</tr>)}</tbody>
+  </table></div>;
   if(block.type==="codeblock")return <pre key={i} className="overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs">{block.text}</pre>;
   return <p key={i} className="whitespace-pre-wrap">{inline(block.inline)}</p>;
  })}</div>;
