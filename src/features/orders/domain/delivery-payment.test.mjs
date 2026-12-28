@@ -59,6 +59,12 @@ test("contrato do banco: recebimento só pela função do motorista e confirmaç
   assert.ok(sql.includes("private.owns_logistics_shift(p_org, j.shift_id)"));
   assert.ok(sql.includes("if j.payment_received->>'op' = p_op::text then return j.payment_received; end if;"));
   assert.ok(sql.includes("create or replace trigger ac_require_delivery_payment_record"));
+  // As validações antigas recusam alteração sem mudança de etapa: condições e recebimento precisam passar.
+  const bypass = "- '{payment_amount,payment_cash_amount,payment_max_installments,payment_received}'::text[]";
+  for (const name of ["guard_logistics_driver_transition", "validate_logistics_job"]) {
+    const start = sql.indexOf("create or replace function private." + name + "()");
+    assert.ok(start > 0 && sql.slice(start, start + 600).includes(bypass), name);
+  }
   assert.ok(!/drop table|drop column|delete from|truncate/i.test(sql));
 });
 
