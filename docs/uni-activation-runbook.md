@@ -254,19 +254,28 @@ Uma chamada à vigia sem o segredo deve responder 401. Depois, testar texto e di
 
 ## Homologação com microfone real (depois de publicar, com autorização)
 
+Publicado em 28/12/2026 (`union-ai-text` v32, `union-ai-voice-watchdog` v1). Iniciar o CRM local a partir da branch (usa o banco e as funções de produção; o que for gravado é real):
+
+```powershell
+cd C:\Users\Usuario\artvideosite-wt\uni-agent-catalog
+npm run dev:crm
+```
+
+Abrir `http://localhost:5173/admin` no Chrome, entrar como o usuário do piloto e escolher a Artvideo. Encerrar o servidor com Ctrl+C. Limites do piloto: 15 minutos de voz no mês, 20 perguntas e 20 transcrições por dia, 3 por minuto.
+
 Cada teste consome de verdade. Fazer na Artvideo com o usuário do piloto.
 
 | # | Fazer | Esperado |
 |---|---|---|
 | 1 | "Conversar por voz" e permitir o microfone | Ícone de microfone do navegador aceso; "Ouvindo…" |
 | 2 | Perguntar "quais contas vencem esta semana?" sem tocar em nada | Detecta o fim da fala, consulta e responde falando, com o cartão |
-| 3 | **Conversar 6 minutos seguidos**, com perguntas antes e depois de 2 e 4 min | Nenhuma interrupção; `91_verify_voice.sql` mostra `trechos` 3 ou mais e `falhas_de_renovacao=0`. **É o teste que decide se o desenho basta** |
+| 3 | **Conversar 7 a 8 minutos seguidos**, perguntando antes e depois de 2, 4 e 6 min; ao final, fazer uma consulta que use o CRM e retomar um assunto do começo | Nenhuma interrupção, contexto mantido e consulta funcionando; `91_verify_voice.sql`, rodado logo depois, mostra `trechos` 4 ou mais (três renovações) e `falhas_de_renovacao=0`. **É o teste que decide se o desenho basta** |
 | 4 | Interromper no meio da resposta | O som para e ele passa a ouvir |
 | 5 | Pedir uma despesa de R$ 1,00 e responder "sim" | A prévia aparece e **nada é gravado** até o botão; depois, descartar |
 | 6 | Escrever uma pergunta, abrir a voz e perguntar "o que eu acabei de perguntar?"; depois continuar por texto | A conversa é a mesma nos dois sentidos |
 | 7 | Ligar "salvar histórico" e "incluir a minha fala" | Legendas "Você: …" e histórico com as duas falas. Se não aparecerem, registrar o log: a transcrição neste tipo de chamada não foi comprovada |
 | 8 | Silenciar o microfone e o som; ficar em silêncio até o limite | Nada é ouvido enquanto mudo; encerra sozinho e apaga o ícone |
-| 9 | Desligar o Wi-Fi por 2 minutos durante uma chamada | O CRM encerra; a vigia registra `abandoned` em até 90 s, sem o navegador |
+| 9 | Começar uma chamada e desligar o Wi-Fi aos **1 min 45 s**; religar depois de 2 minutos | O CRM encerra e apaga o microfone; `encerradas_pela_vigia` sobe e `sessoes_abertas=0`. Se o contador não subir, a própria função encerrou antes: repetir |
 | 10 | Abrir uma segunda aba e iniciar outra chamada; trocar de empresa durante uma chamada | Segunda recusada; a troca encerra a chamada |
 | 11 | Viva-voz do notebook e do celular; bloquear a tela do celular | Sem eco que faça o Uni se interromper; anotar o que acontece com a tela bloqueada |
 | 12 | Perguntar sobre uma foto e um PDF escolhidos em "Registros da OS" | Fotos do técnico e DANFE aparecem na lista; a análise descreve o conteúdo real |
