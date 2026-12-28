@@ -8,7 +8,7 @@ import { ACTION_STATE_LABELS, actionState } from "../domain/uni-chat-view.mjs";
 
 export type UniSource={title:string;url:string|null;scope:string;kind?:string;brand?:string;model?:string};
 export type UniAction={id:string;kind:string;summary:string;payload:Record<string,any>;status:string;message?:string;fingerprint?:string;expires_at?:string;duplicate?:boolean;entryId?:string};
-export type UniChatMessage={id?:number;role:"user"|"assistant";text:string;model?:string;sources?:UniSource[];consulted?:{tool:string;label:string;card?:UniCard}[];actions?:UniAction[];prompt?:UniPrompt;images?:number;pending?:boolean};
+export type UniChatMessage={id?:number;role:"user"|"assistant";text:string;model?:string;sources?:UniSource[];consulted?:{tool:string;label:string;card?:UniCard}[];actions?:UniAction[];prompt?:UniPrompt;attachments?:string[];pending?:boolean};
 export type UniReading="idle"|"speaking"|"paused";
 const sourceKinds:Record<string,string>={manual:"Manual",bulletin:"Boletim técnico",validated_repair:"Reparo validado",procedure:"Procedimento"};
 const fieldLabels:Record<string,string>={content:"Texto da nota",category:"Equipamento",brand:"Marca",model:"Modelo",component:"Componente",symptoms:"Sintomas",tests:"Testes",cause:"Causa",solution:"Solução",os_number:"OS"};
@@ -28,7 +28,7 @@ type Props={message:UniChatMessage;organizationId:string;copied:boolean;reading:
  onCopy:()=>void;onSpeak:()=>void;onPause:()=>void;onResume:()=>void;onStop:()=>void;
  onDecide:(action:UniAction,confirm:boolean,allowDuplicate?:boolean)=>Promise<void>;onChoose:(prompt:UniPrompt,choice:UniChoice)=>void;onPick?:(message:string)=>void;onNavigate?:()=>void};
 export function UniMessage({message,organizationId,copied,reading,busy,promptOpen,onCopy,onSpeak,onPause,onResume,onStop,onDecide,onChoose,onPick,onNavigate}:Props){
- if(message.role==="user")return <div className="flex justify-end"><div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary px-4 py-2 text-sm text-primary-foreground">{message.text}{message.images?<span className="mt-1 block text-xs opacity-80">{message.images} imagem(ns) enviada(s)</span>:null}</div></div>;
+ if(message.role==="user")return <div className="flex justify-end"><div className="max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-primary px-4 py-2 text-sm text-primary-foreground">{message.text}{message.attachments?.length?<span className="mt-1 block text-xs opacity-80">Anexos: {message.attachments.join(", ")}</span>:null}</div></div>;
  return <div className="min-w-0 text-sm leading-relaxed">
   <UniMarkdown text={message.text}/>
   {message.consulted?.map((item,index)=>item.card?<div key={index} className="mt-3"><UniDataCard card={item.card} busy={busy} onPick={promptOpen?onPick:undefined} onNavigate={onNavigate}/></div>:null)}

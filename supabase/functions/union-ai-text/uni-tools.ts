@@ -8,8 +8,9 @@ import { prepareExpense } from "./uni-expense.ts";
 import { financeReport, PERIODS } from "./uni-finance.ts";
 import { CARD_ROWS, type UniCard } from "./uni-cards.ts";
 import { formatBRL } from "./uni-expense-rules.ts";
+import type { FeatureKey } from "./uni-licensing.ts";
 
-export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>;channel?:string;expenseProposed?:boolean;company?:{name:string;timeZone:string}};
+export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>;channel?:string;expenseProposed?:boolean;company?:{name:string;timeZone:string};features?:Record<FeatureKey,boolean>};
 /** Pergunta com respostas prontas, devolvida por uma ferramenta. `draft` é o que já foi informado. */
 export type ToolPrompt={tool:string;field:string;title:string;type:"options"|"date";options:{value:string;label:string}[];draft:Record<string,unknown>};
 export type ToolOutcome={data:unknown;label:string;action?:ProposedAction;prompt?:ToolPrompt;card?:UniCard};
@@ -279,14 +280,22 @@ const TOOLS:Tool[]=[
  },
 ];
 export const toolEffect=(name:string)=>TOOLS.find(tool=>tool.name===name)?.effect||"leitura";
-export function availableTools(permissions:Set<unknown>):ToolSpec[]{
- return TOOLS.filter(tool=>tool.allowed(permissions)).map(({name,description,parameters})=>({name,description,parameters}));
+// Cada ferramenta pertence a um recurso contratável; sem o recurso ela não é oferecida nem executada.
+export const TOOL_FEATURE:Record<string,FeatureKey>={
+ buscar_ordens_servico:"orders_query",detalhar_ordem_servico:"orders_query",historico_reparos:"orders_query",
+ consultar_estoque:"stock_tools",consultar_produtos:"stock_tools",consultar_clientes:"customer_tools",
+ consultar_financeiro:"finance_query",consultar_logistica:"logistics_tools",buscar_base_tecnica:"knowledge_base",
+ propor_nota_os:"orders_operations",propor_memoria_tecnica:"technical_memory",preparar_despesa:"finance_operations",
+};
+const licensed=(name:string,features?:Record<FeatureKey,boolean>)=>!features||features[TOOL_FEATURE[name]]===true;
+export function availableTools(permissions:Set<unknown>,features?:Record<FeatureKey,boolean>):ToolSpec[]{
+ return TOOLS.filter(tool=>tool.allowed(permissions)&&licensed(tool.name,features)).map(({name,description,parameters})=>({name,description,parameters}));
 }
 export const toolStatus=(name:string)=>TOOLS.find(tool=>tool.name===name)?.status||"Consultando o CRM";
 export async function runTool(context:ToolContext,name:string,rawArgs:string):Promise<ToolOutcome&{knowledge?:any[]}>{
  const tool=TOOLS.find(item=>item.name===name);
  // A permissão é conferida de novo na execução: o modelo não escolhe o que pode chamar.
- if(!tool||!tool.allowed(context.permissions))return {label:"Consulta não autorizada",data:{erro:"Ferramenta indisponível para este perfil."}};
+ if(!tool||!tool.allowed(context.permissions)||!licensed(name,context.features))return {label:"Consulta não autorizada",data:{erro:"Ferramenta indisponível para este perfil."}};
  let args:unknown;
  try{args=JSON.parse(rawArgs);}catch{return {label:"Consulta inválida",data:{erro:"Argumentos inválidos."}};}
  try{return await tool.run(context,args);}

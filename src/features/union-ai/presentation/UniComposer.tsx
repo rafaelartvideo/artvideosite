@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Camera, Check, ImagePlus, Images, Loader2, Mic, Plus, RefreshCw, Search, Send, Sparkles, Square, X } from "lucide-react";
+import { Camera, Check, FileText, FolderOpen, ImagePlus, Loader2, Mic, Paperclip, Plus, RefreshCw, Search, Send, Sparkles, Square, X } from "lucide-react";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import type { VoiceCapture } from "../application/useUniVoice";
@@ -16,22 +16,26 @@ function LevelBars({level,elapsedMs}:{level:number;elapsedMs:number}){
  </div>;
 }
 
+/** Anexo ainda não enviado: foto do aparelho, documento do aparelho ou registro já guardado na OS. */
+export type UniAttachment={key:string;name:string;detail:string;preview?:string};
+
 export type UniComposerProps={
  draft:string;onDraft:(value:string)=>void;inputRef:RefObject<HTMLTextAreaElement|null>;placeholder:string;
  onSend:()=>void;onStopAnswer:()=>void;busy:boolean;locked:boolean;ready:boolean;error:string;
  voice:VoiceCapture&{start:()=>void;finish:()=>void;cancel:()=>void;retry:()=>void};
- photos:string[];maxPhotos:number;onRemovePhoto:(index:number)=>void;reading:boolean;
- onAttach:(files:File[])=>void;onRequestAttach:(open:()=>void)=>void;onOrderPhotos?:()=>void;
+ attachments:UniAttachment[];maxAttachments:number;onRemoveAttachment:(key:string)=>void;onViewAttachment:(key:string)=>void;reading:boolean;
+ onAttach:(files:File[])=>void;onRequestAttach:(open:()=>void)=>void;onRecords?:()=>void;allowImages:boolean;allowDocuments:boolean;
  allowAdvanced:boolean;advanced:boolean;onAdvanced:(value:boolean)=>void;
  allowResearch:boolean;research:boolean;onResearch:(value:boolean)=>void;confirmed:boolean;onConfirmed:(value:boolean)=>void;
 };
 
 /** Campo de mensagem fixo, com anexos e gravação no mesmo lugar. O rascunho sobrevive a qualquer falha. */
 export function UniComposer(props:UniComposerProps){
- const {draft,inputRef,voice,photos,busy,locked,ready,research}=props;
- const camera=useRef<HTMLInputElement>(null),gallery=useRef<HTMLInputElement>(null);
+ const {draft,inputRef,voice,attachments,busy,locked,ready,research}=props;
+ const camera=useRef<HTMLInputElement>(null),gallery=useRef<HTMLInputElement>(null),files=useRef<HTMLInputElement>(null);
  const recording=voice.phase!=="idle";
- const canAttach=!locked&&!research&&photos.length<props.maxPhotos;
+ const canAttach=!locked&&!research&&attachments.length<props.maxAttachments;
+ const images="image/jpeg,image/png,image/webp";
  useLayoutEffect(()=>{
   const el=inputRef.current;if(!el)return;
   el.style.height="auto";el.style.height=Math.min(el.scrollHeight,MAX_HEIGHT)+"px";
@@ -42,18 +46,23 @@ export function UniComposer(props:UniComposerProps){
   <div className="mx-auto w-full max-w-4xl space-y-2">
    {props.error&&<p role="alert" className="text-xs text-destructive">{props.error}</p>}
    {voice.canRetry&&!recording&&<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>O áudio gravado continua aqui.</span><AdminButton variant="secondary" size="sm" onClick={()=>voice.retry()}><RefreshCw size={14}/> Tentar transcrever novamente</AdminButton></div>}
-   {!!photos.length&&<ul className="flex flex-wrap gap-2" aria-label="Imagens anexadas">{photos.map((photo,i)=><li key={i} className="relative">
-    <img src={photo} alt={`Imagem ${i+1} selecionada`} className="h-16 w-16 rounded-lg border border-border object-cover"/>
-    <AdminIconButton className="!absolute -right-2 -top-2 !size-6" ariaLabel={`Remover imagem ${i+1}`} title="Remover" disabled={locked} onClick={()=>props.onRemovePhoto(i)}><X size={13}/></AdminIconButton>
+   {!!attachments.length&&<ul className="flex flex-wrap gap-2 pt-1" aria-label="Anexos para enviar">{attachments.map(item=><li key={item.key} className="relative">
+    <button type="button" onClick={()=>props.onViewAttachment(item.key)} title={`${item.name} · ${item.detail}`} aria-label={`Visualizar ${item.name}`}
+     className="motion-interactive flex h-14 max-w-[13rem] items-center gap-2 overflow-hidden rounded-lg border border-border bg-background pr-2 text-left hover:border-primary/60">
+     {item.preview?<img src={item.preview} alt="" className="h-full w-14 shrink-0 object-cover"/>:<span className="flex h-full w-14 shrink-0 items-center justify-center bg-muted text-muted-foreground"><FileText size={18}/></span>}
+     <span className="min-w-0 text-[11px] leading-tight"><span className="block truncate font-semibold text-foreground">{item.name}</span><span className="block truncate text-muted-foreground">{item.detail}</span></span>
+    </button>
+    <AdminIconButton className="!absolute -right-2 -top-2 !size-6" ariaLabel={`Remover ${item.name}`} title="Remover" disabled={locked} onClick={()=>props.onRemoveAttachment(item.key)}><X size={13}/></AdminIconButton>
    </li>)}</ul>}
-   {props.reading&&<p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin"/> Preparando imagem…</p>}
+   {props.reading&&<p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin"/> Preparando anexo…</p>}
    {(props.advanced||research)&&<div className="flex flex-wrap gap-2">
     {props.advanced&&<AdminButton variant="secondary" size="sm" disabled={locked} title="Desativar análise avançada" onClick={()=>props.onAdvanced(false)}><Sparkles size={13}/> Avançado <X size={12}/></AdminButton>}
     {research&&<AdminButton variant="secondary" size="sm" disabled={locked} title="Desativar pesquisa de manuais" onClick={()=>props.onResearch(false)}><Search size={13}/> Pesquisar manuais <X size={12}/></AdminButton>}
    </div>}
    {research&&<label className="flex items-start gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={props.confirmed} onChange={e=>props.onConfirmed(e.target.checked)} disabled={locked}/> Confirmo que a consulta contém somente informações públicas de equipamentos, sem dados de clientes. A pesquisa externa gera consumo adicional.</label>}
-   <input ref={camera} hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={pick}/>
-   <input ref={gallery} hidden multiple type="file" accept="image/jpeg,image/png,image/webp" onChange={pick}/>
+   <input ref={camera} hidden type="file" accept={images} capture="environment" onChange={pick}/>
+   <input ref={gallery} hidden multiple type="file" accept={images} onChange={pick}/>
+   <input ref={files} hidden multiple type="file" accept={[props.allowDocuments?"application/pdf":"",props.allowImages?images:""].filter(Boolean).join(",")} onChange={pick}/>
    {recording?<div role="group" aria-label="Gravação de voz" className="flex min-h-12 items-center gap-2 rounded-2xl border border-border bg-background px-2 py-1.5">
      <AdminIconButton ariaLabel="Cancelar gravação sem enviar" title="Cancelar" onClick={()=>voice.cancel()}><X size={16}/></AdminIconButton>
      {voice.phase==="recording"?<>
@@ -68,9 +77,10 @@ export function UniComposer(props:UniComposerProps){
       {/* AdminButton repassa a referência que o menu usa para se posicionar. */}
       <DropdownMenuTrigger asChild><AdminButton variant="ghost" size="sm" className="!size-9 !p-0" aria-label="Anexar e opções" title="Anexar" disabled={locked||!ready}><Plus size={18}/></AdminButton></DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="z-[var(--z-popover)] w-56">
-       <DropdownMenuItem disabled={!canAttach} onSelect={()=>props.onRequestAttach(()=>camera.current?.click())}><Camera size={15}/> Câmera</DropdownMenuItem>
-       <DropdownMenuItem disabled={!canAttach} onSelect={()=>props.onRequestAttach(()=>gallery.current?.click())}><ImagePlus size={15}/> Imagem da galeria</DropdownMenuItem>
-       {props.onOrderPhotos&&<DropdownMenuItem disabled={locked||photos.length>=props.maxPhotos} onSelect={()=>props.onRequestAttach(props.onOrderPhotos!)}><Images size={15}/> Fotos da OS</DropdownMenuItem>}
+       {props.allowImages&&<DropdownMenuItem disabled={!canAttach} onSelect={()=>props.onRequestAttach(()=>camera.current?.click())}><Camera size={15}/> Câmera</DropdownMenuItem>}
+       {props.allowImages&&<DropdownMenuItem disabled={!canAttach} onSelect={()=>props.onRequestAttach(()=>gallery.current?.click())}><ImagePlus size={15}/> Galeria</DropdownMenuItem>}
+       {(props.allowImages||props.allowDocuments)&&<DropdownMenuItem disabled={!canAttach} onSelect={()=>files.current?.click()}><FolderOpen size={15}/> Arquivos e documentos</DropdownMenuItem>}
+       {props.onRecords&&<DropdownMenuItem disabled={locked||research} onSelect={props.onRecords}><Paperclip size={15}/> Registros da OS</DropdownMenuItem>}
        {options&&<DropdownMenuSeparator/>}
        {props.allowAdvanced&&<DropdownMenuCheckboxItem checked={props.advanced} disabled={locked} onCheckedChange={value=>props.onAdvanced(value===true)}>Análise avançada</DropdownMenuCheckboxItem>}
        {props.allowResearch&&<DropdownMenuCheckboxItem checked={research} disabled={locked} onCheckedChange={value=>props.onResearch(value===true)}>Pesquisar manuais na web</DropdownMenuCheckboxItem>}

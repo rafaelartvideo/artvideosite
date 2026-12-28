@@ -14,16 +14,20 @@ import { UniGuidedDiagnosis } from "./UniGuidedDiagnosis";
 import { UniMessage, type UniAction, type UniChatMessage } from "./UniMessage";
 import type { UniChoice, UniPrompt } from "./UniChoicePrompt";
 import { UniHistory, type UniThread } from "./UniHistory";
-import { UniPhotoPicker } from "./UniPhotoPicker";
+import { createPortal } from "react-dom";
+import { UniRecordPicker, uniRecordKey, type UniPickedRecords } from "./UniRecordPicker";
+import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { UniPreferences, type UniPrefs } from "./UniPreferences";
 import { UniSettingsDialog, type UniAdminSection, type UniToolInfo } from "./UniSettingsDialog";
 import { UniEmptyState, type UniSuggestion } from "./UniEmptyState";
-import { UniComposer } from "./UniComposer";
+import { UniComposer, type UniAttachment } from "./UniComposer";
 import { UniMark } from "./UniBrand";
 import { UniStatus, type UniState } from "./UniStatusDot";
 
-const MAX_IMAGES=3;
-type Status={allow_advanced:boolean;allow_web_search:boolean;can_manage_knowledge:boolean;company?:{name:string};user?:{first_name:string};tools?:UniToolInfo[]};
+const MAX_IMAGES=3,MAX_ATTACHMENTS=5,MAX_DOCUMENTS=2;
+type LocalDocument={key:string;name:string;size:number;data:string};
+const readDataUrl=(file:Blob)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error("Não foi possível abrir o documento."));reader.readAsDataURL(file);});
+type Status={allow_advanced:boolean;allow_web_search:boolean;can_manage_knowledge:boolean;company?:{name:string};user?:{first_name:string};tools?:UniToolInfo[];features?:Record<string,boolean>};
 export type UniScreen={tab:string;resource_id?:string|null};
 const WIDE_PANEL=720;
 function useWidePanel(ref:RefObject<HTMLElement|null>,minimum=WIDE_PANEL){
@@ -69,7 +73,11 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const [statusLoading,setStatusLoading]=useState(true);
  const [preferences,setPreferences]=useState<UniPrefs|null>(null);
  const [showSettings,setShowSettings]=useState(false);
- const [showPhotos,setShowPhotos]=useState(false);
+ const [showRecords,setShowRecords]=useState(false);
+ const [records,setRecords]=useState<UniPickedRecords|null>(null);
+ const [documents,setDocuments]=useState<LocalDocument[]>([]);
+ const [documentConsent,setDocumentConsent]=useState<(()=>void)|null>(null);
+ const [viewing,setViewing]=useState<{url:string;name:string;type:"image"|"video"|"file";pdf?:string}|null>(null);
  const [mascotExpanded,setMascotExpanded]=useState(false);
  const [copied,setCopied]=useState<number|null>(null);
  const [draft,setDraft]=useState("");
@@ -104,7 +112,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  useEffect(()=>{
   const id=++generation.current;
   abort.current?.abort();voice.reset();pendingActions.current=[];stick.current=true;
-  setConversationVersion(v=>v+1);setOpening(null);setHistoryFailed(false);setMessages([]);setThreads([]);setThreadId(null);setOlderBefore(null);setLoadingOlder(false);prependHeight.current=null;setShowPhotos(false);setShowSettings(false);setDraft("");setPhotos([]);setConsentFor(null);setDeleting(null);setError("");setNotice("");setBusy(false);setActivity("");setReading(false);setStatus(null);setPreferences(null);consent.current=false;setStatusLoading(true);setMascotExpanded(false);setCopied(null);setAdvanced(false);setResearch(false);setConfirmed(false);setDeciding(false);setAtBottom(true);lock.current=false;
+  setConversationVersion(v=>v+1);setOpening(null);setHistoryFailed(false);setMessages([]);setThreads([]);setThreadId(null);setOlderBefore(null);setLoadingOlder(false);prependHeight.current=null;setShowRecords(false);setRecords(null);setDocuments([]);setDocumentConsent(null);setViewing(null);setShowSettings(false);setDraft("");setPhotos([]);setConsentFor(null);setDeleting(null);setError("");setNotice("");setBusy(false);setActivity("");setReading(false);setStatus(null);setPreferences(null);consent.current=false;setStatusLoading(true);setMascotExpanded(false);setCopied(null);setAdvanced(false);setResearch(false);setConfirmed(false);setDeciding(false);setAtBottom(true);lock.current=false;
   invokeUni({action:"uni_status",organization_id:organizationId}).then(data=>{if(id===generation.current)setStatus(data);}).catch(e=>{if(id===generation.current)setError(e.message);}).finally(()=>{if(id===generation.current)setStatusLoading(false);});
   invokeUni({action:"uni_preferences_get",organization_id:organizationId}).then(data=>{if(id===generation.current){setPreferences(data);consent.current=data.image_consent===true;}}).catch(()=>{/* O chat funciona sem preferências. */});
   return ()=>{generation.current++;abort.current?.abort();};
@@ -149,7 +157,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
    // Os cartões voltam junto da resposta que os criou, com o estado atual.
    const loaded=conversationFromHistory(data.turns,data.actions,{partial:Boolean(data.next_before)});
    pendingActions.current=loaded.rest;stick.current=true;setAtBottom(true);
-   setCopied(null);setOpening(null);setConversationVersion(v=>v+1);setOlderBefore(data.next_before||null);setMessages(numbered(loaded.messages));setDraft("");setPhotos([]);
+   setCopied(null);setOpening(null);setConversationVersion(v=>v+1);setOlderBefore(data.next_before||null);setMessages(numbered(loaded.messages));setDraft("");clearAttachments();
   }catch(e){if(id===generation.current){setOpening({thread,failed:true});fail(e,"Falha ao abrir conversa.");}}
   finally{if(id===generation.current){setLoadingHistory(false);lock.current=false;}}
  };
@@ -167,7 +175,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  };
  const newThread=()=>{
   if(lock.current||disabled)return;
-  generation.current++;resetConversation();setDraft("");setPhotos([]);setError("");setLoadingHistory(false);closeOverlayHistory();input.current?.focus();
+  generation.current++;resetConversation();setDraft("");clearAttachments();setError("");setLoadingHistory(false);closeOverlayHistory();input.current?.focus();
  };
  const renameThread=async(thread:UniThread,title:string)=>{
   try{const data=await invokeUni({action:"uni_rename",...base,thread_id:thread.id,title});setThreads(old=>old.map(t=>t.id===thread.id?{...t,title:data.title}:t));return true;}
@@ -183,6 +191,8 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
   }catch(e){if(id===generation.current)fail(e,"Falha ao excluir.");}
   finally{setDeleting(null);}
  };
+ const clearAttachments=()=>{setPhotos([]);setRecords(null);setDocuments([]);};
+ const attachmentCount=photos.length+documents.length+(records?.items.length||0);
  // A primeira imagem pede o consentimento explícito de envio ao provedor externo.
  const withConsent=(action:()=>void)=>{if(consent.current)action();else setConsentFor(()=>action);};
  const acceptConsent=()=>{
@@ -190,11 +200,63 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
   void invokeUni({action:"uni_preferences_save",organization_id:organizationId,image_consent:true}).catch(()=>{/* Vale para esta sessão. */});
   action?.();
  };
+ const addDocuments=async(files:File[])=>{
+  if(!files.length||lock.current||disabled||research)return;
+  const id=generation.current,room=Math.min(MAX_DOCUMENTS-documents.length,MAX_ATTACHMENTS-attachmentCount);
+  if(files.length>room)setError(`Envie no máximo ${MAX_DOCUMENTS} documentos e ${MAX_ATTACHMENTS} anexos por pergunta.`);
+  lock.current=true;setReading(true);
+  try{
+   const prepared:LocalDocument[]=[];
+   for(const file of files.slice(0,Math.max(0,room))){
+    if(file.size>5_000_000)throw Error(`${file.name}: documentos para análise têm limite de 5 MB.`);
+    prepared.push({key:"doc:"+crypto.randomUUID(),name:file.name,size:file.size,data:await readDataUrl(file)});
+   }
+   if(id===generation.current&&prepared.length)setDocuments(old=>[...old,...prepared].slice(0,MAX_DOCUMENTS));
+  }catch(e){if(id===generation.current)fail(e,"Não foi possível abrir o documento.");}
+  finally{if(id===generation.current){setReading(false);lock.current=false;}}
+ };
+ // "Arquivos e documentos" aceita imagens e PDF: cada um segue a sua regra de consentimento.
+ const attachFiles=(files:File[])=>{
+  const pdfs=files.filter(file=>file.type==="application/pdf"),images=files.filter(file=>file.type!=="application/pdf");
+  const addImages=()=>{if(images.length)withConsent(()=>void attach(images));};
+  if(!pdfs.length){addImages();return;}
+  setDocumentConsent(()=>()=>{void addDocuments(pdfs).then(addImages);});
+ };
+ const attachRecords=(picked:UniPickedRecords)=>{
+  setShowRecords(false);setError("");
+  const others=photos.length+documents.length;
+  if(others+picked.items.length>MAX_ATTACHMENTS){setError(`Envie no máximo ${MAX_ATTACHMENTS} anexos por pergunta.`);return;}
+  const apply=()=>setRecords(picked);
+  const images=()=>{if(picked.items.some(item=>item.type==="image"))withConsent(apply);else apply();};
+  if(picked.items.some(item=>item.type!=="image"))setDocumentConsent(()=>images);else images();
+ };
+ const allowImages=status?.features?.image_analysis!==false,allowDocuments=status?.features?.document_analysis===true;
+ const canPickRecords=!technicianContext&&hasPermission("orders.view")&&hasPermission("orders.details.view")&&(allowImages||allowDocuments);
+ // Fotos, documentos do aparelho e registros da OS numa lista só, com a origem de cada um.
+ const attachments:UniAttachment[]=[
+  ...photos.map((photo,i)=>({key:"local:"+i,name:`Imagem ${i+1}`,detail:"Deste aparelho",preview:photo})),
+  ...documents.map(item=>({key:item.key,name:item.name,detail:"Documento deste aparelho"})),
+  ...(records?.items||[]).map(item=>({key:uniRecordKey(item),name:item.name,detail:`${records!.orderNumber} · ${item.origin}`,preview:item.type==="image"?item.url:undefined})),
+ ];
+ const removeAttachment=(key:string)=>{
+  if(key.startsWith("local:"))setPhotos(old=>old.filter((_,i)=>"local:"+i!==key));
+  else if(key.startsWith("doc:"))setDocuments(old=>old.filter(item=>item.key!==key));
+  else setRecords(old=>{const items=old?.items.filter(item=>uniRecordKey(item)!==key)||[];return old&&items.length?{...old,items}:null;});
+ };
+ // O visualizador fica dentro do modal quando o Uni está num modal, para não abrir atrás dele.
+ const viewerHost=()=>panel.current?.closest<HTMLElement>('[data-admin-dialog-content="true"]')||document.body;
+ const viewAttachment=(key:string)=>{
+  const item=attachments.find(a=>a.key===key);if(!item)return;
+  const document_=documents.find(d=>d.key===key),record=records?.items.find(r=>uniRecordKey(r)===key);
+  if(document_)setViewing({url:document_.data,name:item.name,type:"file",pdf:document_.data});
+  else if(record)setViewing({url:record.url,name:record.name,type:record.type==="image"?"image":record.type==="video"?"video":"file",pdf:record.type==="pdf"?record.url:undefined});
+  else if(item.preview)setViewing({url:item.preview,name:item.name+".jpg",type:"image"});
+ };
  const attach=async(files:Blob[])=>{
   if(!files.length||lock.current||disabled||research)return;
   const id=generation.current;lock.current=true;setReading(true);setError("");
   try{
-   const room=MAX_IMAGES-photos.length;
+   const room=Math.max(0,Math.min(MAX_IMAGES-photos.length,MAX_ATTACHMENTS-attachmentCount));
    if(files.length>room)setError(`Envie no máximo ${MAX_IMAGES} imagens por pergunta.`);
    const prepared:string[]=[];
    for(const file of files.slice(0,room))prepared.push(await prepareUniImage(file));
@@ -202,15 +264,10 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
   }catch(e){if(id===generation.current)fail(e,"Não foi possível abrir a imagem.");}
   finally{if(id===generation.current){setReading(false);lock.current=false;}}
  };
- const attachOrderPhoto=async(url:string)=>{
-  setShowPhotos(false);
-  try{const response=await fetch(url);if(!response.ok)throw Error("Não foi possível baixar a foto.");await attach([await response.blob()]);}
-  catch(e){fail(e,"Não foi possível usar a foto.");}
- };
  const speak=(text:string,id?:number)=>voice.speak(text,{id:String(id??""),rate:local.rate,voiceURI:local.voiceURI||undefined});
 
  // Uma pergunta e a sua resposta: mensagem digitada ou opção escolhida.
- const exchange=async(question:{text:string;images?:number},request:(signal:AbortSignal,update:(change:(message:UniChatMessage)=>UniChatMessage)=>void,id:number)=>Promise<any>,onFailure:()=>void)=>{
+ const exchange=async(question:{text:string;attachments?:string[]},request:(signal:AbortSignal,update:(change:(message:UniChatMessage)=>UniChatMessage)=>void,id:number)=>Promise<any>,onFailure:()=>void)=>{
   voice.stopSpeech();lock.current=true;const id=++generation.current;
   const controller=new AbortController();abort.current=controller;stick.current=true;setAtBottom(true);
   setBusy(true);setError("");setNotice("");setCopied(null);setActivity("");
@@ -240,14 +297,18 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const send=async(question=draft):Promise<boolean>=>{
   if(lock.current||disabled||!status||!question.trim())return false;
   if(research&&!confirmed){setError("Confirme que a pesquisa contém apenas informações públicas.");return false;}
-  const text=question.trim().slice(0,4000),images=photos;
+  const text=question.trim().slice(0,4000),images=photos,names=attachments.map(item=>item.name);
+  const picked=records?{records:records.items.map(item=>({source:item.source,id:item.id})),records_order_id:records.orderId}:{};
+  const files=documents.map(item=>({name:item.name,data:item.data}));
+  // O consentimento de documentos é dado no momento de anexar; o servidor confere a presença dele.
+  const documentsAccepted=files.length>0||Boolean(records?.items.some(item=>item.type!=="image"));
   setDraft("");
-  const sent=await exchange({text,images:images.length||undefined},(signal,update,id)=>streamUni({action:"uni_chat",...base,message:text,persist:true,thread_id:threadId,request_id:crypto.randomUUID(),images,image_consent:consent.current,advanced,research,public_search_confirmed:confirmed,screen},{
+  const sent=await exchange({text,attachments:names.length?names:undefined},(signal,update,id)=>streamUni({action:"uni_chat",...base,...picked,documents:files,document_consent:documentsAccepted,message:text,persist:true,thread_id:threadId,request_id:crypto.randomUUID(),images,image_consent:consent.current,advanced,research,public_search_confirmed:confirmed,screen},{
    signal,
    onDelta:delta=>{if(id===generation.current)update(m=>({...m,text:m.text+delta}));},
    onStatus:value=>{if(id===generation.current)setActivity(value);},
   }),()=>setDraft(text));
-  if(sent){setPhotos([]);setConfirmed(false);}
+  if(sent){clearAttachments();setConfirmed(false);}
   return sent;
  };
  // Opção escolhida num botão: o servidor confere os dados de novo, sem consultar o modelo.
@@ -274,14 +335,14 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
   const stateKey=uniState({phase:voice.phase,speech:voice.speech.state,busy,activity,streaming,ready:Boolean(status),loading:statusLoading,failed:failedRecently}) as UniState;
  const statusText=phaseText[voice.phase]
   ||(voice.speech.state==="speaking"?"Falando…":voice.speech.state==="paused"?"Leitura pausada":"")
-  ||(busy?(activity?activity+"…":streaming?"Respondendo…":photos.length?"Analisando imagem…":research?"Pesquisando documentação…":"Pensando…"):"")
+  ||(busy?(activity?activity+"…":streaming?"Respondendo…":attachmentCount?"Analisando anexos…":research?"Pesquisando documentação…":"Pensando…"):"")
   ||notice||(stateKey==="available"&&voice.speech.state==="idle"?"":UNI_STATE_LABELS[stateKey]);
  const company=status?.company?.name||organizations.find(o=>o.organization_id===organizationId)?.organization_name||"";
  const hello=greeting({firstName:status?.user?.first_name||profile?.full_name,company});
  const suggestions=guided?[]:uniSuggestions({orderId,tools:status?.tools,can:hasPermission}) as UniSuggestion[];
  const conversing=messages.length>0||Boolean(opening);
  const compactMascot=conversing||shortScreen;
- const mascot={busy:busy&&!streaming,acting:Boolean(activity),speaking:voice.speech.state==="speaking",listening:voice.phase==="recording",photo:Boolean(photos.length),research,error:failedRecently,unavailable:!status&&!statusLoading,calm:local.calm,wordPulse:voice.wordPulse};
+ const mascot={busy:busy&&!streaming,acting:Boolean(activity),speaking:voice.speech.state==="speaking",listening:voice.phase==="recording",photo:Boolean(attachmentCount),research,error:failedRecently,unavailable:!status&&!statusLoading,calm:local.calm,wordPulse:voice.wordPulse};
  const subtitle=guided?"Diagnóstico guiado":orderId?"Contexto da OS selecionada":"Assistente inteligente do Union World";
  const newConversationInSidebar=historyOpen&&wide;
 
@@ -333,16 +394,19 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
     placeholder={research?"Pesquise marca, modelo ou código público do componente…":orderId?"Descreva o defeito, modelo ou resultado de um teste…":roomy?"Pergunte ou peça algo ao Uni…":"Peça algo ao Uni…"}
     onSend={()=>void send()} onStopAnswer={()=>abort.current?.abort()} busy={busy} locked={disabled} ready={Boolean(status)} error={error}
     voice={{phase:voice.phase,level:voice.level,elapsedMs:voice.elapsedMs,canRetry:voice.canRetry,start:()=>{setError("");voice.start();},finish:voice.finish,cancel:()=>{if(voice.cancel())flash("Cancelado");},retry:()=>{setError("");voice.retry();}}}
-    photos={photos} maxPhotos={MAX_IMAGES} onRemovePhoto={index=>setPhotos(old=>old.filter((_,j)=>j!==index))} reading={reading}
-    onAttach={files=>void attach(files)} onRequestAttach={withConsent} onOrderPhotos={orderId&&!technicianContext?()=>setShowPhotos(true):undefined}
+    attachments={attachments} maxAttachments={MAX_ATTACHMENTS} onRemoveAttachment={removeAttachment} onViewAttachment={viewAttachment} reading={reading}
+    onAttach={attachFiles} onRequestAttach={withConsent} allowImages={allowImages} allowDocuments={allowDocuments}
+    onRecords={canPickRecords?()=>{setError("");setShowRecords(true);}:undefined}
     allowAdvanced={status?.allow_advanced===true} advanced={advanced} onAdvanced={setAdvanced}
-    allowResearch={!orderId&&status?.allow_web_search===true} research={research} onResearch={value=>{setResearch(value);setConfirmed(false);setPhotos([]);}} confirmed={confirmed} onConfirmed={setConfirmed}/>
+    allowResearch={!orderId&&status?.allow_web_search===true} research={research} onResearch={value=>{setResearch(value);setConfirmed(false);clearAttachments();}} confirmed={confirmed} onConfirmed={setConfirmed}/>
   </div>
-  {showPhotos&&orderId&&<UniPhotoPicker organizationId={organizationId} orderId={orderId} onClose={()=>setShowPhotos(false)} onPick={photo=>void attachOrderPhoto(photo.url)}/>}
+  {showRecords&&<UniRecordPicker organizationId={organizationId} orderId={orderId} initial={records} limit={Math.max(1,MAX_ATTACHMENTS-photos.length-documents.length)} onClose={()=>setShowRecords(false)} onAttach={attachRecords}/>}
+  {documentConsent&&<ConfirmDialog title="Enviar documentos à IA" confirmLabel="Enviar" tone="primary" message="Os documentos são enviados ao provedor de IA para análise e podem conter dados pessoais (nome, CPF, endereço). Envie apenas o necessário. Confirma o envio?" onConfirm={()=>{const action=documentConsent;setDocumentConsent(null);action();}} onCancel={()=>setDocumentConsent(null)}/>}
+  {viewing&&createPortal(<UnionWhatsAppMediaViewer url={viewing.url} name={viewing.name} type={viewing.type} pdfSource={viewing.pdf} onClose={()=>setViewing(null)} placement={viewerHost()===document.body?"viewport":"drawer"}/>,viewerHost())}
   {showSettings&&<UniSettingsDialog onClose={()=>setShowSettings(false)} tools={status?.tools} adminSections={adminSections}
    preferences={<UniPreferences organizationId={organizationId} value={preferences} local={local} onLocal={saveLocal} onTestVoice={()=>speak(`Olá! Eu sou o Uni, o assistente inteligente do Union World.`)}
     onSaved={setPreferences} onPurged={()=>{setThreads([]);resetConversation();}}/>}/>}
-  {consentFor&&<ConfirmDialog message="As imagens são enviadas ao provedor de IA para análise. Confirme que não mostram documentos, rostos ou outros dados pessoais de clientes." onConfirm={acceptConsent} onCancel={()=>setConsentFor(null)}/>}
+  {consentFor&&<ConfirmDialog title="Enviar imagens à IA" confirmLabel="Concordo" tone="primary" message="As imagens são enviadas ao provedor de IA para análise. Confirme que não mostram documentos, rostos ou outros dados pessoais de clientes." onConfirm={acceptConsent} onCancel={()=>setConsentFor(null)}/>}
   {deleting&&<ConfirmDialog message={`Excluir permanentemente a conversa “${deleting.title}”?`} onConfirm={()=>deleteThread(deleting)} onCancel={()=>setDeleting(null)}/>}
  </section>;
 }

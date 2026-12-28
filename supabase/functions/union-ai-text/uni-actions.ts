@@ -4,11 +4,12 @@ import { resolveProvider } from "./uni-provider.ts";
 import { redact } from "./uni-redact.ts";
 import { auditUni } from "./uni-storage.ts";
 import { EXPENSE_KIND } from "./uni-expense.ts";
+import { featureDenial } from "./uni-licensing.ts";
 
 export const UNI_ACTION_NAMES=["uni_action_confirm","uni_action_cancel","uni_preferences_get","uni_preferences_save","uni_history_purge","uni_settings_save","uni_transcribe"];
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AUDIO_TYPES=["audio/webm","audio/ogg","audio/mp4","audio/mpeg","audio/wav"];
-type Args={db:any;userClient:any;organizationId:string;userId:string;body:any;permissions:Set<unknown>;channel?:string;respond:(body:unknown,status?:number)=>Response};
+type Args={db:any;userClient:any;organizationId:string;userId:string;body:any;permissions:Set<unknown>;channel?:string;entitlement?:any;respond:(body:unknown,status?:number)=>Response};
 
 async function executeAction({userClient,db,organizationId,userId,permissions}:Args,action:any):Promise<{ok:boolean;message:string;entity?:string}>{
  const payload=action.payload||{};
@@ -49,7 +50,9 @@ async function confirmExpense({db,userClient,organizationId,userId,body,respond}
  return respond({success:true,status:data.status,message:data.status==="expired"?"A prévia expirou. Nada foi gravado; peça uma nova.":"Esta prévia não está mais pendente. Nada foi gravado."});
 }
 
-async function transcribe({db,organizationId,userId,body,channel,respond}:Args){
+async function transcribe({db,organizationId,userId,body,channel,entitlement,respond}:Args){
+ const denied=featureDenial(entitlement,userId,"dictation");
+ if(denied)return respond({error:denied},403);
  const mime=typeof body.mime==="string"?body.mime.split(";")[0].trim().toLowerCase():"";
  if(!AUDIO_TYPES.includes(mime)||typeof body.audio!=="string"||body.audio.length<100||body.audio.length>2_800_000||!/^[A-Za-z0-9+/]+={0,2}$/.test(body.audio))return respond({error:"Áudio inválido. Grave até 60 segundos."},400);
  const {data,error}=await db.rpc("uni_agent_reserve",{p_org:organizationId,p_user:userId,p_advanced:false,p_search:false,p_purpose:"transcribe"});
@@ -119,6 +122,9 @@ export async function handleUniActions(args:Args){
  }
  // A despesa é executada dentro do banco, com o acesso do próprio funcionário.
  const {data:proposal}=await db.from("uni_actions").select("kind").eq("id",body.action_id).eq("organization_id",organizationId).eq("user_id",userId).maybeSingle();
+ // Recurso retirado depois da prévia também impede a confirmação.
+ const denied=proposal?.kind?featureDenial(args.entitlement,userId,proposal.kind===EXPENSE_KIND?"finance_operations":proposal.kind==="knowledge_draft"?"technical_memory":"orders_operations"):null;
+ if(denied)return respond({error:denied},403);
  if(proposal?.kind===EXPENSE_KIND)return await confirmExpense(args,body.action_id);
  // Reserva a execução de forma atômica: dois cliques não gravam duas vezes.
  const {data:action,error}=await db.from("uni_actions").update({status:"executing",decided_at:new Date().toISOString()})

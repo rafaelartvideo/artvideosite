@@ -316,7 +316,7 @@ test("mascote mostra ação em andamento, acompanha palavras da fala e responde 
  assert.equal(mascotPose("idle",1,undefined,true,{sinceTap:.6}).rightArm,mascotPose("idle",1,undefined,true).rightArm);
 });
 test("telas novas do Uni compilam e o acesso global respeita módulo e permissão",async()=>{
- for(const name of ["UniDrawer","UniMarkdown","UniMessage","UniHistory","UniPhotoPicker","UniPreferences","UniChatPanel"]){
+ for(const name of ["UniDrawer","UniMarkdown","UniMessage","UniHistory","UniRecordPicker","UniPreferences","UniChatPanel"]){
   const source=readFileSync("src/features/union-ai/presentation/"+name+".tsx","utf8");
   assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code.length);
   assert.ok(!source.includes("dangerouslySetInnerHTML")&&!source.includes("OPENAI"),name);
