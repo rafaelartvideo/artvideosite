@@ -66,6 +66,10 @@ abstract class DriverBackend {
 
   /// Totais e dados do perfil do próprio motorista; `null` quando o servidor ainda não oferece.
   Future<Json?> profileSummary(String org);
+
+  /// Ganhos do próprio motorista; `null` quando o servidor não oferece a consulta.
+  Future<Json?> earnings(String org);
+  Future<Json?> journeyEarnings(String org, String shift);
   Future<Json> historyDetail(String org, String shift);
   Future<List<Json>> expenses(String org, String shift);
 
@@ -199,6 +203,23 @@ class DriverApi implements DriverBackend {
       return null;
     }
   }
+
+  /// Servidor sem a função (PGRST202) ou conta sem acesso (42501): não há o que mostrar.
+  Future<Json?> _optional(String name, Json params) async {
+    try {
+      return asJson(await _rpc(name, params));
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202' && e.code != '42501') rethrow;
+      return null;
+    }
+  }
+
+  @override
+  Future<Json?> earnings(String org) => _optional('driver_earnings_v1', {'p_org': org});
+
+  @override
+  Future<Json?> journeyEarnings(String org, String shift) =>
+      _optional('driver_journey_earnings_v1', {'p_org': org, 'p_shift': shift});
 
   @override
   Future<Json> historyDetail(String org, String shift) async =>

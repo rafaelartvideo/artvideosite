@@ -117,7 +117,11 @@ class EquipmentCard extends StatelessWidget {
     if (!stop.driverDone && !stop.closed) return '';
     final at = stop.isPickup ? stop.collectedAt : stop.finishedAt;
     return [
-      stop.isPickup ? 'Coletado' : 'Entregue',
+      stop.isService
+          ? 'Concluído'
+          : stop.isPickup
+          ? 'Coletado'
+          : 'Entregue',
       if (at != null) 'às ${formatHour(at)}',
       if (stop.recipient.isNotEmpty) '· ${stop.recipient}',
     ].join(' ');
@@ -168,7 +172,10 @@ class EquipmentCard extends StatelessWidget {
               child: Wrap(
                 spacing: UwSpace.sm,
                 runSpacing: UwSpace.xs,
-                children: [OperationTag(pickup: stop.isPickup), StatusPill(label, color: tone)],
+                children: [OperationTag(pickup: stop.isPickup, service: stop.isService),
+                  if (stop.priorityLabel.isNotEmpty && !stop.driverDone && !stop.closed)
+                    StatusPill(stop.priorityLabel, color: context.uw.warning),
+                  StatusPill(label, color: tone)],
               ),
             ),
             const SizedBox(width: UwSpace.sm),
@@ -260,7 +267,7 @@ class EquipmentCard extends StatelessWidget {
           const SizedBox(height: UwSpace.sm),
           ActionButton(
             tone: stop.isPickup ? context.uw.pickupFill : context.uw.deliveryFill,
-            label: stop.isPickup ? 'Confirmar coleta' : 'Confirmar entrega',
+            label: 'Confirmar ${stop.operationLabel.toLowerCase()}',
             onPressed: c.busy ? null : () => showOperationSheet(context, c, stop),
           ),
         ],

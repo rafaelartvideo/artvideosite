@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/domain/earnings.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
+import 'package:motorista_union/modules/motorista/presentation/earnings_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/expenses.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
@@ -12,8 +14,8 @@ import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/shared/widgets/uw_components.dart';
 import 'package:motorista_union/shared/widgets/uw_sheet.dart';
 
-/// Resumo financeiro operacional da jornada. Só mostra o que existe: a remuneração do motorista
-/// não é cadastrada no CRM e a distância só é calculada no encerramento. Não é o faturamento da
+/// Resumo financeiro operacional da jornada: ganhos do próprio motorista (calculados pelo
+/// servidor) e despesas. A distância só é calculada no encerramento. Não é o faturamento da
 /// empresa nem o valor das OS.
 Future<void> showJourneyFinance(BuildContext context, MotoristaController controller, Journey journey) =>
     showUwSheet<void>(context, builder: (_) => JourneyFinanceSheet(controller: controller, journey: journey));
@@ -30,6 +32,8 @@ class JourneyFinanceSheet extends StatefulWidget {
 class _JourneyFinanceSheetState extends State<JourneyFinanceSheet> {
   List<Json> _saved = const [];
   int _waiting = 0;
+  Saved<JourneyEarnings>? _earnings;
+  String _stamp = '';
 
   MotoristaController get _c => widget.controller;
   List<PendingOp> get _pending =>
@@ -40,12 +44,16 @@ class _JourneyFinanceSheetState extends State<JourneyFinanceSheet> {
     super.initState();
     _waiting = _pending.length;
     _c.engine.addListener(_onQueue);
+    _stamp = _c.earningsStamp;
+    _c.addListener(_onJourney);
     _load();
+    _loadEarnings();
   }
 
   @override
   void dispose() {
     _c.engine.removeListener(_onQueue);
+    _c.removeListener(_onJourney);
     super.dispose();
   }
 
@@ -55,6 +63,18 @@ class _JourneyFinanceSheetState extends State<JourneyFinanceSheet> {
     _waiting = now;
     if (sent) _load();
     if (mounted) setState(() {});
+  }
+
+  void _onJourney() {
+    final stamp = _c.earningsStamp;
+    if (stamp == _stamp) return;
+    _stamp = stamp;
+    _loadEarnings();
+  }
+
+  Future<void> _loadEarnings() async {
+    final value = await _c.journeyEarnings(widget.journey.id);
+    if (mounted) setState(() => _earnings = value);
   }
 
   Future<void> _load() async {
@@ -81,7 +101,8 @@ class _JourneyFinanceSheetState extends State<JourneyFinanceSheet> {
         },
       ),
       children: [
-        row('Ganhos do motorista', notConfigured, Icons.payments_outlined),
+        JourneyEarningsRows(_earnings, icon: Icons.payments_outlined),
+        const Divider(height: UwSpace.xl),
         row('Despesas registradas', formatMoney(totals.total), Icons.receipt_long_outlined),
         for (final entry in expenseCategories.entries)
           if (ExpenseTotals.of(expenses.where((e) => str(e['category']) == entry.key)).total > 0)

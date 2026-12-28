@@ -3,6 +3,12 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.10.0
+
+- Novo "Meus ganhos" no Perfil: hoje, semana, mês e total, o que aguarda aprovação, o que há a receber e o que já foi pago, com o detalhe de cada jornada e os pagamentos.
+- O botão Financeiro da jornada mostra os ganhos previstos e, depois do encerramento, os apurados.
+- Operações criadas sem OS e outros serviços aparecem identificados, com a prioridade; quando a empresa dispensa a evidência, a confirmação não pede foto.
+
 ## 1.9.7
 
 - GPS contínuo durante a jornada, inclusive com a tela apagada e ao voltar a se movimentar.

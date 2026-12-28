@@ -176,5 +176,46 @@ begin
  return ctx || jsonb_build_object('payment_methods',private.driver_payment_methods(p_org),'jobs',jobs,'plan',coalesce(plan,'{}'::jsonb),'server_time',now());
 end $$;
 
+-- Histórico do motorista: mesma função de 20261227210000, informando operação manual e serviço.
+create or replace function public.driver_history_extras_v1(p_org uuid, p_shift uuid)
+ returns jsonb language plpgsql stable security definer set search_path to ''
+as $function$
+declare uid uuid := (select auth.uid()); jobs jsonb; media jsonb; receipts jsonb;
+begin
+ if uid is null or not private.driver_owns_shift(p_org, p_shift, true) then
+  raise exception 'Jornada encerrada indisponível.' using errcode = '42501';
+ end if;
+ select coalesce(jsonb_agg(jsonb_build_object('id', j.id, 'equipment', jsonb_build_object(
+    'type', coalesce(nullif(ce.equipment_type_name, ''), et.name, split_part(j.pickup_equipment, ' · ', 1)),
+    'brand', coalesce(nullif(ce.equipment_brand_name, ''), eb.name, nullif(split_part(j.pickup_equipment, ' · ', 2), '')),
+    'model', coalesce(nullif(ce.equipment_model_name, ''), em.name, o.model)),
+    'is_manual', j.is_manual, 'is_service', j.is_service)), '[]'::jsonb) into jobs
+  from public.logistics_jobs j
+  left join public.service_orders o on o.organization_id = j.organization_id and o.id = j.order_id
+  left join public.customer_equipments ce on ce.id = o.customer_equipment_id and ce.organization_id = j.organization_id
+  left join public.equipment_types et on et.id = coalesce(o.equipment_type_id, j.pickup_equipment_type_id) and et.organization_id = j.organization_id
+  left join public.equipment_brands eb on eb.id = o.equipment_brand_id and eb.organization_id = j.organization_id
+  left join public.equipment_models em on em.id = o.equipment_model_id and em.organization_id = j.organization_id
+  where j.organization_id = p_org and j.shift_id = p_shift;
+ select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at, x.path), '[]'::jsonb) into media from (
+  select j.id as job_id, o.bucket_id as bucket, o.name as path, coalesce(o.metadata->>'mimetype', '') as mime_type, o.created_at,
+   case
+    when split_part(o.name, '/', 4) like 'payment-%' then 'payment_proof'
+    when split_part(o.name, '/', 4) like 'label-%' then 'label'
+    when j.kind = 'pickup' then 'pickup_evidence'
+    else 'delivery_evidence' end as kind
+  from public.logistics_jobs j
+  join storage.objects o on o.bucket_id = 'logistics-evidence'
+   and o.name like p_org::text || '/' || j.id::text || '/' || uid::text || '/%'
+  where j.organization_id = p_org and j.shift_id = p_shift
+   and split_part(o.name, '/', 4) ~ '^(photo|payment|label)-'
+  order by o.created_at limit 500) x;
+ select coalesce(jsonb_agg(jsonb_build_object('expense_id', e.id, 'path', e.receipt_path)), '[]'::jsonb) into receipts
+  from public.logistics_expenses e
+  where e.organization_id = p_org and e.shift_id = p_shift and e.receipt_path is not null
+   and split_part(e.receipt_path, '/', 3) = uid::text;
+ return jsonb_build_object('jobs', jobs, 'media', media, 'receipts', receipts);
+end $function$;
+
 notify pgrst, 'reload schema';
 commit;

@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
+import 'package:motorista_union/modules/motorista/domain/earnings.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
+import 'package:motorista_union/modules/motorista/presentation/earnings_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
@@ -36,12 +38,19 @@ class HistoryDetailPage extends StatefulWidget {
 class _HistoryDetailPageState extends State<HistoryDetailPage> {
   Json? _data;
   Json? _extras;
+  Saved<JourneyEarnings>? _earnings;
   String _error = '';
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadEarnings();
+  }
+
+  Future<void> _loadEarnings() async {
+    final value = await widget.controller.journeyEarnings(widget.shiftId);
+    if (mounted) setState(() => _earnings = value);
   }
 
   Future<void> _load() async {
@@ -103,9 +112,13 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
               runSpacing: UwSpace.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                OperationTag(pickup: job['kind'] == 'pickup'),
+                OperationTag(pickup: job['kind'] == 'pickup', service: extra?['is_service'] == true),
                 Text(
-                  '${index + 1}. ${job['order_number'] == null ? 'Pré-OS' : 'OS #${job['order_number']}'}',
+                  '${index + 1}. ${job['order_number'] != null
+                      ? 'OS #${job['order_number']}'
+                      : extra?['is_manual'] == true
+                      ? 'Sem OS'
+                      : 'Pré-OS'}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 StatusPill(
@@ -164,7 +177,7 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
               muted: estimate == null,
             ),
             if (price != null) UwValueRow('Preço usado por $unit', formatMoney(price)),
-            const UwValueRow('Ganhos do motorista', notConfigured, muted: true),
+            JourneyEarningsRows(_earnings),
           ],
         ),
       ),

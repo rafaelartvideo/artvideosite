@@ -113,13 +113,16 @@ class UwInfo extends StatelessWidget {
 
 /// Linha "rótulo ... valor" de resumos (financeiro, veículo).
 class UwValueRow extends StatelessWidget {
-  const UwValueRow(this.label, this.value, {super.key, this.icon, this.muted = false});
+  const UwValueRow(this.label, this.value, {super.key, this.icon, this.muted = false, this.color});
   final String label;
   final String value;
   final IconData? icon;
 
   /// Valor ausente ou ainda não calculado.
   final bool muted;
+
+  /// Destaque do valor (ex.: aprovado em verde, pendente em amarelo).
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -134,7 +137,7 @@ class UwValueRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: muted ? TextStyle(color: context.uw.muted) : const TextStyle(fontWeight: FontWeight.w700),
+              style: muted ? TextStyle(color: context.uw.muted) : TextStyle(fontWeight: FontWeight.w700, color: color),
             ),
           ),
         ],
