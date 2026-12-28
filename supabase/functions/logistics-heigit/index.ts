@@ -98,7 +98,7 @@ Deno.serve(async req=>{
   const tomtomOptions={key:tomtomKey,reserve:async(endpoint:string)=>{const q=await admin.rpc("reserve_logistics_ors_quota",{p_endpoint:endpoint});if(q.error)throw new ProviderError("quota_unavailable",503);return q.data===true;}};
   const tomtomCall=async<T>(fn:()=>Promise<T>):Promise<T>=>{try{return await fn();}catch(e){if(e instanceof ProviderError)throw e;const code=e instanceof Error?e.message:"provider_unavailable";const safe=["key_missing","quota_reached","provider_key_rejected","provider_transport","provider_invalid_response","invalid_route","invalid_coordinates","provider_unavailable"].includes(code)?code:"provider_unavailable";throw new ProviderError(safe,safe==="quota_reached"?429:502);}};
   if(action==="map_config")return json({success:true,provider:useTomTom&&tomtomReady?"tomtom":"osm",mapKey:useTomTom&&tomtomReady?mapKey:undefined});
-  if(action==="status")return json({success:true,configured:useTomTom?tomtomReady:Boolean(key),enabled:useTomTom?tomtomReady:Boolean(key&&approved),geocodingProvider:useTomTom?"tomtom":geoKey?"geoapify":"heigit"});
+  if(action==="status")return json({success:true,optimizationEnabled:Boolean(key&&approved),configured:useTomTom?tomtomReady:Boolean(key),enabled:useTomTom?tomtomReady:Boolean(key&&approved),geocodingProvider:useTomTom?"tomtom":geoKey?"geoapify":"heigit"});
   if(useTomTom&&["test","geocode","directions","journey_directions"].includes(action)&&!tomtomReady)return fail("key_missing",503);
   if(useTomTom&&action==="test"){
    const out=await tomtomCall(()=>tomtomRoute([[-37.045,-10.911],[-37.052,-10.921]],tomtomOptions));

@@ -7,10 +7,11 @@ import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { countAddresses } from "../domain/cost-formulas.mjs";
-import { applySequenceRules, optimizationWindow, stopNumbers } from "../domain/route-optimization.mjs";
+import { stopNumbers } from "../domain/route-optimization.mjs";
+import { optimizeSequence } from "./routeOptimizer";
 import { hasLogisticsSchedule, jobReference, listJobs, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 import type { JourneyDestination, RoutePoint } from "../infrastructure/logistics-routes.repository";
-import { optimizeHeiGIT, useHeiGITLocations, useHeiGITRoute } from "./useHeiGITRouting";
+import { useHeiGITLocations, useHeiGITRoute } from "./useHeiGITRouting";
 import { InitialJourneyMap, routePointFromAddress } from "./JourneyOriginFields";
 import { SavedOriginField } from "./JourneyLocations";
 import { ManualJobDialog } from "./ManualJobDialog";
@@ -103,13 +104,12 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
     setOptimizing(true);
     try {
       const start = new Date(departure).toISOString();
-      const answer = await optimizeHeiGIT(org, originPoint.point,
-        stops.map((stop, i) => ({ point: stopPoints[i].point!, serviceMinutes: Math.min(180, Math.max(1, optionalNumber(serviceMinutes) ?? 15)), ...optimizationWindow(stop, start) })),
-        start, back, back ? undefined : destinationPoint.point ?? undefined);
-      const suggested = answer.order.map(i => ({ ...stops[i], latitude: stopPoints[i].point!.latitude, longitude: stopPoints[i].point!.longitude }));
-      const ruled = applySequenceRules(suggested);
-      setBefore({ order: stops.map(s => s.id), km, minutes: minutes ?? 0, total: result.total, notes: ruled.notes });
-      setStops(ruled.stops.map(({ latitude, longitude, ...stop }: any) => stop as PlanStop));
+      const answer = await optimizeSequence(org, {
+        origin: originPoint.point, departure: start, returnToOrigin: back, destination: back ? undefined : destinationPoint.point ?? undefined,
+        stops: stops.map((stop, i) => ({ ...stop, point: stopPoints[i].point!, serviceMinutes: optionalNumber(serviceMinutes) ?? 15 })),
+      });
+      setBefore({ order: stops.map(s => s.id), km, minutes: minutes ?? 0, total: result.total, notes: answer.notes });
+      setStops(answer.ids.flatMap(id => stops.filter(stop => stop.id === id)));
       notifyAdmin("Sequência otimizada pelas ruas.", "success");
     } catch (error) {
       notifyAdmin(systemErrorMessage(error), "error");
@@ -204,7 +204,8 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
         <FInput type="number" min="0" step="0.1" label="Distância informada (km)" value={manualKm} onChange={(e: any) => setManualKm(e.target.value)} />
       </div>}
       {roadData && <p className="text-xs text-muted-foreground">Rota pelas ruas: {decimal(km)} km e {duration(roadData.duration_s / 60)} de direção. {roadData.attribution}</p>}
-      {locations.enabled && <div className="flex flex-wrap gap-2">
+      {locations.enabled && locations.status.data?.optimizationEnabled === false && <p className="text-xs text-muted-foreground">Otimização automática não liberada para esta empresa: ordene as paradas com as setas. A distância e o custo continuam calculados pelas ruas.</p>}
+      {locations.enabled && locations.status.data?.optimizationEnabled !== false && <div className="flex flex-wrap gap-2">
         <AdminButton variant="secondary" loading={optimizing} disabled={optimizing || !complete || stops.length < 2} onClick={() => void optimize()}>Otimizar sequência</AdminButton>
         {before && <AdminButton variant="secondary" onClick={undo}>Voltar à ordem original</AdminButton>}
       </div>}
