@@ -8,7 +8,7 @@
     1. confere SSH/SCP e os arquivos locais (SHA-256);
     2. transfere o pacote para um diretorio temporario da VPS;
     3. executa install-provisioner.sh (idempotente, com backup e validacoes);
-    4. NAO altera Asterisk, pjsip, extensions, filas, chaves nem os agentes das empresas existentes.
+    4. valida o codigo compartilhado contra todos os perfis e coordena os agentes ativos numa janela sem chamadas; preserva chaves e configuracoes.
   Repetir o comando atualiza o provisionador e o agent.py da VPS ja cadastrada, sem novo token.
 
   O token de instalacao e gerado no CRM (Integracoes > PABX > Infraestrutura > Cadastrar VPS),
@@ -47,7 +47,7 @@ foreach ($tool in 'ssh', 'scp') {
 if ($VpsHost -notmatch '^[A-Za-z0-9._:-]{1,253}$' -or $User -notmatch '^[a-z_][a-z0-9_-]{0,31}$') { throw 'Host ou usuario invalido.' }
 
 $source = $PSScriptRoot
-$files = 'provisioner.py', 'agent.py', 'process_lock.py', 'tenant_profile.py', 'union-pbx-provisioner.service', 'union-pbx-agent@.service', 'install-provisioner.sh'
+$files = 'provisioner.py', 'agent.py', 'process_lock.py', 'tenant_profile.py', 'union-pbx-provisioner.service', 'union-pbx-agent@.service', 'install-provisioner.sh', 'verify-agent-upgrade.py'
 foreach ($name in $files) { if (-not (Test-Path (Join-Path $source $name))) { throw "Arquivo ausente no repositorio: $name" } }
 
 # Pacote em diretorio temporario local, com finais de linha LF e manifesto SHA-256.
