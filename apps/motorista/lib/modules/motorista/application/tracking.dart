@@ -8,6 +8,7 @@ import 'package:traccar_client_sdk/traccar_client_sdk.dart';
 import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 
@@ -132,15 +133,45 @@ TrackingWish decideTracking({
 typedef VerifyTracker = Future<bool> Function(String org, String shift, String identifier);
 typedef EnrollTracker = Future<String> Function(String org, String shift);
 
+/// Documento com os últimos eventos do GPS, para diagnóstico. Só texto fixo e números: nunca
+/// coordenadas, identificadores, endereços ou dados de cliente.
+const gpsDiagnosticsFile = 'gps_diagnostics';
+
 class TrackingController extends ChangeNotifier {
-  TrackingController({required this.port, required this.local, required this.secrets});
+  TrackingController({required this.port, required this.local, required this.secrets, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final TrackerPort port;
   final LocalStore local;
   final SecretStore secrets;
+  final DateTime Function() _clock;
 
+  /// Intervalo mínimo entre religamentos automáticos, para o serviço não ficar reiniciando.
+  static const recoveryCooldown = Duration(minutes: 3);
+
+  /// Idade a partir da qual a conferência pede uma leitura nova em vez de usar a última.
+  static const probeFreshness = Duration(seconds: 30);
+
+  LocationFix? _fix;
+  DateTime? _recoveredAt;
+  int _searches = 0;
+  Future<void> _logging = Future<void>.value();
+  Future<void> _queue = Future<void>.value();
+
+  /// Ligar, desligar e religar passam por uma fila: um religamento em andamento nunca devolve o
+  /// GPS depois de a jornada ter sido encerrada.
+  Future<void> _locked(Future<void> Function() run) {
+    final result = _queue.then((_) => run());
+    _queue = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// Última posição lida neste aparelho, usada só para mostrar a situação do sinal.
+  LocationFix? get lastFix => _fix;
+  bool get searching => _searches > 0;
 
   bool _running = false;
+  bool _disposed = false;
   String _error = '';
   Timer? _watchdog;
 
@@ -215,11 +246,96 @@ class TrackingController extends ChangeNotifier {
   /// Posição imediata em momentos importantes; falha não interrompe a ação do motorista.
   Future<void> sendFix() async {
     if (!_running) return;
+    _searches++;
+    notifyListeners();
     try {
-      await port.sendFix();
+      final sent = await port.sendFix();
+      if (!sent) await log('posição pedida ao serviço não foi entregue');
     } catch (_) {
-      // o envio periódico cobre
+      await log('pedido de posição falhou'); // o envio periódico cobre
+    } finally {
+      _searches--;
+      notifyListeners();
     }
+  }
+
+  /// Confere o sinal no próprio aparelho: a última posição conhecida e, se estiver velha, uma
+  /// leitura única. Não é um segundo rastreador e não envia nada.
+  Future<void> probe(LocationPort location) async {
+    if (!_running) return;
+    var fix = await location.lastKnown();
+    if (fix == null || _clock().difference(fix.at) > probeFreshness) {
+      _searches++;
+      notifyListeners();
+      try {
+        fix = await location.probe() ?? fix;
+      } finally {
+        _searches--;
+      }
+    }
+    final previous = _fix;
+    if (fix != null && (previous == null || !fix.at.isBefore(previous.at))) _fix = fix;
+    notifyListeners();
+  }
+
+  /// Ausência prolongada de posições: religa o serviço (só com o aplicativo na tela, único
+  /// momento em que o Android deixa criá-lo) e pede uma posição. Devolve `true` se agiu.
+  Future<bool> recover({required bool canRestart, required String reason}) async {
+    if (!_running) return false;
+    final last = _recoveredAt;
+    if (last != null && _clock().difference(last) < recoveryCooldown) return false;
+    _recoveredAt = _clock();
+    await log('recuperação automática: $reason');
+    if (canRestart) {
+      await _locked(() async {
+        if (!_running) return;
+        try {
+          final intent = await readIntent();
+          if (intent == null) return;
+          final identifier = await secrets.read(_identifierKey(intent.userId, intent.organizationId, intent.shiftId));
+          if (identifier != null && identifier.isNotEmpty) await _restart(identifier);
+        } catch (_) {
+          _running = await _safeIsTracking();
+          await log('não foi possível religar o serviço');
+        }
+      });
+    }
+    await sendFix();
+    return true;
+  }
+
+  /// Desliga, reaplica a configuração (o SDK descarta os componentes antigos) e liga de novo. O
+  /// vínculo do rastreador e a fila offline do SDK ficam como estão.
+  Future<void> _restart(String identifier) async {
+    await port.stop();
+    try {
+      await port.configure(identifier, settings);
+      _applied = settings;
+    } finally {
+      await port.start();
+    }
+    _running = true;
+    await log('serviço de localização religado');
+  }
+
+  Future<void> log(String event) {
+    final line = '${_clock().toUtc().toIso8601String()} $event';
+    debugPrint('GPS: $event');
+    return _logging = _logging.then((_) async {
+      try {
+        final data = await local.read(gpsDiagnosticsFile);
+        final lines = [for (final item in (data?['lines'] as List?) ?? const []) '$item', line];
+        await local.write(gpsDiagnosticsFile, {'lines': lines.length > 80 ? lines.sublist(lines.length - 80) : lines});
+      } catch (_) {
+        // diagnóstico é opcional
+      }
+    });
+  }
+
+  Future<List<String>> diagnostics() async {
+    await _logging;
+    final data = await local.read(gpsDiagnosticsFile);
+    return [for (final item in (data?['lines'] as List?) ?? const []) '$item'];
   }
 
   /// Ajusta o rastreamento ao estado conhecido da jornada. Pode ser chamado quantas vezes
@@ -231,6 +347,27 @@ class TrackingController extends ChangeNotifier {
     required bool finishing,
     required VerifyTracker verify,
     required EnrollTracker enroll,
+    bool canRestart = false,
+  }) => _locked(
+    () => _reconcile(
+      journey: journey,
+      serverConfirmed: serverConfirmed,
+      userId: userId,
+      finishing: finishing,
+      verify: verify,
+      enroll: enroll,
+      canRestart: canRestart,
+    ),
+  );
+
+  Future<void> _reconcile({
+    required Journey? journey,
+    required bool serverConfirmed,
+    required String? userId,
+    required bool finishing,
+    required VerifyTracker verify,
+    required EnrollTracker enroll,
+    required bool canRestart,
   }) async {
     final intent = await readIntent();
     final wish = decideTracking(
@@ -254,9 +391,23 @@ class TrackingController extends ChangeNotifier {
         await port.stop();
         tracking = false;
       }
+      var revived = false;
       if (!tracking) {
         await _prepare(user: user, org: org, shift: shift, online: serverConfirmed, verify: verify, enroll: enroll);
         await port.start();
+        await log('rastreamento ligado');
+        revived = true;
+      } else if (_applied == null && canRestart) {
+        // Processo novo (aplicativo reaberto ou atualizado): "ligado" é só a marca gravada pelo
+        // SDK. Religa de verdade, o que também tira o SDK do modo parado.
+        await port.stop();
+        try {
+          await _prepare(user: user, org: org, shift: shift, online: serverConfirmed, verify: verify, enroll: enroll);
+        } finally {
+          await port.start();
+        }
+        await log('serviço de localização religado ao reabrir');
+        revived = true;
       } else if (_applied != settings) {
         final identifier = await secrets.read(_identifierKey(user, org, shift));
         if (identifier != null && identifier.isNotEmpty) {
@@ -267,6 +418,12 @@ class TrackingController extends ChangeNotifier {
       await _writeIntent(TrackingIntent(userId: user, organizationId: org, shiftId: shift));
       _running = true;
       _error = '';
+      // Posição atual assim que a jornada é aberta ou recuperada, sem esperar o movimento. A
+      // carência da recuperação automática conta a partir daqui.
+      if (revived) {
+        _recoveredAt = _clock();
+        unawaited(sendFix());
+      }
     } on PlatformException catch (e) {
       _running = await _safeIsTracking();
       _error = _platformMessage(e);
@@ -282,7 +439,7 @@ class TrackingController extends ChangeNotifier {
 
   /// Desliga por completo (encerramento, cancelamento, saída da conta).
   Future<void> stopAll() async {
-    await _stopInternal();
+    await _locked(_stopInternal);
     notifyListeners();
   }
 
@@ -296,6 +453,8 @@ class TrackingController extends ChangeNotifier {
     _applied = null;
     _running = false;
     _error = '';
+    _fix = null;
+    _recoveredAt = null;
   }
 
   Future<bool> _safeIsTracking() async {
@@ -326,7 +485,13 @@ class TrackingController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _disposed = true;
     unwatch();
     super.dispose();
   }

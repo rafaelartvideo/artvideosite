@@ -234,8 +234,10 @@ class GpsBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final (icon, color) = switch (state) {
       GpsState.active => (Icons.gps_fixed_rounded, context.uw.success),
+      GpsState.weak => (Icons.gps_fixed_rounded, context.uw.warning),
       GpsState.locating => (Icons.gps_not_fixed_rounded, context.scheme.primary),
-      GpsState.noSignal => (Icons.gps_off_rounded, context.uw.danger),
+      GpsState.noSignal || GpsState.noPermission => (Icons.gps_off_rounded, context.uw.danger),
+      GpsState.inactive => (Icons.gps_off_rounded, context.uw.muted),
     };
     return StatusPill(state.label, color: color, icon: icon);
   }

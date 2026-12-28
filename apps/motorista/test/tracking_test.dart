@@ -129,8 +129,28 @@ void main() {
       await tracking.sendFix();
       expect(port.fixes, 0);
       await reconcile(journey(started: true));
+      expect(port.fixes, 1, reason: 'posição atual assim que o rastreamento liga');
       await tracking.sendFix();
-      expect(port.fixes, 1);
+      expect(port.fixes, 2);
+    });
+
+    test('religamento pendente não devolve o GPS depois de encerrar', () async {
+      await reconcile(journey(started: true));
+      final later = TrackingController(port: port, local: local, secrets: secrets);
+      addTearDown(later.dispose);
+      await later.reconcile(
+        journey: journey(started: true),
+        serverConfirmed: true,
+        userId: 'user-1',
+        finishing: false,
+        verify: backend.verifyTracker,
+        enroll: backend.enrollTracker,
+      );
+      final recovering = later.recover(canRestart: true, reason: 'teste');
+      await later.stopAll();
+      await recovering;
+      expect(port.tracking, isFalse);
+      expect(later.running, isFalse);
     });
 
     test('parâmetros mudados no CRM são aplicados sem parar o GPS', () async {

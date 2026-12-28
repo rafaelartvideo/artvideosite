@@ -307,6 +307,14 @@ class FakeLocation implements LocationPort {
   String? freshError;
   @override
   Future<LocationFix?> current() async => fix;
+  int probes = 0;
+  @override
+  Future<LocationFix?> lastKnown() async => fix;
+  @override
+  Future<LocationFix?> probe() async {
+    probes++;
+    return fix;
+  }
   @override
   Future<LocationFix> fresh({required int maxAccuracyMeters}) async {
     if (freshError != null) throw StateError(freshError!);
