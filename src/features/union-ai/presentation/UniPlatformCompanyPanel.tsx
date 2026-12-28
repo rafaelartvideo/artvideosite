@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Save, RefreshCw } from "lucide-react";
+import { Save, RefreshCw } from "lucide-react";
+import { UniMark } from "./UniBrand";
 import { useAuth } from "@/lib/auth";
 import { BtnPrimary, BtnSecondary, Section } from "@/shared/ui/admin/AdminLayout";
 import { FSelect } from "@/shared/ui/admin/AdminFormControls";
@@ -59,7 +60,7 @@ export function UniPlatformCompanyPanel({organizationId}:{organizationId:string}
   const next=status?.plans.find(p=>p.key===key);
   setForm(old=>next?{...old,...next.limits,plan_key:key,features:{},allow_advanced:next.features?.advanced_models===true,allow_web_search:next.features?.web_search===true}:{...old,plan_key:null});
  };
- return <Section title={<span className="inline-flex items-center gap-2"><Bot size={17}/> Uni — Licença e créditos</span>} actions={<BtnSecondary disabled={busy} onClick={()=>void load()}><RefreshCw size={14}/> Atualizar</BtnSecondary>}>
+ return <Section title={<span className="inline-flex items-center gap-2"><UniMark size={17}/> Uni — Licença e créditos</span>} actions={<BtnSecondary disabled={busy} onClick={()=>void load()}><RefreshCw size={14}/> Atualizar</BtnSecondary>}>
   <p className="mb-3 text-xs text-muted-foreground">Controle comercial exclusivo da Union World. O módulo deve ser ativado separadamente. Nenhum valor é cobrado pela simples configuração.</p>
   {error&&<p role="alert" className="mb-3 text-xs text-destructive">{error}</p>}{feedback&&<p role="status" className="mb-3 text-xs text-emerald-600">{feedback}</p>}
   {!status&&busy&&<p role="status" className="text-sm text-muted-foreground">Carregando licença...</p>}

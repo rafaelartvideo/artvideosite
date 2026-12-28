@@ -244,7 +244,9 @@ test("Detalhes da OS aproveita toda a largura no desktop e mantém a grade respo
     assert.ok(toolbar.includes(token), "Ação ou estilo ausente: " + token);
   }
   assert.ok(!toolbar.includes("md:border-l"), "Não reservar espaço para a divisória entre os grupos");
-  assert.match(read("src/app/Admin.tsx"), /id: "(?:uni|union-ia)"[^\n]*icon: Bot/);
+  // A marca do Uni fica num só lugar: trocar a logo não exige mexer nas telas.
+  assert.match(read("src/app/Admin.tsx"), /id: "(?:uni|union-ia)"[^\n]*icon: UniMark/);
+  assert.ok(read("src/features/union-ai/presentation/UniBrand.tsx").includes("<Bot "));
 });
 
 test("ações do CRM usam bordas legíveis por tema e a mesma altura na barra da OS",async()=>{

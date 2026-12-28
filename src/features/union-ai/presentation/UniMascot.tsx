@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot } from "lucide-react";
+import { UniMark } from "./UniBrand";
 import { mascotPose, mascotState } from "../domain/uni-mascot-motion.mjs";
 
 type Vec=[number,number,number];
@@ -124,6 +124,6 @@ export function UniMascot({compact=false,mini=false,calm=false,wordPulse=0,...pr
  return <div className={`relative flex items-center justify-center ${mini?"h-9 w-10":compact?"h-20 w-24":"h-44 w-48 sm:h-52 sm:w-56"}`} role="img" aria-label={labels[mode]}>
   {!mini&&<div aria-hidden="true" className="pointer-events-none absolute inset-x-[25%] bottom-[9%] h-4 rounded-[100%] bg-slate-900/15 blur-md dark:bg-black/40"/>}
   <canvas ref={canvas} aria-hidden="true" className={fallback?"hidden":"relative h-full w-full"}/>
-  {fallback&&<Bot aria-hidden="true" size={mini?20:compact?44:96} className="text-primary"/>}
+  {fallback&&<UniMark size={mini?20:compact?44:96} className="text-primary"/>}
  </div>;
 }
