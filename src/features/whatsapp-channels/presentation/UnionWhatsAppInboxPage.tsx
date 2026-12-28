@@ -37,7 +37,7 @@ import { HistoryPager, ProtocolStatus, protocolTitle } from "./UnionWhatsAppProt
 import { UnionWhatsAppStickerPicker } from "./UnionWhatsAppStickerPicker";
 import { useWhatsAppActivity } from "./UnionWhatsAppActivityProvider";
 import type { UnionWhatsAppSavedSticker, WhatsAppOrderAttachment } from "../infrastructure/union-whatsapp-inbox.repository";
-import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { prepareImageForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
@@ -2686,14 +2686,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
       if(mediaInputRef.current) mediaInputRef.current.value="";
       return;
     }
-    setImageOptimizing(image);
+    setImageOptimizing(image || (video && !orderAttachment));
     
     try {
-      const prepared=image ? await prepareImageForUpload(file,"whatsapp-image") : file;
+      const prepared=image ? await prepareImageForUpload(file,"whatsapp-image") : video && !orderAttachment ? await prepareVideoForUpload(file) : file;
       if(seq!==optimizeSeq.current) return;
       const limit=sticker ? 1048576 : image ? 10*1048576 : audio ? 16*1048576 : 25*1048576;
       if(prepared.size>limit || (image && !["image/jpeg","image/png"].includes(prepared.type))) {
-        reportError("Não foi possível otimizar a imagem para até 10 MB em JPEG ou PNG.");
+        reportError("O arquivo não pôde ser preparado dentro do limite permitido.");
         if(mediaInputRef.current) mediaInputRef.current.value="";
         return;
       }
@@ -2703,7 +2703,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
       setAttachment(prepared);
       inputRef.current?.focus({preventScroll:true});
     } catch(reason) {
-      if(seq===optimizeSeq.current) reportError(systemErrorMessage(reason,"Falha ao preparar a imagem."));
+      if(seq===optimizeSeq.current) reportError(systemErrorMessage(reason,"Falha ao preparar a mídia."));
       if(mediaInputRef.current) mediaInputRef.current.value="";
     } finally {
       if(seq===optimizeSeq.current) setImageOptimizing(false);
@@ -3044,7 +3044,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     return <div className="mx-auto max-w-4xl">
                 {firstError && <p role="alert" className="mb-2 text-xs text-destructive">{firstError}</p>}
                 {mediaEnabled && (imageOptimizing || orderImagePreparing) && <div role="status" className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-                  <LoaderCircle size={14} className="animate-spin"/> Otimizando imagem antes do envio...
+                  <LoaderCircle size={14} className="animate-spin"/> Otimizando mídia antes do envio...
                 </div>}
                 {mediaEnabled && recording && <div role="status" className="mb-2 flex items-center gap-2 text-xs font-semibold text-red-600">
                   <span className="h-2 w-2 animate-pulse rounded-full bg-red-600"/>

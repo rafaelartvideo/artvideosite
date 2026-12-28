@@ -3,6 +3,10 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.9.4
+
+- Vídeos de evidência são otimizados no Android antes de entrar na fila de envio, preservando o original se a redução falhar.
+
 ## 1.9.3
 
 - A rota destaca as entregas concluídas em verde e mostra a miniatura da evidência, com visualizador.

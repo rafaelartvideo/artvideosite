@@ -202,3 +202,34 @@ test('a failed preparation is retried with the same file instead of staying cach
   const prepared = await prepareImageForUpload(source, 'evidence-photo');
   assert.equal(prepared.type, 'image/webp');
 });
+
+test('generic upload routes videos through shared preparation, normalizes missing MIME and rejects oversize', async () => {
+  const source = new File([new Uint8Array(1000)], 'camera.MOV');
+  const result = await prepareFileForUpload(source);
+  assert.equal(result.type, 'video/quicktime');
+  assert.equal(result.size, source.size);
+  assert.equal(await prepareFileForUpload(source), result);
+  assert.equal(await prepareFileForUpload(result), result);
+  await assert.rejects(prepareFileForUpload(new File([new Uint8Array(51 * 1024 * 1024)], 'big.mp4', {type:'video/mp4'})), /50 MB/);
+});
+
+test('video encoding maintains audio, duration, dimensions and only replaces smaller results', async () => {
+  const { equivalentVideo, smallerVideoFile, videoEncodeArgs } = await import('./video-encoding.ts');
+  const input = new File([new Uint8Array(4_000)], 'camera.mov', { type: 'video/quicktime', lastModified: 123 });
+  assert.equal(smallerVideoFile(input, new Uint8Array(5000)), input);
+  assert.equal(smallerVideoFile(input, new Uint8Array(0)), input);
+  const compressed = smallerVideoFile(input, new Uint8Array(800));
+  assert.equal(compressed.name, 'camera.mp4');
+  assert.equal(compressed.type, 'video/mp4');
+  assert.equal(compressed.lastModified, 123);
+  const source = {format:{duration:'30'},streams:[{codec_type:'video'},{codec_type:'audio'}]};
+  assert.equal(equivalentVideo(source, source), true);
+  assert.equal(equivalentVideo(source, {...source,format:{duration:'28'}}), false);
+  assert.equal(equivalentVideo(source, {...source,streams:[{codec_type:'video'}]}), false);
+  const args = videoEncodeArgs('source','out');
+  assert.ok(args.includes('0:a?'));
+  assert.ok(args.includes('libx264'));
+  assert.ok(args.includes('aac'));
+  assert.ok(!args.includes('-t'));
+  assert.ok(args.some(arg=>arg.includes('force_original_aspect_ratio=decrease')));
+});

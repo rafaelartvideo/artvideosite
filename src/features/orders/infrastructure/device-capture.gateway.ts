@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase";
 import { getNewOrderEntryChecklistDraft } from "@/features/checklists/application/new-order-entry-checklist";
-import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { prepareImageForUpload, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 import { isOrderVideoFile, MAX_ORDER_VIDEO_BYTES } from "@/features/orders/domain/order-image";
 
 export type DeviceCapturePhotoKind = "label" | "equipment";
@@ -191,8 +191,8 @@ export async function uploadDeviceCapturePhoto(
 ) {
   const isVideo = isOrderVideoFile(file);
   if (isVideo && file.size > MAX_ORDER_VIDEO_BYTES) throw new Error("O vídeo deve ter no máximo 50 MB.");
-  // Vídeos seguem direto para o servidor, sem recompressão; fotos continuam otimizadas.
-  const preparedFile = isVideo ? file : await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
+  // Fotos e vídeos são otimizados antes de enviar pelo link de captura.
+  const preparedFile = isVideo ? await prepareVideoForUpload(file) : await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
   body.append("action", "upload_photo");
   body.append("session_id", sessionId);

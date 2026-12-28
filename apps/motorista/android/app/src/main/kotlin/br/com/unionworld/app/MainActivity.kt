@@ -34,6 +34,11 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val videoOptimizer = VideoOptimizer(applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "unionworld/video_optimizer").setMethodCallHandler { call, result ->
+            if (call.method == "compress") videoOptimizer.compress(call.argument<String>("path"), result)
+            else result.notImplemented()
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NOTIFY_CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "show") {
                 try {

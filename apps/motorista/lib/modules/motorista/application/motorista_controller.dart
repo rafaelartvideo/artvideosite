@@ -956,9 +956,21 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     await dir.create(recursive: true);
     final saved = <String>[];
     for (final (index, path) in temp.indexed) {
-      final target = '${dir.path}${Platform.pathSeparator}$index.${videoExtension(path) ?? photoExtension(path)}';
-      await File(path).copy(target);
-      saved.add(target);
+      final optimized = videoExtension(path) != null ? await optimizeVideoForUpload(path) : null;
+      final source = optimized ?? path;
+      final target = '${dir.path}${Platform.pathSeparator}$index.${videoExtension(source) ?? photoExtension(source)}';
+      try {
+        await File(source).copy(target);
+        saved.add(target);
+      } finally {
+        if (optimized != null && optimized != path) {
+          try {
+            await File(optimized).delete();
+          } on FileSystemException {
+            // A cópia temporária pode já ter sido removida pelo sistema.
+          }
+        }
+      }
     }
     return saved;
   }

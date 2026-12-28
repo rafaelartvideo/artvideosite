@@ -176,7 +176,7 @@ export async function uploadMobileOrderChecklistPhoto(
 ) {
   // Vídeos seguem originais (sem recompressão), com limite próprio de 50 MB.
   const preparedFile = isVideoUploadFile(file)
-    ? prepareVideoForUpload(file)
+    ? await prepareVideoForUpload(file)
     : await prepareImageForUpload(file, "service-photo", 10 * 1024 * 1024);
   const body = new FormData();
   body.append("action", "upload_photo");
@@ -203,7 +203,7 @@ export async function uploadMobileOrderDocument(
     : photo
       ? await prepareImageForUpload(file, "evidence-photo", 10 * 1024 * 1024)
       : isVideoUploadFile(file)
-        ? prepareVideoForUpload(file)
+        ? await prepareVideoForUpload(file)
         : await prepareFileForUpload(file, "document-image");
   const body = new FormData();
   body.append("action", "upload_document");

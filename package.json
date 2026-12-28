@@ -29,6 +29,8 @@
     "test:order-invoice": "node --test supabase/functions/_shared/nfe-access-key.test.mjs supabase/functions/_shared/nfe-xml.test.mjs supabase/functions/order-invoice-lookup/provider.test.mjs src/features/orders/domain/nfce-portals.test.mjs src/features/orders/domain/invoice-equipment-match.test.mjs src/features/orders/domain/invoice-draft.test.mjs src/features/service-types/domain/service-type-flags.test.mjs src/features/orders/domain/order-invoice-flow-regression.test.mjs"
   },
   "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15",
     "@popperjs/core": "2.11.8",
     "@radix-ui/react-accordion": "1.2.3",
     "@radix-ui/react-alert-dialog": "1.1.6",

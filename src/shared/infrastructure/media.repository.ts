@@ -73,7 +73,7 @@ export async function uploadServiceOrderMediaFile(
   file: File,
   organizationId?: string | null,
 ) {
-  const preparedFile = isVideoUploadFile(file) ? prepareVideoForUpload(file) : await prepareFileForUpload(file, "service-photo");
+  const preparedFile = isVideoUploadFile(file) ? await prepareVideoForUpload(file) : await prepareFileForUpload(file, "service-photo");
   const extension = extensionForUploadFile(preparedFile);
   const safeScope = scope.replace(/[^a-z0-9/_-]/gi, "-").replace(/^\/+|\/+$/g, "") || "files";
   const path = `orders/${serviceOrderId}/${safeScope}/${Date.now()}-${crypto.randomUUID()}.${extension}`;

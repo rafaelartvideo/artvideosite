@@ -1,3 +1,4 @@
+import {isVideoUploadFile,prepareVideoForUpload} from "@/shared/application/upload-file-optimizer";
 import { supabase } from "@/lib/supabase";
 
 export type UnionWhatsAppConversation = {
@@ -696,6 +697,7 @@ export async function startUnionWhatsAppWithFirstAttachment(
   organizationId:string,phone:string,contactName:string,message:string,file:File,
   clientMessageId:string,shortcutToken?:string,sourceOrderId?:string,orderAttachment?:WhatsAppOrderAttachment|null,
 ):Promise<string>{
+  if(!orderAttachment && isVideoUploadFile(file)) file=await prepareVideoForUpload(file);
   const text=message.trim();
   const kind=file.type==="image/webp"?"sticker":file.type.startsWith("image/")?"image":
     file.type.startsWith("audio/")?"audio":file.type.startsWith("video/")?"video":"file";

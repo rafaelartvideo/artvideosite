@@ -57,7 +57,7 @@ test("Usar celular envia e reproduz vídeo pelo mesmo canal das fotos, sem novo 
   assert.ok(edge.includes("Vídeos só podem ser enviados na captura da OS."));
   assert.ok(edge.includes('countQuery.like("mime_type", "video/%")'));
   assert.ok(gateway.includes("isOrderVideoFile(file)"));
-  assert.ok(gateway.includes("const preparedFile = isVideo ? file : await prepareImageForUpload"));
+  assert.ok(gateway.includes("const preparedFile = isVideo ? await prepareVideoForUpload(file) : await prepareImageForUpload"));
   assert.ok(mobile.includes('accept="video/*"'));
   assert.ok(mobile.includes("sendOrderVideo"));
   assert.ok(mobile.includes('ref={videoCameraInputRef} type="file" accept="video/*" capture="environment"'));
@@ -90,7 +90,7 @@ test("eventos reais exibem data e hora completas pelo formatador compartilhado",
 
 test("vídeos nas fotos da solução e do orçamento: limites próprios, sem otimizador de imagem e fora do documento impresso", () => {
   const media = readFileSync("src/shared/infrastructure/media.repository.ts", "utf8");
-  assert.ok(media.includes("isVideoUploadFile(file) ? prepareVideoForUpload(file)"));
+  assert.ok(media.includes("isVideoUploadFile(file) ? await prepareVideoForUpload(file)"));
   const optimizer = readFileSync("src/shared/application/upload-file-optimizer.ts", "utf8");
   assert.ok(optimizer.includes("MAX_VIDEO_UPLOAD_BYTES = 50 * 1024 * 1024"));
   const hook = readFileSync("src/features/orders/application/useOrderImages.ts", "utf8");
@@ -101,4 +101,22 @@ test("vídeos nas fotos da solução e do orçamento: limites próprios, sem oti
   assert.ok(quote.includes("isOrderVideoFile(file)") && quote.includes("excede 50 MB"));
   const details = readFileSync("src/features/orders/presentation/OrderDetailsPage.tsx", "utf8");
   assert.ok(details.includes("photos.filter(photo => !photo.isVideo)"), "o orçamento impresso não recebe vídeo");
+});
+
+test("new video uploads share the same optimizer and native outbox stages final bytes only once", () => {
+  for (const file of [
+    "src/features/orders/infrastructure/order-images.repository.ts",
+    "src/features/orders/infrastructure/order-documents.repository.ts",
+    "src/features/orders/infrastructure/device-capture.gateway.ts",
+    "src/features/checklists/infrastructure/order-mobile-checklist.gateway.ts",
+    "src/features/field-tracking/infrastructure/logistics-evidence.repository.ts",
+    "src/features/customers/presentation/CrmCreativeLibrary.tsx",
+    "src/features/management/infrastructure/management.repository.ts",
+    "src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx",
+  ]) assert.ok(read(file).includes("prepareVideoForUpload("), file);
+  const native = read("apps/motorista/lib/modules/motorista/application/motorista_controller.dart");
+  assert.ok(native.includes("await optimizeVideoForUpload(path)"));
+  assert.ok(native.includes("final source = optimized ?? path;"));
+  assert.ok(native.includes("videoExtension(source) ?? photoExtension(source)"));
+  assert.ok(!read("apps/motorista/lib/modules/motorista/infrastructure/driver_api.dart").includes("optimizeVideoForUpload"), "do not recompress on retries");
 });
