@@ -6,7 +6,7 @@ import { LIVE_STATE_LABELS, liveJourneyState, serverNow, sinceLabel } from "../d
 
 type State = keyof typeof LIVE_STATE_LABELS;
 const TONE: Record<State, keyof typeof STATUS_TONE_CLASSES> = {
-  moving: "success", stopped: "neutral", no_signal: "warning", offline: "danger", gps_off: "danger",
+  moving: "success", stopped: "neutral", unknown: "neutral", no_signal: "warning", offline: "danger", gps_off: "danger",
 };
 
 /** Motoristas com jornada ativa, vindos do aplicativo (sem cadastro manual de rastreador). */
@@ -21,7 +21,7 @@ export function LiveJourneysPanel({ data, fetchedAt, selectedId, onSelect }: {
   if (!data?.rows.length) return null;
   const now = serverNow(data.server_time, fetchedAt, tick);
   const rows = data.rows.map(row => ({ row, state: liveJourneyState(row, now, data.stale_after_s) as State }));
-  const silent = rows.filter(r => r.state !== "moving" && r.state !== "stopped").length;
+  const silent = rows.filter(r => r.state === "no_signal" || r.state === "offline" || r.state === "gps_off").length;
   return <section aria-label="Motoristas em jornada" className="border-b border-border">
     <p className="px-4 pb-1 pt-3 text-xs font-black uppercase tracking-[0.1em] text-muted-foreground">Motoristas em jornada ({rows.length})</p>
     {data.signal_alerts && silent > 0 && <p role="alert" className="px-4 pb-1 text-xs font-semibold text-amber-700 dark:text-amber-300">{silent === 1 ? "1 motorista sem sinal atual." : `${silent} motoristas sem sinal atual.`}</p>}
@@ -44,3 +44,4 @@ export function LiveJourneysPanel({ data, fetchedAt, selectedId, onSelect }: {
     </div>
   </section>;
 }
+

@@ -29,8 +29,8 @@ abstract class TrackerPort {
   Future<bool> sendFix();
 }
 
-/// Em movimento envia no intervalo da empresa (padrão 10 s; no Android o intervalo só vale com
-/// distância mínima 0). Parado, a detecção de parada reduz para um sinal de vida (padrão 90 s).
+/// Durante a jornada envia continuamente no intervalo da empresa, inclusive parado: o SDK
+/// não suspende a aquisição por atividade, pois isso pode atrasar a retomada do movimento.
 /// Sem internet o SDK guarda as posições no aparelho e reenvia sozinho.
 class TraccarTrackerPort implements TrackerPort {
   final TraccarClientSdk _sdk = TraccarClientSdk();
@@ -44,16 +44,16 @@ class TraccarTrackerPort implements TrackerPort {
         'medium' => Accuracy.medium,
         _ => Accuracy.high,
       },
-      distanceMeters: settings.distanceMeters,
+      distanceMeters: 0, // Android: o intervalo só é respeitado sem filtro de distância.
       intervalSeconds: settings.movingIntervalSeconds,
       angleDegrees: 30,
-      stopDetection: true,
+      stopDetection: false, // a classificação de parada é feita no CRM.
       stopTimeoutSeconds: 180,
       stationaryRadiusMeters: 60,
       heartbeatIntervalSeconds: settings.stationaryIntervalSeconds,
     ),
     buffer: true,
-    wakeLock: false,
+    wakeLock: true, // mantém o serviço de GPS ativo com a tela apagada durante a jornada.
     notification: const NotificationConfig(text: 'Jornada em andamento · localização ativa'),
   );
 
@@ -154,6 +154,7 @@ class TrackingController extends ChangeNotifier {
 
   LocationFix? _fix;
   DateTime? _recoveredAt;
+  DateTime? _verifiedAt;
   int _searches = 0;
   Future<void> _logging = Future<void>.value();
   Future<void> _queue = Future<void>.value();
@@ -180,6 +181,12 @@ class TrackingController extends ChangeNotifier {
   TrackingSettings? _applied;
 
   bool get running => _running;
+  bool _transferRequired = false;
+  bool get transferRequired => _transferRequired;
+  String? _authorizedShift;
+
+  /// Somente o início local ou a confirmação explícita de troca permite emitir outro vínculo.
+  void authorizeEnrollment(String shift) => _authorizedShift = shift;
   String get error => _error;
 
   String _identifierKey(String user, String org, String shift) => 'gps:$user:$org:$shift';
@@ -215,6 +222,7 @@ class TrackingController extends ChangeNotifier {
     required String org,
     required String shift,
     required bool online,
+    required bool existingJourneyFix,
     required VerifyTracker verify,
     required EnrollTracker enroll,
   }) async {
@@ -231,9 +239,17 @@ class TrackingController extends ChangeNotifier {
         }
       }
       if (!valid) {
+        if (_authorizedShift != shift && (existingJourneyFix || identifier != null || _transferRequired)) {
+          _transferRequired = true;
+          throw StateError('Esta jornada pode estar vinculada a outro aparelho. Confirme a troca de GPS somente no celular do motorista.');
+        }
+        _authorizedShift = null;
         identifier = await enroll(org, shift);
         await secrets.write(key, identifier);
       }
+      _authorizedShift = null;
+      _transferRequired = false;
+      _verifiedAt = _clock();
     }
     if (identifier == null || identifier.isEmpty) {
       throw StateError('Conecte-se à internet uma vez para vincular o GPS desta jornada.');
@@ -308,12 +324,9 @@ class TrackingController extends ChangeNotifier {
   /// vínculo do rastreador e a fila offline do SDK ficam como estão.
   Future<void> _restart(String identifier) async {
     await port.stop();
-    try {
-      await port.configure(identifier, settings);
-      _applied = settings;
-    } finally {
-      await port.start();
-    }
+    await port.configure(identifier, settings);
+    _applied = settings;
+    await port.start();
     _running = true;
     await log('serviço de localização religado');
   }
@@ -391,9 +404,25 @@ class TrackingController extends ChangeNotifier {
         await port.stop();
         tracking = false;
       }
+      // Uma transferência explícita invalida a credencial do aparelho antigo. Não continue
+      // exibindo GPS ativo nele nem tente recuperar o vínculo automaticamente.
+      if (tracking && serverConfirmed && _applied != null &&
+          (_verifiedAt == null || _clock().difference(_verifiedAt!) >= const Duration(minutes: 1))) {
+        final identifier = await secrets.read(_identifierKey(user, org, shift));
+        try {
+          if (identifier == null || !await verify(org, shift, identifier)) {
+            await port.stop();
+            _transferRequired = true;
+            throw StateError('O GPS desta jornada foi transferido. Confirme a troca somente no aparelho do motorista.');
+          }
+          _verifiedAt = _clock();
+        } catch (e) {
+          if (classifyError(e) != ErrorClass.network) rethrow;
+        }
+      }
       var revived = false;
       if (!tracking) {
-        await _prepare(user: user, org: org, shift: shift, online: serverConfirmed, verify: verify, enroll: enroll);
+        await _prepare(user: user, org: org, shift: shift, online: serverConfirmed, existingJourneyFix: journey?.trackerLastRecorded != null || journey?.trackerSharing == true, verify: verify, enroll: enroll);
         await port.start();
         await log('rastreamento ligado');
         revived = true;
@@ -401,11 +430,8 @@ class TrackingController extends ChangeNotifier {
         // Processo novo (aplicativo reaberto ou atualizado): "ligado" é só a marca gravada pelo
         // SDK. Religa de verdade, o que também tira o SDK do modo parado.
         await port.stop();
-        try {
-          await _prepare(user: user, org: org, shift: shift, online: serverConfirmed, verify: verify, enroll: enroll);
-        } finally {
-          await port.start();
-        }
+        await _prepare(user: user, org: org, shift: shift, online: serverConfirmed, existingJourneyFix: journey?.trackerLastRecorded != null || journey?.trackerSharing == true, verify: verify, enroll: enroll);
+        await port.start();
         await log('serviço de localização religado ao reabrir');
         revived = true;
       } else if (_applied != settings) {
@@ -417,6 +443,7 @@ class TrackingController extends ChangeNotifier {
       }
       await _writeIntent(TrackingIntent(userId: user, organizationId: org, shiftId: shift));
       _running = true;
+      _transferRequired = false;
       _error = '';
       // Posição atual assim que a jornada é aberta ou recuperada, sem esperar o movimento. A
       // carência da recuperação automática conta a partir daqui.
@@ -451,10 +478,13 @@ class TrackingController extends ChangeNotifier {
     }
     await _writeIntent(null);
     _applied = null;
+    _transferRequired = false;
+    _authorizedShift = null;
     _running = false;
     _error = '';
     _fix = null;
     _recoveredAt = null;
+    _verifiedAt = null;
   }
 
   Future<bool> _safeIsTracking() async {
@@ -496,3 +526,4 @@ class TrackingController extends ChangeNotifier {
     super.dispose();
   }
 }
+
