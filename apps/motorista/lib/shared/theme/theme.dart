@@ -13,7 +13,7 @@ abstract final class UwSpace {
 }
 
 /// Altura padrão de campos e botões e o arredondamento usado em todo o aplicativo.
-const uwControlHeight = 52.0;
+const uwControlHeight = 48.0;
 const uwRadius = 12.0;
 
 class UwColors extends ThemeExtension<UwColors> {
@@ -114,14 +114,14 @@ ThemeData buildTheme(Brightness brightness) {
   const radius = BorderRadius.all(Radius.circular(uwRadius));
   // Escala única: página 22, seção 18, card 16, texto 14, rótulo 13, apoio 12.
   const textTheme = TextTheme(
-    headlineSmall: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-    titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-    titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-    titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-    bodyLarge: TextStyle(fontSize: 14),
-    bodyMedium: TextStyle(fontSize: 14),
-    bodySmall: TextStyle(fontSize: 12),
-    labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    headlineSmall: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: 0),
+    titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, letterSpacing: 0),
+    titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: 0),
+    titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, letterSpacing: 0),
+    bodyLarge: TextStyle(fontSize: 14, letterSpacing: 0),
+    bodyMedium: TextStyle(fontSize: 14, letterSpacing: 0),
+    bodySmall: TextStyle(fontSize: 12, letterSpacing: 0),
+    labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0),
   );
   final outline = OutlineInputBorder(borderRadius: radius, borderSide: BorderSide(color: scheme.outlineVariant));
   return ThemeData(
@@ -161,7 +161,8 @@ ThemeData buildTheme(Brightness brightness) {
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: radius,
-        side: BorderSide(color: scheme.outlineVariant),
+        // No escuro a cor do cartão já o separa do fundo, como nas referências.
+        side: dark ? BorderSide.none : BorderSide(color: scheme.outlineVariant),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(

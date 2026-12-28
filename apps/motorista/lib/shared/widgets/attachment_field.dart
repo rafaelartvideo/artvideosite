@@ -209,9 +209,9 @@ class EvidenceRow extends StatelessWidget {
               onTap: busy ? null : onAdd,
               borderRadius: BorderRadius.circular(uwRadius),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 108, minHeight: 84, maxWidth: 132),
+                constraints: const BoxConstraints(minWidth: 104, minHeight: 84, maxWidth: 104),
                 child: Padding(
-                  padding: const EdgeInsets.all(UwSpace.sm),
+                  padding: const EdgeInsets.all(UwSpace.xs),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,

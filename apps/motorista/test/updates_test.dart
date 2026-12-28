@@ -445,7 +445,7 @@ void main() {
       expect(find.text('1.2.0 (12)'), findsOneWidget);
       expect(find.text('22/12/2026'), findsOneWidget);
       expect(find.text('Novidade 12'), findsOneWidget);
-      expect(find.text('Atualizar agora'), findsOneWidget);
+      expect(find.text('Instalar'), findsOneWidget);
       expect(find.text('Mais tarde'), findsOneWidget);
     });
 
@@ -462,7 +462,30 @@ void main() {
       expect(find.text('Atualização obrigatória'), findsOneWidget);
       expect(find.text('Correção crítica de segurança.'), findsOneWidget);
       expect(find.text('Mais tarde'), findsNothing);
-      expect(find.text('Atualizar agora'), findsOneWidget);
+      expect(find.text('Instalar'), findsOneWidget);
+    });
+
+    testWidgets('"Mais tarde" e "Instalar" ficam na mesma linha e com a mesma altura', (tester) async {
+      await open(tester, manifest());
+      final later = tester.getRect(find.widgetWithText(OutlinedButton, 'Mais tarde'));
+      final install = tester.getRect(find.widgetWithText(FilledButton, 'Instalar'));
+      expect(later.top, install.top);
+      expect(later.height, install.height);
+      expect(later.right, lessThan(install.left));
+    });
+
+    testWidgets('obrigatória sem internet durante a jornada pode ser adiada e volta com a conexão', (tester) async {
+      notice = 'O rastreamento pode ser interrompido brevemente durante a instalação.';
+      final c = await open(tester, manifest(mandatory: true));
+      expect(find.text('Mais tarde'), findsNothing);
+      await tester.runAsync(() => c.setOnline(false));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mais tarde'));
+      await tester.pumpAndSettle();
+      expect(c.shouldPrompt, isFalse);
+      await tester.runAsync(() => c.setOnline(true));
+      expect(c.shouldPrompt, isTrue);
+      expect(c.deferrable, isFalse);
     });
 
     testWidgets('com jornada ativa o botão continua habilitado e só avisa sobre o GPS', (tester) async {
@@ -471,14 +494,14 @@ void main() {
       expect(find.textContaining('interrompido brevemente'), findsOneWidget);
       expect(find.textContaining('Conclua'), findsNothing);
       expect(find.text('Voltar à jornada'), findsNothing);
-      final install = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Atualizar agora'));
+      final install = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Instalar'));
       expect(install.onPressed, isNotNull);
     });
 
     testWidgets('durante o download mostra porcentagem e permite cancelar', (tester) async {
       downloader.hold = Completer<void>();
       final c = await open(tester, manifest());
-      await tester.tap(find.text('Atualizar agora'));
+      await tester.tap(find.text('Instalar'));
       await tester.pump();
       await tester.pump();
       expect(find.textContaining('50%'), findsOneWidget);
@@ -486,13 +509,13 @@ void main() {
       await tester.tap(find.text('Cancelar download'));
       await tester.pumpAndSettle();
       expect(c.stage, UpdateStage.idle);
-      expect(find.text('Atualizar agora'), findsOneWidget);
+      expect(find.text('Instalar'), findsOneWidget);
     });
 
     testWidgets('erro de checksum aparece no modal com opção de tentar de novo', (tester) async {
       await open(tester, manifest(sha: 'c' * 64));
       await tester.runAsync(() async {
-        await tester.tap(find.text('Atualizar agora'));
+        await tester.tap(find.text('Instalar'));
         await Future<void>.delayed(const Duration(milliseconds: 100));
       });
       await tester.pumpAndSettle();

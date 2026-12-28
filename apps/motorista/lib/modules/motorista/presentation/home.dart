@@ -13,6 +13,7 @@ import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
 import 'package:motorista_union/shared/widgets/floating_nav.dart';
+import 'package:motorista_union/shared/widgets/update_dialog.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 /// Estrutura principal: Jornada, Mapa, Histórico e Perfil, com o menu flutuante.
@@ -204,7 +205,12 @@ class _UpdateBanner extends StatelessWidget {
               child: InfoBanner(
                 icon: Icons.system_update_rounded,
                 color: context.scheme.primary,
-                text: 'Nova versão ${updates.available!.version} disponível. Veja em Ajustes › Sobre o aplicativo.',
+                text: 'Nova versão ${updates.available!.version} disponível.',
+                action: TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(48, 40)),
+                  onPressed: () => showUpdateDialog(context, updates),
+                  child: const Text('Ver atualização'),
+                ),
               ),
             ),
     );

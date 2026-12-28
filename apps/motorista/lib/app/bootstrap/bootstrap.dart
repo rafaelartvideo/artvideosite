@@ -122,6 +122,7 @@ Future<void> bootstrap() async {
   unawaited(session.start());
   // Atualizador: consulta na abertura, sem atrasar o acesso.
   unawaited(updates.start());
+  online.listen((up) => unawaited(updates.setOnline(up)));
   unawaited(push.start());
 }
 

@@ -36,6 +36,7 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
   Timer? _promptTimer;
   StreamSubscription<PushMessage>? _pushSub;
   bool _openingLink = false;
+  SessionPhase? _phase;
 
   @override
   void initState() {
@@ -64,7 +65,9 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
   void _maybePrompt() {
     if (!mounted || _promptOpen || !_splashDone) return;
     final updates = widget.services.updates;
-    if (widget.services.session.phase == SessionPhase.booting || !updates.shouldPrompt) return;
+    // Durante a carga a fase ainda vai mudar e fecharia o modal: espera assentar.
+    final phase = widget.services.session.phase;
+    if (phase == SessionPhase.booting || phase == SessionPhase.loading || !updates.shouldPrompt) return;
     if (updates.stage != UpdateStage.idle && updates.stage != UpdateStage.failed) return;
     final context = _navigator.currentContext;
     if (context == null) return;
@@ -78,8 +81,13 @@ class _UnionWorldAppState extends State<UnionWorldApp> {
   /// Saiu da conta, perdeu o acesso ou trocou de empresa: nenhuma tela de módulo (e portanto
   /// nenhum dado) fica aberta por cima da tela principal.
   void _onSession() {
-    if (widget.services.session.phase != SessionPhase.ready) {
-      _navigator.currentState?.popUntil((route) => route.isFirst);
+    final phase = widget.services.session.phase;
+    final changed = phase != _phase;
+    _phase = phase;
+    if (changed) WidgetsBinding.instance.addPostFrameCallback((_) => _maybePrompt());
+    if (phase != SessionPhase.ready) {
+      // Só na mudança de fase: um aviso repetido não fecha diálogos abertos depois dela.
+      if (changed) _navigator.currentState?.popUntil((route) => route.isFirst);
       return;
     }
     unawaited(_readyForPush());
