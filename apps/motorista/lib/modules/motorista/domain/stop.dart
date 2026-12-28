@@ -45,6 +45,10 @@ class Stop {
     this.labelPath,
     this.released = true,
     this.collectPayment = false,
+    this.paymentAmount,
+    this.paymentCashAmount,
+    this.paymentSettled = false,
+    this.paymentMaxInstallments = 1,
     this.displacementAt,
     this.hasPhoto = false,
     this.arrivedAt,
@@ -72,6 +76,10 @@ class Stop {
     labelPath: json['label_path'] == null ? null : str(json['label_path']),
     released: json['released'] != false,
     collectPayment: json['collect_payment'] == true,
+    paymentAmount: toDouble(json['payment_amount']),
+    paymentCashAmount: toDouble(json['payment_cash_amount']),
+    paymentMaxInstallments: (toDouble(json['payment_max_installments']) ?? 1).round().clamp(1, 12),
+    paymentSettled: json['payment_settled'] == true,
     displacementAt: parseDate(json['displacement_at']),
     hasPhoto: json['has_photo'] == true,
     arrivedAt: parseDate(json['arrived_at']),
@@ -97,6 +105,14 @@ class Stop {
 
   /// Entrega com pagamento no ato: exige a foto do comprovante.
   final bool collectPayment;
+
+  /// Condições autorizadas no CRM; o motorista só consulta.
+  final double? paymentAmount;
+  final double? paymentCashAmount;
+  final int paymentMaxInstallments;
+
+  /// A OS foi quitada depois da solicitação: não há o que cobrar.
+  final bool paymentSettled;
   final DateTime? displacementAt;
   final bool hasPhoto;
   final DateTime? arrivedAt;
@@ -149,6 +165,10 @@ class Stop {
     labelPath: labelPath,
     released: released,
     collectPayment: collectPayment,
+    paymentAmount: paymentAmount,
+    paymentCashAmount: paymentCashAmount,
+    paymentMaxInstallments: paymentMaxInstallments,
+    paymentSettled: paymentSettled,
     displacementAt: displacementAt ?? this.displacementAt,
     hasPhoto: hasPhoto ?? this.hasPhoto,
     arrivedAt: arrivedAt ?? this.arrivedAt,

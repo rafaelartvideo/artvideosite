@@ -100,6 +100,30 @@ export async function getOrderCompletionFinanceOptions(organizationId: string): 
   };
 }
 
+export type OrderDeliveryPayment = {
+  amount: number;
+  condition: "normal" | "cash";
+  method_id: string;
+  method_name: string;
+  method_type: string;
+  installments: number;
+  conflict: boolean;
+  late?: boolean;
+  other_amount?: number;
+  history?: { amount: number }[];
+  paid_at: string;
+  status: string;
+  driver_name: string | null;
+  terms: { amount: number; cash_amount: number | null; max_installments: number };
+};
+
+/** Recebimento que o motorista informou na entrega desta OS, se houver. */
+export async function getOrderDeliveryPayment(organizationId: string, serviceOrderId: string): Promise<OrderDeliveryPayment | null> {
+  const { data, error } = await supabase.rpc("order_delivery_payment_v1", { p_org: organizationId, p_order: serviceOrderId });
+  if (error) throw error;
+  return (data as unknown as OrderDeliveryPayment) || null;
+}
+
 export const completeServiceOrderWithFinance = (
   serviceOrderId: string,
   servicePrice: number | null,

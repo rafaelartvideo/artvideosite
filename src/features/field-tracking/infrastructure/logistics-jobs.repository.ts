@@ -2,10 +2,14 @@ import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
 export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;recipient?:string|null;notes?:string|null;previous_kind?:JobKind;kind?:JobKind;previous_address?:string;address?:string;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
-export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;collect_payment?:boolean;address:string;window_start:string|null;window_end:string|null;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
+export type LogisticsJob = {id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;collect_payment?:boolean;payment_amount?:number|null;payment_cash_amount?:number|null;payment_max_installments?:number;payment_received?:DeliveryPaymentRecord|null;address:string;window_start:string|null;window_end:string|null;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
+export type DeliveryPaymentRecord={amount:number;condition:"normal"|"cash";method_id:string;method_name:string;method_type:string;installments:number;conflict:boolean;late?:boolean;paid_at:string;terms:{amount:number;cash_amount:number|null;max_installments:number}};
+export type DeliveryPaymentTerms={payment_amount:number;payment_cash_amount:number|null;payment_max_installments:number};
+/** suggested_amount é o saldo a receber; nulo quando o preço só é definido na conclusão. */
+export type DeliveryPaymentOptions={suggested_amount:number|null;total:number|null;paid:number;max_discount:number;installments:number[];can_discount:boolean};
 export type ScheduledLogisticsJob = LogisticsJob & {window_start:string;window_end:string};
 export function hasLogisticsSchedule(job:LogisticsJob):job is ScheduledLogisticsJob {return Boolean(job.window_start && job.window_end);}
-const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes,collect_payment";
+const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes,collect_payment,payment_amount,payment_cash_amount,payment_max_installments,payment_received";
 const orderHistoryFields=fields+",loaded_at,last_actor,events";
 export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[]> {
   let query=supabase.from("logistics_jobs").select(fields).eq("organization_id",org);
@@ -47,8 +51,17 @@ export async function listJobHistory(org:string,page:number,filter:LogisticsHist
   if(error)throw error;
   return {rows:(data??[]) as LogisticsJob[],total:count??0};
 }
-export async function requestJob(org:string,orderId:string,input:{kind:JobKind;address:string;window_start:string;window_end:string;collect_payment?:boolean}) {
+export async function requestJob(org:string,orderId:string,input:{kind:JobKind;address:string;window_start:string;window_end:string;collect_payment?:boolean}&Partial<DeliveryPaymentTerms>) {
   const {error}=await supabase.from("logistics_jobs").insert({...input,organization_id:org,order_id:orderId});
+  if(error) throw error;
+}
+export async function getDeliveryPaymentOptions(org:string,orderId:string):Promise<DeliveryPaymentOptions> {
+  const {data,error}=await supabase.rpc("logistics_payment_options_v1",{p_org:org,p_order:orderId});
+  if(error) throw error;
+  return data as unknown as DeliveryPaymentOptions;
+}
+export async function setDeliveryPaymentTerms(org:string,jobId:string,terms:DeliveryPaymentTerms) {
+  const {error}=await supabase.rpc("logistics_set_payment_terms_v1",{p_org:org,p_job:jobId,p_amount:terms.payment_amount,p_cash:terms.payment_cash_amount,p_max:terms.payment_max_installments});
   if(error) throw error;
 }
 export async function advanceJob(org:string,job:LogisticsJob,status:JobStatus,extra:{shift_id?:string;recipient?:string;notes?:string}={}) {

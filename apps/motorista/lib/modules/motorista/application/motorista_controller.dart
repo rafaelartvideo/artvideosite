@@ -19,6 +19,7 @@ import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 import 'package:motorista_union/modules/motorista/application/confirm_drafts.dart';
 import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
+import 'package:motorista_union/modules/motorista/domain/delivery_payment.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/domain/profile.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
@@ -30,10 +31,13 @@ import 'package:motorista_union/modules/motorista/application/tracking.dart';
 
 /// Uma operação dentro da confirmação em grupo.
 class StopConfirmation {
-  const StopConfirmation(this.stop, {required this.recipient, this.notes = ''});
+  const StopConfirmation(this.stop, {required this.recipient, this.notes = '', this.payment});
   final Stop stop;
   final String recipient;
   final String notes;
+
+  /// Obrigatório quando o CRM definiu o valor a receber na entrega.
+  final DeliveryPayment? payment;
 }
 
 /// Etapa do início da jornada, para o botão mostrar o que está acontecendo.
@@ -802,6 +806,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       if (item.recipient.trim().length < 2) {
         throw StateError('Informe quem entregou ou recebeu o equipamento.');
       }
+      if (!item.stop.isPickup && item.stop.collectPayment) {
+        final problem = paymentError(item.stop, item.payment);
+        if (problem != null) throw StateError(problem);
+      }
     }
     bool needsPayment(StopConfirmation item) => !item.stop.isPickup && item.stop.collectPayment;
     if (paymentPhoto == null && items.any(needsPayment)) {
@@ -824,6 +832,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
             'notes': item.notes.trim(),
             'photos': saved,
             'payment': ?payment,
+            if (needsPayment(item) && item.stop.paymentAmount != null) 'payment_info': item.payment!.toPayload(item.stop),
           },
         ),
       );
@@ -894,6 +903,25 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       draft.hasContent(stop.customerName) ? drafts.save(userId, org, stop.id, draft) : drafts.discard(userId, org, stop.id);
 
   Future<void> discardDraft(Stop stop) => drafts.discard(userId, org, stop.id);
+
+  /// Devolve ao rascunho uma confirmação recusada por falta do recebimento, para o motorista
+  /// informar o pagamento sem refazer as fotos.
+  Future<String?> reopenForPayment(Stop stop, PendingOp op) => _action(() async {
+    final payment = op.paymentPath;
+    await drafts.save(
+      userId,
+      org,
+      stop.id,
+      ConfirmDraft(
+        recipient: str(op.payload['recipient']),
+        notes: str(op.payload['notes']),
+        evidences: [for (final path in op.evidencePaths) DraftFile(drafts.keep(stop.id, path))],
+        payment: [if (payment != null) DraftFile(drafts.keep(stop.id, payment))],
+      ),
+    );
+    await engine.discard(op.id);
+    notifyListeners();
+  });
 
   // ── Fotos ─────────────────────────────────────────────────────────────────────────────
   static const _maxPhotoBytes = 8 * 1024 * 1024;

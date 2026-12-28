@@ -1,4 +1,5 @@
 import 'package:motorista_union/shared/utils/json.dart';
+import 'package:motorista_union/modules/motorista/domain/delivery_payment.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
@@ -23,9 +24,10 @@ class Journey {
     this.serverTime,
     this.vehicle = const VehicleInfo(),
     this.initialOdometerKm,
+    this.paymentMethods = const [],
   });
 
-  /// Monta a jornada a partir do `driver_app_snapshot_v1`.
+  /// Monta a jornada a partir do `driver_app_snapshot_v2`.
   factory Journey.fromSnapshot(String organizationId, Json snapshot) {
     final shift = asJson(snapshot['shift']);
     final vehicle = asJson(snapshot['vehicle']);
@@ -50,6 +52,7 @@ class Journey {
       serverTime: parseDate(snapshot['server_time']),
       vehicle: VehicleInfo.fromJson(vehicle),
       initialOdometerKm: toDouble(shift['initial_odometer_km']),
+      paymentMethods: rows(snapshot['payment_methods']).map(PaymentMethod.fromJson).toList(),
     );
   }
 
@@ -70,6 +73,7 @@ class Journey {
   final DateTime? serverTime;
   final VehicleInfo vehicle;
   final double? initialOdometerKm;
+  final List<PaymentMethod> paymentMethods;
 
   bool get started => !startPending;
   bool get usesTraccarClient => trackerProvider == 'traccar_client';
@@ -95,6 +99,7 @@ class Journey {
     serverTime: serverTime,
     vehicle: vehicle,
     initialOdometerKm: initialOdometerKm,
+    paymentMethods: paymentMethods,
   );
 }
 
