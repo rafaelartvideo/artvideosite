@@ -160,7 +160,7 @@ class _Thumb extends StatelessWidget {
   }
 }
 
-/// Miniaturas dos anexos e, ao lado, o quadro tracejado para adicionar mais um.
+/// Miniaturas dos anexos e um quadro tracejado de largura total para adicionar mais um.
 class EvidenceRow extends StatelessWidget {
   const EvidenceRow({
     super.key,
@@ -193,11 +193,19 @@ class EvidenceRow extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: UwSpace.sm,
-    runSpacing: UwSpace.sm,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      for (final item in items) _Thumb(item: item, onTap: () => _view(context, item), onRemove: () => onRemove(item)),
+      if (items.isNotEmpty)
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: UwSpace.sm,
+          runSpacing: UwSpace.sm,
+          children: [
+            for (final item in items) _Thumb(item: item, onTap: () => _view(context, item), onRemove: () => onRemove(item)),
+          ],
+        ),
+      if (items.isNotEmpty && items.length < max) const SizedBox(height: UwSpace.sm),
       if (items.length < max)
         Semantics(
           button: true,
@@ -209,7 +217,7 @@ class EvidenceRow extends StatelessWidget {
               onTap: busy ? null : onAdd,
               borderRadius: BorderRadius.circular(uwRadius),
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 104, minHeight: 84, maxWidth: 104),
+                constraints: const BoxConstraints(minHeight: 84),
                 child: Padding(
                   padding: const EdgeInsets.all(UwSpace.xs),
                   child: Column(

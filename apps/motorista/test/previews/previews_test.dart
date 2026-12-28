@@ -256,7 +256,7 @@ void main() {
       final c = await open(tester, brightness, size: const Size(412, 915));
       await shot(tester, 'pagamento-cartao-$theme');
       await tap(tester, find.widgetWithText(FilledButton, 'Confirmar entrega'));
-      await tester.ensureVisible(find.text('Valor recebido'));
+      await tester.ensureVisible(find.text('Forma de pagamento *'));
       await shot(tester, 'pagamento-confirmar-$theme');
       c.dispose();
     });

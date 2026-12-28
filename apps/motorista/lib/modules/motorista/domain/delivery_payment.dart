@@ -41,6 +41,13 @@ class DeliveryPayment {
 
 int _cents(double value) => (value * 100).round();
 
+/// Crédito é uma única cobrança do valor autorizado; as parcelas são da operadora.
+double deliveryReceivedAmount(Stop stop, PaymentMethod? method, PaymentCondition condition, double entered) {
+  if (condition == PaymentCondition.cash) return stop.paymentCashAmount ?? 0;
+  if (method?.allowsInstallments ?? false) return stop.paymentAmount ?? 0;
+  return entered;
+}
+
 /// Maior quantidade de parcelas que o motorista pode escolher para a forma e a condição.
 int installmentLimit(Stop stop, PaymentMethod? method, PaymentCondition condition) =>
     condition == PaymentCondition.normal && (method?.allowsInstallments ?? false) ? stop.paymentMaxInstallments : 1;
@@ -64,6 +71,10 @@ String? paymentError(Stop stop, DeliveryPayment? payment) {
     if (cash == null || _cents(payment.amount) != _cents(cash)) return 'O valor à vista precisa ser recebido por inteiro.';
   } else if (_cents(payment.amount) > _cents(total)) {
     return 'O valor recebido não pode passar do valor a receber.';
+  }
+  if (payment.condition == PaymentCondition.normal && payment.method.allowsInstallments &&
+      _cents(payment.amount) != _cents(total)) {
+    return 'O valor no cartão de crédito precisa ser recebido por inteiro.';
   }
   if (payment.installments < 1 || payment.installments > installmentLimit(stop, payment.method, payment.condition)) {
     return 'Quantidade de parcelas não autorizada.';

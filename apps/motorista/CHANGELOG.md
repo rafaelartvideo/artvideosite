@@ -9,6 +9,11 @@ aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicat
 - O botão Financeiro da jornada mostra os ganhos previstos e, depois do encerramento, os apurados.
 - Operações criadas sem OS e outros serviços aparecem identificados, com a prioridade; quando a empresa dispensa a evidência, a confirmação não pede foto.
 
+## 1.9.8
+
+- No cartão de crédito, o pagamento na entrega registra o valor autorizado integral, sem edição de valor ou saldo em aberto. As parcelas são calculadas automaticamente.
+- Campos de confirmação alinhados na largura do formulário, seletores centralizados e botão de adicionar evidência ocupando toda a largura.
+
 ## 1.9.7
 
 - GPS contínuo durante a jornada, inclusive com a tela apagada e ao voltar a se movimentar.

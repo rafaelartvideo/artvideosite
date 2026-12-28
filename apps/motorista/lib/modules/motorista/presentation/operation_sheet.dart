@@ -22,9 +22,6 @@ import 'package:motorista_union/shared/widgets/widgets.dart';
 const maxEvidences = 6;
 const maxEvidenceVideos = 2;
 
-/// Recuo do conteúdo sob o título de cada bloco (largura do ícone + espaço).
-const _indent = 36.0;
-
 /// Confirma a coleta ou a entrega de UM equipamento, com as evidências dele.
 Future<void> showOperationSheet(BuildContext context, MotoristaController controller, Stop stop) =>
     showUwSheet<void>(context, builder: (_) => OperationSheet(controller: controller, stop: stop));
@@ -83,7 +80,7 @@ class _OperationSheetState extends State<OperationSheet> {
     if (method == null) return null;
     return DeliveryPayment(
       method: method,
-      amount: parseBrl(_amount.text) ?? 0,
+      amount: deliveryReceivedAmount(_stop, method, _condition, parseBrl(_amount.text) ?? 0),
       condition: _condition,
       installments: _installments.clamp(1, installmentLimit(_stop, method, _condition)),
     );
@@ -125,7 +122,7 @@ class _OperationSheetState extends State<OperationSheet> {
       _condition = draft.condition == 'cash' && _stop.paymentCashAmount != null ? PaymentCondition.cash : PaymentCondition.normal;
       _installments = draft.installments;
       _suggestAmount();
-      if (draft.amountText != null && _condition == PaymentCondition.normal) {
+      if (draft.amountText != null && _condition == PaymentCondition.normal && !(_method?.allowsInstallments ?? false)) {
         _amount.text = draft.amountText!;
         _amountEdited = true;
       }
@@ -373,7 +370,14 @@ class _OperationSheetState extends State<OperationSheet> {
             condition: _condition,
             installments: _installments,
             amount: _amount,
-            onMethod: (id) => _choose(() => _methodId = id),
+            onMethod: (id) => _choose(() {
+              final wasCredit = _method?.allowsInstallments ?? false;
+              _methodId = id;
+              if (wasCredit || (_method?.allowsInstallments ?? false)) {
+                _installments = 1;
+                _suggestAmount();
+              }
+            }),
             onCondition: (value) => _choose(() {
               _condition = value;
               _installments = 1;
@@ -527,7 +531,7 @@ class _InfoRow extends StatelessWidget {
 }
 
 /// Campo do formulário: ícone e título (asterisco vermelho quando obrigatório) e o conteúdo
-/// recuado; o aviso só aparece quando falta algo.
+/// em toda a largura; o aviso só aparece quando falta algo.
 class _Block extends StatelessWidget {
   const _Block({
     super.key,
@@ -573,10 +577,10 @@ class _Block extends StatelessWidget {
         ],
       ),
       const SizedBox(height: UwSpace.sm),
-      Padding(padding: const EdgeInsets.only(left: _indent), child: child),
+      child,
       if (error.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(left: _indent, top: UwSpace.xs),
+          padding: const EdgeInsets.only(top: UwSpace.xs),
           child: Semantics(liveRegion: true, child: Text(error, style: context.text.bodySmall?.copyWith(color: context.uw.danger))),
         ),
     ],
