@@ -68,3 +68,14 @@ test('incomplete workspace metadata falls back to the authorized media lookup', 
   assert.ok((await repository.getMediaPreview(client, 'photo', { id: 'photo', storage_path: 'org/photo.webp' })).url);
   assert.equal(metadataCalls, 1);
 });
+
+test('driver evidence uses a signed URL from its actual private bucket in OS and printing', async t => {
+  const client = new QueryClient(); t.after(() => client.clear());
+  signatures = 0;
+  const evidence = { id: 'driver-photo', bucket_id: 'logistics-evidence', storage_path: 'org/job/user/photo.jpg' };
+  const preview = await repository.getMediaPreview(client, evidence.id, evidence);
+  assert.match(preview.url, /^logistics-evidence\/org\/job\/user\/photo.jpg\?signature=/);
+  assert.ok(preview.expiresAt > Date.now());
+  assert.equal(await repository.resolveMediaStorageUrl(evidence.bucket_id, evidence.storage_path, 3600, client), preview.url);
+  assert.equal(signatures, 1);
+});

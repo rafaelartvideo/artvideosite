@@ -1,3 +1,4 @@
+import { VIDEO_MIN_OPTIMIZE_BYTES } from "./video-encoding.ts";
 export type UploadImagePreset = "service-photo" | "service-label" | "document-image" | "evidence-photo" | "catalog-image" | "whatsapp-image" | "sac-image";
 
 type ImagePresetConfig = {
@@ -315,18 +316,38 @@ export function isVideoUploadFile(file: File) {
   return Boolean(VIDEO_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""]);
 }
 
-/** Vídeos não passam pelo otimizador de imagens: seguem originais, com limite próprio e MIME correto. */
-export function prepareVideoForUpload(file: File): File {
-  if (file.size > MAX_VIDEO_UPLOAD_BYTES) throw new Error("O vídeo deve ter no máximo 50 MB.");
-  if (file.type) return file;
-  const type = VIDEO_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""] ?? "video/mp4";
-  return new File([file], file.name, { type, lastModified: file.lastModified });
+const preparedVideos = new WeakMap<File, Promise<File>>();
+let videoQueue: Promise<unknown> = Promise.resolve();
+
+/** Otimiza uma única vez, antes do upload. Falhas não descartam a evidência original. */
+export async function prepareVideoForUpload(file: File): Promise<File> {
+  if (!file.size || file.size > MAX_VIDEO_UPLOAD_BYTES) throw new Error("O vídeo deve ter de 1 byte a 50 MB.");
+  const cached = preparedVideos.get(file);
+  if (cached) return cached;
+  const type = file.type || VIDEO_TYPES[file.name.split(".").pop()?.toLowerCase() ?? ""] || "video/mp4";
+  const normalized = file.type ? file : new File([file], file.name, { type, lastModified: file.lastModified });
+  const preparation = videoQueue.then(async () => {
+    if (normalized.size < VIDEO_MIN_OPTIMIZE_BYTES || typeof Worker === "undefined" || typeof document === "undefined") return normalized;
+    try {
+      const { compressVideoInBrowser } = await import("./video-compressor.browser");
+      return await compressVideoInBrowser(normalized);
+    } catch (error) {
+      console.warn("[MEDIA] Não foi possível otimizar o vídeo; preservando o original.", error);
+      return normalized;
+    }
+  });
+  videoQueue = preparation.catch(() => undefined);
+  preparedVideos.set(file, preparation);
+  const prepared = await preparation;
+  preparedVideos.set(prepared, Promise.resolve(prepared));
+  return prepared;
 }
 
 export async function prepareFileForUpload(
   file: File,
   preset: UploadImagePreset = "document-image",
 ) {
+  if (isVideoUploadFile(file)) return prepareVideoForUpload(file);
   // Attachments can be contracts, receipts, scans or originals. Keep their
   // pixels, transparency and bytes intact; only explicit photo flows are lossy.
   if (preset === "document-image" || !file.type.startsWith("image/")) {

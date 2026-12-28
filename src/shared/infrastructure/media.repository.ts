@@ -73,7 +73,7 @@ export async function uploadServiceOrderMediaFile(
   file: File,
   organizationId?: string | null,
 ) {
-  const preparedFile = isVideoUploadFile(file) ? prepareVideoForUpload(file) : await prepareFileForUpload(file, "service-photo");
+  const preparedFile = isVideoUploadFile(file) ? await prepareVideoForUpload(file) : await prepareFileForUpload(file, "service-photo");
   const extension = extensionForUploadFile(preparedFile);
   const safeScope = scope.replace(/[^a-z0-9/_-]/gi, "-").replace(/^\/+|\/+$/g, "") || "files";
   const path = `orders/${serviceOrderId}/${safeScope}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
@@ -93,7 +93,7 @@ export async function uploadRegistrationRecordMediaFile(
 }
 
 export async function createStorageSignedUrl(
-  bucket: MediaBucket,
+  bucket: MediaBucket | "logistics-evidence",
   path: string,
   expiresIn = 300,
   download?: string | boolean,
@@ -131,7 +131,7 @@ export async function getMediaPreview(client: QueryClient, mediaId: string, know
   const bucket = media.bucket_id ?? media.bucket_name;
   const path = media.storage_path;
   if (!bucket || !path) throw new Error("Imagem indisponível");
-  if (bucket === "service-images") {
+  if (bucket === "service-images" || bucket === "logistics-evidence") {
     return getStoragePreviewUrl(client, bucket, path, async () => {
       const {data,error}=await supabase.storage.from(bucket).createSignedUrl(path,3600);
       if(error||!data?.signedUrl)throw Error(error?.message||"Não foi possível abrir a imagem.");
@@ -148,7 +148,7 @@ export function getPublicStorageUrl(bucket: string, path: string) {
 
 export async function resolveMediaStorageUrl(bucket: string, path: string, expiresIn = 3600, client?: QueryClient) {
   if (!bucket || !path) return "";
-  if (bucket === "service-images") {
+  if (bucket === "service-images" || bucket === "logistics-evidence") {
     if (client) {
       return (await getStoragePreviewUrl(client, bucket, path,
         async () => {
@@ -157,7 +157,7 @@ export async function resolveMediaStorageUrl(bucket: string, path: string, expir
           return data.signedUrl;
         }, expiresIn)).url;
     }
-    return createStorageSignedUrl("service-images",path,expiresIn);
+    return createStorageSignedUrl(bucket,path,expiresIn);
   }
   return getPublicStorageUrl(bucket, path);
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
@@ -107,5 +108,18 @@ class CameraPhotos implements PhotoPort {
     } finally {
       await player.dispose();
     }
+  }
+}
+
+
+// Prepare before persisting the outbox, so retries always use the same bytes
+// and extension. Native temporary files are only deleted by their owner.
+Future<String?> optimizeVideoForUpload(String path) async {
+  if (!Platform.isAndroid) return null;
+  try {
+    return await const MethodChannel('unionworld/video_optimizer')
+        .invokeMethod<String>('compress', {'path': path});
+  } catch (_) {
+    return null;
   }
 }

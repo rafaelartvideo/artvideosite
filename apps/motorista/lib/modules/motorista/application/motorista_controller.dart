@@ -92,6 +92,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   bool loaded = false;
   @override
   String message = '';
+  @override
+  FeedbackTone messageTone = FeedbackTone.info;
   bool busy = false;
 
   /// Comunicação com o servidor; sozinho tenta de novo com espera crescente.
@@ -228,7 +230,8 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   /// Fotos e vídeos da parada, lidos só quando o motorista abre a tela.
   Future<List<JobMedia>> stopMedia(Stop stop) async {
     final rows = await backend.jobMedia(org, stop.id);
-    return rows.map(JobMedia.fromJson).nonNulls.toList()..sort((a, b) => a.group.index.compareTo(b.group.index));
+    final seen = <String>{};
+    return rows.map(JobMedia.fromJson).nonNulls.where((m) => seen.add(m.key)).toList()..sort((a, b) => a.group.index.compareTo(b.group.index));
   }
 
   /// URL temporária do arquivo, reaproveitada enquanto vale: rolar a tela ou reabrir a foto
@@ -273,6 +276,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   void _mediaProblem(String text) {
     mediaError = message = text;
+    messageTone = FeedbackTone.error;
     notifyListeners();
   }
 
@@ -366,6 +370,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   void _showNotice(Map<String, String> data) {
     if (data['event'] != 'notice') return;
+    messageTone = FeedbackTone.info;
     message = '${data['title'] ?? 'Aviso'}: ${data['body'] ?? ''}';
     notifyListeners();
   }
@@ -414,6 +419,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     _summaries.clear();
     _incidents = {};
     message = '';
+    messageTone = FeedbackTone.info;
     notifyListeners();
     dispose();
   }
@@ -522,6 +528,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         link.succeeded();
         loadFailed = true;
         message = friendlyMessage(e);
+        messageTone = FeedbackTone.error;
       } else {
         _communicationFailed(e);
       }
@@ -538,6 +545,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     if (changes.isEmpty) return;
     if (_foreground) {
       final first = changes.first;
+      messageTone = FeedbackTone.info;
       message = changes.length == 1 ? '${first.title}: ${first.body}' : '${changes.length} mudanças na sua jornada.';
     } else if (pushActive?.call() != true) {
       for (final change in changes.take(3)) {
@@ -718,6 +726,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       }
       await refresh();
       await tracking.sendFix();
+      messageTone = tracking.running ? FeedbackTone.success : FeedbackTone.warning;
       message = tracking.running
           ? 'Jornada iniciada.'
           : 'Jornada iniciada, mas o GPS não ligou. ${tracking.error}'.trim();
@@ -947,9 +956,21 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     await dir.create(recursive: true);
     final saved = <String>[];
     for (final (index, path) in temp.indexed) {
-      final target = '${dir.path}${Platform.pathSeparator}$index.${videoExtension(path) ?? photoExtension(path)}';
-      await File(path).copy(target);
-      saved.add(target);
+      final optimized = videoExtension(path) != null ? await optimizeVideoForUpload(path) : null;
+      final source = optimized ?? path;
+      final target = '${dir.path}${Platform.pathSeparator}$index.${videoExtension(source) ?? photoExtension(source)}';
+      try {
+        await File(source).copy(target);
+        saved.add(target);
+      } finally {
+        if (optimized != null && optimized != path) {
+          try {
+            await File(optimized).delete();
+          } on FileSystemException {
+            // A cópia temporária pode já ter sido removida pelo sistema.
+          }
+        }
+      }
     }
     return saved;
   }
@@ -1132,16 +1153,19 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     if (busy) return 'Aguarde a ação em andamento terminar.';
     busy = true;
     message = '';
+    messageTone = FeedbackTone.info;
     notifyListeners();
     String? error;
     try {
       await run();
     } on StateError catch (e) {
       error = message = e.message;
+      messageTone = FeedbackTone.error;
     } catch (e) {
       final problem = linkProblemOf(e);
       if (problem != null) link.failed(problem);
       error = message = friendlyMessage(e);
+      messageTone = FeedbackTone.error;
     } finally {
       busy = false;
       notifyListeners();
@@ -1152,6 +1176,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   @override
   void clearMessage() {
     message = '';
+    messageTone = FeedbackTone.info;
     notifyListeners();
   }
 

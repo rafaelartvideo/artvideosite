@@ -1,3 +1,4 @@
+import {isVideoUploadFile,prepareVideoForUpload} from "@/shared/application/upload-file-optimizer";
 import {AdminSearchTextField} from "@/shared/ui/admin/AdminSearchPanel";
 import { CreativeThumbnail,withCreativeThumbnails,creativeType } from "./CrmCreativeCards";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
@@ -28,9 +29,11 @@ export function CrmCreativeLibrary({organizationId}:{organizationId:string}){
  const q=useProgressiveItemsQuery({queryKey:[...key,archived,term,1],pageSize:24,enabled,retry:false,staleTime:60000,refetchInterval:false,queryFn:async(page)=>{let req=supabase.from("crm_creatives").select("id,title,description,storage_path,mime_type,byte_size,archived,updated_at",{count:"exact"}).eq("organization_id",organizationId).eq("archived",archived);if(term)req=req.ilike("title","%"+term+"%");const {data,error,count}=await req.order("created_at",{ascending:false}).order("id").range((page-1)*24,page*24-1);if(error)throw error;return {items:await withCreativeThumbnails((data||[]) as Asset[]),total:count||0};}});
  const valid=!!file&&!!extensions[file.type]&&file.size>0&&file.size<=26214400&&title.trim().length>=2;
  const reset=()=>{setAdding(false);setFile(null);setTitle("");setDescription("");};
- const upload=async()=>{if(!canWrite||busy||!valid||!file)return;setBusy(true);const path=organizationId+"/"+crypto.randomUUID()+"."+extensions[file.type];let uploaded=false;try{
- const result=await supabase.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(result.error)throw result.error;uploaded=true;
- const {error}=await supabase.from("crm_creatives").insert({organization_id:organizationId,title:title.trim(),description:description.trim(),storage_path:path,mime_type:file.type,byte_size:file.size});if(error)throw error;
+ const upload=async()=>{if(!canWrite||busy||!valid||!file)return;setBusy(true);let path="";let uploaded=false;try{
+ const prepared=isVideoUploadFile(file)?await prepareVideoForUpload(file):file;
+ path=organizationId+"/"+crypto.randomUUID()+"."+extensions[prepared.type];
+ const result=await supabase.storage.from(BUCKET).upload(path,prepared,{contentType:prepared.type,upsert:false});if(result.error)throw result.error;uploaded=true;
+ const {error}=await supabase.from("crm_creatives").insert({organization_id:organizationId,title:title.trim(),description:description.trim(),storage_path:path,mime_type:prepared.type,byte_size:prepared.size});if(error)throw error;
  reset();void qc.invalidateQueries({queryKey:key});void qc.invalidateQueries({queryKey:["crm-campaign-creative-manager",organizationId]});notifyAdmin("Criativo salvo na biblioteca.","success");
  }catch{if(uploaded){const cleanup=await supabase.storage.from(BUCKET).remove([path]);if(cleanup.error)notifyAdmin("Arquivo enviado, mas cadastro não concluído. Limpeza automática indisponível.","error");else notifyAdmin("Não foi possível cadastrar o criativo.","error");}else notifyAdmin("Não foi possível enviar o arquivo.","error");}finally{setBusy(false);}};
  const open=async(asset:Asset)=>{if(!enabled||opening)return;setOpening(asset.id);try{const {data,error}=await supabase.storage.from(BUCKET).createSignedUrl(asset.storage_path,900);if(error||!data?.signedUrl)throw Error("URL indisponível");setPreview({asset,url:data.signedUrl});}catch{notifyAdmin("Não foi possível abrir o arquivo.","error");}finally{setOpening(null);}};

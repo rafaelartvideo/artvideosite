@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { extensionForUploadFile, prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
+import { extensionForUploadFile, prepareImageForUpload, isVideoUploadFile, prepareVideoForUpload } from "@/shared/application/upload-file-optimizer";
 
 export type ManagementSpace = {
   id: string; slug: string; name: string; description: string; icon_text: string;
@@ -110,7 +110,8 @@ export async function restoreManagementRecord(recordId: string) {
   if (error) throw error;
 }
 export async function uploadManagementFiles(spaceId: string, folderId: string, files: File[], campaignRecordId?: string) {
-  for(const file of files) {
+  for(const source of files) {
+    const file = isVideoUploadFile(source) ? await prepareVideoForUpload(source) : source;
     if(file.size>25*1024*1024) throw new Error("O limite é de 25 MB por arquivo.");
     const extension = file.name.split(".").pop()?.replace(/[^a-zA-Z0-9]/g,"").slice(0,10) || "bin";
     const path = `${spaceId}/${folderId}/${crypto.randomUUID()}.${extension}`;
@@ -182,6 +183,7 @@ export async function listManagementFileVersions(recordId: string): Promise<Mana
 }
 export async function uploadManagementFileVersion(record: ManagementRecord, file: File) {
   if(record.kind!=="file" || !record.storage_path) throw new Error("Registro de arquivo inválido.");
+  if(isVideoUploadFile(file)) file = await prepareVideoForUpload(file);
   if(file.size>25*1024*1024) throw new Error("Limite de 25 MB por versão.");
   const extension = file.name.split(".").pop()?.replace(/[^a-zA-Z0-9]/g,"").slice(0,10) || "bin";
   const path = `${record.space_id}/${record.folder_id}/${crypto.randomUUID()}.${extension}`;

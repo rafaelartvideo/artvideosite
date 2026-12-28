@@ -75,7 +75,8 @@ class _StopMediaPageState extends State<StopMediaPage> {
                     itemCount: all.where((m) => m.group == group).length,
                     itemBuilder: (context, i) {
                       final index = all.indexWhere((m) => m.group == group) + i;
-                      return _Thumb(
+                      return JobMediaThumb(
+                        key: ValueKey(all[index].key),
                         controller: widget.controller,
                         media: all[index],
                         onTap: () => openMediaViewer(context, items, initial: index),
@@ -92,17 +93,17 @@ class _StopMediaPageState extends State<StopMediaPage> {
   );
 }
 
-class _Thumb extends StatefulWidget {
-  const _Thumb({required this.controller, required this.media, required this.onTap});
+class JobMediaThumb extends StatefulWidget {
+  const JobMediaThumb({super.key, required this.controller, required this.media, required this.onTap});
   final MotoristaController controller;
   final JobMedia media;
   final VoidCallback onTap;
 
   @override
-  State<_Thumb> createState() => _ThumbState();
+  State<JobMediaThumb> createState() => _ThumbState();
 }
 
-class _ThumbState extends State<_Thumb> {
+class _ThumbState extends State<JobMediaThumb> {
   // Vídeo não é baixado para virar miniatura.
   late final Future<String?> _url = widget.media.isVideo ? Future.value() : widget.controller.mediaUrl(widget.media);
 

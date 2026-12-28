@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:motorista_union/shared/widgets/uw_fields.dart';
 
 import 'package:motorista_union/core/auth/session_controller.dart';
 import 'package:motorista_union/shared/utils/json.dart';
@@ -68,6 +69,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text('Entre com o usuário do Union World', textAlign: TextAlign.center, style: TextStyle(color: context.uw.muted)),
                     const SizedBox(height: 28),
                     TextField(
+                      onTapOutside: dismissInputOnTapOutside,
                       controller: _user,
                       autofillHints: const [AutofillHints.username],
                       textInputAction: TextInputAction.next,
@@ -77,6 +79,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 12),
                     TextField(
+                      onTapOutside: dismissInputOnTapOutside,
                       controller: _password,
                       obscureText: _hide,
                       autofillHints: const [AutofillHints.password],

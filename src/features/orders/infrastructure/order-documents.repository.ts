@@ -143,9 +143,9 @@ export async function attachOrderSituationDocument({
   // Comprovantes fotografados usam o otimizador do CRM com preset legível para documentos;
   // os anexos comuns e os PDFs preservam os bytes originais.
   await assertFileContentMatches(file);
-  // Vídeos seguem originais (limite de 50 MB, MIME corrigido pela extensão).
+  // Vídeos passam pela otimização compartilhada antes do Storage.
   const preparedFile = isVideoUploadFile(file)
-    ? prepareVideoForUpload(file)
+    ? await prepareVideoForUpload(file)
     : await prepareFileForUpload(file, optimizePhoto && file.type.startsWith("image/") ? "service-label" : "document-image");
   const extension = extensionForUploadFile(preparedFile);
   const scope = situationId ? `situations/${situationId}` : "attachments";

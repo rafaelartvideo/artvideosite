@@ -1,0 +1,16 @@
+Union World video optimization — third-party software notices
+
+@ffmpeg/ffmpeg 0.12.15: MIT, ffmpeg.wasm contributors.
+Source and license: https://github.com/ffmpegwasm/ffmpeg.wasm
+
+@ffmpeg/core 0.12.10: GPL-2.0-or-later, ffmpeg.wasm contributors.
+The unmodified single-thread WebAssembly binary is delivered on demand.
+Corresponding build scripts, dependency versions and source:
+https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10
+https://www.npmjs.com/package/@ffmpeg/core/v/0.12.10
+FFmpeg: https://ffmpeg.org/download.html
+x264: https://www.videolan.org/developers/x264.html
+GNU General Public License: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+Videos are processed locally on the device and not transmitted to a
+third-party compression service. Existing stored files are not modified.

@@ -42,7 +42,7 @@ class _IncidentSheetState extends State<_IncidentSheet> {
     if (error != null) return setState(() => _error = error);
     _description.clear();
     setState(() {});
-    messenger.showSnackBar(const SnackBar(content: Text('Ocorrência registrada.')));
+    showFeedback(messenger, 'Ocorrência registrada.', FeedbackTone.success);
     await Navigator.of(context).maybePop();
   }
 

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:motorista_union/shared/widgets/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
@@ -68,7 +69,7 @@ Uri mapsUri(String address, {double? latitude, double? longitude}) => Uri.https(
 Future<void> openMaps(BuildContext context, String address, {double? latitude, double? longitude}) async {
   final messenger = ScaffoldMessenger.of(context);
   final ok = await launchUrl(mapsUri(address, latitude: latitude, longitude: longitude), mode: LaunchMode.externalApplication);
-  if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Não foi possível abrir o Google Maps.')));
+  if (!ok) showFeedback(messenger, 'Não foi possível abrir o Google Maps.', FeedbackTone.error);
 }
 
 String stopTitle(Stop stop) => '${stop.operationLabel} · ${stop.orderLabel}';

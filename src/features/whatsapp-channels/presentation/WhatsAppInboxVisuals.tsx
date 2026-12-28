@@ -8,13 +8,13 @@ import maleAvatar from "./assets/avatar-masculino.svg";
 import femaleAvatar from "./assets/avatar-feminino.svg";
 
 export function formatWhatsAppPhone(raw: string | null | undefined): string {
-  if (!raw) return "Contato WhatsApp";
+  if (!raw || /@lid$/i.test(raw)) return "Número não identificado";
   const digits=raw.split("@")[0].replace(/\D/g,"");
   const number=digits.startsWith("55") && (digits.length===12 || digits.length===13)
     ?digits.slice(2):digits;
   if (number.length===11) return `+55 (${number.slice(0,2)}) ${number.slice(2,3)} ${number.slice(3,7)}-${number.slice(7)}`;
   if (number.length===10) return `+55 (${number.slice(0,2)}) ${number.slice(2,6)}-${number.slice(6)}`;
-  return digits ? "+"+digits : "Contato WhatsApp";
+  return digits ? "+"+digits : "Número não identificado";
 }
 
 export function waitingMinutes(since: string | null | undefined, now: number): number {

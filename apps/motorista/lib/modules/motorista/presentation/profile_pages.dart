@@ -265,7 +265,7 @@ class HelpPage extends StatelessWidget {
     final lines = await controller.tracking.diagnostics();
     await Clipboard.setData(ClipboardData(text: lines.join('\n')));
     if (context.mounted) {
-      showMessage(context, lines.isEmpty ? 'Ainda não há registros do GPS.' : 'Diagnóstico do GPS copiado.');
+      showMessage(context, lines.isEmpty ? 'Ainda não há registros do GPS.' : 'Diagnóstico do GPS copiado.', tone: lines.isEmpty ? FeedbackTone.info : FeedbackTone.success);
     }
   }
 

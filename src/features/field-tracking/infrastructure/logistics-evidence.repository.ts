@@ -1,3 +1,4 @@
+import {prepareVideoForUpload} from "@/shared/application/upload-file-optimizer";
 import {supabase} from "@/lib/supabase";
 import {assertFileContentMatches} from "@/shared/application/file-content-check";
 const bucket="logistics-evidence";
@@ -38,7 +39,7 @@ export async function prepareEvidenceVideo(file:File):Promise<Blob>{
   });
   if(Number.isFinite(duration)&&duration>EVIDENCE_VIDEO_MAX_SECONDS+0.5)throw Error("O vídeo deve ter no máximo "+EVIDENCE_VIDEO_MAX_SECONDS+" segundos.");
  }finally{URL.revokeObjectURL(url);}
- return file.type===type?file:new Blob([file],{type});
+ return prepareVideoForUpload(file.type===type?file:new File([file],file.name,{type,lastModified:file.lastModified}));
 }
 export async function prepareEvidencePhoto(file:File):Promise<Blob>{
  if(!file.type.startsWith("image/")||file.size>25*1024*1024)throw Error("Selecione uma imagem de até 25 MB.");
