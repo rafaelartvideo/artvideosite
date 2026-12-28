@@ -242,7 +242,7 @@ npx --no-install supabase functions deploy union-ai-voice-watchdog --remote=$ref
 
 Uma chamada à vigia sem o segredo deve responder 401. Depois, testar texto e ditado no CRM.
 
-**3. Piloto** (somente Artvideo e somente o Rafael Gestor): editar o e-mail numa **cópia** de `30_voice_pilot.sql` fora do repositório e aplicar. O script mantém o orçamento em US$ 5 (aborta se for outro), libera voz, leitura com voz de IA e transcrição só para essa pessoa, 10 minutos no mês, chamada de até 10 minutos, uma por vez, sem avançado e sem pesquisa web, e não concede permissão a ninguém.
+**3. Piloto** (somente Artvideo e somente a pessoa com acesso individual): aplicar `30_voice_pilot.sql` como está. A conta é identificada pelo `uni.use` individual da ativação (sem e-mail no arquivo) e o script aborta se houver nenhuma ou mais de uma. Mantém o orçamento em US$ 5 (aborta se for outro), libera voz, leitura com voz de IA, transcrição e análise de imagens e documentos só para essa pessoa, 15 minutos de voz no mês, chamada de até 10 minutos, uma por vez, sem avançado e sem pesquisa web, e não concede permissão a ninguém.
 
 **Voltar** (nesta ordem):
 
