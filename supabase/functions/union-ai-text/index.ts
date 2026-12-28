@@ -32,7 +32,7 @@ Deno.serve(async request=>{
     const {data:member,error:memberError}=await db.from("organization_members")
       .select("role_id,is_owner,status").eq("organization_id",organizationId).eq("user_id",user.id).eq("status","active").maybeSingle();
     if(memberError||!member)return respond({error:"Usuário sem acesso à empresa"},403);
-    if(["uni_platform_status","uni_platform_configure","uni_platform_usage","uni_platform_global_list","uni_platform_global_create","uni_platform_global_review","uni_platform_global_index"].includes(body?.action))return await handleUniPlatform({body,organizationId,userId:user.id,db,userClient,respond});
+    if(["uni_platform_status","uni_platform_configure","uni_platform_usage","uni_platform_global_list","uni_platform_global_create","uni_platform_global_review","uni_platform_global_index","uni_platform_models"].includes(body?.action))return await handleUniPlatform({body,organizationId,userId:user.id,db,userClient,respond});
     if(["uni_chat","uni_threads","uni_history","uni_delete","uni_rename","uni_status","uni_usage","uni_knowledge_list","uni_knowledge_create","uni_knowledge_review","uni_knowledge_index","uni_repair_draft","uni_action_confirm","uni_action_cancel","uni_preferences_get","uni_preferences_save","uni_history_purge","uni_settings_save","uni_transcribe"].includes(body?.action))return await handleUniChat({body,organizationId,userId:user.id,db,userClient,respond});
     // A redação da Union IA ("Gerar com IA" e "Melhorar texto") foi descontinuada. O histórico de
     // consumo continua em union_ai_usage e é consultado pela leitura de documentos.

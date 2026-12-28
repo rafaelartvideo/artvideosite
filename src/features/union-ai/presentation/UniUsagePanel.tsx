@@ -5,7 +5,8 @@ import { invokeUni } from "../infrastructure/uni-client";
 import { formatUsd } from "../domain/format-usd.mjs";
 const usd=(n:unknown)=>formatUsd(n);
 type UserUsage={user_id:string;name?:string|null;requests:number;transcriptions?:number;cost_usd:number;web_calls:number};
-type Report={monthly_budget_usd:number;usage:{spent_usd:number;reserved_usd:number;unconfirmed_usd?:number;transcriptions?:number;input_tokens?:number;output_tokens?:number;requests:number;web_calls:number;embedding_tokens?:number;index_jobs?:number;by_user:UserUsage[]}};
+type Report={monthly_budget_usd:number;usage:{spent_usd:number;reserved_usd:number;unconfirmed_usd?:number;transcriptions?:number;input_tokens?:number;output_tokens?:number;requests:number;web_calls:number;embedding_tokens?:number;index_jobs?:number;by_user:UserUsage[];by_channel?:{channel:string;requests:number;cost_usd:number}[];by_tool?:{tool:string;uses:number;users:number}[]}};
+const CHANNELS:Record<string,string>={crm_web:"CRM web",mobile:"Aplicativo",whatsapp:"WhatsApp",pbx:"PABX"};
 export function UniUsagePanel({organizationId}:{organizationId:string}){
  const [report,setReport]=useState<Report|null>(null);
  const [error,setError]=useState("");
@@ -27,6 +28,8 @@ export function UniUsagePanel({organizationId}:{organizationId:string}){
    <p className="text-xs text-muted-foreground">Tokens de entrada: {Number(report.usage.input_tokens||0).toLocaleString("pt-BR")} · de saída: {Number(report.usage.output_tokens||0).toLocaleString("pt-BR")} · Transcrições de voz: {report.usage.transcriptions??0} · Não confirmado: {usd(report.usage.unconfirmed_usd)}</p>
    {report.usage.embedding_tokens!==undefined&&<p className="text-xs text-muted-foreground">Tokens de busca semântica: {Number(report.usage.embedding_tokens).toLocaleString("pt-BR")} · Indexações contabilizadas: {report.usage.index_jobs??0}</p>}
    <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b border-border"><th className="p-2">Funcionário</th><th className="p-2 text-right">Consultas</th><th className="p-2 text-right">Voz</th><th className="p-2 text-right">Pesquisas</th><th className="p-2 text-right">Custo</th></tr></thead><tbody>{report.usage.by_user.map(u=><tr key={u.user_id} className="border-b border-border"><td className="p-2">{u.name||<span className="font-mono">{u.user_id}</span>}</td><td className="p-2 text-right">{u.requests}</td><td className="p-2 text-right">{u.transcriptions??0}</td><td className="p-2 text-right">{u.web_calls}</td><td className="p-2 text-right">{usd(u.cost_usd)}</td></tr>)}</tbody></table></div>
+   {!!report.usage.by_channel?.length&&<p className="text-xs text-muted-foreground">Por canal: {report.usage.by_channel.map(c=>`${CHANNELS[c.channel]||c.channel} ${c.requests} (${usd(c.cost_usd)})`).join(" · ")}</p>}
+   {!!report.usage.by_tool?.length&&<div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr className="border-b border-border"><th className="p-2">Ferramenta</th><th className="p-2 text-right">Usos</th><th className="p-2 text-right">Funcionários</th></tr></thead><tbody>{report.usage.by_tool.map(t=><tr key={t.tool} className="border-b border-border"><td className="p-2 font-mono">{t.tool}</td><td className="p-2 text-right">{t.uses}</td><td className="p-2 text-right">{t.users}</td></tr>)}</tbody></table></div>}
   </div>}
  </Section>;
 }

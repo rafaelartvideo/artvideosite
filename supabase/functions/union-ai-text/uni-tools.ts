@@ -1,14 +1,16 @@
 // Ferramentas do CRM. Regras:
 // - leitura sempre pelo cliente do próprio usuário (RLS), com a empresa filtrada de novo;
 // - cada ferramenta exige a mesma permissão da tela correspondente;
-// - nenhuma ferramenta altera dados: as de "propor" criam uma pendência para o funcionário confirmar.
+// - nenhuma ferramenta altera dados: as de efeito "proposta" criam uma pendência para o funcionário confirmar.
 import type { ToolSpec } from "./uni-provider.ts";
 import { redact } from "./uni-redact.ts";
+import { prepareExpense } from "./uni-expense.ts";
 
-export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>};
+export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>;channel?:string;expenseProposed?:boolean};
 export type ToolOutcome={data:unknown;label:string;action?:ProposedAction};
-export type ProposedAction={id:string;kind:string;summary:string;payload:Record<string,unknown>;status:string;expires_at:string};
-type Tool=ToolSpec&{status:string;allowed:(p:Set<unknown>)=>boolean;run:(context:ToolContext,args:any)=>Promise<ToolOutcome>};
+export type ProposedAction={id:string;kind:string;summary:string;payload:Record<string,unknown>;status:string;expires_at:string;fingerprint?:string};
+// leitura: só consulta. proposta: prepara uma operação que só a confirmação do funcionário executa.
+type Tool=ToolSpec&{status:string;effect?:"proposta";allowed:(p:Set<unknown>)=>boolean;run:(context:ToolContext,args:any)=>Promise<ToolOutcome>};
 
 const has=(p:Set<unknown>,...keys:string[])=>keys.every(key=>p.has(key));
 const any=(p:Set<unknown>,...keys:string[])=>keys.some(key=>p.has(key));
@@ -231,7 +233,7 @@ const TOOLS:Tool[]=[
   },
  },
  {
-  name:"propor_nota_os",status:"Preparando a ação",
+  name:"propor_nota_os",effect:"proposta",status:"Preparando a ação",
   description:"Prepara uma nota para o histórico de uma OS. Só é gravada depois que o funcionário confirmar. Use apenas quando ele pedir o registro.",
   parameters:schema({numero:str("Número da OS"),texto:str("Texto exato da nota, sem dados pessoais")},["numero","texto"]),
   allowed:p=>canReadOrders(p)&&has(p,"orders.history.create"),
@@ -243,7 +245,7 @@ const TOOLS:Tool[]=[
   },
  },
  {
-  name:"propor_memoria_tecnica",status:"Preparando a ação",
+  name:"propor_memoria_tecnica",effect:"proposta",status:"Preparando a ação",
   description:"Prepara o rascunho de memória técnica de um reparo concluído. Use somente com testes, causa e solução confirmados pelo técnico.",
   parameters:schema({numero:str("Número da OS"),categoria:str("Equipamento"),marca:str("Marca"),modelo:str("Modelo ou chassi"),componente:str("Componente"),sintomas:str("Sintomas"),testes:str("Testes e resultados"),causa:str("Causa confirmada"),solucao:str("Solução aplicada")},["numero","categoria","marca","modelo","sintomas","testes","causa","solucao"]),
   allowed:p=>canReadOrders(p)&&has(p,"uni.knowledge.manage"),
@@ -257,7 +259,28 @@ const TOOLS:Tool[]=[
    return pending(action,`Ação preparada para a OS ${order.os_number}`);
   },
  },
+ {
+  name:"preparar_despesa",effect:"proposta",status:"Preparando a despesa",
+  description:"Prepara o lançamento de UMA despesa no Financeiro para o funcionário conferir e confirmar. Envie somente o que ele informou, sem deduzir forma de pagamento, conta, datas ou se foi paga. A ferramenta confere categorias, contas e formas reais e diz o que falta.",
+  parameters:schema({
+   descricao:str("Do que é a despesa, em poucas palavras"),
+   valor:str("Valor em reais, exatamente como informado, ex.: 150,00"),
+   categoria:str("Categoria citada ou o assunto da despesa, ex.: combustível"),
+   pago:{type:"boolean",description:"true se já foi paga; false se fica em aberto. Omita se não foi dito."},
+   data:str("Data da despesa: hoje, ontem ou AAAA-MM-DD"),
+   data_pagamento:str("Data do pagamento, se diferente da despesa"),
+   vencimento:str("Vencimento, quando fica em aberto"),
+   forma_pagamento:str("Pix, dinheiro, cartão de débito, cartão de crédito, boleto, transferência"),
+   conta:str("Conta ou caixa de onde saiu o dinheiro, se citado"),
+   fornecedor:str("Fornecedor, se citado"),
+   observacao:str("Observação, se citada"),
+   corrigir_anterior:{type:"boolean",description:"true para ajustar a prévia pendente: envie só o que mudou"},
+  }),
+  allowed:p=>p.has("finance.payables.create"),
+  run:prepareExpense,
+ },
 ];
+export const toolEffect=(name:string)=>TOOLS.find(tool=>tool.name===name)?.effect||"leitura";
 export function availableTools(permissions:Set<unknown>):ToolSpec[]{
  return TOOLS.filter(tool=>tool.allowed(permissions)).map(({name,description,parameters})=>({name,description,parameters}));
 }

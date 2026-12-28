@@ -1,0 +1,94 @@
+# Uni: arquitetura de operação do Union World
+
+Direção definida pelo responsável em 28/12/2026: o Uni é a interface inteligente de operação de todo o ecossistema (texto e voz, no CRM, no aplicativo e, depois, em outros canais), e não apenas um assistente de consulta. Melhorias do personagem 3D ficam para outra etapa.
+
+Status: o que está marcado **Implementado** existe na branch `feat/uni-agent-catalog` e **ainda não está publicado**. O que está marcado **Planejado** é só desenho.
+
+## Um único backend (Implementado)
+
+Toda IA conversa com a Edge Function `union-ai-text`, sempre com a sessão do próprio usuário. Nenhum cliente (web, aplicativo) chama o provedor nem escolhe o modelo, e não existe backend de IA separado para o aplicativo.
+
+| Responsabilidade | Onde |
+|---|---|
+| Entrada, sessão e vínculo com a empresa | `union-ai-text/index.ts` |
+| Licença, permissões, contexto, histórico | `uni-chat.ts`, `uni-storage.ts` |
+| Provedor de IA (única fronteira) | `uni-provider.ts` |
+| Modelo por finalidade | `uni-models.ts` e tabela `uni_model_prices` |
+| Catálogo de ferramentas | `uni-tools.ts` |
+| Operações que alteram dados | `uni-expense.ts`, `uni-actions.ts` e RPC no banco |
+| Consumo | `uni_agent_reserve`, `uni_agent_finalize`, `uni_agent_usage_summary` |
+| Auditoria | `uni_audit` (e a auditoria universal das tabelas de negócio) |
+
+A leitura de documentos financeiros continua na função `union-ai-expense`, com módulo, permissão e consumo próprios (`document_ai`, `union_ai_usage`). Unificar o consumo das duas é Planejado.
+
+## Ferramentas: leitura e proposta (Implementado)
+
+Cada ferramenta declara nome, contrato de parâmetros, permissão exigida e efeito:
+
+- **leitura**: consulta pelo cliente do próprio usuário (RLS), filtrando a empresa de novo;
+- **proposta**: valida no servidor e grava uma pendência em `uni_actions`. O modelo não tem ferramenta que execute operação.
+
+Não há SQL gerado pela IA, ferramenta genérica de escrita nem uso de `service_role` para gravar dado de negócio.
+
+### Fluxo de uma operação
+
+1. O modelo repassa à ferramenta só o que o usuário informou.
+2. O servidor valida (valor, datas) e resolve categoria, conta e forma de pagamento nos cadastros reais da empresa. Na dúvida, devolve as opções e nada é preparado.
+3. A proposta é criada com prévia legível, validade curta e vínculo (`fingerprint`) com empresa, usuário, tipo e dados exatos. O banco não permite alterar a proposta: corrigir cria outra e cancela a anterior.
+4. O usuário confirma no cartão. Um "sim" em texto ou voz não grava.
+5. Uma RPC `security definer`, executada como o próprio usuário, confere licença, permissão, validade, vínculo e duplicidade, e chama as rotinas de domínio existentes na mesma transação.
+6. O resultado devolve o identificador e o link do registro, e a auditoria é gravada.
+
+### Para criar uma nova ferramenta de operação
+
+Reutilizar a rotina de domínio que a tela já usa; criar a regra pura testável; registrar a ferramenta como proposta com a permissão da tela; criar a RPC de confirmação no mesmo padrão (trava da linha, vínculo, validade, repetição idempotente); acrescentar o tipo à restrição de `uni_actions`; escrever o fixture SQL e o teste de Node. Não criar permissão nem concedê-la automaticamente.
+
+## Primeira operação: despesa no Financeiro (Implementado)
+
+- Ferramenta `preparar_despesa`, visível só para quem tem `finance.payables.create`. Despesa paga exige também `finance.settlements.create`.
+- Execução por `uni_confirm_expense`, que chama `save_financial_entry` e, se paga, `register_financial_settlement`. Se qualquer parte falhar, nada é gravado.
+- Obrigatórios: descrição, valor, categoria, paga ou em aberto; se paga, forma e conta (usa a conta padrão da forma quando existe); se em aberto, vencimento.
+- Duplicidade: mesma data e valor com a mesma descrição ou categoria pede uma segunda confirmação explícita. Confirmar duas vezes a mesma proposta devolve o mesmo lançamento.
+- Comprovante: anexado ao lançamento pelo cartão, pelo mesmo caminho do Financeiro. Uma foto enviada na conversa pode ajudar o modelo a ler os dados, mas não é anexada sozinha.
+- Limites: uma despesa por vez, uma parcela, um rateio. Parcelamento, recorrência, centro de custo e contas a receber são Planejados.
+
+## API para os canais
+
+`POST /functions/v1/union-ai-text` com o token do usuário. Todas as chamadas levam `organization_id`.
+
+| Ação | Envio | Resposta |
+|---|---|---|
+| `uni_chat` | `message`, `persist`, `thread_id`, `request_id`, `channel`, `images` (opcional) | `text`, `actions[]` (`id`, `kind`, `summary`, `payload.preview`, `fingerprint`, `expires_at`), `thread_id` |
+| `uni_action_confirm` | `action_id`, `fingerprint`, `allow_duplicate` | `status`, `message`, `entry_id`, `link`, `duplicate` |
+| `uni_action_cancel` | `action_id` | `status` |
+| `uni_transcribe` | `audio` (base64), `mime`, `channel` | `text` |
+
+`channel` aceita `crm_web` (padrão) e `mobile`. Os canais `whatsapp` e `pbx` existem no banco, mas só o servidor poderá usá-los.
+
+### Aplicativo Flutter (Planejado)
+
+Reutiliza a tabela acima: grava o áudio, chama `uni_transcribe`, mostra o texto, envia `uni_chat`, desenha `payload.preview` e confirma com `uni_action_confirm`. A leitura em voz alta usa o sintetizador do aparelho. Nenhuma chave de IA vai para o aplicativo. Para comando direto ("abrir o app e falar"), falta a tela e o atalho no aplicativo; o servidor não muda.
+
+## Modelos por finalidade
+
+`uni_model_prices` define o modelo e o preço por faixa (`standard`, `advanced`, `transcribe`). `uni-models.ts` liga cada finalidade (transcrição, comandos, consultas, imagens, raciocínio avançado, busca semântica, leitura de documentos, voz em tempo real) à faixa ou ao identificador. A ação `uni_platform_models`, na aba "Base global", confere os identificadores na lista de modelos da conta, sem gerar consumo. Estar listado não prova capacidade: cada finalidade precisa de uma chamada real antes de ser oferecida. **Voz em tempo real não tem modelo configurado.**
+
+## Consumo (Implementado)
+
+Por empresa (orçamento mensal), usuário (limites diário e por minuto), canal e ferramenta. O custo é por pergunta, não por ferramenta: o relatório por ferramenta mostra usos e usuários.
+
+## Canais e automações futuras (Planejado, nada implementado)
+
+Regra comum: um canal só **opera** quando souber, com segurança, qual usuário do CRM está falando. A confirmação depende de `auth.uid()`; um canal sem sessão precisa de um fluxo de vínculo verificado antes de executar qualquer operação, e nunca de `service_role` agindo em nome de alguém.
+
+- **WhatsApp:** funcionário vincula o número no CRM (código de uso único); o webhook identifica o vínculo e encaminha a mensagem ao mesmo agente com canal `whatsapp`; a confirmação abre o CRM ou o aplicativo. Mensagem de cliente nunca aciona ferramenta de operação.
+- **PABX:** consulta por ramal autenticado, sem operação por voz na primeira fase. Áudio usa a finalidade de transcrição ou de voz em tempo real, depois de escolhida e testada.
+- **Análise de gravações:** fila assíncrona sobre as gravações já existentes, com base legal e aviso de gravação definidos antes, retenção curta e consumo por empresa. A saída é resumo e marcações para revisão humana.
+- **Identificação de reclamações:** classificação com evidência (trecho e horário) e confiança; abre pendência, não altera cadastro.
+- **Atendimento automático:** agente separado, sem ferramentas internas, com conteúdo aprovado e passagem para uma pessoa.
+- **Automações:** regras declaradas pela empresa que geram **propostas** (nunca execução direta), com o mesmo ciclo de confirmação.
+- **Alertas proativos:** tarefas agendadas com consultas fixas (não geradas pela IA), respeitando a permissão do destinatário, com limite de consumo próprio.
+
+## Piloto
+
+Restrito ao usuário Rafael na Artvideo, por concessão individual de `uni.*`. As migrations `20261228200000_uni_manual_access.sql` (impede a concessão automática a cargos Gestor) e as permissões financeiras existentes não são alteradas por esta arquitetura.

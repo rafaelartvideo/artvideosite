@@ -1,5 +1,6 @@
 import { handleUniIndex, persistentIndexEnabled } from "./uni-semantic.ts";
 import { auditUni } from "./uni-storage.ts";
+import { checkModels } from "./uni-models.ts";
 // Platform administration is independent of the tenant chat license.
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export async function handleUniPlatform({body,organizationId,userId,db,userClient,respond}:{body:any;organizationId:string;userId:string;db:any;userClient:any;respond:(value:unknown,status?:number)=>Response}){
@@ -11,6 +12,17 @@ export async function handleUniPlatform({body,organizationId,userId,db,userClien
  ]);
  const keys=new Set((effective.data||[]).map((p:any)=>p.permission_key));
  if(organization.error||profile.error||effective.error||organization.data?.settings?.is_platform_operator!==true||!profile.data||!keys.has("platform.management.manage")||!keys.has("organizations.modules.manage"))return deny();
+ if(body.action==="uni_platform_models"){
+  const key=(globalThis as any).Deno?.env.get("OPENAI_API_KEY");
+  if(!key)return respond({error:"Chave do provedor de IA não configurada no servidor."},503);
+  const {data:tiers,error}=await db.from("uni_model_prices").select("tier,model");
+  if(error)return respond({error:"Catálogo de modelos indisponível."},503);
+  // Consulta da lista de modelos: não gera inferência nem custo.
+  const response=await fetch("https://api.openai.com/v1/models",{headers:{Authorization:"Bearer "+key},signal:AbortSignal.timeout(15_000)}).catch(()=>null);
+  const list=response?.ok?await response.json().catch(()=>null):null;
+  if(!Array.isArray(list?.data))return respond({error:"Não foi possível consultar os modelos no provedor."},503);
+  return respond({success:true,models:checkModels(tiers||[],new Set(list.data.map((item:any)=>String(item.id))))});
+ }
  if(body.action==="uni_platform_global_index")return await handleUniIndex({db,organizationId,userId,body,global:true,respond});
  if(body.action==="uni_platform_global_list"){
   const {data,error}=await db.from("uni_knowledge").select("id,category,brand,model,component,title,body,source_url,source_kind,status,created_at,index_state,indexed_at").is("organization_id",null).order("created_at",{ascending:false}).limit(100);

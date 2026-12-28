@@ -72,7 +72,7 @@ export async function handleUniHistory(db:any,scope:UniScope,body:any,respond:(b
  if(body.action==="uni_history"){
   if(body.before!=null&&(typeof body.before!=="string"||!uniUUID.test(body.before)))return respond({error:"Cursor inválido."},400);
   const page=await loadUniHistoryPage(db,scope,thread.id,body.before);
-  const {data:actions}=body.before?{data:[]}:await db.from("uni_actions").select("id,kind,summary,payload,status,expires_at").eq("thread_id",thread.id).eq("organization_id",scope.organizationId).eq("user_id",scope.userId).eq("status","pending").gt("expires_at",new Date().toISOString()).order("created_at").limit(5);
+  const {data:actions}=body.before?{data:[]}:await db.from("uni_actions").select("id,kind,summary,payload,status,expires_at,fingerprint").eq("thread_id",thread.id).eq("organization_id",scope.organizationId).eq("user_id",scope.userId).eq("status","pending").gt("expires_at",new Date().toISOString()).order("created_at").limit(5);
   return respond({success:true,thread,...page,actions:actions||[]});
  }
  if(body.action==="uni_rename"){

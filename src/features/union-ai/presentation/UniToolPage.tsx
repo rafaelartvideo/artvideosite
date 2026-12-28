@@ -7,6 +7,7 @@ import { UniKnowledgePanel } from "./UniKnowledgePanel";
 import { UniUsagePanel } from "./UniUsagePanel";
 import { UniRepairMemoryForm } from "./UniRepairMemoryForm";
 import { AiDocumentPanel } from "./AiDocumentPanel";
+import { UniModelsPanel } from "./UniModelsPanel";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { useAiSections, type AiSection } from "../application/use-ai-sections";
 
@@ -33,7 +34,7 @@ export function UniToolPage({onBack}:{onBack:()=>void}){
     :visible==="knowledge"?<UniKnowledgePanel organizationId={activeOrganizationId}/>
     :visible==="usage"?<UniUsagePanel organizationId={activeOrganizationId}/>
     :visible==="documents"?<AiDocumentPanel organizationId={activeOrganizationId}/>
-    :<UniKnowledgePanel organizationId={activeOrganizationId} global/>}
+    :<div className="space-y-4"><UniModelsPanel organizationId={activeOrganizationId}/><UniKnowledgePanel organizationId={activeOrganizationId} global/></div>}
   </div>
  </div>;
 }

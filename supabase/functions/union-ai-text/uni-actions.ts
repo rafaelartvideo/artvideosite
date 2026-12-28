@@ -3,11 +3,12 @@
 import { resolveProvider } from "./uni-provider.ts";
 import { redact } from "./uni-redact.ts";
 import { auditUni } from "./uni-storage.ts";
+import { EXPENSE_KIND } from "./uni-expense.ts";
 
 export const UNI_ACTION_NAMES=["uni_action_confirm","uni_action_cancel","uni_preferences_get","uni_preferences_save","uni_history_purge","uni_settings_save","uni_transcribe"];
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AUDIO_TYPES=["audio/webm","audio/ogg","audio/mp4","audio/mpeg","audio/wav"];
-type Args={db:any;userClient:any;organizationId:string;userId:string;body:any;permissions:Set<unknown>;respond:(body:unknown,status?:number)=>Response};
+type Args={db:any;userClient:any;organizationId:string;userId:string;body:any;permissions:Set<unknown>;channel?:string;respond:(body:unknown,status?:number)=>Response};
 
 async function executeAction({userClient,db,organizationId,userId,permissions}:Args,action:any):Promise<{ok:boolean;message:string;entity?:string}>{
  const payload=action.payload||{};
@@ -32,7 +33,23 @@ async function executeAction({userClient,db,organizationId,userId,permissions}:A
  return {ok:false,message:"Ação desconhecida."};
 }
 
-async function transcribe({db,organizationId,userId,body,respond}:Args){
+// Recusas levantadas pelas regras do banco: a transação foi desfeita e a mensagem pode ser exibida.
+const BUSINESS_ERRORS=["22023","23503","23505","42501","P0001","P0002"];
+async function confirmExpense({db,userClient,organizationId,userId,body,respond}:Args,actionId:string){
+ const {data,error}=await userClient.rpc("uni_confirm_expense",{p_action_id:actionId,p_fingerprint:typeof body.fingerprint==="string"?body.fingerprint:null,p_allow_duplicate:body.allow_duplicate===true});
+ if(error||!data){
+  const refused=BUSINESS_ERRORS.includes(error?.code);
+  await auditUni(db,organizationId,userId,"expense_failed",actionId,{code:String(error?.code||"unknown")});
+  // A proposta continua pendente; repetir é seguro porque a mesma proposta não lança duas vezes.
+  return respond({success:true,status:"pending",message:refused?"Nada foi gravado. "+String(error.message).slice(0,200):"Não foi possível confirmar agora. Toque em confirmar novamente: a mesma prévia não gera lançamento duplicado."});
+ }
+ const link=data.entry_id?"/admin/finance/payables/"+data.entry_id:null;
+ if(data.status==="possible_duplicate")return respond({success:true,status:"pending",duplicate:true,entry_id:data.entry_id,link,message:"Já existe uma despesa parecida nesta data. Confira antes de lançar outra."});
+ if(data.status==="executed")return respond({success:true,status:"executed",message:data.message,entry_id:data.entry_id,link,replayed:data.replayed===true});
+ return respond({success:true,status:data.status,message:data.status==="expired"?"A prévia expirou. Nada foi gravado; peça uma nova.":"Esta prévia não está mais pendente. Nada foi gravado."});
+}
+
+async function transcribe({db,organizationId,userId,body,channel,respond}:Args){
  const mime=typeof body.mime==="string"?body.mime.split(";")[0].trim().toLowerCase():"";
  if(!AUDIO_TYPES.includes(mime)||typeof body.audio!=="string"||body.audio.length<100||body.audio.length>2_800_000||!/^[A-Za-z0-9+/]+={0,2}$/.test(body.audio))return respond({error:"Áudio inválido. Grave até 60 segundos."},400);
  const {data,error}=await db.rpc("uni_agent_reserve",{p_org:organizationId,p_user:userId,p_advanced:false,p_search:false,p_purpose:"transcribe"});
@@ -42,6 +59,7 @@ async function transcribe({db,organizationId,userId,body,respond}:Args){
   return respond({error:permitted.includes(error?.message)?error.message:"Transcrição indisponível."},429);
  }
  const release=()=>db.from("uni_agent_usage").update({status:"failed",completed_at:new Date().toISOString()}).eq("id",reservation.reservation_id).eq("status","reserved");
+ if(channel&&channel!=="crm_web")await db.from("uni_agent_usage").update({channel}).eq("id",reservation.reservation_id);
  const provider=resolveProvider(reservation.provider_id||"openai",name=>(globalThis as any).Deno?.env.get(name));
  if(!provider){await release();return respond({error:"Transcrição não configurada no servidor."},503);}
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),45_000);
@@ -99,6 +117,9 @@ export async function handleUniActions(args:Args){
   await auditUni(db,organizationId,userId,"action_cancelled",data.id);
   return respond({success:true,status:"cancelled"});
  }
+ // A despesa é executada dentro do banco, com o acesso do próprio funcionário.
+ const {data:proposal}=await db.from("uni_actions").select("kind").eq("id",body.action_id).eq("organization_id",organizationId).eq("user_id",userId).maybeSingle();
+ if(proposal?.kind===EXPENSE_KIND)return await confirmExpense(args,body.action_id);
  // Reserva a execução de forma atômica: dois cliques não gravam duas vezes.
  const {data:action,error}=await db.from("uni_actions").update({status:"executing",decided_at:new Date().toISOString()})
   .eq("id",body.action_id).eq("organization_id",organizationId).eq("user_id",userId).eq("status","pending").gt("expires_at",new Date().toISOString())

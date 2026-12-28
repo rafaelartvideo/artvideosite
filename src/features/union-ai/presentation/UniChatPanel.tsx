@@ -4,6 +4,7 @@ import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { ConfirmDialog } from "@/shared/ui/admin/AdminFeedback";
 import { invokeUni, prepareUniImage, streamUni } from "../infrastructure/uni-client";
 import { useUniVoice } from "../application/useUniVoice";
+import { decisionPatch, failurePatch, supersedeExpenses } from "../domain/uni-actions-state.mjs";
 import { UniMascot } from "./UniMascot";
 import { UniGuidedDiagnosis } from "./UniGuidedDiagnosis";
 import { UniMessage, type UniAction, type UniChatMessage } from "./UniMessage";
@@ -157,6 +158,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
    });
    if(id!==generation.current)return false;
    setCompactMascot(true);setThreadId(data.thread_id||threadId);
+   setMessages(old=>supersedeExpenses(old,data.actions));
    update(()=>({role:"assistant",text:data.text,model:data.model,sources:data.sources,consulted:data.consulted,actions:data.actions}));
    setPhotos([]);setConfirmed(false);
    if(data.history_saved===false)setError("Resposta recebida, mas o histórico não foi salvo.");
@@ -173,12 +175,12 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
    return false;
   }finally{if(id===generation.current){setBusy(false);setActivity("");abort.current=null;lock.current=false;}}
  };
- const decide=async(action:UniAction,confirm:boolean)=>{
+ const decide=async(action:UniAction,confirm:boolean,allowDuplicate=false)=>{
   if(deciding)return;setDeciding(true);setError("");
   const settle=(next:Partial<UniAction>)=>setMessages(old=>old.map(m=>m.actions?.some(a=>a.id===action.id)?{...m,actions:m.actions.map(a=>a.id===action.id?{...a,...next}:a)}:m));
-  try{const data=await invokeUni({action:confirm?"uni_action_confirm":"uni_action_cancel",...base,action_id:action.id});settle({status:data.status,message:data.message});}
+  try{const data=await invokeUni({action:confirm?"uni_action_confirm":"uni_action_cancel",...base,action_id:action.id,fingerprint:action.fingerprint,allow_duplicate:allowDuplicate});settle(decisionPatch(data));}
   // Só mostra "gravado" com a confirmação do servidor.
-  catch(e){settle({status:"failed",message:e instanceof Error?e.message:"Não foi possível concluir a ação."});}
+  catch(e){settle(failurePatch(action,e instanceof Error?e.message:"Não foi possível concluir a ação."));}
   finally{setDeciding(false);}
  };
  const copyAnswer=async(text:string,index:number)=>{try{await navigator.clipboard.writeText(text);setCopied(index);}catch{setError("Não foi possível copiar a resposta.");}};
@@ -208,7 +210,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
    <div ref={messageScroll} className="mx-auto flex max-h-[48vh] w-full max-w-3xl flex-col gap-3 overflow-y-auto overscroll-contain" aria-live="polite">
     {olderBefore&&<AdminButton variant="secondary" size="sm" className="mx-auto" disabled={disabled} onClick={()=>loadOlder()}>{loadingOlder?"Carregando…":"Carregar mensagens anteriores"}</AdminButton>}
     {messages.map((m,i)=>m.pending&&!m.text?<span key={i} className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin"/> Preparando resposta…</span>
-     :<UniMessage key={i} message={m} copied={copied===i} speaking={speaking} busy={deciding} onCopy={()=>void copyAnswer(m.text,i)} onSpeak={()=>voice.speak(m.text)} onStop={voice.stopSpeech} onDecide={decide}/>)}
+     :<UniMessage key={i} message={m} organizationId={organizationId} copied={copied===i} speaking={speaking} busy={deciding} onCopy={()=>void copyAnswer(m.text,i)} onSpeak={()=>voice.speak(m.text)} onStop={voice.stopSpeech} onDecide={decide}/>)}
    </div>
   </div>
   {guided&&orderId&&<div className="px-3 pb-3"><UniGuidedDiagnosis key={conversationVersion} disabled={disabled||!status} hasMessages={messages.some(m=>m.role==="assistant")} onSend={send}/></div>}
@@ -217,7 +219,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
     {error&&<p role="alert" className="text-xs text-destructive">{error}</p>}
     {!!photos.length&&<div className="flex flex-wrap items-center gap-3">{photos.map((photo,i)=><div key={i} className="flex items-center gap-1"><img src={photo} alt={`Imagem ${i+1} selecionada`} className="h-14 w-14 rounded-md object-cover"/><AdminButton variant="ghost" size="sm" aria-label={`Remover imagem ${i+1}`} disabled={disabled} onClick={()=>setPhotos(old=>old.filter((_,j)=>j!==i))}><X size={16}/></AdminButton></div>)}</div>}
     <div className="flex items-end gap-2">
-     <textarea aria-label="Dúvida técnica" value={draft} onChange={e=>{setDraft(e.target.value);setConfirmed(false);}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}} maxLength={4000} rows={2} disabled={busy||loadingHistory} placeholder={research?"Pesquise marca, modelo ou código público do componente...":"Descreva o defeito, modelo ou resultado de um teste..."} className="min-w-0 flex-1 resize-none rounded-lg border border-border bg-background p-3 text-sm"/>
+     <textarea aria-label="Mensagem para o Uni" value={draft} onChange={e=>{setDraft(e.target.value);setConfirmed(false);}} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}}} maxLength={4000} rows={2} disabled={busy||loadingHistory} placeholder={research?"Pesquise marca, modelo ou código público do componente...":orderId?"Descreva o defeito, modelo ou resultado de um teste...":"Descreva um defeito ou peça algo, como registrar uma despesa..."} className="min-w-0 flex-1 resize-none rounded-lg border border-border bg-background p-3 text-sm"/>
      {busy?<AdminButton variant="secondary" aria-label="Parar resposta" title="Parar resposta" onClick={()=>abort.current?.abort()}><Square size={18}/></AdminButton>
       :<AdminButton type="submit" aria-label="Enviar" disabled={disabled||!status||!draft.trim()||(research&&!confirmed)}><Send size={18}/></AdminButton>}
     </div>
