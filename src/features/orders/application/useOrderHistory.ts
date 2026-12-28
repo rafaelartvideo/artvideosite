@@ -9,27 +9,14 @@ import {
 type ToastMessage = { msg: string; type: "success" | "error" };
 type ProfileOption = { id: string; full_name?: string | null };
 
-// Notas geradas pela conciliação de orçamentos pertencem à auditoria
-// financeira, não aos registros escritos manualmente pela equipe.
-function isAutomaticQuoteApprovalNote(content: unknown): boolean {
-  return typeof content === "string"
-    && /^Orçamento versão \d+ aprovado\. Conciliação: [\s\S]+\. Total anterior: R\$ /.test(content.trim());
-}
-
 export function useOrderHistory({
   orderId,
   userId,
-  statusHistory,
-  equipmentReceivedAt,
-  equipmentReceivedBy,
   profiles,
   showToast,
 }: {
   orderId?: string;
   userId?: string;
-  statusHistory: any[];
-  equipmentReceivedAt?: string | null;
-  equipmentReceivedBy?: string | null;
   profiles: ProfileOption[];
   showToast: (toast: ToastMessage) => void;
 }) {
@@ -75,19 +62,7 @@ export function useOrderHistory({
   });
 
   const entries = useMemo(() => {
-    const automatic = statusHistory.map((item) => {
-      const authorId = item.created_by || item.changed_by || null;
-      return {
-        id: `status-${item.id}`,
-        type: "system" as const,
-        authorId,
-        author: authorId ? profiles.find((profile) => profile.id === authorId)?.full_name || "Usuário não informado" : "Sistema",
-        title: item.order_status?.name || "Status alterado",
-        content: item.notes || "Alteração registrada automaticamente.",
-        createdAt: item.created_at,
-      };
-    });
-    const written = (notesQuery.data || []).filter((item: any) => !isAutomaticQuoteApprovalNote(item.content)).map((item: any) => ({
+    const written = (notesQuery.data || []).filter((item: any) => item.entry_source === "manual").map((item: any) => ({
       id: `note-${item.id}`,
       type: "note" as const,
       authorId: item.author_id,
@@ -96,20 +71,11 @@ export function useOrderHistory({
       content: item.content,
       createdAt: item.created_at,
     }));
-    const receipt = equipmentReceivedAt ? [{
-      id: "equipment-receipt-" + orderId,
-      type: "system" as const,
-      authorId: equipmentReceivedBy || null,
-      author: equipmentReceivedBy ? profiles.find(profile=>profile.id===equipmentReceivedBy)?.full_name || "Usuário não informado" : "Sistema",
-      title: "Recebimento físico do equipamento",
-      content: "Recebimento confirmado. Preenchimento do equipamento concluído.",
-      createdAt: equipmentReceivedAt,
-    }] : [];
-    return [...automatic, ...receipt, ...written]
-      .filter((item) => !userFilter || (userFilter === "system" ? !item.authorId : item.authorId === userFilter))
+    return written
+      .filter((item) => !userFilter || item.authorId === userFilter)
       .filter((item) => !dateFilter || new Date(item.createdAt).toISOString().slice(0, 10) === dateFilter)
       .sort((left, right) => (new Date(left.createdAt).getTime() - new Date(right.createdAt).getTime()) * (sort === "asc" ? 1 : -1));
-  }, [statusHistory, notesQuery.data, profiles, userFilter, dateFilter, sort, equipmentReceivedAt, equipmentReceivedBy, orderId]);
+  }, [notesQuery.data, profiles, userFilter, dateFilter, sort]);
 
   const authorOptions = useMemo(() => {
     const seen = new Set<string>();
@@ -127,7 +93,7 @@ export function useOrderHistory({
   return {
     modalOpen, setModalOpen, text, setText,
     userFilter, setUserFilter, dateFilter, setDateFilter, sort, setSort,
-    entries, authorOptions, total: statusHistory.length + (equipmentReceivedAt ? 1 : 0) + (notesQuery.data || []).filter((item: any) => !isAutomaticQuoteApprovalNote(item.content)).length,
+    entries, authorOptions, total: (notesQuery.data || []).filter((item: any) => item.entry_source === "manual").length,
     loading: notesQuery.isLoading, saving: createMutation.isPending,
     submit: () => createMutation.mutate(), resetPageState,
     clearFilters: () => { setUserFilter(""); setDateFilter(""); setSort("desc"); },

@@ -1,27 +1,9 @@
 import { attachOrderSituationDocument } from "../infrastructure/order-documents.repository";
-import { createServiceOrderHistoryNote } from "../infrastructure/orders.repository";
 import {
   confirmOrderInvoiceDocuments, ensureInvoiceAttachmentType, loadOrderInvoiceUsage, refreshOrderInvoiceLinks,
-  registerOrderInvoiceUsage, type InvoiceSource,
+  registerOrderInvoiceUsage,
 } from "../infrastructure/order-invoice.gateway";
 import type { InvoiceDraft } from "../domain/invoice-draft";
-
-const SOURCE_LABEL: Record<InvoiceSource, string> = {
-  typed: "digitação da chave", pasted: "chave colada", usb_scanner: "leitor USB", camera: "câmera do aparelho",
-  phone: "celular conectado (Usar celular)", xml_upload: "XML anexado",
-};
-
-export function invoiceHistoryNote(draft: InvoiceDraft, exceptionReason: string) {
-  const kind = draft.model === "65" ? "NFC-e" : "NF-e";
-  const parts = [
-    `Nota fiscal vinculada à OS (${kind}${draft.invoiceNumber ? ` ${draft.invoiceNumber}` : ""}${draft.emitterName ? `, ${draft.emitterName}` : ""}).`,
-    `Chave de acesso: ${draft.accessKey}.`,
-    `Origem: ${SOURCE_LABEL[draft.source] ?? draft.source}.`,
-  ];
-  if (draft.model === "65" && !draft.importId) parts.push("NFC-e sem recuperação automática: situação a confirmar na SEFAZ.");
-  if (exceptionReason) parts.push(`Nota já utilizada em outra OS; exceção autorizada: ${exceptionReason}`);
-  return parts.join(" ");
-}
 
 async function downloadAsFile(url: string, name: string, type: string) {
   const response = await fetch(url);
@@ -30,13 +12,13 @@ async function downloadAsFile(url: string, name: string, type: string) {
 }
 
 /**
- * Depois que a OS foi criada: registra o uso da nota, anexa DANFE (PDF) e XML sem ação manual e grava a nota no histórico.
+ * Depois que a OS foi criada: registra o uso da nota, anexa DANFE (PDF) e XML sem ação manual.
  * Nunca desfaz a OS: falhas viram avisos para o funcionário (a rotina é segura para repetir).
  */
 export async function finalizeOrderInvoice(args: {
   organizationId: string; orderId: string; userId?: string; draft: InvoiceDraft;
 }): Promise<{ warnings: string[] }> {
-  const { organizationId, orderId, userId, draft } = args;
+  const { organizationId, orderId, draft } = args;
   const warnings: string[] = [];
   const label = draft.model === "65" ? "NFC-e" : "NF-e";
   let typeId = "";
@@ -96,9 +78,5 @@ export async function finalizeOrderInvoice(args: {
     }
   }
 
-  if (userId) {
-    const { error } = await createServiceOrderHistoryNote({ serviceOrderId: orderId, authorId: userId, content: invoiceHistoryNote(draft, draft.exceptionReason) });
-    if (error) console.warn("[ORDERS] invoice history note failed:", error);
-  }
   return { warnings };
 }

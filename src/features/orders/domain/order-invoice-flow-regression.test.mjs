@@ -128,7 +128,7 @@ test("salvar: nota obrigatória bloqueia antes de criar e documentos são anexad
   assert.ok(attachment.includes("registerOrderInvoiceUsage"));
   assert.ok(attachment.includes("attachOrderSituationDocument"));
   assert.ok(attachment.includes("confirmOrderInvoiceDocuments"));
-  assert.ok(attachment.includes("createServiceOrderHistoryNote"));
+  assert.ok(!attachment.includes("createServiceOrderHistoryNote"));
 });
 
 test("a chave da API fica só no secret do backend e nunca vai ao frontend, ao banco ou aos logs", () => {

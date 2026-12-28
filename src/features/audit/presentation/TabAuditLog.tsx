@@ -141,6 +141,7 @@ const ENTITY_LABELS: Record<string, string> = {
   service_order_checklist_stages: "Etapa do checklist",
   service_order_checklists: "Checklist da OS",
   service_order_history_notes: "Histórico da OS",
+  service_order_automatic_audit: "Auditoria operacional da OS",
   service_order_items: "Item da OS",
   service_order_item_task_assignees: "Técnico responsável pelo serviço",
   service_order_item_tasks: "Agendamento do serviço",

@@ -6,7 +6,7 @@ import {
 } from "../infrastructure/technician-tasks.repository";
 
 export function useTechnicianOrderRecords(orderId: string | null, open: boolean) {
-  const [rows, setRows] = useState<TechnicianOrderRecord[]>([]);
+  const [rows, setRows] = useState<(TechnicianOrderRecord & { type: "note" })[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -20,7 +20,7 @@ export function useTechnicianOrderRecords(orderId: string | null, open: boolean)
     setLoading(true);
     try {
       // A tela compartilhada de registros mostra somente anotações humanas, não eventos automáticos.
-      setRows((await listMyTechnicianOrderRecords(orderId)).filter(row => row.type === "note"));
+      setRows((await listMyTechnicianOrderRecords(orderId)).filter((row): row is TechnicianOrderRecord & { type: "note" } => row.type === "note"));
     } catch (error) {
       notifyAdmin(systemErrorMessage(error, "Não foi possível carregar os registros da OS."), "error");
     } finally {
@@ -57,7 +57,7 @@ export function useTechnicianOrderRecords(orderId: string | null, open: boolean)
   }, [rows]);
 
   const entries = useMemo(() => rows
-    .filter(row => !userFilter || (userFilter === "system" ? !row.authorId : row.authorId === userFilter))
+    .filter(row => !userFilter || row.authorId === userFilter)
     .filter(row => !dateFilter || row.createdAt.slice(0, 10) === dateFilter)
     .sort((a, b) => (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * (sort === "asc" ? 1 : -1)),
   [rows, userFilter, dateFilter, sort]);
@@ -67,6 +67,6 @@ export function useTechnicianOrderRecords(orderId: string | null, open: boolean)
     dateFilter, setDateFilter, sort, setSort, entries, authorOptions,
     total: rows.length, loading, saving, submit,
     resetPageState: () => { setModalOpen(false); setText(""); },
-    clearFilters: () => { setUserFilter(""); setDateFilter(""); },
+    clearFilters: () => { setUserFilter(""); setDateFilter(""); setSort("desc"); },
   };
 }
