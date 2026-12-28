@@ -215,13 +215,18 @@ void main() {
   });
 
   testWidgets('adicionar evidência ocupa toda a largura disponível', (tester) async {
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Center(child: SizedBox(
-      width: 320,
-      child: EvidenceRow(label: 'Evidência da entrega', addLabel: 'Adicionar foto ou vídeo',
-        items: const [], max: 6, onAdd: () {}, onRemove: (_) {}),
-    )))));
-    expect(tester.getSize(find.byType(InkWell)).width, 320);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildTheme(Brightness.light),
+      home: Scaffold(body: Center(child: SizedBox(
+        width: 320,
+        child: EvidenceRow(label: 'Evidência da entrega', addLabel: 'Adicionar foto ou vídeo',
+          items: const [], max: 6, onAdd: () {}, onRemove: (_) {}),
+      ))),
+    ));
     expect(tester.takeException(), isNull);
+    final addButton = find.descendant(of: find.byType(EvidenceRow), matching: find.byType(InkWell));
+    expect(addButton, findsOneWidget);
+    expect(tester.getSize(addButton).width, 320);
   });
 
   group('card', () {
