@@ -110,7 +110,10 @@ class MotoristaRuntime implements ModuleRuntime, PushAwareRuntime {
   String? logoutWarning() => controller.logoutWarning;
 
   @override
-  String? updateBlocker() => controller.updateBlocker;
+  String? updateNotice() => controller.updateNotice;
+
+  @override
+  Future<void> prepareForUpdate() => controller.prepareForUpdate();
 
   @override
   Widget buildHome(BuildContext context) => HomeShell(controller: controller);

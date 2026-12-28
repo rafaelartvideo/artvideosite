@@ -113,8 +113,8 @@ Future<void> bootstrap() async {
     directory: Directory('${cache.path}/updates'),
     installedBuild: int.tryParse(info.buildNumber) ?? 0,
     installedVersion: info.version,
-    // Uma jornada em andamento nunca é interrompida para instalar.
-    blocker: manager.updateBlocker,
+    notice: manager.updateNotice,
+    beforeInstall: manager.prepareForUpdate,
   );
   final services = AppServices(session: session, manager: manager, prefs: prefs, updates: updates, branding: branding, push: push);
 

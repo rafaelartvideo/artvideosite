@@ -25,6 +25,7 @@ class Harness {
   final Directory dir;
   final FakeBackend backend = FakeBackend();
   final FakeTracker tracker = FakeTracker();
+  final FakeSecrets secrets = FakeSecrets();
   final FakePermissions permissions = FakePermissions();
   final FakeLocation location = FakeLocation();
   late final FakePhotos photos = FakePhotos(dir);
@@ -36,7 +37,7 @@ class Harness {
       backend: backend,
       local: local,
       engine: SyncEngine(store: OutboxStore(local), runner: backend.run),
-      tracking: TrackingController(port: tracker, local: local, secrets: FakeSecrets()),
+      tracking: TrackingController(port: tracker, local: local, secrets: secrets),
       permissions: permissions,
       location: location,
       photos: photos,

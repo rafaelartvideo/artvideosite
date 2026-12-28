@@ -16,8 +16,17 @@ class OutboxStore {
     return rows(data?['ops']).map(PendingOp.fromJson).toList();
   }
 
-  Future<void> save(String userId, List<PendingOp> ops) =>
-      store.write(_name(userId), {'ops': ops.map((o) => o.toJson()).toList()});
+  Future<void>? _writing;
+
+  /// Gravações em sequência: quem espera a última sabe que as anteriores já estão no aparelho.
+  Future<void> save(String userId, List<PendingOp> ops) {
+    final data = {'ops': ops.map((o) => o.toJson()).toList()};
+    Future<void> write() => store.write(_name(userId), data);
+    final previous = _writing;
+    final next = previous == null ? write() : previous.then((_) => write());
+    _writing = next.then((_) {}, onError: (_) {});
+    return next;
+  }
 
   /// Pasta das fotos pendentes de uma operação.
   Directory photoDir(String opId) => Directory('${store.filesDir.path}${Platform.pathSeparator}evidence${Platform.pathSeparator}$opId');

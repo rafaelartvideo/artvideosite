@@ -155,9 +155,19 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     return null;
   }
 
-  /// A jornada nunca é interrompida para instalar uma atualização (nem a obrigatória).
-  String? get updateBlocker =>
-      (journey?.started ?? false) ? 'Há uma jornada em andamento. Conclua-a antes de atualizar o aplicativo.' : null;
+  /// Aviso da tela de atualização; a jornada nunca impede instalar.
+  String? get updateNotice => (journey?.started ?? false)
+      ? 'O rastreamento pode ser interrompido brevemente durante a instalação. Abra o aplicativo ao terminar.'
+      : null;
+
+  /// Antes de o instalador substituir o aplicativo: espera a ação em andamento terminar de
+  /// gravar e confirma a fila no aparelho. A jornada, o GPS e a sessão não são tocados.
+  Future<void> prepareForUpdate() async {
+    for (var i = 0; busy && i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    await engine.persist();
+  }
 
   /// O que o usuário perde ao sair da conta agora; `null` quando nada.
   String? get logoutWarning {

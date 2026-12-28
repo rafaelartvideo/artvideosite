@@ -19,7 +19,8 @@ enum UpdateCheckResult { available, upToDate, failed }
 /// - Baixa o APK dentro do aplicativo, confere SHA-256, pacote, versionCode e assinatura e só
 ///   então abre o instalador nativo do Android (a confirmação e a autorização de instalar de
 ///   fontes externas continuam sendo do sistema).
-/// - Nunca instala com uma jornada em andamento (nem em atualização obrigatória).
+/// - Instala em qualquer momento, inclusive com jornada em andamento; antes de abrir o instalador,
+///   os módulos gravam no aparelho o que ainda está em andamento.
 class UpdateController extends ChangeNotifier {
   UpdateController({
     required this.source,
@@ -29,7 +30,8 @@ class UpdateController extends ChangeNotifier {
     required this.directory,
     required this.installedBuild,
     required this.installedVersion,
-    this.blocker,
+    this.notice,
+    this.beforeInstall,
     this.checkInterval = const Duration(minutes: 30),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -44,8 +46,11 @@ class UpdateController extends ChangeNotifier {
   final int installedBuild;
   final String installedVersion;
 
-  /// Motivo pelo qual não se pode instalar agora (jornada ativa); `null` quando pode.
-  final String? Function()? blocker;
+  /// Aviso a mostrar antes de instalar (ex.: o GPS para por instantes). Nunca impede.
+  final String? Function()? notice;
+
+  /// Chamado antes de abrir o instalador, para gravar o que está em memória.
+  final Future<void> Function()? beforeInstall;
   final Duration checkInterval;
   final DateTime Function() _clock;
 
@@ -58,7 +63,6 @@ class UpdateController extends ChangeNotifier {
   bool _disposed = false;
   bool _checking = false;
   final Set<int> _dismissed = {};
-  DateTime? _snoozedUntil;
   CancelToken? _cancel;
 
   // ── Leitura ───────────────────────────────────────────────────────────────────────────
@@ -73,7 +77,7 @@ class UpdateController extends ChangeNotifier {
   bool get mandatory => hasUpdate && (manifest!.mandatory || installedBuild < manifest!.minSupportedBuild);
   String get mandatoryReason => manifest?.reason ?? '';
 
-  String? get installBlocker => blocker?.call();
+  String? get installNotice => notice?.call();
   bool get busy => const {UpdateStage.checking, UpdateStage.downloading, UpdateStage.verifying}.contains(stage);
   double get progress => total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
   int get percent => (progress * 100).floor();
@@ -83,18 +87,10 @@ class UpdateController extends ChangeNotifier {
   List<ReleaseEntry> get history => manifest?.history ?? const [];
 
   /// A tela deve abrir o modal agora? Opcional: uma vez por versão e por abertura do app.
-  /// Obrigatória: sempre, exceto enquanto uma jornada impede a instalação (aí o usuário volta à
-  /// jornada e o aviso reaparece depois).
+  /// Obrigatória: sempre.
   bool get shouldPrompt {
-    if (!hasUnsnoozedUpdate) return false;
-    if (mandatory) return true;
-    return !_dismissed.contains(available!.build);
-  }
-
-  bool get hasUnsnoozedUpdate {
     if (!hasUpdate) return false;
-    final until = _snoozedUntil;
-    return until == null || _clock().isAfter(until);
+    return mandatory || !_dismissed.contains(available!.build);
   }
 
   // ── Ciclo de vida ─────────────────────────────────────────────────────────────────────
@@ -135,7 +131,6 @@ class UpdateController extends ChangeNotifier {
       await local.write('update_manifest', fetched.toJson());
       if (manual) {
         _dismissed.remove(fetched.latest.build);
-        _snoozedUntil = null;
       }
       if (stage == UpdateStage.checking || stage == UpdateStage.failed) stage = UpdateStage.idle;
       return hasUpdate ? UpdateCheckResult.available : UpdateCheckResult.upToDate;
@@ -145,15 +140,11 @@ class UpdateController extends ChangeNotifier {
     }
   }
 
-  /// "Mais tarde" (opcional) ou "voltar à jornada" (obrigatória com jornada ativa).
+  /// "Mais tarde": a atualização opcional não volta a abrir sozinha nesta abertura.
   void dismiss() {
     final entry = available;
     if (entry == null) return;
-    if (mandatory) {
-      _snoozedUntil = _clock().add(const Duration(minutes: 5));
-    } else {
-      _dismissed.add(entry.build);
-    }
+    if (!mandatory) _dismissed.add(entry.build);
     if (stage == UpdateStage.failed) stage = UpdateStage.idle;
     notifyListeners();
   }
@@ -164,11 +155,6 @@ class UpdateController extends ChangeNotifier {
   Future<void> startUpdate() async {
     final entry = available;
     if (entry == null || busy) return;
-    final blocked = installBlocker;
-    if (blocked != null) {
-      _setFailed(blocked);
-      return;
-    }
     if (entry.sha256.isEmpty) {
       _setFailed('A publicação não traz o checksum do arquivo; a atualização foi bloqueada por segurança.');
       return;
@@ -240,11 +226,6 @@ class UpdateController extends ChangeNotifier {
   Future<void> continueInstall() async {
     final entry = available;
     if (entry == null) return;
-    final blocked = installBlocker;
-    if (blocked != null) {
-      _setFailed(blocked);
-      return;
-    }
     final file = _apk(entry);
     if (!file.existsSync()) {
       stage = UpdateStage.idle;
@@ -259,6 +240,12 @@ class UpdateController extends ChangeNotifier {
     }
     stage = UpdateStage.installing;
     notifyListeners();
+    try {
+      await beforeInstall?.call();
+    } catch (_) {
+      _setFailed('Não foi possível guardar os registros neste aparelho. Libere espaço e tente novamente.');
+      return;
+    }
     try {
       await installer.install(file.path);
       stage = UpdateStage.readyToInstall;
