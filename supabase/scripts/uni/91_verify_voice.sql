@@ -1,0 +1,11 @@
+-- Somente leitura. Estado da voz depois de cada etapa (exige a migration 20261229010000).
+with org as (select id from public.organizations where slug='artvideo'),
+ lic as (select * from public.uni_agent_entitlements where organization_id=(select id from org))
+select 'licenca' as item, coalesce((select 'US$ '||monthly_budget_usd||' / voz '||voice_monthly_minutes||' min / chamada '||voice_max_session_seconds||' s / silencio '||voice_max_idle_seconds||' s / simultaneas '||voice_max_concurrent||' / avancado '||allow_advanced::text||' / web '||allow_web_search::text from lic),'sem licença') as valor
+union all select 'recursos_voz', coalesce((select string_agg(k||'='||coalesce(features->>k,'não definido')||' ('||coalesce(jsonb_array_length(company_rules#>array['users',k])::text,'todos')||' pessoa(s))', ', ') from lic, unnest(array['realtime_voice','read_aloud','voice_transcript']) k),'-')
+union all select 'outras_empresas_com_voz', coalesce((select string_agg(o.slug,', ') from public.uni_agent_entitlements e join public.organizations o on o.id=e.organization_id where o.slug<>'artvideo' and e.features->>'realtime_voice'='true'),'nenhuma')
+union all select 'vigia_agendada', coalesce((select schedule||' ativa='||active::text from cron.job where jobname='uni-voice-watchdog'),'ausente')
+union all select 'vigia_ultimas_execucoes', coalesce((select string_agg(status||'='||n, ', ') from (select d.status,count(*) n from cron.job_run_details d join cron.job j using(jobid) where j.jobname='uni-voice-watchdog' and d.start_time>now()-interval '10 minutes' group by 1) x),'sem execuções')
+union all select 'sessoes_abertas', (select count(*)::text from public.uni_voice_sessions where status<>'ended')
+union all select 'encerramentos_do_mes', coalesce((select string_agg(motivo||'='||n, ', ') from (select coalesce(end_reason,'?') motivo,count(*) n from public.uni_voice_sessions where started_at>=date_trunc('month',now(),'UTC') and status='ended' group by 1) x),'nenhum')
+union all select 'consumo_voz_mes', (select 'sessoes='||count(*)||' segundos='||coalesce(sum(duration_seconds),0)||' custo_usd='||coalesce(sum(cost_usd),0)||' estimado_usd='||coalesce(sum(cost_usd) filter(where cost_source='estimated'),0) from public.uni_agent_usage where purpose='realtime' and created_at>=date_trunc('month',now(),'UTC'));
