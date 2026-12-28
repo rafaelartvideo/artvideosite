@@ -18,7 +18,7 @@ insert into public.employees values('20000000-0000-4000-8000-000000000001','0000
 insert into public.pbx_extensions values('30000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001',true,true,'applied','uw-test');
 insert into public.pbx_queues values('40000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001',true,'applied');
 insert into public.pbx_queue_members values('40000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001');
-\ir ../../supabase/migrations/20261228122105_pbx_remote_extension_commands.sql
+\ir ../../supabase/migrations/20261228123116_pbx_remote_extension_commands.sql
 set test.uid='10000000-0000-4000-8000-000000000003';
 set role authenticated;
 do $$ begin
