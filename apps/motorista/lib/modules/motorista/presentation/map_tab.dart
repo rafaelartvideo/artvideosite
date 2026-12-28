@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
-import 'package:motorista_union/modules/motorista/domain/journey.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
+import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_map.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
@@ -117,7 +117,7 @@ class _MapTabState extends State<MapTab> {
                     child: Card(
                       clipBehavior: Clip.antiAlias,
                       child: ListTile(
-                        leading: _Pin(stop: s),
+                        leading: AddressDot(state: addressState(s.group.stops), number: s.number),
                         title: Text(
                           s.group.address.isEmpty ? 'Endereço não informado' : s.group.address,
                           style: context.text.titleSmall,
@@ -159,25 +159,4 @@ class _MapTabState extends State<MapTab> {
       );
     },
   );
-}
-
-/// Número da parada na lista, com a mesma cor do marcador.
-class _Pin extends StatelessWidget {
-  const _Pin({required this.stop});
-  final RouteStop stop;
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = stopProgress(stop.group.stops);
-    final colors = stopStatusColors(context, progress);
-    return Semantics(
-      label: 'Parada ${stop.number}, ${progress.label}',
-      excludeSemantics: true,
-      child: CircleAvatar(
-        radius: 16,
-        backgroundColor: colors.fill,
-        child: stopStatusMark(progress, '${stop.number}', colors.ink),
-      ),
-    );
-  }
 }

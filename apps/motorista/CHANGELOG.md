@@ -4,9 +4,11 @@ Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. O
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
 ## 1.9.6
-- O nome do cliente continua aparecendo depois que a parada é concluída, inclusive no histórico.
-- A foto da etiqueta do equipamento aparece no mapa também nas paradas concluídas e nas coletas.
-- A bolinha da parada mostra a situação: cinza pendente, azul em andamento, amarelo parcial, verde concluída e vermelho cancelada.
+
+- Corrigido: o nome do cliente volta a aparecer em todas as paradas, inclusive nas concluídas e no histórico.
+- Corrigido: a foto do equipamento aparece nos marcadores do mapa, em coletas, entregas e paradas concluídas, com o nome e a OS.
+- A bolinha da parada mostra a situação: cinza pendente, azul em andamento, amarela parcialmente concluída, verde com check quando concluída e vermelha quando cancelada.
+- Coleta e Entrega agora são títulos, Cliente e Equipamento ganharam ícones e o resumo da jornada ficou sem o relógio.
 
 ## 1.9.5
 

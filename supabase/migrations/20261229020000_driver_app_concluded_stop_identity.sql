@@ -1,7 +1,7 @@
--- Aplicativo 1.9.6: o nome do cliente e a foto da etiqueta continuam visíveis depois que a parada é
--- concluída (antes só em paradas ativas, desde a primeira versão). Só na jornada do próprio motorista;
--- o telefone continua restrito às paradas ativas. O histórico passa a informar o nome do cliente.
--- Não destrutiva: apenas recria duas funções de leitura, com as mesmas permissões.
+-- Aplicativo 1.9.6: o nome do cliente vale em qualquer situação da parada e a foto da etiqueta continua
+-- visível em coletas, entregas e paradas concluídas (antes só em paradas ativas). Só na jornada do próprio
+-- motorista; o telefone continua restrito às paradas ativas. O histórico passa a informar o cliente.
+-- Só recria duas funções de leitura: assinaturas, filtros e permissões não mudam.
 begin;
 set local lock_timeout = '10s';
 
@@ -21,7 +21,7 @@ begin
    j.payment_received is not null as payment_recorded,
    j.payment_amount is not null and terms.amount is null and j.payment_received is null as payment_settled,
    j.loaded_at,j.arrived_at,j.collected_at,j.finished_at,
-   case when j.status<>'cancelled' then coalesce(j.pickup_contact,nullif(c.full_name,''),c.trade_name,c.legal_name) end as customer_name,
+   coalesce(nullif(btrim(j.pickup_contact),''),nullif(c.full_name,''),nullif(c.trade_name,''),c.legal_name) as customer_name,
    case when j.status in ('assigned','loaded','arrived') then coalesce(j.pickup_phone,nullif(c.whatsapp,''),c.phone) end as customer_phone,
    jsonb_build_object(
     'type',coalesce(nullif(ce.equipment_type_name,''),et.name,split_part(j.pickup_equipment,' · ',1)),
@@ -57,9 +57,6 @@ begin
  return ctx || jsonb_build_object('payment_methods',private.driver_payment_methods(p_org),'jobs',jobs,'plan',coalesce(plan,'{}'::jsonb),'server_time',now());
 end $$;
 
-revoke all on function public.driver_app_snapshot_v2(uuid) from public, anon, authenticated, service_role;
-grant execute on function public.driver_app_snapshot_v2(uuid) to authenticated;
-
 create or replace function public.driver_history_extras_v1(p_org uuid, p_shift uuid)
  returns jsonb language plpgsql stable security definer set search_path to ''
 as $function$
@@ -69,7 +66,7 @@ begin
   raise exception 'Jornada encerrada indisponível.' using errcode = '42501';
  end if;
  select coalesce(jsonb_agg(jsonb_build_object('id', j.id,
-    'customer_name', coalesce(j.pickup_contact, nullif(c.full_name, ''), c.trade_name, c.legal_name), 'equipment', jsonb_build_object(
+    'customer_name', coalesce(nullif(btrim(j.pickup_contact), ''), nullif(c.full_name, ''), nullif(c.trade_name, ''), c.legal_name), 'equipment', jsonb_build_object(
     'type', coalesce(nullif(ce.equipment_type_name, ''), et.name, split_part(j.pickup_equipment, ' · ', 1)),
     'brand', coalesce(nullif(ce.equipment_brand_name, ''), eb.name, nullif(split_part(j.pickup_equipment, ' · ', 2), '')),
     'model', coalesce(nullif(ce.equipment_model_name, ''), em.name, o.model)))), '[]'::jsonb) into jobs
@@ -100,9 +97,6 @@ begin
    and split_part(e.receipt_path, '/', 3) = uid::text;
  return jsonb_build_object('jobs', jobs, 'media', media, 'receipts', receipts);
 end $function$;
-
-revoke all on function public.driver_history_extras_v1(uuid, uuid) from public, anon;
-grant execute on function public.driver_history_extras_v1(uuid, uuid) to authenticated;
 
 notify pgrst, 'reload schema';
 commit;

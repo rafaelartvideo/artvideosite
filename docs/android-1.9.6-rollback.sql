@@ -1,5 +1,5 @@
--- Reverte a migration 20261228233000 (volta a ocultar nome e etiqueta em paradas concluídas).
--- Depois de executar: supabase migration repair --status reverted 20261228233000
+-- Reverte a migration 20261229020000 (volta a ocultar nome e etiqueta em paradas concluídas).
+-- Depois de executar: supabase migration repair --status reverted 20261229020000
 begin;
 
 CREATE OR REPLACE FUNCTION public.driver_app_snapshot_v2(p_org uuid)

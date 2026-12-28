@@ -165,7 +165,7 @@ class DeviceLocation implements LocationPort {
   }
 }
 
-/// Etiquetas em cache: a foto da etiqueta continua disponível sem internet.
+/// Fotos das paradas (etiqueta) em cache: continuam disponíveis sem internet.
 class LabelCache {
   LabelCache(this.directory) {
     directory.createSync(recursive: true);

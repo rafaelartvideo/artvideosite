@@ -117,6 +117,8 @@ void main() {
     final c = (await tester.runAsync(build))!;
     await tester.pumpWidget(app(Scaffold(body: JourneyTab(controller: c))));
     await tester.pump();
+    // Conta só o que a tela de fotos pede; a foto do mapa é baixada antes, em segundo plano.
+    backend.mediaUrls = 0;
     await tester.tap(find.byTooltip('Fotos e vídeos'));
     await tester.pumpAndSettle();
     expect(find.byType(StopMediaPage), findsOneWidget);

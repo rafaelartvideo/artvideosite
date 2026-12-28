@@ -117,7 +117,8 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
             ),
             const SizedBox(height: UwSpace.sm),
             UwInfoGrid([
-              if (str(extra?['customer_name']).isNotEmpty) ('Cliente', str(extra?['customer_name'])),
+              if (str(extra?['customer_name'] ?? job['pickup_contact']).isNotEmpty)
+                ('Cliente', str(extra?['customer_name'] ?? job['pickup_contact'])),
               ('Equipamento', equipment),
               ('Endereço', str(job['address'])),
               ('Chegada', formatHour(job['arrived_at'])),
