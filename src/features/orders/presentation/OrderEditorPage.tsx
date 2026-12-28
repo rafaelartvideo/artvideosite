@@ -3,6 +3,7 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { useCompanySettingsQuery } from "@/features/settings/presentation/useCompanySettingsQuery";
 import { createCatalogEntryByName } from "../application/order-equipment-inline-create";
 import { shouldOfferInvoiceField } from "../domain/invoice-draft";
+import { DEFAULT_INVOICE_WARRANTY_DAYS } from "../domain/invoice-warranty-period.mjs";
 import { OrderInvoiceField } from "./OrderInvoiceField";
 import { useScopedMobileSessionOwner } from "@/features/device-capture/infrastructure/scoped-mobile-session-owner";
 import { closeMobileOrderEditSession, type MobileOrderEditSession } from "../infrastructure/order-mobile-edit.gateway";
@@ -125,7 +126,7 @@ export function OrderEditorPage({ inlineReceipt = false, initialIntake, visible,
     <OrderOnsiteScheduleSection form={form} editingOrder={editingOS} employees={employees} employeesLoading={workspace.loading} selectedTechnicianIds={selectedTechnicianIds} canAssign={hasPermission("orders.assign")} needsScheduling={needsScheduling} setNeedsScheduling={setNeedsScheduling} onFieldChange={updateField} onTechniciansChange={setSelectedTechnicianIds}/>
   </OrderServiceLocationSection>;
   const invoiceField = offerInvoice ? <OrderInvoiceField
-    organizationId={activeOrganizationId || ""} requirement={invoiceRequirement} draft={invoiceDraft} onDraftChange={setInvoiceDraft}
+    key={activeOrganizationId || ""} organizationId={activeOrganizationId || ""} requirement={invoiceRequirement} warrantyMaxAgeDays={invoiceCompanySettings.data?.warranty_invoice_max_age_days ?? DEFAULT_INVOICE_WARRANTY_DAYS} draft={invoiceDraft} onDraftChange={setInvoiceDraft}
     form={form} catalog={{ types: equipmentTypes, brands: equipmentBrands, models: equipmentModels }} technicalFieldsForType={technicalFieldsForType}
     onApplyEquipment={applyInvoiceEquipment} selectedCustomer={selectedCustomer}
     onUseCustomer={id => selectSearchCustomer(id, onSelectCustomer)} disabled={saving}
