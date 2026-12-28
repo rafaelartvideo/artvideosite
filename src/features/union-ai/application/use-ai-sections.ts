@@ -1,7 +1,7 @@
 import { useAuth } from "@/lib/auth";
 import { aiSections } from "../domain/ai-admin-access.mjs";
 
-export type AiSection = "chat" | "knowledge" | "usage" | "documents" | "global";
+export type AiSection = "chat" | "knowledge" | "usage" | "access" | "documents" | "licensing" | "global";
 
 export function useAiSections(): AiSection[] {
   const { activeOrganizationId, organizations, hasModule, hasPermission } = useAuth();

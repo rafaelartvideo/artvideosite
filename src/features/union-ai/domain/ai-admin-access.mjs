@@ -10,7 +10,9 @@ export function aiSections({ hasModule, hasPermission, isPlatformOperator = fals
     chat && "chat",
     chat && hasPermission("uni.knowledge.manage") && "knowledge",
     chat && (hasPermission("uni.usage.view") || hasPermission("settings.update")) && "usage",
+    chat && hasPermission("settings.update") && "access",
     documents && "documents",
+    platformGlobal && "licensing",
     platformGlobal && "global",
   ].filter(Boolean);
 }

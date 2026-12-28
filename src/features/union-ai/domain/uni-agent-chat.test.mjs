@@ -114,7 +114,7 @@ test("a gestão de créditos fica em tabela separada e a interface administrativ
  assert.ok(platform.includes('is_platform_operator!==true'));
  assert.ok(platform.includes('keys.has("platform.management.manage")'));
  assert.ok(platform.includes('keys.has("organizations.modules.manage")'));
- for(const name of ["UniKnowledgePanel","UniUsagePanel","UniPlatformCompanyPanel"]){
+ for(const name of ["UniKnowledgePanel","UniUsagePanel","UniPlatformCompanyPanel","UniLicensingPanel","UniLicenseFields","UniAccessPanel"]){
   const code=read("src/features/union-ai/presentation/"+name+".tsx");
   assert.ok((await transformWithEsbuild(code,name+".tsx",{loader:"tsx"})).code.length);
  }

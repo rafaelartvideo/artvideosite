@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, BookOpen, ChevronDown, Coins, ClipboardCheck, FileText, Globe, MessageSquare, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronDown, Coins, ClipboardCheck, FileText, Globe, KeyRound, MessageSquare, Users, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
@@ -7,6 +7,8 @@ import { UniMark } from "./UniBrand";
 import { UniChatPanel } from "./UniChatPanel";
 import { UniKnowledgePanel } from "./UniKnowledgePanel";
 import { UniUsagePanel } from "./UniUsagePanel";
+import { UniAccessPanel } from "./UniAccessPanel";
+import { UniLicensingPanel } from "./UniLicensingPanel";
 import { UniRepairMemoryForm } from "./UniRepairMemoryForm";
 import { AiDocumentPanel } from "./AiDocumentPanel";
 import { UniModelsPanel } from "./UniModelsPanel";
@@ -17,12 +19,15 @@ import { useAiSections, type AiSection } from "../application/use-ai-sections";
 
 const SECTIONS={
  knowledge:{label:"Base técnica",Icon:BookOpen},usage:{label:"Consumo",Icon:Coins},
- documents:{label:"Documentos e histórico",Icon:FileText},global:{label:"Base global",Icon:Globe},
+ access:{label:"Acesso",Icon:Users},documents:{label:"Documentos e histórico",Icon:FileText},
+ licensing:{label:"Licenciamento",Icon:KeyRound},global:{label:"Base global",Icon:Globe},
 } as const;
 type AdminSection=keyof typeof SECTIONS;
 const adminPanel=(id:AdminSection,organizationId:string)=>id==="knowledge"?<UniKnowledgePanel organizationId={organizationId}/>
  :id==="usage"?<UniUsagePanel organizationId={organizationId}/>
  :id==="documents"?<AiDocumentPanel organizationId={organizationId}/>
+ :id==="access"?<UniAccessPanel organizationId={organizationId}/>
+ :id==="licensing"?<UniLicensingPanel organizationId={organizationId}/>
  :<div className="space-y-4"><UniModelsPanel organizationId={organizationId}/><UniKnowledgePanel organizationId={organizationId} global/></div>;
 
 /** Uni e a administração única de IA do CRM: a conversa ocupa a tela; a administração fica nas configurações. */

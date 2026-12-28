@@ -28,12 +28,19 @@ test("o Uni só aparece com módulo e permissão próprios; o ai.view antigo nã
  assert.deepEqual(access([],["uni.use","uni.knowledge.manage"]),[]);
 });
 
+test("acesso é do administrador da empresa; licenciamento é só da Union",()=>{
+ assert.deepEqual(access(["uni"],["uni.use","settings.update"]),["chat","usage","access"]);
+ assert.deepEqual(access(["uni"],["uni.use"]),["chat"]);
+ assert.deepEqual(access(["uni"],["uni.use"],{isPlatformOperator:true,platformGlobal:true}),["chat","licensing","global"]);
+ assert.deepEqual(access(["uni"],["settings.update"]),[]);
+});
+
 test("leitura de documentos e histórico não dependem do Uni nem da Union IA",()=>{
  assert.deepEqual(access(["document_ai"],["document_ai.use"]),["documents"]);
  assert.deepEqual(access(["ai"],["ai.view"]),["documents"]);
  assert.deepEqual(access([],["document_ai.use","ai.view"]),[]);
  assert.deepEqual(access([],["ai.view"],{isPlatformOperator:true}),["documents"]);
- assert.deepEqual(access([],[],{platformGlobal:true}),["global"]);
+ assert.deepEqual(access([],[],{platformGlobal:true}),["licensing","global"]);
 });
 
 test("custo de uma geração barata não aparece zerado",()=>{
