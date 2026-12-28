@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { ArrowLeft, BookOpen, Bot, Coins, ClipboardCheck, FileText, Globe, Sparkles } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronDown, Coins, ClipboardCheck, FileText, Globe, MessageSquare, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { AdminDialog, AdminIconButton, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
+import { AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
+import { UniMark } from "./UniBrand";
 import { UniChatPanel } from "./UniChatPanel";
 import { UniKnowledgePanel } from "./UniKnowledgePanel";
 import { UniUsagePanel } from "./UniUsagePanel";
@@ -45,20 +47,28 @@ export function UniToolPage({onBack}:{onBack:()=>void}){
   <div key={activeOrganizationId+":"+visible}>{adminPanel(visible,activeOrganizationId)}</div>
  </div>;
 }
-export function UniOrderEntry({organizationId,orderId,technicianContext=false,canRecordRepair=false}:{organizationId:string;orderId:string;technicianContext?:boolean;canRecordRepair?:boolean}){
+/** Botão único do Uni na barra da OS; vale para qualquer aba da ordem. */
+export function UniOrderEntry({organizationId,orderId,orderNumber,technicianContext=false,canRecordRepair=false,className="min-w-0"}:{organizationId:string;orderId:string;orderNumber?:string;technicianContext?:boolean;canRecordRepair?:boolean;className?:string}){
  const {activeOrganizationId,hasModule,hasPermission}=useAuth();
  const [open,setOpen]=useState<"chat"|"memory"|"guided"|null>(null);
  if(activeOrganizationId!==organizationId||!hasModule("uni")||!hasPermission("uni.use"))return null;
  const conversation=open==="chat"||open==="guided";
+ const canRecord=canRecordRepair&&!technicianContext&&hasPermission("uni.knowledge.manage");
  return <>
-  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
-   <div className="flex items-center gap-2"><Bot size={24} className="text-primary"/><div><h3 className="text-sm font-semibold">Uni</h3><p className="text-xs text-muted-foreground">Analise esta OS, formule hipóteses e confira os próximos testes.</p></div></div>
-   <div className="flex flex-wrap gap-2">{canRecordRepair&&!technicianContext&&hasPermission("uni.knowledge.manage")&&<BtnSecondary onClick={()=>setOpen("memory")}><BookOpen size={15}/> Registrar aprendizado</BtnSecondary>}<BtnSecondary onClick={()=>setOpen("guided")}><ClipboardCheck size={15}/> Diagnóstico guiado</BtnSecondary><BtnSecondary onClick={()=>setOpen("chat")}><Bot size={15}/> Consultar Uni</BtnSecondary></div>
+  <div className={className}>
+   <DropdownMenu>
+    <DropdownMenuTrigger asChild><button type="button" title="Uni, o assistente desta OS" className="admin-action-neutral-outline inline-flex min-h-10 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-bold"><UniMark size={14}/> Uni <ChevronDown size={13}/></button></DropdownMenuTrigger>
+    <DropdownMenuContent align="end" collisionPadding={12} className="z-[var(--z-popover)] min-w-52">
+     <DropdownMenuItem onSelect={()=>setOpen("chat")}><MessageSquare size={15}/> Consultar Uni</DropdownMenuItem>
+     <DropdownMenuItem onSelect={()=>setOpen("guided")}><ClipboardCheck size={15}/> Diagnóstico guiado</DropdownMenuItem>
+     {canRecord&&<DropdownMenuItem onSelect={()=>setOpen("memory")}><BookOpen size={15}/> Registrar aprendizado</DropdownMenuItem>}
+    </DropdownMenuContent>
+   </DropdownMenu>
   </div>
   <AdminDialog open={Boolean(open)} onClose={()=>setOpen(null)} title={open==="memory"?"Registrar memória técnica":open==="guided"?"Uni · Diagnóstico guiado":"Uni · Assistência técnica"}
    hideHeader={conversation} className={conversation?UNI_DIALOG_CLASS:"max-w-3xl"} bodyClassName={conversation?UNI_DIALOG_BODY_CLASS:undefined}>
-   {open==="memory"&&canRecordRepair&&hasPermission("uni.knowledge.manage")&&<UniRepairMemoryForm key={orderId} organizationId={organizationId} orderId={orderId} onClose={()=>setOpen(null)}/>}
-   {conversation&&<UniChatPanel key={organizationId+":"+orderId+":"+open} organizationId={organizationId} orderId={orderId} technicianContext={technicianContext} guided={open==="guided"} onClose={()=>setOpen(null)} inDialog/>}
+   {open==="memory"&&canRecord&&<UniRepairMemoryForm key={orderId} organizationId={organizationId} orderId={orderId} onClose={()=>setOpen(null)}/>}
+   {conversation&&<UniChatPanel key={organizationId+":"+orderId+":"+open} organizationId={organizationId} orderId={orderId} orderNumber={orderNumber} technicianContext={technicianContext} guided={open==="guided"} onClose={()=>setOpen(null)} inDialog/>}
   </AdminDialog>
  </>;
 }

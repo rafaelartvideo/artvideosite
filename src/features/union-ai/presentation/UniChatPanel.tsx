@@ -15,6 +15,7 @@ import { UniMessage, type UniAction, type UniChatMessage } from "./UniMessage";
 import type { UniChoice, UniPrompt } from "./UniChoicePrompt";
 import { UniHistory, type UniThread } from "./UniHistory";
 import { createPortal } from "react-dom";
+import { getUniOrderNumber } from "../infrastructure/uni-records.repository";
 import { UniRecordPicker, uniRecordKey, type UniPickedRecords } from "./UniRecordPicker";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { UniPreferences, type UniPrefs } from "./UniPreferences";
@@ -53,8 +54,8 @@ function useMediaQuery(query:string){
  return matches;
 }
 
-export function UniChatPanel({organizationId,orderId,technicianContext=false,guided=false,screen,onBack,onClose,inDialog=false,adminSections}:{
- organizationId:string;orderId?:string;technicianContext?:boolean;guided?:boolean;screen?:UniScreen;
+export function UniChatPanel({organizationId,orderId,orderNumber:givenNumber,technicianContext=false,guided=false,screen,onBack,onClose,inDialog=false,adminSections}:{
+ organizationId:string;orderId?:string;orderNumber?:string;technicianContext?:boolean;guided?:boolean;screen?:UniScreen;
  onBack?:()=>void;onClose?:()=>void;inDialog?:boolean;adminSections?:UniAdminSection[];
 }){
  const {user,profile,organizations,hasPermission}=useAuth();
@@ -343,7 +344,17 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const conversing=messages.length>0||Boolean(opening);
  const compactMascot=conversing||shortScreen;
  const mascot={busy:busy&&!streaming,acting:Boolean(activity),speaking:voice.speech.state==="speaking",listening:voice.phase==="recording",photo:Boolean(attachmentCount),research,error:failedRecently,unavailable:!status&&!statusLoading,calm:local.calm,wordPulse:voice.wordPulse};
- const subtitle=guided?"Diagnóstico guiado":orderId?"Contexto da OS selecionada":"Assistente inteligente do Union World";
+ // Aberto pelo cabeçalho do CRM, o número da OS ainda não veio junto.
+ const [fetchedNumber,setFetchedNumber]=useState("");
+ useEffect(()=>{
+  setFetchedNumber("");
+  if(!orderId||givenNumber)return;
+  let active=true;
+  void getUniOrderNumber(organizationId,orderId).then(value=>{if(active)setFetchedNumber(value);}).catch(()=>{/* O cabeçalho segue sem o número. */});
+  return ()=>{active=false;};
+ },[organizationId,orderId,givenNumber]);
+ const orderNumber=givenNumber||fetchedNumber;
+ const subtitle=guided?"Diagnóstico guiado":orderId?(orderNumber?"Contexto da OS":"Contexto da OS selecionada"):"Assistente inteligente do Union World";
  const newConversationInSidebar=historyOpen&&wide;
 
  return <section ref={panel} aria-label="Uni" className="relative flex h-full min-h-0 w-full min-w-0 overflow-hidden bg-card">
@@ -359,7 +370,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
     {!historyOpen&&<AdminIconButton variant="ghost" ariaLabel="Abrir histórico" title="Histórico" onClick={toggleHistory}><PanelLeft size={17}/></AdminIconButton>}
     <div className="min-w-0 flex-1">
      <div className="flex items-center gap-2"><UniMark size={16} className="shrink-0 text-primary"/><h1 className="text-base font-bold leading-tight text-foreground">Uni</h1><UniStatus state={stateKey} label={statusText||undefined} className="text-[11px] text-muted-foreground"/></div>
-     <p className="truncate text-[11px] leading-tight text-muted-foreground">{subtitle}</p>
+     <p className="truncate text-[11px] leading-tight text-muted-foreground">{subtitle}{orderId&&orderNumber&&<> · {onClose?<button type="button" onClick={onClose} title="Voltar para a OS" className="motion-interactive !text-[11px] font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">{orderNumber}</button>:<span className="font-semibold text-foreground">{orderNumber}</span>}</>}</p>
     </div>
     {company&&wide&&<span title="Empresa ativa" className="inline-flex max-w-48 shrink items-center gap-1 truncate rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground"><Building2 size={12} aria-hidden="true" className="shrink-0"/><span className="truncate">{company}</span></span>}
     {!status&&!statusLoading&&<AdminButton variant="secondary" size="sm" onClick={()=>retryStatus()}><RefreshCw size={14}/> <span className="hidden sm:inline">Tentar novamente</span></AdminButton>}

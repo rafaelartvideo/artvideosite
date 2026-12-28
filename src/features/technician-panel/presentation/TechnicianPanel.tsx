@@ -813,7 +813,7 @@ export function TechnicianPanel() {
               : null} />
 
       {detailTab === "details" ? <>
-        {activeOrganizationId && routeOrderId && orderDetails?.id===routeOrderId && <UniOrderEntry key={routeOrderId} organizationId={activeOrganizationId} orderId={routeOrderId} technicianContext />}
+        {activeOrganizationId && routeOrderId && orderDetails?.id===routeOrderId && <UniOrderEntry key={routeOrderId} organizationId={activeOrganizationId} orderId={routeOrderId} orderNumber={orderDetails.os_number || undefined} className="flex justify-end [&_button]:w-auto" technicianContext />}
         <Section title="Cliente">
           <div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {info("Nome", selected.customer_name)}
