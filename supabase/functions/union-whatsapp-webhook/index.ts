@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { contactCardsFromMessage, encodeContactCards, hasContactMessage } from "../_shared/whatsapp-contact-card.mjs";
+import { directWhatsAppJid, verifiedAlternateJid, validPN, validLID } from "../_shared/whatsapp-verified-jid.mjs";
 
 // Public WuzAPI webhook. Per-channel HMAC-SHA256 signatures are preferred;
 // existing high-entropy session-token digests are a temporary compatibility
@@ -202,12 +203,7 @@ Deno.serve(async request => {
     // Whatsmeow may serialize the JID either as a string or a {User,Server}
     // object, and some WuzAPI versions use RemoteJid rather than Chat.
     const chatValue = get(info, "Chat", "chat", "RemoteJid", "RemoteJID", "remoteJid", "remoteJID");
-    const chatObj = obj(chatValue);
-    const chatJid = str(chatValue, 160) || (
-      str(get(chatObj, "User", "user"), 30) && str(get(chatObj, "Server", "server"), 40)
-        ? str(get(chatObj, "User", "user"), 30) + "@" + str(get(chatObj, "Server", "server"), 40)
-        : ""
-    );
+    const chatJid = directWhatsAppJid(chatValue);
     // First stage is direct conversations only; do not misclassify groups,
     // statuses, broadcasts or WhatsApp newsletter traffic.
     if (!providerMessageId || !/^\d{5,20}@(s\.whatsapp\.net|lid)$/.test(chatJid)) {
@@ -344,12 +340,16 @@ Deno.serve(async request => {
     // PushName on IsFromMe events identifies OUR OWN WhatsApp account,
     // not the recipient. Never assign it to the conversation contact.
     const name = isFromMe ? "" : str(get(info, "PushName", "pushName") || "", 160).trim();
+    const timestamp = dateOf(get(info, "Timestamp", "timestamp"));
+    // Discard delayed/replayed messages from a pairing that ended before
+    // this number became the active account. Do not import old events into B.
+    const pairedAt=Date.parse(String(channel.last_connected_at||""));
+    if(Number.isFinite(pairedAt) && Date.parse(timestamp)+120_000<pairedAt)
+      return json({ok:true,ignored:"before_active_account_pairing"});
+
     // WhatsApp privacy JIDs (@lid) aren't phone numbers. Only fill a real
     // number when Whatsmeow provides a verified alternate phone JID.
-    const altJid = str(get(info,"ChatAlt","chatAlt","chat_alt",
-      ...(!isFromMe ? ["SenderAlt","senderAlt"] : [])),160);
-    const validPN=(jid:string)=>/^[0-9]{10,15}@s\.whatsapp\.net$/.test(jid);
-    const validLID=(jid:string)=>/^[0-9]{5,20}@lid$/.test(jid);
+    const altJid = verifiedAlternateJid(info,chatJid,isFromMe);
     const verifiedLid=validLID(chatJid)&&validPN(altJid)?chatJid:
       validPN(chatJid)&&validLID(altJid)?altJid:"";
     const verifiedPN=validLID(chatJid)&&validPN(altJid)?altJid:
@@ -378,7 +378,7 @@ Deno.serve(async request => {
     const org = channel.organization_id;
     // A WuzAPI ChatAlt/SenderAlt phone JID is the only accepted PN↔LID
     // bridge. We never guess numbers from a public profile or an @lid value.
-    const possibleJids=[chatJid,...(phoneJid && phoneJid!==chatJid?[phoneJid]:[])];
+    const possibleJids=[...new Set([chatJid,phoneJid,verifiedLid].filter(Boolean))];
     const {data:storedNames,error:contactError}=await admin.from("union_whatsapp_contacts")
       .select("chat_jid,contact_phone,display_name,device_name,imported_name,profile_name,wuzapi_verified_saved")
       .eq("organization_id",org).eq("channel_id",channelId).eq("account_phone",accountPhone)
@@ -392,13 +392,6 @@ Deno.serve(async request => {
     const preferredContactName=String(savedContact?.display_name ||
       savedContact?.device_name ||
       (savedContact?.wuzapi_verified_saved?savedContact.imported_name:null) || "").trim();
-    const timestamp = dateOf(get(info, "Timestamp", "timestamp"));
-    // Discard delayed/replayed messages from a pairing that ended before
-    // this number became the active account. Do not import old events into B.
-    const pairedAt=Date.parse(String(channel.last_connected_at||""));
-    if(Number.isFinite(pairedAt) && Date.parse(timestamp)+120_000<pairedAt)
-      return json({ok:true,ignored:"before_active_account_pairing"});
-
     // Callback repetido sob outro JID nunca abre uma conversa vazia.
     const {data:existingMessage,error:messageLookupError}=await admin.from("union_whatsapp_messages")
       .select("id").eq("channel_id",channelId).eq("account_phone",accountPhone)
