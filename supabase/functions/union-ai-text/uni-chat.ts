@@ -1,6 +1,7 @@
 import { semanticRerank, embedTexts, persistentIndexEnabled, handleUniIndex } from "./uni-semantic.ts";
 import { auditUni, createUniThread, findUniKnowledge, handleUniHistory, handleUniManagement, loadUniThread, loadUniTurns, saveUniTurn } from "./uni-storage.ts";
 import { handleUniActions, UNI_ACTION_NAMES } from "./uni-actions.ts";
+import { handleUniVoice, UNI_VOICE_ACTIONS } from "./uni-voice.ts";
 import { resolveProvider } from "./uni-provider.ts";
 import { runAgent } from "./uni-agent.ts";
 import { availableTools, runTool, toolEffect } from "./uni-tools.ts";
@@ -191,6 +192,10 @@ export async function handleUniChat({body,organizationId,userId,db,userClient,re
  const scope={organizationId,userId,orderId:orderId||null,technicianContext:Boolean(orderId&&body.technician_context===true),guided,
   permissionScope:[...permissions].map(String).filter(k=>SCOPED.some(prefix=>k.startsWith(prefix))).sort().join("|")};
  if(["uni_threads","uni_history","uni_delete","uni_rename"].includes(body.action))return await handleUniHistory(db,scope,body,respond);
+ if(UNI_VOICE_ACTIONS.includes(body.action))return await handleUniVoice({db,userClient,organizationId,userId,body,permissions,features,entitlement,scope,channel,respond,
+  company:identity.company,instructions:INSTRUCTIONS+identityInstructions(identity),
+  findKnowledge:(query:string)=>findUniKnowledge(db,organizationId,query,permissions.has("uni.knowledge.read")||permissions.has("uni.knowledge.manage")),
+  invoiceLookup:()=>invoiceLookupEnabled(db,organizationId)});
  if(body.action==="uni_knowledge_index"){
   if(orderId||!permissions.has("uni.knowledge.manage"))return respond({error:"Sem permissão para indexar a base técnica."},403);
   return await handleUniIndex({db,organizationId,userId,body,global:false,respond});
