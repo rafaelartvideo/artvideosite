@@ -5,11 +5,14 @@
 import type { ToolSpec } from "./uni-provider.ts";
 import { redact } from "./uni-redact.ts";
 import { prepareExpense } from "./uni-expense.ts";
+import { financeReport, PERIODS } from "./uni-finance.ts";
+import { CARD_ROWS, type UniCard } from "./uni-cards.ts";
+import { formatBRL } from "./uni-expense-rules.ts";
 
 export type ToolContext={db:any;userClient:any;organizationId:string;userId:string;permissions:Set<unknown>;threadId:string|null;findKnowledge:(query:string)=>Promise<any[]>;channel?:string;expenseProposed?:boolean;company?:{name:string;timeZone:string}};
 /** Pergunta com respostas prontas, devolvida por uma ferramenta. `draft` é o que já foi informado. */
 export type ToolPrompt={tool:string;field:string;title:string;type:"options"|"date";options:{value:string;label:string}[];draft:Record<string,unknown>};
-export type ToolOutcome={data:unknown;label:string;action?:ProposedAction;prompt?:ToolPrompt};
+export type ToolOutcome={data:unknown;label:string;action?:ProposedAction;prompt?:ToolPrompt;card?:UniCard};
 export type ProposedAction={id:string;kind:string;summary:string;payload:Record<string,unknown>;status:string;expires_at:string;fingerprint?:string};
 // leitura: só consulta. proposta: prepara uma operação que só a confirmação do funcionário executa.
 type Tool=ToolSpec&{status:string;effect?:"proposta";allowed:(p:Set<unknown>)=>boolean;run:(context:ToolContext,args:any)=>Promise<ToolOutcome>};
@@ -84,7 +87,11 @@ const TOOLS:Tool[]=[
     if(customers.length)filters.push(`customer_id.in.(${customers.map((c:any)=>c.id).join(",")})`);
    }
    const found=await rows(base().or(filters.join(",")).order("created_at",{ascending:false}).limit(8));
-   return {label:`Ordens de serviço: ${term}`,data:{ordens:found.map((o:any)=>orderView(o,p)),limite:8}};
+   const views=found.map((o:any)=>orderView(o,p));
+   const card:UniCard|undefined=found.length?{title:"Ordens de serviço",subtitle:term,columns:["OS","Equipamento","Situação","Aberta em"],
+    rows:views.map((view:any,i:number)=>({cells:[String(view.numero??""),[view.equipamento,view.marca,view.modelo].filter(Boolean).join(" ")||"—",view.situacao||view.status||"—",view.aberta_em?view.aberta_em.split("-").reverse().join("/"):"—"],
+     href:"/admin/orders/"+found[i].id,...(found.length>1?{pick:"Considere a OS "+view.numero+"."}:{})})),link:{label:"Abrir Ordens de Serviço",href:"/admin/orders"}}:undefined;
+   return {label:`Ordens de serviço: ${term}`,data:{ordens:views,limite:8},...(card?{card}:{})};
   },
  },
  {
@@ -146,7 +153,11 @@ const TOOLS:Tool[]=[
    if(p.has("inventory.costs.view"))columns.push("purchase_price","average_cost");
    const found=await rows(context.userClient.from("inventory_items").select(columns.join(",")).eq("organization_id",context.organizationId).eq("is_active",true).is("archived_at",null)
     .or(`name.ilike.*${term}*,sku.ilike.*${term}*`).order("name").limit(10));
-   return {label:`Estoque: ${term}`,data:{itens:found,limite:10}};
+   const place=(item:any)=>[item.storage_shelf,item.storage_level,item.storage_compartment].filter(Boolean).join(" / ")||"—";
+   const card:UniCard|undefined=found.length?{title:"Estoque",subtitle:term,columns:["Item","Código","Disponível","Localização",...(p.has("inventory.table.sale_price")?["Preço"]:[])],
+    rows:found.slice(0,CARD_ROWS).map((item:any)=>({cells:[text(item.name,120),text(item.sku,60)||"—",`${Number(item.quantity||0)} ${text(item.unit,12)}`.trim(),place(item),...(p.has("inventory.table.sale_price")?[item.sale_price==null?"—":formatBRL(Number(item.sale_price))]:[])],
+     ...(found.length>1?{pick:"Considere o item de estoque "+(text(item.sku,60)||text(item.name,120))+"."}:{})})),link:{label:"Abrir Estoque",href:"/admin/inventory"}}:undefined;
+   return {label:`Estoque: ${term}`,data:{itens:found,limite:10},...(card?{card}:{})};
   },
  },
  {
@@ -183,29 +194,14 @@ const TOOLS:Tool[]=[
  },
  {
   name:"consultar_financeiro",status:"Consultando o financeiro",
-  description:"Parcelas em aberto a receber ou a pagar, vencidas e a vencer.",
-  parameters:schema({tipo:{type:"string",enum:["receber","pagar"]},dias:{type:"integer",minimum:0,maximum:90,description:"Horizonte em dias a partir de hoje"}},["tipo"]),
+  description:"Saldo em aberto a receber ou a pagar num período, com vencidas e parcelas. Use 'semana' para esta semana e 'proximos_7_dias' para os próximos sete dias.",
+  parameters:schema({tipo:{type:"string",enum:["receber","pagar"]},periodo:{type:"string",enum:[...PERIODS]},de:str("Início AAAA-MM-DD, só em período personalizado"),ate:str("Fim AAAA-MM-DD, só em período personalizado")},["tipo","periodo"]),
   allowed:p=>any(p,"finance.receivables.view","finance.payables.view"),
   async run(context,args){
    const payable=args?.tipo==="pagar";
    if(!context.permissions.has(payable?"finance.payables.view":"finance.receivables.view"))return {label:"Financeiro sem acesso",data:{erro:"Sem permissão para este tipo de lançamento."}};
-   const days=Number.isInteger(args?.dias)?Math.min(90,Math.max(0,args.dias)):30;
-   const today=new Date(Date.now()-3*3600_000).toISOString().slice(0,10);
-   const limit=new Date(Date.parse(today+"T00:00:00Z")+days*86_400_000).toISOString().slice(0,10);
-   const found=await rows(context.userClient.from("financial_installments")
-    .select("due_date,original_amount,installment_number,total_installments,entry:financial_entries!inner(description,entry_type,cancelled_at,reversed_at,rejected_at)")
-    .eq("organization_id",context.organizationId).is("settled_at",null).lte("due_date",limit)
-    .eq("entry.entry_type",payable?"payable":"receivable").is("entry.cancelled_at",null).is("entry.reversed_at",null).is("entry.rejected_at",null)
-    .order("due_date").limit(500));
-   const sum=(list:any[])=>Math.round(list.reduce((total,row)=>total+Number(row.original_amount||0),0)*100)/100;
-   const overdue=found.filter((row:any)=>row.due_date<today),next=found.filter((row:any)=>row.due_date>=today);
-   return {label:`Financeiro: a ${payable?"pagar":"receber"} em ${days} dias`,data:{
-    moeda:"BRL",hoje:today,ate:limit,
-    vencidas:{quantidade:overdue.length,total:sum(overdue)},a_vencer:{quantidade:next.length,total:sum(next)},
-    primeiras:found.slice(0,10).map((row:any)=>({vencimento:row.due_date,valor:Number(row.original_amount),parcela:`${row.installment_number}/${row.total_installments}`,descricao:text(row.entry?.description,100)})),
-    incompleto:found.length===500,
-    observacao:"Valores originais das parcelas sem baixa. Baixas parciais não são descontadas.",
-   }};
+   const report=await financeReport(context.userClient,context.organizationId,args,context.company?.timeZone);
+   return report||{label:"Período inválido",data:{erro:"Informe o início e o fim do período no formato AAAA-MM-DD."}};
   },
  },
  {

@@ -7,14 +7,14 @@ export const MAX_TOOL_CALLS=6;
 const MAX_TOOL_OUTPUT=6000;
 export type AgentResult=
  | {status:"rejected";usage:Usage;webCalls:number;rounds:number}
- | {status:"ok";text:string;usage:Usage;webCalls:number;rounds:number;truncated:boolean;citations:{title:string;url:string}[];consulted:{tool:string;label:string}[];actions:ProposedAction[];knowledge:any[];prompt:ToolPrompt|null};
+ | {status:"ok";text:string;usage:Usage;webCalls:number;rounds:number;truncated:boolean;citations:{title:string;url:string}[];consulted:{tool:string;label:string;card?:unknown}[];actions:ProposedAction[];knowledge:any[];prompt:ToolPrompt|null};
 
 export async function runAgent({provider,request,tools,toolContext,isCancelled,onStatus}:{
  provider:UniProvider;request:Omit<ModelRequest,"tools">;tools:ToolSpec[];toolContext:ToolContext;isCancelled:()=>boolean;onStatus?:(status:string)=>void;
 }):Promise<AgentResult>{
  const usage:Usage={input:0,output:0,cached:0,cacheWrite:0};
  const input=[...request.input];
- const consulted:{tool:string;label:string}[]=[],actions:ProposedAction[]=[],knowledge:any[]=[],citations:{title:string;url:string}[]=[],texts:string[]=[];
+ const consulted:{tool:string;label:string;card?:unknown}[]=[],actions:ProposedAction[]=[],knowledge:any[]=[],citations:{title:string;url:string}[]=[],texts:string[]=[];
  let webCalls=0,calls=0,rounds=0,truncated=false;
  let prompt:ToolPrompt|null=null;
  for(let round=0;round<MAX_ROUNDS;round++){
@@ -33,7 +33,8 @@ export async function runAgent({provider,request,tools,toolContext,isCancelled,o
    calls++;
    onStatus?.(toolStatus(call.name));
    const outcome=await runTool(toolContext,call.name,call.args);
-   consulted.push({tool:call.name,label:outcome.label.slice(0,120)});
+   // O cartão acompanha a consulta: assim ele volta junto com o histórico, sem coluna nova.
+   consulted.push({tool:call.name,label:outcome.label.slice(0,120),...(outcome.card?{card:outcome.card}:{})});
    if(outcome.action){actions.push(outcome.action);prompt=null;}
    if(outcome.prompt)prompt=outcome.prompt;
    if(outcome.knowledge)knowledge.push(...outcome.knowledge);

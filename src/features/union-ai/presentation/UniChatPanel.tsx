@@ -309,7 +309,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
        {olderBefore&&<AdminButton variant="secondary" size="sm" className="self-center" disabled={disabled} onClick={()=>loadOlder()}>{loadingOlder?"Carregando…":"Carregar mensagens anteriores"}</AdminButton>}
        {messages.map((m,i)=>m.pending&&!m.text?<p key={m.id} className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin"/> {activity?activity+"…":"Preparando resposta…"}</p>
         :<UniMessage key={m.id} message={m} organizationId={organizationId} copied={copied===m.id} busy={deciding||busy} promptOpen={i===messages.length-1&&!busy}
-          reading={voice.speech.speakingId===String(m.id)?voice.speech.state:"idle"} onCopy={()=>void copyAnswer(m)} onSpeak={()=>speak(m.text,m.id)} onPause={voice.pause} onResume={voice.resume} onStop={voice.stopSpeech} onDecide={decide} onChoose={choose}/>)}
+          reading={voice.speech.speakingId===String(m.id)?voice.speech.state:"idle"} onCopy={()=>void copyAnswer(m)} onSpeak={()=>speak(m.text,m.id)} onPause={voice.pause} onResume={voice.resume} onStop={voice.stopSpeech} onDecide={decide} onChoose={choose} onPick={text=>void send(text)} onNavigate={inDialog?onClose:undefined}/>)}
       </div>}
      {guided&&orderId&&<div className="px-3 pb-3"><UniGuidedDiagnosis key={conversationVersion} disabled={disabled||!status} hasMessages={messages.some(m=>m.role==="assistant")} onSend={send}/></div>}
     </div>
