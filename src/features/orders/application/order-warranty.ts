@@ -112,7 +112,7 @@ export async function buildWarrantyCertificateHtml(cert:WarrantyCertificate):Pro
     '<div class="headline"><h1>'+esc(template.title)+'</h1></div>',
     template.show_seal?'<div class="certificate-seal"><div class="ribbon-tails" aria-hidden="true"></div><div class="round-seal"><div class="stars">★ ★ ★</div>'+mark("shield")+'<strong>'+sealText+'</strong><small>Certificado</small><div class="stars">★ ★ ★</div></div></div>':'',
     '<div class="metadata">'+metric("file","Nº do Certificado",code)+metric("clipboard","OS vinculada",String(d.os_number||"—"))+metric("calendar","Data de emissão",new Intl.DateTimeFormat("pt-BR",{timeZone:"America/Sao_Paulo"}).format(new Date(cert.issued_at)))+metric("calendar","Validade até",br(cert.expires_at))+'</div>',
-    ...(isCoveredReturn?[section("RETORNO EM GARANTIA","shield",
+    ...(isCoveredReturn?[section(d.return_classification==="courtesy"?"RETORNO DE CORTESIA":"RETORNO EM GARANTIA","shield",
       '<p>Atendimento vinculado à OS '+esc(d.original_os_number)+'. O certificado deste retorno mantém o prazo de cobertura da OS original, até '+esc(br(cert.expires_at))+'. A emissão deste documento não reinicia o prazo de garantia.</p>')]:[]),
     section("DADOS DO CLIENTE","user",customer),
     section("DADOS DO EQUIPAMENTO","screen",equipment),

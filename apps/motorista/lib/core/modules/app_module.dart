@@ -46,9 +46,11 @@ abstract class ModuleRuntime {
   /// Motivo pelo qual a empresa não pode ser trocada agora (ex.: jornada em andamento), ou `null`.
   String? switchBlocker() => null;
 
-  /// Motivo pelo qual o aplicativo não pode ser atualizado agora (ex.: jornada em andamento,
-  /// que nunca é interrompida para instalar), ou `null`.
-  String? updateBlocker() => null;
+  /// Aviso mostrado antes de atualizar (ex.: o GPS para por instantes), ou `null`. Nunca impede.
+  String? updateNotice() => null;
+
+  /// Termina de gravar no aparelho o que está em memória, antes de o instalador ser aberto.
+  Future<void> prepareForUpdate() async {}
 
   /// Descreve o que o usuário perde ao sair da conta (jornada ativa, registros sem envio), ou `null`.
   String? logoutWarning() => null;

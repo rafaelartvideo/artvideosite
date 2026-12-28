@@ -24,13 +24,13 @@ class BootReceiver : BroadcastReceiver() {
             // Mesma pasta do armazenamento do aplicativo (FileLocalStore em <arquivos>/store).
             val file = File(context.filesDir, "store/tracking_intent.json")
             if (!file.exists() || !file.readText().contains("\"active\":true")) return
-            notify(context)
+            notify(context, updated = action == Intent.ACTION_MY_PACKAGE_REPLACED)
         } catch (_: Exception) {
             // Falha silenciosa: o aplicativo reconcilia o estado ao ser aberto.
         }
     }
 
-    private fun notify(context: Context) {
+    private fun notify(context: Context, updated: Boolean) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "journey_resume"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -50,7 +50,10 @@ class BootReceiver : BroadcastReceiver() {
         val notification = builder
             .setSmallIcon(android.R.drawable.ic_dialog_map)
             .setContentTitle("Jornada em andamento")
-            .setContentText("O aparelho foi reiniciado. Toque para retomar o rastreamento.")
+            .setContentText(
+                if (updated) "O aplicativo foi atualizado. Toque para conferir o rastreamento."
+                else "O aparelho foi reiniciado. Toque para retomar o rastreamento."
+            )
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()

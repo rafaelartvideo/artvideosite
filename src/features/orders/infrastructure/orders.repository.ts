@@ -42,7 +42,8 @@ export const listServiceOrderStatusHistory = (serviceOrderId: string) =>
 export const listServiceOrderHistoryNotes = (serviceOrderId: string) =>
   supabase
     .from("service_order_history_notes")
-    .select("id,service_order_id,author_id,content,created_at")
+    .select("id,service_order_id,author_id,content,created_at,entry_source")
+    .eq("entry_source", "manual")
     .eq("service_order_id", serviceOrderId)
     .order("created_at", { ascending: false });
 
@@ -57,7 +58,7 @@ export const createServiceOrderHistoryNote = ({
 }) =>
   supabase
     .from("service_order_history_notes")
-    .insert({ service_order_id: serviceOrderId, author_id: authorId, content })
+    .insert({ service_order_id: serviceOrderId, author_id: authorId, content, entry_source: "manual" })
     .select("id,service_order_id,author_id,content,created_at")
     .single();
 

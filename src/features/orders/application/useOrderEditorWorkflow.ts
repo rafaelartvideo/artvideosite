@@ -1,8 +1,8 @@
 import { flowEnabled } from "@/features/service-types/domain/situation-flow.mjs";
 import { completeServiceAddress, orderNeedsServiceAddress, pickupPeriod } from "../domain/order-automatic-flow.mjs";
 import { useRef, type Dispatch, type SetStateAction } from "react";
-import { collectProvisionalFields, hasPendingEquipment, receiptHistoryNote } from "../domain/order-provisional-equipment";
-import { confirmOrderEquipmentReceipt, createServiceOrderHistoryNote } from "../infrastructure/orders.repository";
+import { collectProvisionalFields, hasPendingEquipment } from "../domain/order-provisional-equipment";
+import { confirmOrderEquipmentReceipt } from "../infrastructure/orders.repository";
 import { buildOrderPayload, buildEquipmentReceiptPayload, buildPendingGeneralOrderPayload, buildTechnicalValuesPayload, prepareOrderForm } from "./order-form";
 import { getOrderEditState, getOrderSubmissionStatus } from "./order-management";
 import { findActiveEquipmentOrder,findActiveEquipmentWarranty,identifiableSerial,configuredEquipmentIdentifiers,findConfiguredEquipmentMatches } from "../infrastructure/order-active-warranty.repository";
@@ -141,8 +141,7 @@ export function useOrderEditorWorkflow({userId,workspace,formState,images,custom
   if(provisionalEdit){
     const received=await confirmOrderEquipmentReceipt(organizationId,submission.orderId);
     if(received.error){showToast({msg:"Dados salvos. Recebimento ainda pendente: "+formatError(received.error),type:"error"});void workspace.reloadWorkspace().catch(()=>{});return false;}
-    // Responsável e data/hora vêm de equipment_received_by/at (histórico da OS); a nota lista o que foi preenchido.
-    if(userId)void createServiceOrderHistoryNote({serviceOrderId:submission.orderId,authorId:userId,content:receiptHistoryNote(editingOrder?.equipment_provisional_fields)}).then(({error})=>{if(error)console.warn("[ORDERS] receipt history note failed:",error);});
+    // Autor e data do recebimento permanecem nos campos equipment_received_by/at e na auditoria.
   }
   if(!editingOrder && !isDisposal && !provisionalCreate){try{await persistNewOrderEntryChecklist(submission.orderId,organizationId);}catch(error){formState.setPendingCreatedOrderId(submission.orderId);showToast({msg:`A OS foi criada, mas o checklist de entrada precisa ser finalizado: ${formatError(error)}`,type:"error"});return false;}}
   if(invoiceOffered&&formState.invoiceDraft){const invoiceDraft=formState.invoiceDraft;try{const finalized=await finalizeOrderInvoice({organizationId,orderId:submission.orderId,userId,draft:invoiceDraft});if(finalized.warnings.length)showToast({msg:"OS criada. Nota fiscal: "+finalized.warnings.join("; ")+". Anexe manualmente nos documentos da OS.",type:"error"});}catch(error){console.warn("[OS] Falha ao finalizar a nota fiscal:",error);showToast({msg:"OS criada, mas a nota fiscal não foi vinculada: "+formatError(error),type:"error"});}formState.setInvoiceDraft(null);}

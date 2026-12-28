@@ -13,6 +13,7 @@ import 'package:motorista_union/modules/motorista/presentation/stop_media.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/action_button.dart';
+import 'package:motorista_union/shared/widgets/uw_components.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 Future<void> _move(MotoristaController c, List<Stop> stops) async {
@@ -32,13 +33,10 @@ class StopGroupCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = controller;
-    final started = journey.started;
-    final toMove = group.stops.where((s) => canStartDisplacement(s, journeyStarted: started)).toList();
     final done = group.stops.where((s) => s.closed || s.driverDone).length;
     final complete = done == group.stops.length;
     final start = group.stops.map((s) => s.windowStart).nonNulls.fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
     final end = group.stops.map((s) => s.windowEnd).nonNulls.fold<DateTime?>(null, (a, b) => a == null || b.isAfter(a) ? b : a);
-    final point = group.stops.where((s) => s.latitude != null && s.longitude != null).firstOrNull;
     final meta = [
       if (group.stops.length > 1) '$done de ${group.stops.length} concluídos',
       if (start != null) 'Janela ${formatHour(start)}${end == null ? '' : '–${formatHour(end)}'}',
@@ -74,22 +72,9 @@ class StopGroupCard extends StatelessWidget {
                 ),
               ],
             ),
-            if ((group.address.isNotEmpty || point != null) && !complete) ...[
-              const SizedBox(height: UwSpace.sm),
-              ActionButton(
-                style: ActionStyle.outlined,
-                label: 'Navegar no Google Maps',
-                icon: Icons.navigation_rounded,
-                onPressed: () {
-                  // Sem etapa própria: abrir a rota já registra a saída para o endereço.
-                  if (toMove.isNotEmpty) unawaited(_move(c, toMove));
-                  openMaps(context, group.address, latitude: point?.latitude, longitude: point?.longitude);
-                },
-              ),
-            ],
             for (final stop in group.stops) ...[
               const Divider(height: UwSpace.xl),
-              EquipmentCard(controller: c, journey: journey, stop: stop),
+              EquipmentCard(controller: c, journey: journey, group: group, stop: stop),
             ],
           ],
         ),
@@ -98,11 +83,12 @@ class StopGroupCard extends StatelessWidget {
   }
 }
 
-/// Um equipamento (OS): situação, evidências, ocorrências e a confirmação dele.
+/// Um equipamento (OS): identificação, situação, ações e a confirmação dele.
 class EquipmentCard extends StatelessWidget {
-  const EquipmentCard({super.key, required this.controller, required this.journey, required this.stop});
+  const EquipmentCard({super.key, required this.controller, required this.journey, required this.group, required this.stop});
   final MotoristaController controller;
   final Journey journey;
+  final StopGroup group;
   final Stop stop;
 
   /// Como a operação terminou, para não sobrar dúvida nem um botão repetido.
@@ -116,69 +102,91 @@ class EquipmentCard extends StatelessWidget {
     ].join(' ');
   }
 
+  /// Leva à parada deste equipamento. Sem etapa própria de deslocamento: abrir a rota já
+  /// registra a saída para o endereço (todas as operações dele).
+  void _navigate(BuildContext context) {
+    final started = journey.started;
+    final toMove = group.stops.where((s) => canStartDisplacement(s, journeyStarted: started)).toList();
+    if (toMove.isNotEmpty) unawaited(_move(controller, toMove));
+    final point = stop.latitude != null && stop.longitude != null
+        ? stop
+        : group.stops.where((s) => s.latitude != null && s.longitude != null).firstOrNull;
+    openMaps(context, stop.address, latitude: point?.latitude, longitude: point?.longitude);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = controller;
     final step = stepFor(stop, journeyStarted: journey.started);
-    final tone = switch (step) {
-      StopStep.done || StopStep.awaitingReception => context.uw.success,
-      StopStep.notReleased => context.uw.warning,
-      StopStep.cancelled => context.uw.danger,
-      _ => context.scheme.primary,
+    final moving = stop.displacementAt != null || stop.status == 'arrived';
+    final (tone, statusIcon) = switch (step) {
+      StopStep.done || StopStep.awaitingReception => (context.uw.success, Icons.check_circle_outline_rounded),
+      StopStep.notReleased => (context.uw.warning, Icons.lock_outline_rounded),
+      StopStep.cancelled => (context.uw.danger, Icons.cancel_outlined),
+      _ when moving => (context.uw.pickup, Icons.local_shipping_outlined),
+      _ => (context.uw.warning, Icons.schedule_rounded),
     };
     final status = stop.statusText(journeyStarted: journey.started);
     final label = stop.pendingSync && step != StopStep.done ? '$status · aguardando envio' : status;
-    final file = c.labelFile(stop);
     final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
     final incidents = c.incidentsOf(stop.id);
     final open = incidents.where((i) => i.open).length;
     final failed = c.failedFor(stop.id);
     final outcome = _outcome;
-    final color = stop.isPickup ? context.uw.pickup : context.uw.delivery;
+    final hasTags = step == StopStep.notReleased || (stop.collectPayment && step == StopStep.confirmOperation) || open > 0 || stop.pendingSync;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            LabelThumb(file: file, size: 56, title: stop.orderLabel),
-            if (file != null) const SizedBox(width: UwSpace.md),
+            LabelThumb(file: c.labelFile(stop), size: 56, title: stop.orderLabel),
+            const SizedBox(width: UwSpace.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Text(stop.orderLabel, style: context.text.titleMedium),
+                  const SizedBox(height: UwSpace.xs),
                   Wrap(
                     spacing: UwSpace.sm,
                     runSpacing: UwSpace.xs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      OperationTag(pickup: stop.isPickup),
-                      Text(stop.orderLabel, style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ],
+                    children: [OperationTag(pickup: stop.isPickup), StatusPill(label, color: tone, icon: statusIcon)],
                   ),
-                  const SizedBox(height: UwSpace.xs),
-                  Text(stop.equipment.label),
-                  if (stop.customerName.isNotEmpty) Text(stop.customerName, style: muted),
-                  if (stop.notes.isNotEmpty) Text('Obs.: ${stop.notes}', style: muted),
                 ],
               ),
             ),
           ],
         ),
         const SizedBox(height: UwSpace.sm),
-        Wrap(
-          spacing: UwSpace.sm,
-          runSpacing: UwSpace.xs,
-          children: [
-            StatusPill(label, color: tone),
-            if (step == StopStep.notReleased) StatusPill('Não liberado para entrega', color: context.uw.warning),
-            if (stop.collectPayment && step == StopStep.confirmOperation)
-              StatusPill('Pagamento no ato', color: context.uw.warning),
-            if (open > 0) StatusPill(plural(open, 'ocorrência aberta', 'ocorrências abertas'), color: context.uw.warning),
-            if (stop.pendingSync) const SyncChip(pending: true),
-          ],
-        ),
+        UwInfoGrid([
+          ('Equipamento', stop.equipment.type),
+          ('Marca', stop.equipment.brand),
+          ('Modelo', stop.equipment.model),
+          ('Cliente', stop.customerName),
+        ]),
+        if (stop.notes.isNotEmpty) ...[const SizedBox(height: UwSpace.sm), UwInfo('Observações', stop.notes)],
         if (outcome.isNotEmpty) ...[const SizedBox(height: UwSpace.xs), Text(outcome, style: muted)],
+        if (hasTags) ...[
+          const SizedBox(height: UwSpace.sm),
+          Wrap(
+            spacing: UwSpace.sm,
+            runSpacing: UwSpace.xs,
+            children: [
+              if (step == StopStep.notReleased)
+                StatusPill('Não liberado para entrega', color: context.uw.warning, icon: Icons.lock_outline_rounded),
+              if (stop.collectPayment && step == StopStep.confirmOperation)
+                StatusPill('Pagamento no ato', color: context.uw.warning, icon: Icons.payments_outlined),
+              if (open > 0)
+                StatusPill(
+                  plural(open, 'ocorrência aberta', 'ocorrências abertas'),
+                  color: context.uw.warning,
+                  icon: Icons.report_problem_outlined,
+                ),
+              if (stop.pendingSync) const SyncChip(pending: true),
+            ],
+          ),
+        ],
         for (final op in failed) ...[
           const SizedBox(height: UwSpace.sm),
           InfoBanner(
@@ -195,37 +203,31 @@ class EquipmentCard extends StatelessWidget {
         ],
         if (step != StopStep.cancelled) ...[
           const SizedBox(height: UwSpace.sm),
-          Row(
+          UwEqualRow(
             children: [
-              Expanded(
-                child: Tooltip(
-                  message: 'Fotos e vídeos',
-                  child: ActionButton(
-                    style: ActionStyle.outlined,
-                    label: 'Fotos',
-                    icon: Icons.photo_library_outlined,
-                    onPressed: () => openStopMedia(context, c, stop),
-                  ),
-                ),
+              UwTileButton(
+                icon: Icons.photo_library_outlined,
+                label: 'Fotos',
+                tooltip: 'Fotos e vídeos',
+                onPressed: () => openStopMedia(context, c, stop),
               ),
-              if (journey.started && (!stop.closed || incidents.isNotEmpty)) ...[
-                const SizedBox(width: UwSpace.sm),
-                Expanded(
-                  child: ActionButton(
-                    style: ActionStyle.outlined,
-                    label: 'Ocorrência',
-                    icon: Icons.report_problem_outlined,
-                    onPressed: () => showIncidentSheet(context, c, stop),
-                  ),
-                ),
-              ],
+              UwTileButton(
+                icon: Icons.report_problem_outlined,
+                label: 'Ocorrência',
+                onPressed: journey.started && (!stop.closed || incidents.isNotEmpty) ? () => showIncidentSheet(context, c, stop) : null,
+              ),
+              UwTileButton(
+                icon: Icons.navigation_outlined,
+                label: 'Google Maps',
+                onPressed: stop.address.isEmpty && (stop.latitude == null || stop.longitude == null) ? null : () => _navigate(context),
+              ),
             ],
           ),
         ],
         if (step == StopStep.confirmOperation && failed.isEmpty) ...[
           const SizedBox(height: UwSpace.sm),
           ActionButton(
-            tone: color,
+            tone: stop.isPickup ? context.uw.pickup : context.uw.delivery,
             label: stop.isPickup ? 'Confirmar coleta' : 'Confirmar entrega',
             icon: Icons.check_rounded,
             onPressed: c.busy ? null : () => showOperationSheet(context, c, stop),

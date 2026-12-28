@@ -53,7 +53,7 @@ export async function loadOrderDetailWorkspace(organizationId:string,orderId:str
       return {
         currentOrder: workspace.current_order || {},
         history: workspace.history || [],
-        historyNotes: workspace.history_notes || [],
+        historyNotes: (workspace.history_notes || []).filter(note => note.entry_source === "manual"),
         usedItems: workspace.used_items || [],
         technicalValues: workspace.technical_values || [],
         orderImages,

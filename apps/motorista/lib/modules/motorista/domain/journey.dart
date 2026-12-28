@@ -1,4 +1,5 @@
 import 'package:motorista_union/shared/utils/json.dart';
+import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 
@@ -20,6 +21,8 @@ class Journey {
     this.trackerSharing = false,
     this.originAddress = '',
     this.serverTime,
+    this.vehicle = const VehicleInfo(),
+    this.initialOdometerKm,
   });
 
   /// Monta a jornada a partir do `driver_app_snapshot_v1`.
@@ -45,6 +48,8 @@ class Journey {
       originAddress: str(plan['origin_address']),
       stops: stops,
       serverTime: parseDate(snapshot['server_time']),
+      vehicle: VehicleInfo.fromJson(vehicle),
+      initialOdometerKm: toDouble(shift['initial_odometer_km']),
     );
   }
 
@@ -63,6 +68,8 @@ class Journey {
   final String originAddress;
   final List<Stop> stops;
   final DateTime? serverTime;
+  final VehicleInfo vehicle;
+  final double? initialOdometerKm;
 
   bool get started => !startPending;
   bool get usesTraccarClient => trackerProvider == 'traccar_client';
@@ -86,6 +93,8 @@ class Journey {
     trackerSharing: trackerSharing,
     originAddress: originAddress,
     serverTime: serverTime,
+    vehicle: vehicle,
+    initialOdometerKm: initialOdometerKm,
   );
 }
 

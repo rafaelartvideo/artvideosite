@@ -47,12 +47,16 @@ jobs:
           pg_virtualenv bash scripts/union-pbx-agent/test_managed_reception_pg.sh --disposable-cluster
           pg_virtualenv bash scripts/union-pbx-agent/test_test_employee_pg.sh --disposable-cluster
           pg_virtualenv bash scripts/union-pbx-agent/test_central_provisioning_pg.sh --disposable-cluster
+          pg_virtualenv psql -X -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_remote_extension_commands_database.sql
 
       - name: Disposable customer WhatsApp validation database checks
         run: pg_virtualenv bash scripts/customers/test_whatsapp_validation_pg.sh --disposable-cluster
 
       # Provisiona empresas com o provisionador e o agent.py reais em disco somente leitura, com so os
       # ReadWritePaths da unit gravaveis (reproduz ProtectSystem=strict/ProtectHome=read-only; /root nao grava).
+      - name: PBX shared agent update compatibility
+        run: python3 -B -m unittest discover -s scripts/union-pbx-agent -p 'test_agent_upgrade_gate.py'
+
       - name: PBX provisioning under the systemd filesystem restrictions
         run: bash scripts/union-pbx-agent/test_provisioning_sandbox.sh
 

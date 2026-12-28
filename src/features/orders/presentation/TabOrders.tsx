@@ -282,7 +282,6 @@ export function TabOrders({
   const {
     detail,
     setDetail,
-    detailHistory,
     detailUsedItems,
     setDetailUsedItems,
     setDetailSolutionImages,
@@ -294,9 +293,6 @@ export function TabOrders({
   const orderHistory = useOrderHistory({
     orderId: detail?.id,
     userId: user?.id,
-    statusHistory: detailHistory,
-    equipmentReceivedAt: detail?.equipment_received_at,
-    equipmentReceivedBy: detail?.equipment_received_by,
     profiles,
     showToast: setToast,
   });

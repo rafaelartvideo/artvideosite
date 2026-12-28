@@ -34,6 +34,9 @@ class SyncEngine extends ChangeNotifier {
   List<PendingOp> get failed => _ops.where((o) => o.failed).toList();
   bool get draining => _draining;
   String get lastError => _lastError;
+
+  /// Erro que interrompeu o último envio, para distinguir falta de internet de outra falha.
+  Object? lastFailure;
   bool get hasWork => _ops.any((o) => !o.failed);
   String newId() => _uuid.v4();
 
@@ -71,7 +74,8 @@ class SyncEngine extends ChangeNotifier {
     if (user != null) await store.save(user, _ops);
   }
 
-  Future<void> _persist() async {
+  /// Grava a fila no aparelho.
+  Future<void> persist() async {
     final user = _userId;
     if (user != null) await store.save(user, _ops);
   }
@@ -82,7 +86,7 @@ class SyncEngine extends ChangeNotifier {
       op.state = OpState.pending;
       op.error = null;
     }
-    await _persist();
+    await persist();
     notifyListeners();
   }
 
@@ -126,7 +130,7 @@ class SyncEngine extends ChangeNotifier {
                 shiftId: op.shiftId,
               ),
             ];
-            await _persist();
+            await persist();
           }
         } catch (error) {
           if (isDuplicate(error)) {
@@ -135,12 +139,13 @@ class SyncEngine extends ChangeNotifier {
           }
           switch (classifyError(error)) {
             case ErrorClass.network:
+              lastFailure = error;
               _lastError = friendlyMessage(error);
-              await _persist();
+              await persist();
               return DrainOutcome.offline;
             case ErrorClass.auth:
               _lastError = friendlyMessage(error);
-              await _persist();
+              await persist();
               return DrainOutcome.authRequired;
             case ErrorClass.rejected:
               if (op.kind == OpKind.syncEvidence) {
@@ -149,7 +154,7 @@ class SyncEngine extends ChangeNotifier {
                 op.state = OpState.failed;
                 op.error = friendlyMessage(error);
                 _lastError = op.error!;
-                await _persist();
+                await persist();
               }
           }
         } finally {

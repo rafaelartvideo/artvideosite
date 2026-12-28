@@ -7,7 +7,8 @@ import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/media_viewer.dart';
 
-/// Foto da etiqueta guardada no aparelho (funciona sem internet). Toque abre o visualizador.
+/// Miniatura do equipamento: a foto da etiqueta guardada no aparelho (funciona sem internet),
+/// com toque para abrir; sem foto, um ícone no mesmo espaço.
 class LabelThumb extends StatelessWidget {
   const LabelThumb({super.key, required this.file, this.size = 56, this.title = ''});
   final File? file;
@@ -17,18 +18,24 @@ class LabelThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final f = file;
-    if (f == null) return const SizedBox.shrink();
+    final placeholder = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: context.scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(uwRadius)),
+      child: Icon(Icons.devices_other_rounded, color: context.uw.muted, semanticLabel: 'Sem foto do equipamento'),
+    );
+    if (f == null) return placeholder;
     return GestureDetector(
       onTap: () => openMediaViewer(context, [MediaItem.image(FileImage(f), title: title)]),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(uwRadius),
         child: Image.file(
           f,
           width: size,
           height: size,
           fit: BoxFit.cover,
           cacheWidth: 200,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          errorBuilder: (_, _, _) => placeholder,
         ),
       ),
     );
@@ -44,8 +51,8 @@ class OperationTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = pickup ? context.uw.pickup : context.uw.delivery;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
+      padding: const EdgeInsets.symmetric(horizontal: UwSpace.sm, vertical: UwSpace.xs),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(uwRadius)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

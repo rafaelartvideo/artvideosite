@@ -49,7 +49,7 @@ O `agent.py` grava os backups dos arquivos do Asterisk que altera (`pjsip.conf`,
 
 Falhas de subprocessos aparecem com a causa real (código de saída e a última linha do erro) na etapa do CRM e, com até 12 linhas, no journal, sempre sanitizadas: blocos PEM, JWT, pares `senha/token/assinatura` e sequências opacas longas são removidos; UUIDs e identificadores públicos (`uw-…`, `uwi-…`) são mantidos.
 
-Validação: `scripts/union-pbx-agent/test_provisioning_sandbox.sh` (também no CI) provisiona empresas com o provisionador e o `agent.py` reais em um disco somente leitura em que só os `ReadWritePaths` da unit são graváveis (reproduz o erro `EROFS` em `/root` do agent.py anterior e comprova a correção, incluindo a retomada de perfil parcial). O instalador repete essa verificação na própria VPS, com o systemd real (`systemd-run` com as mesmas restrições da unit), em `-CheckOnly` e na instalação. Reexecutar `install-provisioner.ps1` em uma VPS já cadastrada **atualiza** o provisionador, a unit e o `agent.py` sem novo token, sem reiniciar agentes de empresas (o novo `agent.py` vale no próximo reinício deles) e só reinicia o provisionador.
+Validação: `scripts/union-pbx-agent/test_provisioning_sandbox.sh` (também no CI) provisiona empresas com o provisionador e o `agent.py` reais em um disco somente leitura em que só os `ReadWritePaths` da unit são graváveis (reproduz o erro `EROFS` em `/root` do agent.py anterior e comprova a correção, incluindo a retomada de perfil parcial). O instalador repete essa verificação na própria VPS, com o systemd real (`systemd-run` com as mesmas restrições da unit), em `-CheckOnly` e na instalação. Reexecutar `install-provisioner.ps1` em uma VPS já cadastrada **atualiza** o provisionador, a unit e o `agent.py` sem novo token, com uma atualização coordenada por VPS quando `agent.py` muda. Antes de substituir o código, `verify-agent-upgrade.py` compara os arquivos instalados com a saída da versão candidata em todas as centrais cadastradas (incluindo legado) e valida o isolamento dos perfis. Divergência bloqueia a atualização antes de escrever arquivos: a versão precisa incluir uma migração explícita e testada. Em janela sem chamadas, pausa os agentes ativos e o provisionador, revalida, instala com backup, reinicia apenas os serviços que estavam ativos e revalida. Falhas restauram os arquivos e o estado dos serviços. Não recria chaves nem recarrega o Asterisk. A confirmação de chamadas reais continua sendo uma etapa de operação.
 
 ## Confiabilidade
 
@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File scripts\union-pbx-agent\install-provisi
 powershell -ExecutionPolicy Bypass -File scripts\union-pbx-agent\install-provisioner.ps1 -VpsHost <endereco-da-vps>
 ```
 
-O instalador é idempotente, faz backup, confere a integridade (SHA-256), não altera Asterisk, `pjsip`, filas, chaves nem os agentes existentes, e confere que as unidades das empresas continuam no mesmo estado. Depois disso nenhuma outra visita à VPS é necessária.
+O instalador é idempotente, faz backup, confere a integridade (SHA-256), não altera Asterisk, `pjsip`, filas ou chaves; ao atualizar o agente compartilhado coordena os serviços ativos e confere que as unidades das empresas retornam ao mesmo estado. Depois disso nenhuma outra visita à VPS é necessária.
 
 ## Várias VPS
 
@@ -74,6 +74,7 @@ Cada VPS tem identidade, capacidade (`max_centrals`) e fila próprias; a empresa
 ## Testes
 
 - `src/features/telephony/domain/central-status.test.mjs` e `pbx-provisioning-contract.test.mjs` (regras de domínio, RLS/grants, função de borda, provisionador, instaladores, interface sem comandos na tela comum).
+- `scripts/union-pbx-agent/test_agent_upgrade_gate.py` (compatibilidade de todos os perfis, isolamento, regressão do marcador CDR e proteção contra arquivos inesperados).
 - `scripts/union-pbx-agent/test_agent_local_backups.py` (backups fora de `/root`, permissões, poda, perfil parcial, sanitização) e `test_provisioning_sandbox.sh` (disco somente leitura, ver acima).
 - `scripts/union-pbx-agent/test_provisioner.py` (41 testes com VPS e API simuladas: ordem das etapas, idempotência, perfis existentes intocados, isolamento entre empresas, reversões, chamadas ativas, suspensão, revogação, chave nova).
 - `scripts/union-pbx-agent/test_central_provisioning_pg.sh` (PostgreSQL descartável no CI): ativação, idempotência, concorrência, falha e nova tentativa, recuperação de lease, isolamento entre empresas e VPS, adoção sem alterar o agente existente, suspensão/reativação/rotação/revogação, auditoria imutável, privilégios de `anon`/`authenticated`/`service_role`.

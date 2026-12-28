@@ -9,6 +9,7 @@ import 'package:motorista_union/modules/motorista/presentation/map_tab.dart';
 import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/profile_tab.dart';
 import 'package:motorista_union/modules/motorista/presentation/settings.dart';
+import 'package:motorista_union/modules/motorista/presentation/sync_banners.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
 import 'package:motorista_union/shared/widgets/brand_widgets.dart';
@@ -188,7 +189,7 @@ class _Header extends StatelessWidget {
                 onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
               ),
             const OrganizationSwitcher(),
-            _ConnectionDot(online: controller.online),
+            SyncIndicator(controller: controller),
             IconButton(
               tooltip: 'Ajustes',
               icon: Badge(
@@ -202,24 +203,6 @@ class _Header extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ConnectionDot extends StatelessWidget {
-  const _ConnectionDot({required this.online});
-  final bool online;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-    message: online ? 'Conectado' : 'Sem internet',
-    child: Padding(
-      padding: const EdgeInsets.all(UwSpace.sm),
-      child: Icon(
-        online ? Icons.cloud_done_outlined : Icons.cloud_off_rounded,
-        size: 20,
-        color: online ? context.uw.success : context.uw.warning,
-      ),
-    ),
-  );
 }
 
 class _UpdateBanner extends StatelessWidget {

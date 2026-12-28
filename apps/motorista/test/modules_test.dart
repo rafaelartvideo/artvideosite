@@ -67,7 +67,8 @@ void main() {
       directory: Directory('${dir.path}/updates'),
       installedBuild: 1,
       installedVersion: '1.0.0',
-      blocker: manager.updateBlocker,
+      notice: manager.updateNotice,
+      beforeInstall: manager.prepareForUpdate,
     );
     final branding = OrganizationBranding(local: local);
     return (
@@ -256,15 +257,16 @@ void main() {
       expect(created.firstWhere((r) => r.name == 'motorista').shut, isFalse);
     });
 
-    test('a atualização é bloqueada por qualquer módulo com trabalho em andamento', () async {
+    test('módulo com trabalho em andamento só avisa e grava antes de instalar', () async {
       final w = wire(registry());
       await w.session.start();
       await w.session.login('joao', 'ok');
       await settle();
-      expect(w.manager.updateBlocker(), isNull);
-      created.firstWhere((r) => r.name == 'motorista').updateBlock = 'Há uma jornada em andamento.';
-      expect(w.manager.updateBlocker(), contains('jornada'));
-      expect(w.services.updates.installBlocker, contains('jornada'));
+      expect(w.manager.updateNotice(), isNull);
+      created.firstWhere((r) => r.name == 'motorista').notice = 'O rastreamento pode parar por instantes.';
+      expect(w.services.updates.installNotice, contains('rastreamento'));
+      await w.services.updates.beforeInstall!();
+      expect(log, contains('motorista.prepare'));
     });
 
     test('aplicativo em segundo plano avisa os módulos ativos', () async {

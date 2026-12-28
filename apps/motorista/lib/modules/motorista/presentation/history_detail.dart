@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
+import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/shared/formatters/format.dart';
@@ -9,6 +10,7 @@ import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/shared/widgets/action_button.dart';
 import 'package:motorista_union/shared/widgets/media_viewer.dart';
+import 'package:motorista_union/shared/widgets/uw_components.dart';
 import 'package:motorista_union/shared/widgets/widgets.dart';
 
 const _statusLabels = {
@@ -90,7 +92,6 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
     final extra = rows(_extras?['jobs']).where((j) => str(j['id']) == id).firstOrNull;
     final equipment = _equipment(job, extra);
     final evidences = _evidences(id);
-    final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(UwSpace.md),
@@ -107,15 +108,21 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
                   '${index + 1}. ${job['order_number'] == null ? 'Pré-OS' : 'OS ${job['order_number']}'}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
-                StatusPill(_statusLabels[str(job['status'])] ?? str(job['status'])),
+                StatusPill(
+                  _statusLabels[str(job['status'])] ?? str(job['status']),
+                  color: str(job['status']) == 'cancelled' ? context.uw.danger : context.uw.success,
+                  icon: str(job['status']) == 'cancelled' ? Icons.cancel_outlined : Icons.check_circle_outline_rounded,
+                ),
               ],
             ),
-            const SizedBox(height: UwSpace.xs),
-            if (equipment.isNotEmpty) Text(equipment),
-            Text(str(job['address']), style: muted),
-            const SizedBox(height: UwSpace.xs),
-            Text('Chegada ${formatHour(job['arrived_at'])} · Conclusão ${formatHour(job['finished_at'] ?? job['collected_at'])}', style: muted),
-            if (str(job['recipient']).isNotEmpty) Text('Responsável: ${job['recipient']}', style: muted),
+            const SizedBox(height: UwSpace.sm),
+            UwInfoGrid([
+              ('Equipamento', equipment),
+              ('Endereço', str(job['address'])),
+              ('Chegada', formatHour(job['arrived_at'])),
+              ('Conclusão', formatHour(job['finished_at'] ?? job['collected_at'])),
+              if (str(job['recipient']).isNotEmpty) ('Responsável', str(job['recipient'])),
+            ]),
             if (evidences.isNotEmpty) ...[
               const SizedBox(height: UwSpace.sm),
               ActionButton(
@@ -131,6 +138,37 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
     );
   }
 
+  /// Valores calculados pelo servidor com o consumo do veículo e o último preço de abastecimento
+  /// registrado; o que faltar aparece como não configurado.
+  Widget _finance(BuildContext context, Json data, List<Json> expenses) {
+    final totals = ExpenseTotals.of(expenses);
+    final estimate = toDouble(data['fuel_estimate']);
+    final quantity = toDouble(data['fuel_quantity']);
+    final price = toDouble(data['unit_price']);
+    final unit = str(data['fuel_unit'], 'L');
+    String number(double v) => v.toStringAsFixed(1).replaceAll('.', ',');
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(UwSpace.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            UwValueRow('Despesas registradas', formatMoney(data['expenses_total'] ?? totals.total)),
+            if (totals.fuel > 0) UwValueRow('Abastecimentos', formatMoney(totals.fuel)),
+            UwValueRow('Consumo estimado', quantity == null ? notConfigured : '${number(quantity)} $unit', muted: quantity == null),
+            UwValueRow(
+              'Custo estimado de combustível',
+              estimate == null ? notConfigured : formatMoney(estimate),
+              muted: estimate == null,
+            ),
+            if (price != null) UwValueRow('Preço usado por $unit', formatMoney(price)),
+            const UwValueRow('Ganhos do motorista', notConfigured, muted: true),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final data = _data;
@@ -139,7 +177,6 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
     final expenses = rows(data?['expenses']);
     final started = parseDate(shift['started_at']);
     final ended = parseDate(shift['ended_at']);
-    final km = toDouble(shift['gps_distance_km']);
     final title = [str(data?['vehicle_name']), str(data?['plate'])].where((e) => e.isNotEmpty).join(' · ');
     return Scaffold(
       appBar: AppBar(title: const Text('Jornada encerrada')),
@@ -158,22 +195,28 @@ class _HistoryDetailPageState extends State<HistoryDetailPage> {
                     child: Padding(
                       padding: const EdgeInsets.all(UwSpace.md),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(title.isEmpty ? 'Jornada' : title, style: const TextStyle(fontWeight: FontWeight.w800)),
-                          const SizedBox(height: UwSpace.xs),
+                          Text(title.isEmpty ? 'Jornada' : title, style: context.text.titleMedium),
+                          const SizedBox(height: UwSpace.sm),
                           if (str(shift['cancel_reason']).isNotEmpty)
                             Text('Cancelada: ${shift['cancel_reason']}', style: TextStyle(color: context.uw.danger))
-                          else ...[
-                            Text('Início ${formatDateTime(started)}'),
-                            Text('Término ${formatDateTime(ended)}'),
-                            if (started != null && ended != null) Text('Duração ${formatDuration(ended.difference(started))}'),
-                            if (km != null) Text('Distância ${km.toStringAsFixed(1).replaceAll('.', ',')} km'),
-                          ],
+                          else
+                            UwInfoGrid([
+                              ('Início', formatDateTime(started)),
+                              ('Término', formatDateTime(ended)),
+                              if (started != null && ended != null) ('Duração', formatDuration(ended.difference(started))),
+                              ('Distância percorrida', kmLabel(traveledKm(shift)) ?? notConfigured),
+                              if (kmLabel(shift['planned_geographic_km']) case final planned?) ('Distância prevista', planned),
+                            ]),
                         ],
                       ),
                     ),
                   ),
+                  if (str(shift['cancel_reason']).isEmpty) ...[
+                    const UwSectionTitle('Financeiro da jornada'),
+                    _finance(context, data, expenses),
+                  ],
                   const SizedBox(height: UwSpace.lg),
                   Text('Equipamentos (${jobs.length})', style: context.text.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: UwSpace.sm),

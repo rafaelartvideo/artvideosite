@@ -182,13 +182,13 @@ test('identidade Union World: símbolo oficial, sem logo da ArtVideo, logos das 
   assert.ok(sql.includes('revoke all on function public.app_organization_branding_v1() from public, anon'));
 });
 
-test('atualizador integrado: SHA-256, pacote e assinatura conferidos; jornada nunca é interrompida', () => {
+test('atualizador integrado: SHA-256, pacote e assinatura conferidos; jornada não impede instalar', () => {
   const app = 'apps/motorista';
   const controller = read(`${app}/lib/core/updates/update_controller.dart`);
   assert.ok(controller.includes('sha256'));
   assert.ok(controller.includes('signatureMatches'));
   assert.ok(controller.includes('info.package != appPackage'));
-  assert.ok(controller.includes('installBlocker'));
+  assert.ok(controller.includes('beforeInstall'), 'grava os dados antes de abrir o instalador');
   assert.ok(controller.includes('installedBuild'), 'a comparação é por versionCode');
   // A confirmação da instalação é do Android: nada de instalação silenciosa.
   const kotlin = read(`${app}/android/app/src/main/kotlin/br/com/unionworld/app/MainActivity.kt`);
@@ -199,8 +199,8 @@ test('atualizador integrado: SHA-256, pacote e assinatura conferidos; jornada nu
   assert.ok(manifest.includes('REQUEST_INSTALL_PACKAGES'));
   assert.ok(manifest.includes('android:exported="false"'));
   assert.ok(read(`${app}/android/app/src/main/res/xml/file_paths.xml`).includes('cache-path'));
-  // Motorista bloqueia a instalação com jornada ativa; o shell mostra "Sobre o aplicativo".
-  assert.ok(read(`${app}/lib/modules/motorista/application/motorista_controller.dart`).includes('updateBlocker'));
+  // A jornada ativa só gera um aviso; o shell mostra "Sobre o aplicativo".
+  assert.ok(!/installBlocker|updateBlocker/.test(controller + read(`${app}/lib/modules/motorista/application/motorista_controller.dart`)));
   assert.ok(read(`${app}/lib/shared/widgets/about_page.dart`).includes('Verificar atualizações'));
 });
 

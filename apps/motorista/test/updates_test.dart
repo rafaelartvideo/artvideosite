@@ -86,7 +86,9 @@ void main() {
   late _Downloader downloader;
   late _Installer installer;
   late DateTime now;
-  String? blocker;
+  String? notice;
+  Object? saveError;
+  late List<List<String>> saved;
   final apk = utf8.encode('apk-de-teste');
   final apkSha = sha256.convert(apk).toString();
 
@@ -107,7 +109,12 @@ void main() {
     directory: Directory('${dir.path}/updates'),
     installedBuild: installed,
     installedVersion: '1.1.0',
-    blocker: () => blocker,
+    notice: () => notice,
+    beforeInstall: () async {
+      if (saveError != null) throw saveError!;
+      // Fotografia das chamadas ao instalador no momento em que os dados são gravados.
+      saved.add([...installer.calls]);
+    },
     clock: () => now,
   );
 
@@ -120,7 +127,9 @@ void main() {
     downloader = _Downloader(apk);
     installer = _Installer()..inspection = ok(12);
     now = DateTime.utc(2026, 12, 22, 12);
-    blocker = null;
+    notice = null;
+    saveError = null;
+    saved = [];
   });
 
   tearDown(() async {
@@ -262,13 +271,11 @@ void main() {
       expect(c.shouldPrompt, isTrue);
     });
 
-    test('obrigatória adiada volta depois de 5 minutos', () async {
+    test('obrigatória não é adiada', () async {
       source.manifest = manifest(mandatory: true);
       final c = controller();
       await c.check();
       c.dismiss();
-      expect(c.shouldPrompt, isFalse);
-      now = now.add(const Duration(minutes: 6));
       expect(c.shouldPrompt, isTrue);
     });
   });
@@ -322,30 +329,33 @@ void main() {
       expect(downloader.calls, 0);
     });
 
-    test('jornada ativa impede baixar e instalar, mesmo se obrigatória', () async {
-      source.manifest = manifest(mandatory: true);
-      blocker = 'Há uma jornada em andamento.';
-      final c = controller();
-      await c.check();
-      await c.startUpdate();
-      expect(downloader.calls, 0);
-      expect(installer.calls, isEmpty);
-      expect(c.stage, UpdateStage.failed);
-      expect(c.error, contains('jornada'));
+    test('jornada ativa não impede baixar e instalar, opcional ou obrigatória', () async {
+      for (final mandatory in [false, true]) {
+        installer.calls.clear();
+        saved.clear();
+        source.manifest = manifest(mandatory: mandatory);
+        notice = 'O rastreamento pode ser interrompido brevemente durante a instalação.';
+        final c = controller();
+        await c.check();
+        await c.startUpdate();
+        expect(c.stage, UpdateStage.readyToInstall);
+        expect(installer.calls, ['install']);
+        expect(saved, [isEmpty], reason: 'grava os dados antes de abrir o instalador');
+      }
     });
 
-    test('jornada iniciada depois do download também impede abrir o instalador', () async {
+    test('sem conseguir gravar no aparelho, o instalador não é aberto', () async {
       source.manifest = manifest();
+      saveError = const FileSystemException('sem espaço');
       final c = controller();
       await c.check();
-      installer.allowed = false;
       await c.startUpdate();
-      expect(c.stage, UpdateStage.awaitingPermission);
-      blocker = 'Há uma jornada em andamento.';
-      installer.allowed = true;
-      await c.onResume();
-      expect(installer.calls, ['settings'], reason: 'só abriu a tela de autorização, nunca o instalador');
       expect(c.stage, UpdateStage.failed);
+      expect(c.error, contains('guardar os registros'));
+      expect(installer.calls, isEmpty);
+      saveError = null;
+      await c.startUpdate();
+      expect(installer.calls, ['install']);
     });
 
     test('autorização de fonte: abre a tela do sistema e continua ao voltar', () async {
@@ -455,17 +465,14 @@ void main() {
       expect(find.text('Atualizar agora'), findsOneWidget);
     });
 
-    testWidgets('obrigatória com jornada ativa: instalar fica desabilitado e só oferece voltar à jornada', (tester) async {
-      blocker = 'Há uma jornada em andamento. Conclua-a antes de atualizar o aplicativo.';
-      final c = await open(tester, manifest(mandatory: true));
-      expect(find.textContaining('jornada em andamento'), findsOneWidget);
+    testWidgets('com jornada ativa o botão continua habilitado e só avisa sobre o GPS', (tester) async {
+      notice = 'O rastreamento pode ser interrompido brevemente durante a instalação.';
+      await open(tester, manifest(mandatory: true));
+      expect(find.textContaining('interrompido brevemente'), findsOneWidget);
+      expect(find.textContaining('Conclua'), findsNothing);
+      expect(find.text('Voltar à jornada'), findsNothing);
       final install = tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Atualizar agora'));
-      expect(install.onPressed, isNull);
-      await tester.tap(find.text('Voltar à jornada'));
-      await tester.pumpAndSettle();
-      expect(find.text('Atualização obrigatória'), findsNothing);
-      expect(c.shouldPrompt, isFalse, reason: 'adiada por alguns minutos');
-      expect(installer.calls, isEmpty);
+      expect(install.onPressed, isNotNull);
     });
 
     testWidgets('durante o download mostra porcentagem e permite cancelar', (tester) async {

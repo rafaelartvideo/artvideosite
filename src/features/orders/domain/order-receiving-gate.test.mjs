@@ -119,15 +119,12 @@ test("recebimento não altera dados gerais, vínculos, cliente ou situação da 
  assert.match(read("application/useOrderEditorWorkflow.ts"),/payload:provisionalEdit\?buildEquipmentReceiptPayload\(payload\):pendingGeneral\?buildPendingGeneralOrderPayload\(payload\):payload/);
 });
 
-test("recebimento é confirmado pelo toggle do cabeçalho e aparece no histórico com autor e data",()=>{
+test("recebimento é confirmado pelo toggle do cabeçalho e preserva autor e data sem registro automático",()=>{
  const equipment=read("presentation/OrderEquipmentSection.tsx");
  assert.match(equipment,/title=\{receiving \?[^\n]+<FToggle label="Confirmo o recebimento físico"/);
  assert.doesNotMatch(equipment,/<input type="checkbox" checked=\{Boolean\(form.confirm_equipment_receipt\)\}/);
  const history=read("application/useOrderHistory.ts");
- assert.match(history,/title: "Recebimento físico do equipamento"/);
- assert.match(history,/authorId: equipmentReceivedBy \|\| null/);
- assert.match(history,/createdAt: equipmentReceivedAt/);
- assert.match(read("presentation/TabOrders.tsx"),/equipmentReceivedBy: detail\?\.equipment_received_by/);
+ assert.doesNotMatch(history,/equipmentReceivedAt|equipmentReceivedBy|statusHistory/);
  assert.match(read("infrastructure/orders.repository.ts"),/\.is\("equipment_received_at", null\)\.select\("equipment_received_at,equipment_received_by"\)/);
  const sql=readFileSync("supabase/migrations-archive/20261209114912_provisional_service_order_equipment.sql","utf8");
  assert.match(sql,/new.equipment_received_at:=now\(\)/);
