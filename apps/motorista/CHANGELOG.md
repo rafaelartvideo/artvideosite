@@ -3,6 +3,16 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.9.2
+
+- Corrigido: o GPS não fica mais em "Sem sinal" depois de abrir, voltar ou atualizar o aplicativo com jornada em andamento; não é preciso abrir o Google Maps.
+- A situação do GPS mostra localizando, ativo, sinal fraco, sem sinal, sem permissão ou rastreamento inativo.
+- Jornada, confirmação de coleta e entrega e Perfil com visual novo, em tema claro e escuro. O resumo financeiro abre no botão Financeiro.
+- "Rota da jornada" mostra no mapa as paradas pendentes, na ordem. Rotas longas são divididas em trechos para o Google Maps.
+- O mapa mostra a foto do equipamento e a OS, e agrupa paradas próximas.
+- O que foi preenchido na confirmação é recuperado se o aplicativo fechar ou atualizar.
+- O aviso de nova versão volta a aparecer sozinho ao abrir o aplicativo.
+
 ## 1.9.1
 
 - O aplicativo pode ser atualizado a qualquer momento, inclusive com jornada em andamento.
