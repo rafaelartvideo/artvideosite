@@ -19,6 +19,7 @@ import 'package:motorista_union/modules/motorista/domain/journey_changes.dart';
 import 'package:motorista_union/modules/motorista/domain/tracking_settings.dart';
 import 'package:motorista_union/modules/motorista/application/confirm_drafts.dart';
 import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
+import 'package:motorista_union/modules/motorista/domain/delivery_payment.dart';
 import 'package:motorista_union/modules/motorista/domain/outbox.dart';
 import 'package:motorista_union/modules/motorista/domain/profile.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
@@ -30,10 +31,13 @@ import 'package:motorista_union/modules/motorista/application/tracking.dart';
 
 /// Uma operação dentro da confirmação em grupo.
 class StopConfirmation {
-  const StopConfirmation(this.stop, {required this.recipient, this.notes = ''});
+  const StopConfirmation(this.stop, {required this.recipient, this.notes = '', this.payment});
   final Stop stop;
   final String recipient;
   final String notes;
+
+  /// Obrigatório quando o CRM definiu o valor a receber na entrega.
+  final DeliveryPayment? payment;
 }
 
 /// Etapa do início da jornada, para o botão mostrar o que está acontecendo.
@@ -802,6 +806,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       if (item.recipient.trim().length < 2) {
         throw StateError('Informe quem entregou ou recebeu o equipamento.');
       }
+      if (!item.stop.isPickup && item.stop.collectPayment) {
+        final problem = paymentError(item.stop, item.payment);
+        if (problem != null) throw StateError(problem);
+      }
     }
     bool needsPayment(StopConfirmation item) => !item.stop.isPickup && item.stop.collectPayment;
     if (paymentPhoto == null && items.any(needsPayment)) {
@@ -824,6 +832,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
             'notes': item.notes.trim(),
             'photos': saved,
             'payment': ?payment,
+            if (needsPayment(item) && item.stop.paymentAmount != null) 'payment_info': item.payment!.toPayload(item.stop),
           },
         ),
       );

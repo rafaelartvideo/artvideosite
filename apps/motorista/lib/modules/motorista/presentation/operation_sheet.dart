@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/shared/widgets/uw_fields.dart';
 
 import 'package:motorista_union/core/media/photo_capture.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/confirm_draft.dart';
+import 'package:motorista_union/modules/motorista/domain/delivery_payment.dart';
+import 'package:motorista_union/modules/motorista/presentation/delivery_payment_card.dart';
+import 'package:motorista_union/shared/formatters/money_input.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/attachment_actions.dart';
 import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
@@ -57,10 +61,51 @@ class _OperationSheetState extends State<OperationSheet> {
   Stop get _stop => widget.stop;
   bool get _needsPayment => !_stop.isPickup && _stop.collectPayment;
 
+  /// Recebimento informado. Sem edição, o valor segue o autorizado para a condição escolhida.
+  final _amount = TextEditingController();
+  String _methodId = '';
+  PaymentCondition _condition = PaymentCondition.normal;
+  int _installments = 1;
+  bool _amountEdited = false;
+
+  List<PaymentMethod> get _methods => _c.journey?.paymentMethods ?? const [];
+  PaymentMethod? get _method => _methods.where((m) => m.id == _methodId).firstOrNull;
+
+  void _suggestAmount() {
+    final value = _condition == PaymentCondition.cash ? _stop.paymentCashAmount : _stop.paymentAmount;
+    _amount.text = value == null ? '' : NumberFormat('#,##0.00', 'pt_BR').format(value);
+    _amountEdited = false;
+  }
+
+  DeliveryPayment? get _paymentInfo {
+    final method = _method;
+    if (method == null) return null;
+    return DeliveryPayment(
+      method: method,
+      amount: parseBrl(_amount.text) ?? 0,
+      condition: _condition,
+      installments: _installments.clamp(1, installmentLimit(_stop, method, _condition)),
+    );
+  }
+
+  String get _paymentProblem {
+    final problem = paymentError(_stop, _paymentInfo);
+    if (problem != null) return problem;
+    return _payment.isEmpty ? 'Anexe o comprovante de pagamento.' : '';
+  }
+
+  /// Aplica uma escolha do card e guarda o rascunho.
+  void _choose(VoidCallback change) {
+    setState(change);
+    _save();
+  }
+
   @override
   void initState() {
     super.initState();
     _recipient.text = _stop.customerName;
+    if (_methods.length == 1) _methodId = _methods.single.id;
+    _suggestAmount();
     _restore();
   }
 
@@ -75,6 +120,14 @@ class _OperationSheetState extends State<OperationSheet> {
       _notes.text = draft.notes;
       _evidences.addAll([for (final f in draft.evidences) Attachment(f.path, duration: f.duration)]);
       _payment.addAll([for (final f in draft.payment) Attachment(f.path, duration: f.duration)]);
+      if (draft.methodId.isNotEmpty) _methodId = draft.methodId;
+      _condition = draft.condition == 'cash' && _stop.paymentCashAmount != null ? PaymentCondition.cash : PaymentCondition.normal;
+      _installments = draft.installments;
+      _suggestAmount();
+      if (draft.amountText != null && _condition == PaymentCondition.normal) {
+        _amount.text = draft.amountText!;
+        _amountEdited = true;
+      }
     });
   }
 
@@ -83,6 +136,10 @@ class _OperationSheetState extends State<OperationSheet> {
     notes: _notes.text,
     evidences: [for (final a in _evidences) DraftFile(a.path, duration: a.duration)],
     payment: [for (final a in _payment) DraftFile(a.path, duration: a.duration)],
+    methodId: _methods.length == 1 ? '' : _methodId,
+    condition: _condition.name,
+    installments: _installments,
+    amountText: _amountEdited ? _amount.text : null,
   );
 
   void _save() {
@@ -102,6 +159,7 @@ class _OperationSheetState extends State<OperationSheet> {
     // Fechar o modal não descarta o que foi preenchido.
     _save();
     _recipient.dispose();
+    _amount.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -116,6 +174,10 @@ class _OperationSheetState extends State<OperationSheet> {
       _notes.clear();
       _evidences.clear();
       _payment.clear();
+      _methodId = _methods.length == 1 ? _methods.single.id : '';
+      _condition = PaymentCondition.normal;
+      _installments = 1;
+      _suggestAmount();
     });
   }
 
@@ -173,7 +235,7 @@ class _OperationSheetState extends State<OperationSheet> {
         ? _recipientKey
         : _evidences.isEmpty
         ? _evidenceKey
-        : _needsPayment && _payment.isEmpty
+        : _needsPayment && _paymentProblem.isNotEmpty
         ? _paymentKey
         : null;
     if (missing != null) {
@@ -189,7 +251,7 @@ class _OperationSheetState extends State<OperationSheet> {
     _autosave?.cancel();
     _submitted = true;
     final error = await _c.confirmOperations(
-      [StopConfirmation(_stop, recipient: _recipient.text, notes: _notes.text)],
+      [StopConfirmation(_stop, recipient: _recipient.text, notes: _notes.text, payment: _paymentInfo)],
       [for (final a in _evidences) a.path],
       paymentPhoto: _payment.isEmpty ? null : _payment.first.path,
     );
@@ -316,13 +378,27 @@ class _OperationSheetState extends State<OperationSheet> {
         ),
         if (_needsPayment) ...[
           const SizedBox(height: UwSpace.md),
-          _Block(
+          DeliveryPaymentCard(
             key: _paymentKey,
-            icon: Icons.payments_outlined,
-            label: 'Comprovante de pagamento',
-            required: true,
-            error: _tried && _payment.isEmpty ? 'Anexe o comprovante de pagamento.' : '',
-            child: EvidenceRow(
+            stop: _stop,
+            methods: _methods,
+            method: _method,
+            condition: _condition,
+            installments: _installments,
+            amount: _amount,
+            onMethod: (id) => _choose(() => _methodId = id),
+            onCondition: (value) => _choose(() {
+              _condition = value;
+              _installments = 1;
+              _suggestAmount();
+            }),
+            onInstallments: (value) => _choose(() => _installments = value),
+            onAmount: (value) {
+              _amountEdited = true;
+              _typed(value);
+            },
+            error: _tried ? _paymentProblem : '',
+            proof: EvidenceRow(
               label: 'Comprovante de pagamento',
               addLabel: 'Adicionar comprovante',
               items: _payment,

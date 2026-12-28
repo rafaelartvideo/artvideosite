@@ -3,6 +3,14 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.9.5
+
+- Entrega com pagamento: a parada mostra o valor a receber e a confirmação tem um resumo com valor normal, valor à vista e parcelas autorizadas.
+- Informe a forma de pagamento, as parcelas, o valor recebido e anexe o comprovante. Funciona sem internet.
+- A rota destaca as entregas concluídas com a miniatura da evidência, e as mensagens de sucesso, erro e envio pendente ficaram mais claras.
+- Vídeos de evidência são otimizados antes do envio.
+- Se você tem entrega com valor a receber, atualize o aplicativo para conseguir confirmá-la.
+
 ## 1.9.4
 
 - Vídeos de evidência são otimizados no Android antes de entrar na fila de envio, preservando o original se a redução falhar.

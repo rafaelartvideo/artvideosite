@@ -50,6 +50,9 @@ class FakeBackend implements DriverBackend {
   Object? runError;
   final List<String> ran = [];
   final Set<String> applied = {};
+
+  /// Recebimentos enviados com a confirmação.
+  final List<Json> payments = [];
   int begun = 0;
   int finished = 0;
   int enrolled = 0;
@@ -197,6 +200,7 @@ class FakeBackend implements DriverBackend {
     if (runError != null) throw runError!;
     if (applied.contains(op.id)) return; // idempotência do servidor
     applied.add(op.id);
+    if (op.paymentInfo != null) payments.add(op.paymentInfo!);
     ran.add('${op.kind.name}:${op.jobId ?? '-'}');
     final jobs = rows(snap?['jobs']);
     for (final job in jobs) {

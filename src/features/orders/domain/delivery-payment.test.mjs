@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { deliveryExtraDiscount, deliveryInstallments, deliveryPaymentWarnings, deliveryTermsError, deliveryTermsPayload, driverInstallmentLimit, driverPaymentError } from "./delivery-payment.mjs";
+
+const options = { installments: [1, 2, 3, 6], max_discount: 30, can_discount: true };
+const received = (extra = {}) => ({ amount: 300, condition: "normal", method_id: "pix", installments: 1, status: "delivered", conflict: false,
+  terms: { amount: 300, cash_amount: null, max_installments: 1 }, ...extra });
+
+test("condições: valor obrigatório, à vista limitado ao desconto permitido e parcelas autorizadas", () => {
+  assert.match(deliveryTermsError({ amount: "", cash: "", max: 1 }, options), /valor do pagamento/);
+  assert.equal(deliveryTermsError({ amount: "300.00", cash: "", max: 3 }, options), "");
+  assert.equal(deliveryTermsError({ amount: "300.00", cash: "270.00", max: 1 }, options), "");
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "301.00", max: 1 }, options), /maior que o valor/);
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "269.99", max: 1 }, options), /máximo permitido/);
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "290.00", max: 1 }, { ...options, can_discount: false }), /concluir OS/);
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "", max: 4 }, options), /não autorizada/);
+});
+
+test("ligar o pagamento na entrega não concede desconto", () => {
+  assert.deepEqual(deliveryTermsPayload({ amount: "300.00", cash: "", max: 1 }), { payment_amount: 300, payment_cash_amount: null, payment_max_installments: 1 });
+  assert.equal(deliveryExtraDiscount(received()), 0);
+});
+
+test("à vista gera o desconto autorizado; com conflito, não", () => {
+  const cash = received({ amount: 270, condition: "cash", terms: { amount: 300, cash_amount: 270 } });
+  assert.equal(deliveryExtraDiscount(cash), 30);
+  assert.equal(deliveryExtraDiscount({ ...cash, conflict: true }), 0);
+});
+
+test("pagamento normal recebido por inteiro vira uma parcela recebida", () => {
+  assert.deepEqual(deliveryInstallments(received(), 300, "2026-12-28"),
+    [{ amount: 300, due_date: "2026-12-28", payment_method_id: "pix", received: true }]);
+});
+
+test("parcial deixa o saldo em aberto sem forma de pagamento", () => {
+  const rows = deliveryInstallments(received({ amount: 100 }), 300, "2026-12-28");
+  assert.deepEqual(rows.map((row) => [row.amount, row.received, row.payment_method_id]), [[100, true, "pix"], [200, false, ""]]);
+  assert.match(deliveryPaymentWarnings(received({ amount: 100 }), 300).join(" "), /em aberto/);
+});
+
+test("cartão parcelado gera parcelas mensais sem perder centavo", () => {
+  const rows = deliveryInstallments(received({ amount: 100, installments: 3 }), 100, "2026-12-28");
+  assert.deepEqual(rows.map((row) => row.amount), [33.34, 33.33, 33.33]);
+  assert.deepEqual(rows.map((row) => row.due_date), ["2026-12-28", "2027-01-28", "2027-02-28"]);
+  assert.ok(rows.every((row) => row.received));
+});
+
+test("recebido acima do total não é marcado como recebido", () => {
+  const rows = deliveryInstallments(received(), 250, "2026-12-28");
+  assert.deepEqual(rows.map((row) => [row.amount, row.received]), [[250, false]]);
+  assert.match(deliveryPaymentWarnings(received(), 250)[0], /a mais/);
+});
+
+test("contrato do banco: recebimento só pela função do motorista e confirmação protegida", () => {
+  const sql = readFileSync("supabase/migrations/20261228230000_delivery_payment_terms.sql", "utf8");
+  assert.ok(sql.includes("grant insert (payment_amount, payment_cash_amount, payment_max_installments) on table public.logistics_jobs to authenticated;"));
+  assert.ok(!/grant (insert|update)[^;]*payment_received/i.test(sql));
+  assert.ok(sql.includes("private.owns_logistics_shift(p_org, j.shift_id)"));
+  assert.ok(sql.includes("if j.payment_received->>'op' = p_op::text then return j.payment_received; end if;"));
+  assert.ok(sql.includes("create or replace trigger ac_require_delivery_payment_record"));
+  assert.ok(!/drop table|drop column|delete from|truncate/i.test(sql));
+});
+
+test("portal web: parcial permitido, à vista por inteiro e parcelas só no crédito", () => {
+  const job = { payment_amount: 300, payment_cash_amount: 270, payment_max_installments: 3 };
+  const pix = { id: "p", type: "pix" }, card = { id: "c", type: "credit_card" };
+  assert.match(driverPaymentError(job, { method: null, amount: "300.00", condition: "normal" }), /forma/);
+  assert.equal(driverPaymentError(job, { method: pix, amount: "100.00", condition: "normal", installments: 1 }), "");
+  assert.match(driverPaymentError(job, { method: pix, amount: "260.00", condition: "cash", installments: 1 }), /inteiro/);
+  assert.match(driverPaymentError(job, { method: pix, amount: "300.00", condition: "normal", installments: 2 }), /parcelas/);
+  assert.equal(driverInstallmentLimit(job, card, "normal"), 3);
+  assert.equal(driverPaymentError({ payment_amount: null }, { method: null, amount: "" }), "");
+});

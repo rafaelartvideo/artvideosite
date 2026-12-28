@@ -317,6 +317,23 @@ class DriverApi implements DriverBackend {
             ext: ext,
           );
         }
+        // Antes de confirmar: o servidor não aceita a entrega sem o recebimento. Repetir não duplica.
+        final info = op.paymentInfo;
+        if (info != null) {
+          await _rpc('driver_record_delivery_payment_v1', {
+            'p_org': org,
+            'p_job': op.jobId,
+            'p_op': op.id,
+            'p_amount': info['amount'],
+            'p_method': info['method_id'],
+            'p_installments': info['installments'],
+            'p_condition': info['condition'],
+            'p_seen_amount': info['seen_amount'],
+            'p_seen_cash': info['seen_cash'],
+            'p_seen_max': info['seen_max'],
+            'p_at': op.payload['at'],
+          });
+        }
         await _advance(op, str(op.payload['target']));
       case OpKind.expense:
         final params = <String, dynamic>{

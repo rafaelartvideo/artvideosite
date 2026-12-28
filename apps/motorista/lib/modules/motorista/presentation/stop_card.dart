@@ -154,7 +154,8 @@ class EquipmentCard extends StatelessWidget {
     final open = incidents.where((i) => i.open).length;
     final failed = c.failedFor(stop.id);
     final outcome = _outcome;
-    final hasTags = step == StopStep.notReleased || (stop.collectPayment && step == StopStep.confirmOperation) || open > 0 || stop.pendingSync;
+    final toCollect = !stop.isPickup && stop.collectPayment && !stop.driverDone && !stop.closed;
+    final hasTags = step == StopStep.notReleased || toCollect || open > 0 || stop.pendingSync;
     final equipment = [stop.equipment.type, stop.equipment.brand, stop.equipment.model].where((e) => e.isNotEmpty).join(' ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,8 +189,11 @@ class EquipmentCard extends StatelessWidget {
             children: [
               if (step == StopStep.notReleased)
                 StatusPill('Não liberado para entrega', color: context.uw.warning, icon: Icons.lock_outline_rounded),
-              if (stop.collectPayment && step == StopStep.confirmOperation)
-                StatusPill('Pagamento no ato', color: context.uw.warning, icon: Icons.payments_outlined),
+              if (toCollect) ...[
+                StatusPill('Pagamento na entrega', color: context.uw.warning, icon: Icons.payments_outlined),
+                if (stop.paymentAmount != null)
+                  StatusPill('A receber ${formatMoney(stop.paymentAmount)}', color: context.uw.warning),
+              ],
               if (open > 0)
                 StatusPill(
                   plural(open, 'ocorrência aberta', 'ocorrências abertas'),

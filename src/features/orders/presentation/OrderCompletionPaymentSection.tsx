@@ -1,3 +1,4 @@
+import { deliveryPaymentWarnings } from "../domain/delivery-payment.mjs";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -273,7 +274,15 @@ export function OrderCompletionPaymentSection({
   const differenceOk = Math.abs(completion.installmentDifference) <= 0.009;
   const missingMethod = (id: string) => completion.completionAttempted && completion.financeEnabled && completion.finalTotal > 0 && !completion.financeOptionsLoading && !completion.financeOptionsError && !methods.some(method => method.id === id);
 
+  const delivery = completion.deliveryPayment;
+
   return <div className="min-w-0 space-y-5">
+    {completion.deliveryPaymentError && <p role="alert" className="text-xs font-semibold text-destructive">Não foi possível consultar o pagamento informado na entrega: {completion.deliveryPaymentError}</p>}
+    {delivery && <section aria-label="Pagamento informado na entrega" className="min-w-0 space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
+      <p className="break-words text-foreground">Recebido na entrega: <strong>{formatCurrency(Number(delivery.amount))}</strong> · {delivery.method_name} · {delivery.installments}x · {delivery.condition === "cash" ? "valor à vista" : "valor normal"}</p>
+      <p className="break-words text-muted-foreground">{delivery.driver_name || "Motorista"} · {new Date(delivery.paid_at).toLocaleString("pt-BR")}</p>
+      {deliveryPaymentWarnings(delivery, completion.finalTotal).map(warning => <p key={warning} role="alert" className="font-semibold text-amber-700 dark:text-amber-300">{warning}</p>)}
+    </section>}
     {!completion.financeOptionsLoading && !completion.financeOptionsError && !completion.financeEnabled ? (
       <div className="border-y border-border py-4 text-sm text-muted-foreground">
         O módulo Financeiro está desativado para esta empresa. A OS será concluída sem gerar contas a receber.

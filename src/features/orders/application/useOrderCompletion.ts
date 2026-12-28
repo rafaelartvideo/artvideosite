@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
+import { deliveryExtraDiscount, deliveryInstallments } from "../domain/delivery-payment.mjs";
 import { isVideoUploadFile, MAX_VIDEO_UPLOAD_BYTES } from "@/shared/application/upload-file-optimizer";
 import { completeServiceOrder } from "../infrastructure/orders.repository";
 import { assertOrderRulesForStage } from "../infrastructure/order-rules-validation.repository";
@@ -14,6 +15,8 @@ import {
   completeServiceOrderWithFinance,
   getOrderCompletionFinanceOptions,
   getOrderCompletionChargeCustomer,
+  getOrderDeliveryPayment,
+  type OrderDeliveryPayment,
   type OrderCompletionFinanceOptions,
 } from "../infrastructure/order-finance.repository";
 import {
@@ -170,6 +173,11 @@ export function useOrderCompletion({
   const [discountMode, setDiscountModeState] = useState<OrderCompletionDiscountMode>("percentage");
   const [servicePriceInput, setServicePriceInput] = useState("");
   const [installments, setInstallments] = useState<OrderCompletionInstallmentDraft[]>([]);
+  // Recebimento informado pelo motorista: preenche a conclusão até o operador mexer no pagamento.
+  const [deliveryPayment, setDeliveryPayment] = useState<OrderDeliveryPayment | null>(null);
+  const [deliveryPaymentError, setDeliveryPaymentError] = useState("");
+  const deliveryTouchedRef = useRef(false);
+  const deliveryBaseDiscountRef = useRef(0);
   const [completionAttempted, setCompletionAttempted] = useState(false);
   const [financeOptions, setFinanceOptions] = useState<OrderCompletionFinanceOptions>(emptyFinanceOptions);
   const [financeOptionsLoading, setFinanceOptionsLoading] = useState(false);
@@ -283,6 +291,27 @@ export function useOrderCompletion({
     });
   }, [finalTotal, financeEnabled, open]);
 
+  useLayoutEffect(() => {
+    if (!open || !financeEnabled || !deliveryPayment || deliveryTouchedRef.current || coverageFree || noCustomerCharge) return;
+    const extra = deliveryExtraDiscount(deliveryPayment);
+    const applied = extra > 0 ? deliveryBaseDiscountRef.current + extra : discountAmount;
+    if (extra > 0) {
+      setDiscountModeState("amount");
+      setDiscount(applied.toFixed(2));
+    }
+    const total = Math.max(0, Math.round((subtotal - Math.round(applied * 100) / 100 + warrantyAmount) * 100) / 100);
+    setInstallments(deliveryInstallments(deliveryPayment, total, todayIsoDate()).map(row => {
+      const method = financeOptions.payment_methods.find(option => option.id === row.payment_method_id);
+      return emptyInstallment({
+        amount: Number(row.amount).toFixed(2),
+        due_date: row.due_date,
+        payment_method_id: method?.id || "",
+        financial_account_id: method ? method.default_financial_account_id || financeOptions.accounts[0]?.id || "" : "",
+        received: row.received && Boolean(method),
+      });
+    }));
+  }, [open, financeEnabled, deliveryPayment, coverageFree, noCustomerCharge, subtotal, warrantyAmount, discountAmount, financeOptions]);
+
   const financeValidationMessage = useMemo(() => {
     if (!financeEnabled || finalTotal <= 0) return "";
     if (financeOptionsError) return `Não foi possível carregar as opções financeiras: ${financeOptionsError}`;
@@ -326,12 +355,23 @@ export function useOrderCompletion({
     finally { if(request===warrantyRequestRef.current)setWarrantyLoading(false); }
   };
 
-  const loadFinanceOptions = async (organizationId: string) => {
+  const loadFinanceOptions = async (organizationId: string, serviceOrderId?: string) => {
     setFinanceOptionsLoading(true);
     setFinanceOptionsError("");
     setFinanceOptions(emptyFinanceOptions());
     try {
-      setFinanceOptions(await getOrderCompletionFinanceOptions(organizationId));
+      // O recebimento da entrega entra junto, para o modal não ser concluído antes de ele aparecer.
+      const [options, delivery] = await Promise.all([
+        getOrderCompletionFinanceOptions(organizationId),
+        serviceOrderId
+          ? getOrderDeliveryPayment(organizationId, serviceOrderId).catch(error => {
+              setDeliveryPaymentError(formatError(error));
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+      setFinanceOptions(options);
+      setDeliveryPayment(delivery);
     } catch (error) {
       setFinanceOptions(emptyFinanceOptions());
       setFinanceOptionsError(formatError(error));
@@ -595,6 +635,10 @@ export function useOrderCompletion({
     setDiscountModeState(targetDiscountMode);
     setServicePriceInput(targetCommercialPricing ? String(targetServicePrice) : (targetService?.price_at_completion ? "" : (targetService?.price == null ? "" : String(targetService.price))));
     resetPaymentState(targetFinalTotal);
+    setDeliveryPayment(null);
+    setDeliveryPaymentError("");
+    deliveryTouchedRef.current = false;
+    deliveryBaseDiscountRef.current = targetCommercialPricing ? targetDiscountAmount : 0;
     setFinanceOptions(emptyFinanceOptions());
     setCommercialItems([]);
     setCommercialItemsError("");
@@ -602,7 +646,7 @@ export function useOrderCompletion({
     if (targetOrderId) void loadCommercialItems(String(targetOrderId));
     const organizationId = target?.organization_id || detail?.organization_id;
     if (organizationId) {
-      void loadFinanceOptions(String(organizationId));
+      void loadFinanceOptions(String(organizationId), targetOrderId ? String(targetOrderId) : undefined);
       if (generatesWarranty) void loadWarrantyOptions(String(organizationId), String(target?.equipment_type_id || detail?.equipment_type_id || ""));
       if (targetOrderId) {
         void loadPaymentProofRequirement(String(organizationId), String(targetOrderId), requirementRequestId, targetCoverageFree || targetNoCustomerCharge);
@@ -619,11 +663,13 @@ export function useOrderCompletion({
   };
 
   const setDiscountMode = (mode: OrderCompletionDiscountMode) => {
+    deliveryTouchedRef.current = true;
     setDiscountModeState(mode);
     setDiscount("0");
   };
 
   const applyInstallmentCount = (count: number) => {
+    deliveryTouchedRef.current = true;
     if (finalTotal <= 0) {
       setInstallments([]);
       return;
@@ -637,6 +683,7 @@ export function useOrderCompletion({
   };
 
   const addInstallment = () => {
+    deliveryTouchedRef.current = true;
     const last = installments[installments.length - 1];
     const dueDate = last?.due_date ? addMonthsClamped(last.due_date, 1) : todayIsoDate();
     setInstallments(current => [...current, emptyInstallment({
@@ -647,6 +694,7 @@ export function useOrderCompletion({
   };
 
   const removeInstallment = (id: string) => {
+    deliveryTouchedRef.current = true;
     setInstallments(current => {
       if (current.length <= 1) return current;
       const remaining = current.filter(item => item.id !== id);
@@ -655,6 +703,7 @@ export function useOrderCompletion({
   };
 
   const updateInstallment = (id: string, patch: Partial<OrderCompletionInstallmentDraft>) => {
+    deliveryTouchedRef.current = true;
     setInstallments(current => current.map(item => {
       if (item.id !== id) return item;
       const next = { ...item, ...patch };
@@ -862,7 +911,7 @@ export function useOrderCompletion({
   };
 
   return {
-    open, setOpen, discount, setDiscount, discountMode, setDiscountMode, discountValue, usedItems, commercialPricing,
+    open, setOpen, discount, setDiscount: (value: string) => { deliveryTouchedRef.current = true; setDiscount(value); }, deliveryPayment, deliveryPaymentError, discountMode, setDiscountMode, discountValue, usedItems, commercialPricing,
     generatesWarranty,
     coverageFree, noCustomerCharge, returnAwaitingClassification,
     priceAtCompletion, servicePriceInput, setServicePriceInput, servicePrice, servicePriceValidationMessage,
