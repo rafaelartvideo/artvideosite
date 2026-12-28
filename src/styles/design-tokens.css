@@ -161,3 +161,59 @@
   from { opacity: 0; scale: 0.97; }
   to { opacity: 1; scale: 1; }
 }
+
+/* ── Estado do Uni ───────────────────────────────────────────────────
+ * Uma cor por estado real; pulso discreto, sem brilho nem sombra. */
+:root {
+  --uni-state-available: #059669;
+  --uni-state-connecting: #64748b;
+  --uni-state-active: var(--primary);
+  --uni-state-thinking: #d97706;
+  --uni-state-consulting: #7c3aed;
+  --uni-state-speaking: #0891b2;
+  --uni-state-error: var(--destructive);
+}
+.dark {
+  --uni-state-available: #34d399;
+  --uni-state-connecting: #94a3b8;
+  --uni-state-active: #60a5fa;
+  --uni-state-thinking: #fbbf24;
+  --uni-state-consulting: #a78bfa;
+  --uni-state-speaking: #22d3ee;
+  --uni-state-error: #f87171;
+}
+.uni-status-dot {
+  position: relative;
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--uni-state-connecting);
+  color: var(--uni-state-connecting);
+}
+.uni-status-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  animation: uni-status-pulse 2s ease-out infinite;
+}
+.uni-status-dot[data-state="available"] { background: var(--uni-state-available); color: var(--uni-state-available); }
+.uni-status-dot[data-state="listening"],
+.uni-status-dot[data-state="transcribing"],
+.uni-status-dot[data-state="responding"] { background: var(--uni-state-active); color: var(--uni-state-active); }
+.uni-status-dot[data-state="thinking"],
+.uni-status-dot[data-state="reconnecting"] { background: var(--uni-state-thinking); color: var(--uni-state-thinking); }
+.uni-status-dot[data-state="consulting"] { background: var(--uni-state-consulting); color: var(--uni-state-consulting); }
+.uni-status-dot[data-state="speaking"] { background: var(--uni-state-speaking); color: var(--uni-state-speaking); }
+.uni-status-dot[data-state="error"] { background: var(--uni-state-error); color: var(--uni-state-error); }
+.uni-status-dot[data-state="unavailable"]::after { animation: none; content: none; }
+@keyframes uni-status-pulse {
+  0% { opacity: 0.45; transform: scale(1); }
+  70%, 100% { opacity: 0; transform: scale(2.2); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .uni-status-dot::after { animation: none; content: none; }
+}

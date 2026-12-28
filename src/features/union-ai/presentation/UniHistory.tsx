@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, PanelLeftClose, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { groupThreads } from "../domain/uni-chat-view.mjs";
 
 export type UniThread={id:string;title:string;updated_at:string};
-export function UniHistory({threads,activeId,loading,disabled,onSearch,onOpen,onNew,onRename,onDelete,onCollapse}:{
- threads:UniThread[];activeId:string|null;loading:boolean;disabled:boolean;onSearch:(query:string)=>Promise<void>;onOpen:(thread:UniThread)=>void;onNew:()=>void;
+export function UniHistory({threads,activeId,loading,failed,disabled,onSearch,onOpen,onNew,onRename,onDelete,onCollapse}:{
+ threads:UniThread[];activeId:string|null;loading:boolean;failed?:boolean;disabled:boolean;onSearch:(query:string)=>Promise<void>;onOpen:(thread:UniThread)=>void;onNew:()=>void;
  onRename:(thread:UniThread,title:string)=>Promise<boolean>;onDelete:(thread:UniThread)=>void;onCollapse:()=>void;
 }){
  const [query,setQuery]=useState(""),[editing,setEditing]=useState<string|null>(null),[title,setTitle]=useState("");
@@ -28,7 +29,8 @@ export function UniHistory({threads,activeId,loading,disabled,onSearch,onOpen,on
    <input aria-label="Pesquisar no histórico" type="search" value={query} maxLength={60} onChange={e=>{typed.current=true;setQuery(e.target.value);}} placeholder="Pesquisar conversas" className={`${field} w-full pl-7`}/>
   </form>
   <nav aria-label="Conversas recentes" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
-   {loading&&!threads.length?<p className="px-1 py-2 text-xs text-muted-foreground">Carregando conversas…</p>
+   {loading&&!threads.length?<LoadingState text="Carregando conversas..."/>
+    :failed&&!threads.length?<div className="space-y-2 px-1 py-4 text-center text-xs text-muted-foreground"><p role="alert">Não foi possível carregar as conversas.</p><AdminButton size="sm" variant="secondary" onClick={()=>void onSearch(query)}>Tentar novamente</AdminButton></div>
     :!threads.length?<p className="px-1 py-2 text-xs text-muted-foreground">{query?"Nenhuma conversa encontrada.":"Suas conversas aparecem aqui."}</p>
     :(groupThreads(threads) as {label:string;items:UniThread[]}[]).map(group=><section key={group.label} className="mt-2 first:mt-0">
      <h3 className="px-1 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</h3>

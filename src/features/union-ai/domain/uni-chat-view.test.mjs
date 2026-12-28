@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionState, conversationFromHistory, filterOptions, greeting, groupThreads, isNearBottom, normalizeLocalPrefs, readPrompt, uniSuggestions } from "./uni-chat-view.mjs";
+import { actionState, conversationFromHistory, filterOptions, greeting, groupThreads, isNearBottom, normalizeLocalPrefs, readPrompt, uniState, uniSuggestions, UNI_STATE_LABELS } from "./uni-chat-view.mjs";
 import { parseMarkdown, speechText } from "./uni-markdown.mjs";
 
 const now = new Date(2026, 11, 28, 15, 0);
@@ -49,6 +49,20 @@ test("sugestões só aparecem com ferramenta ou permissão", () => {
   const byPermission = uniSuggestions({ can: key => ["uni.use", "finance.payables.create"].includes(key) });
   assert.deepEqual(byPermission.map(s => s.label), ["Registrar uma despesa", "Diagnosticar um equipamento"]);
   assert.equal(uniSuggestions({ orderId: "os", can: () => false }).length, 3);
+});
+
+test("o indicador segue o que está acontecendo e volta a disponível", () => {
+  const ready = { ready: true };
+  assert.equal(uniState(ready), "available");
+  assert.equal(uniState({ ...ready, phase: "recording" }), "listening");
+  assert.equal(uniState({ ...ready, busy: true }), "thinking");
+  assert.equal(uniState({ ...ready, busy: true, activity: "Consultando o financeiro" }), "consulting");
+  assert.equal(uniState({ ...ready, busy: true, streaming: true }), "responding");
+  assert.equal(uniState({ ...ready, speech: "speaking" }), "speaking");
+  assert.equal(uniState({ ...ready, failed: true }), "error");
+  assert.equal(uniState({ loading: true }), "connecting");
+  assert.equal(uniState({}), "unavailable");
+  for (const key of ["connecting", "listening", "speaking", "unavailable"]) assert.ok(UNI_STATE_LABELS[key]);
 });
 
 test("pergunta com opções é lida só no formato esperado", () => {

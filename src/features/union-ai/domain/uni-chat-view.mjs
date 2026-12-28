@@ -72,13 +72,32 @@ const SUGGESTIONS = [
   { label: "Diagnosticar um equipamento", text: "Preciso de ajuda para diagnosticar um equipamento", send: true, tool: "buscar_base_tecnica", permissions: ["uni.use"] },
 ];
 const ORDER_SUGGESTIONS = ["Analise esta OS e sugira os próximos testes seguros", "Quais são as hipóteses de defeito?", "Já consertamos este modelo antes?"];
+const ORDER_TOOLS = ["detalhar_ordem_servico", "buscar_base_tecnica", "historico_reparos"];
 
 /** `tools` é a lista informada pelo servidor; sem ela (versão anterior), valem as permissões da tela. */
 export function uniSuggestions({ orderId, tools, can }) {
-  if (orderId) return ORDER_SUGGESTIONS.map(text => ({ label: text, text, send: true }));
+  if (orderId) return ORDER_SUGGESTIONS.map((text, index) => ({ label: text, text, send: true, tool: ORDER_TOOLS[index] }));
   const names = Array.isArray(tools) ? new Set(tools.map(tool => tool.name)) : null;
   return SUGGESTIONS.filter(item => names ? names.has(item.tool) : item.permissions.every(key => can(key)))
-    .map(({ label, text, send }) => ({ label, text, send }));
+    .map(({ label, text, send, tool }) => ({ label, text, send, tool }));
+}
+
+export const UNI_STATE_LABELS = {
+  available: "Disponível", connecting: "Conectando…", listening: "Ouvindo…", transcribing: "Transcrevendo…",
+  thinking: "Pensando…", consulting: "Consultando o CRM…", responding: "Respondendo…", speaking: "Falando…",
+  reconnecting: "Reconectando…", unavailable: "Indisponível", error: "Erro",
+};
+
+/** Estado mostrado ao lado do nome, sempre a partir do que está acontecendo de fato. */
+export function uniState({ phase = "idle", speech = "idle", busy = false, activity = "", streaming = false, ready = false, loading = false, failed = false }) {
+  if (phase === "requesting" || phase === "finalizing") return "connecting";
+  if (phase === "recording") return "listening";
+  if (phase === "transcribing") return "transcribing";
+  if (speech === "loading") return "connecting";
+  if (speech === "speaking") return "speaking";
+  if (busy) return activity ? "consulting" : streaming ? "responding" : "thinking";
+  if (!ready) return loading ? "connecting" : "unavailable";
+  return failed ? "error" : "available";
 }
 
 export const TOOL_LABELS = {

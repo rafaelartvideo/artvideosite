@@ -1,14 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { ArrowDown, ArrowLeft, Bot, Building2, ChevronUp, Loader2, PanelLeft, Plus, RefreshCw, Settings2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Building2, ChevronUp, Loader2, PanelLeft, Plus, RefreshCw, Settings2, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
-import { ConfirmDialog } from "@/shared/ui/admin/AdminFeedback";
+import { ConfirmDialog, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { DialogMinimizeButton } from "@/shared/ui/primitives/dialog";
 import { invokeUni, prepareUniImage, streamUni } from "../infrastructure/uni-client";
 import { useUniVoice } from "../application/useUniVoice";
 import { useUniLocalPrefs } from "../application/use-uni-local-prefs";
 import { decisionPatch, failurePatch, supersedeExpenses } from "../domain/uni-actions-state.mjs";
-import { conversationFromHistory, greeting, isNearBottom, readPrompt, uniSuggestions } from "../domain/uni-chat-view.mjs";
+import { conversationFromHistory, greeting, isNearBottom, readPrompt, uniState, uniSuggestions, UNI_STATE_LABELS } from "../domain/uni-chat-view.mjs";
 import { UniMascot } from "./UniMascot";
 import { UniGuidedDiagnosis } from "./UniGuidedDiagnosis";
 import { UniMessage, type UniAction, type UniChatMessage } from "./UniMessage";
@@ -19,16 +19,18 @@ import { UniPreferences, type UniPrefs } from "./UniPreferences";
 import { UniSettingsDialog, type UniAdminSection, type UniToolInfo } from "./UniSettingsDialog";
 import { UniEmptyState, type UniSuggestion } from "./UniEmptyState";
 import { UniComposer } from "./UniComposer";
+import { UniMark } from "./UniBrand";
+import { UniStatus, type UniState } from "./UniStatusDot";
 
 const MAX_IMAGES=3;
 type Status={allow_advanced:boolean;allow_web_search:boolean;can_manage_knowledge:boolean;company?:{name:string};user?:{first_name:string};tools?:UniToolInfo[]};
 export type UniScreen={tab:string;resource_id?:string|null};
 const WIDE_PANEL=720;
-function useWidePanel(ref:RefObject<HTMLElement|null>){
+function useWidePanel(ref:RefObject<HTMLElement|null>,minimum=WIDE_PANEL){
  const [wide,setWide]=useState(false);
  useLayoutEffect(()=>{
   const el=ref.current;if(!el)return;
-  const measure=()=>{if(el.clientWidth)setWide(el.clientWidth>=WIDE_PANEL);};
+  const measure=()=>{if(el.clientWidth)setWide(el.clientWidth>=minimum);};
   measure();
   if(typeof ResizeObserver==="undefined")return;
   const observer=new ResizeObserver(measure);observer.observe(el);
@@ -55,7 +57,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const [local,saveLocal]=useUniLocalPrefs(user?.id);
  // O histórico fica ao lado conforme a largura que o painel tem de fato, não a da tela.
  const panel=useRef<HTMLElement>(null);
- const wide=useWidePanel(panel),shortScreen=useMediaQuery("(max-height: 700px)");
+ const roomy=useWidePanel(panel,440),wide=useWidePanel(panel),shortScreen=useMediaQuery("(max-height: 700px)");
  const [messages,setMessages]=useState<UniChatMessage[]>([]);
  const [threads,setThreads]=useState<UniThread[]>([]);
  const [threadId,setThreadId]=useState<string|null>(null);
@@ -84,19 +86,25 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  const [reading,setReading]=useState(false);
  const [loadingHistory,setLoadingHistory]=useState(false);
  const [deciding,setDeciding]=useState(false);
+ // Conversa sendo aberta: a anterior sai da tela na hora e a inicial não aparece no meio.
+ const [opening,setOpening]=useState<{thread:UniThread;failed:boolean}|null>(null);
+ const [historyFailed,setHistoryFailed]=useState(false);
+ const [failedRecently,setFailedRecently]=useState(false);
  const [atBottom,setAtBottom]=useState(true);
  const lock=useRef(false),generation=useRef(0),abort=useRef<AbortController|null>(null),consent=useRef(false),nextId=useRef(0),stick=useRef(true);
  const messageScroll=useRef<HTMLDivElement>(null),prependHeight=useRef<number|null>(null),input=useRef<HTMLTextAreaElement>(null),pendingActions=useRef<any[]>([]);
  const voice=useUniVoice({organizationId,onTranscript:text=>{setDraft(old=>(old+" "+text).trim().slice(0,4000));setError("");input.current?.focus();},onError:setError});
  const base={organization_id:organizationId,order_id:orderId,technician_context:technicianContext,guided:guided&&Boolean(orderId)};
  const recording=voice.phase!=="idle";
+ // Uma falha recuperável aparece no indicador por pouco tempo; a mensagem continua junto do campo.
+ useEffect(()=>{setFailedRecently(Boolean(error));if(!error)return;const timer=window.setTimeout(()=>setFailedRecently(false),6000);return ()=>window.clearTimeout(timer);},[error]);
  const numbered=(list:any[]):UniChatMessage[]=>list.map(message=>({...message,id:++nextId.current}));
  const flash=(text:string)=>{setNotice(text);window.setTimeout(()=>setNotice(old=>old===text?"":old),2500);};
 
  useEffect(()=>{
   const id=++generation.current;
   abort.current?.abort();voice.reset();pendingActions.current=[];stick.current=true;
-  setConversationVersion(v=>v+1);setMessages([]);setThreads([]);setThreadId(null);setOlderBefore(null);setLoadingOlder(false);prependHeight.current=null;setShowPhotos(false);setShowSettings(false);setDraft("");setPhotos([]);setConsentFor(null);setDeleting(null);setError("");setNotice("");setBusy(false);setActivity("");setReading(false);setStatus(null);setPreferences(null);consent.current=false;setStatusLoading(true);setMascotExpanded(false);setCopied(null);setAdvanced(false);setResearch(false);setConfirmed(false);setDeciding(false);setAtBottom(true);lock.current=false;
+  setConversationVersion(v=>v+1);setOpening(null);setHistoryFailed(false);setMessages([]);setThreads([]);setThreadId(null);setOlderBefore(null);setLoadingOlder(false);prependHeight.current=null;setShowPhotos(false);setShowSettings(false);setDraft("");setPhotos([]);setConsentFor(null);setDeleting(null);setError("");setNotice("");setBusy(false);setActivity("");setReading(false);setStatus(null);setPreferences(null);consent.current=false;setStatusLoading(true);setMascotExpanded(false);setCopied(null);setAdvanced(false);setResearch(false);setConfirmed(false);setDeciding(false);setAtBottom(true);lock.current=false;
   invokeUni({action:"uni_status",organization_id:organizationId}).then(data=>{if(id===generation.current)setStatus(data);}).catch(e=>{if(id===generation.current)setError(e.message);}).finally(()=>{if(id===generation.current)setStatusLoading(false);});
   invokeUni({action:"uni_preferences_get",organization_id:organizationId}).then(data=>{if(id===generation.current){setPreferences(data);consent.current=data.image_consent===true;}}).catch(()=>{/* O chat funciona sem preferências. */});
   return ()=>{generation.current++;abort.current?.abort();};
@@ -120,9 +128,9 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
   finally{if(id===generation.current)setStatusLoading(false);}
  };
  const loadThreads=async(query="")=>{
-  const id=generation.current;setLoadingHistory(true);
+  const id=generation.current;setLoadingHistory(true);setHistoryFailed(false);
   try{const data=await invokeUni({action:"uni_threads",...base,query});if(id===generation.current)setThreads(data.threads||[]);}
-  catch(e){if(id===generation.current)fail(e,"Falha ao carregar histórico.");}
+  catch(e){if(id===generation.current){setHistoryFailed(true);fail(e,"Falha ao carregar histórico.");}}
   finally{if(id===generation.current)setLoadingHistory(false);}
  };
  useEffect(()=>{if(historyOpen&&status)void loadThreads();},[historyOpen,Boolean(status),organizationId,orderId]);
@@ -130,18 +138,19 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
  useEffect(()=>{setHistoryOpen(!orderId&&wide&&local.historyOpen);},[wide]);
  const toggleHistory=()=>{const next=!historyOpen;setHistoryOpen(next);if(wide&&!orderId)saveLocal({historyOpen:next});};
  const closeOverlayHistory=()=>{if(!wide)setHistoryOpen(false);};
- const resetConversation=()=>{voice.stopSpeech();pendingActions.current=[];stick.current=true;setAtBottom(true);setMascotExpanded(false);setCopied(null);setConversationVersion(v=>v+1);setThreadId(null);setOlderBefore(null);setMessages([]);};
+ const resetConversation=()=>{voice.stopSpeech();pendingActions.current=[];stick.current=true;setAtBottom(true);setMascotExpanded(false);setCopied(null);setOpening(null);setConversationVersion(v=>v+1);setThreadId(null);setOlderBefore(null);setMessages([]);};
  const openThread=async(thread:UniThread)=>{
   if(lock.current||disabled)return;
   voice.stopSpeech();const id=++generation.current;lock.current=true;setLoadingHistory(true);setError("");
+  setOpening({thread,failed:false});setMessages([]);setThreadId(thread.id);setOlderBefore(null);closeOverlayHistory();
   try{
    const data=await invokeUni({action:"uni_history",...base,thread_id:thread.id});
    if(id!==generation.current)return;
    // Os cartões voltam junto da resposta que os criou, com o estado atual.
    const loaded=conversationFromHistory(data.turns,data.actions,{partial:Boolean(data.next_before)});
    pendingActions.current=loaded.rest;stick.current=true;setAtBottom(true);
-   setCopied(null);setConversationVersion(v=>v+1);setThreadId(thread.id);setOlderBefore(data.next_before||null);setMessages(numbered(loaded.messages));setDraft("");setPhotos([]);closeOverlayHistory();
-  }catch(e){if(id===generation.current)fail(e,"Falha ao abrir conversa.");}
+   setCopied(null);setOpening(null);setConversationVersion(v=>v+1);setOlderBefore(data.next_before||null);setMessages(numbered(loaded.messages));setDraft("");setPhotos([]);
+  }catch(e){if(id===generation.current){setOpening({thread,failed:true});fail(e,"Falha ao abrir conversa.");}}
   finally{if(id===generation.current){setLoadingHistory(false);lock.current=false;}}
  };
  const loadOlder=async()=>{
@@ -262,23 +271,25 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
 
  const streaming=busy&&Boolean(messages[messages.length-1]?.text);
  const phaseText={requesting:"Solicitando permissão…",recording:"Ouvindo…",finalizing:"Finalizando gravação…",transcribing:"Transcrevendo…"} as Record<string,string>;
+  const stateKey=uniState({phase:voice.phase,speech:voice.speech.state,busy,activity,streaming,ready:Boolean(status),loading:statusLoading,failed:failedRecently}) as UniState;
  const statusText=phaseText[voice.phase]
   ||(voice.speech.state==="speaking"?"Falando…":voice.speech.state==="paused"?"Leitura pausada":"")
   ||(busy?(activity?activity+"…":streaming?"Respondendo…":photos.length?"Analisando imagem…":research?"Pesquisando documentação…":"Pensando…"):"")
-  ||notice||(status?error?"Erro":"Disponível":statusLoading?"Verificando…":"Indisponível");
+  ||notice||(stateKey==="available"&&voice.speech.state==="idle"?"":UNI_STATE_LABELS[stateKey]);
  const company=status?.company?.name||organizations.find(o=>o.organization_id===organizationId)?.organization_name||"";
  const hello=greeting({firstName:status?.user?.first_name||profile?.full_name,company});
  const suggestions=guided?[]:uniSuggestions({orderId,tools:status?.tools,can:hasPermission}) as UniSuggestion[];
- const conversing=messages.length>0;
+ const conversing=messages.length>0||Boolean(opening);
  const compactMascot=conversing||shortScreen;
- const mascot={busy:busy&&!streaming,acting:Boolean(activity),speaking:voice.speech.state==="speaking",listening:voice.phase==="recording",photo:Boolean(photos.length),research,error:Boolean(error),unavailable:!status&&!statusLoading,calm:local.calm,wordPulse:voice.wordPulse};
+ const mascot={busy:busy&&!streaming,acting:Boolean(activity),speaking:voice.speech.state==="speaking",listening:voice.phase==="recording",photo:Boolean(photos.length),research,error:failedRecently,unavailable:!status&&!statusLoading,calm:local.calm,wordPulse:voice.wordPulse};
  const subtitle=guided?"Diagnóstico guiado":orderId?"Contexto da OS selecionada":"Assistente inteligente do Union World";
+ const newConversationInSidebar=historyOpen&&wide;
 
  return <section ref={panel} aria-label="Uni" className="relative flex h-full min-h-0 w-full min-w-0 overflow-hidden bg-card">
   {historyOpen&&<>
    {!wide&&<button type="button" aria-label="Fechar histórico" className="absolute inset-0 z-20 bg-black/40" onClick={()=>setHistoryOpen(false)}/>}
    <aside aria-label="Histórico de conversas" className={`border-r border-border bg-card ${wide?"w-64 shrink-0":"absolute inset-y-0 left-0 z-30 w-[min(17rem,85%)]"}`}>
-    <UniHistory threads={threads} activeId={threadId} loading={loadingHistory} disabled={disabled||!status} onSearch={loadThreads} onOpen={thread=>void openThread(thread)} onNew={newThread} onRename={renameThread} onDelete={setDeleting} onCollapse={toggleHistory}/>
+    <UniHistory threads={threads} activeId={threadId} failed={historyFailed} loading={loadingHistory} disabled={disabled||!status} onSearch={loadThreads} onOpen={thread=>void openThread(thread)} onNew={newThread} onRename={renameThread} onDelete={setDeleting} onCollapse={toggleHistory}/>
    </aside>
   </>}
   <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -286,13 +297,13 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
     {onBack&&<AdminIconButton variant="ghost" ariaLabel="Voltar" title="Voltar" onClick={onBack}><ArrowLeft size={17}/></AdminIconButton>}
     {!historyOpen&&<AdminIconButton variant="ghost" ariaLabel="Abrir histórico" title="Histórico" onClick={toggleHistory}><PanelLeft size={17}/></AdminIconButton>}
     <div className="min-w-0 flex-1">
-     <div className="flex items-baseline gap-2"><h1 className="text-base font-bold leading-tight text-foreground">Uni</h1><p role="status" className="truncate text-[11px] text-muted-foreground">{statusText}</p></div>
+     <div className="flex items-center gap-2"><UniMark size={16} className="shrink-0 text-primary"/><h1 className="text-base font-bold leading-tight text-foreground">Uni</h1><UniStatus state={stateKey} label={statusText||undefined} className="text-[11px] text-muted-foreground"/></div>
      <p className="truncate text-[11px] leading-tight text-muted-foreground">{subtitle}</p>
     </div>
     {company&&wide&&<span title="Empresa ativa" className="inline-flex max-w-48 shrink items-center gap-1 truncate rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground"><Building2 size={12} aria-hidden="true" className="shrink-0"/><span className="truncate">{company}</span></span>}
     {!status&&!statusLoading&&<AdminButton variant="secondary" size="sm" onClick={()=>retryStatus()}><RefreshCw size={14}/> <span className="hidden sm:inline">Tentar novamente</span></AdminButton>}
     {conversing&&!local.hideMascot&&!mascotExpanded&&<button type="button" aria-label="Expandir mascote" title="Expandir mascote" onClick={()=>setMascotExpanded(true)} className="motion-interactive rounded-lg hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><UniMascot {...mascot} mini/></button>}
-    <AdminIconButton variant="ghost" ariaLabel="Nova conversa" title="Nova conversa" disabled={disabled||!status} onClick={newThread}><Plus size={17}/></AdminIconButton>
+    {!newConversationInSidebar&&<AdminIconButton variant="ghost" ariaLabel="Nova conversa" title="Nova conversa" disabled={disabled||!status} onClick={newThread}><Plus size={17}/></AdminIconButton>}
     <AdminIconButton variant="ghost" ariaLabel="Configurações do Uni" title="Configurações" disabled={recording} onClick={()=>{voice.stopSpeech();setShowSettings(true);}}><Settings2 size={17}/></AdminIconButton>
     {inDialog&&<DialogMinimizeButton title="Uni"/>}
     {onClose&&<AdminIconButton ariaLabel="Fechar" title="Fechar" onClick={onClose} data-admin-modal-control="true"><X size={15}/></AdminIconButton>}
@@ -303,9 +314,12 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
    </div>}
    <div className="relative min-h-0 flex-1">
     <div ref={messageScroll} onScroll={onScroll} className="h-full overflow-y-auto overflow-x-hidden overscroll-contain">
-     {!conversing?<UniEmptyState title={hello.title} subtitle={hello.subtitle} suggestions={suggestions} disabled={disabled||!status||research} onPick={pickSuggestion}
-       mascot={local.hideMascot?<Bot size={40} aria-hidden="true" className="text-primary"/>:<UniMascot {...mascot} compact={compactMascot}/>}/>
-      :<div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-4" aria-live="polite" aria-busy={busy}>
+     {opening?opening.failed?<div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center text-sm text-muted-foreground"><p role="alert">Não foi possível carregar a conversa.</p><AdminButton size="sm" variant="secondary" disabled={loadingHistory} onClick={()=>{const thread=opening.thread;setOpening(null);void openThread(thread);}}>Tentar novamente</AdminButton></div>
+        :<div className="flex h-full items-center justify-center"><LoadingState text="Carregando conversa..."/></div>
+     :!conversing&&statusLoading?<div className="flex h-full items-center justify-center"><LoadingState text="Preparando o Uni..."/></div>
+     :!conversing?<UniEmptyState title={hello.title} subtitle={hello.subtitle} suggestions={suggestions} disabled={disabled||!status||research} onPick={pickSuggestion}
+       mascot={local.hideMascot?<UniMark size={40} className="text-primary"/>:<UniMascot {...mascot} compact={compactMascot}/>}/>
+      :<div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-4" aria-live="polite" aria-busy={busy}>
        {olderBefore&&<AdminButton variant="secondary" size="sm" className="self-center" disabled={disabled} onClick={()=>loadOlder()}>{loadingOlder?"Carregando…":"Carregar mensagens anteriores"}</AdminButton>}
        {messages.map((m,i)=>m.pending&&!m.text?<p key={m.id} className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin"/> {activity?activity+"…":"Preparando resposta…"}</p>
         :<UniMessage key={m.id} message={m} organizationId={organizationId} copied={copied===m.id} busy={deciding||busy} promptOpen={i===messages.length-1&&!busy}
@@ -316,7 +330,7 @@ export function UniChatPanel({organizationId,orderId,technicianContext=false,gui
     {conversing&&!atBottom&&<AdminButton variant="secondary" size="sm" className="!absolute bottom-2 left-1/2 z-10 -translate-x-1/2 shadow-sm" onClick={toLatest}><ArrowDown size={14}/> Mensagem mais recente</AdminButton>}
    </div>
    <UniComposer draft={draft} onDraft={value=>{setDraft(value);setConfirmed(false);}} inputRef={input}
-    placeholder={research?"Pesquise marca, modelo ou código público do componente…":orderId?"Descreva o defeito, modelo ou resultado de um teste…":"Pergunte ou peça algo ao Uni…"}
+    placeholder={research?"Pesquise marca, modelo ou código público do componente…":orderId?"Descreva o defeito, modelo ou resultado de um teste…":roomy?"Pergunte ou peça algo ao Uni…":"Peça algo ao Uni…"}
     onSend={()=>void send()} onStopAnswer={()=>abort.current?.abort()} busy={busy} locked={disabled} ready={Boolean(status)} error={error}
     voice={{phase:voice.phase,level:voice.level,elapsedMs:voice.elapsedMs,canRetry:voice.canRetry,start:()=>{setError("");voice.start();},finish:voice.finish,cancel:()=>{if(voice.cancel())flash("Cancelado");},retry:()=>{setError("");voice.retry();}}}
     photos={photos} maxPhotos={MAX_IMAGES} onRemovePhoto={index=>setPhotos(old=>old.filter((_,j)=>j!==index))} reading={reading}

@@ -39,7 +39,7 @@ export function UniComposer(props:UniComposerProps){
  const pick=(event:{target:HTMLInputElement})=>{const files=Array.from(event.target.files||[]);event.target.value="";props.onAttach(files);};
  const options=props.allowAdvanced||props.allowResearch;
  return <form className="shrink-0 border-t border-border bg-card px-3 py-2 sm:px-4" onSubmit={e=>{e.preventDefault();props.onSend();}}>
-  <div className="mx-auto w-full max-w-3xl space-y-2">
+  <div className="mx-auto w-full max-w-4xl space-y-2">
    {props.error&&<p role="alert" className="text-xs text-destructive">{props.error}</p>}
    {voice.canRetry&&!recording&&<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><span>O áudio gravado continua aqui.</span><AdminButton variant="secondary" size="sm" onClick={()=>voice.retry()}><RefreshCw size={14}/> Tentar transcrever novamente</AdminButton></div>}
    {!!photos.length&&<ul className="flex flex-wrap gap-2" aria-label="Imagens anexadas">{photos.map((photo,i)=><li key={i} className="relative">

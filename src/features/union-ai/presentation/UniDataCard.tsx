@@ -1,6 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import { Link } from "react-router";
-import { AdminButton } from "@/shared/ui/admin/AdminFormControls";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 export type UniCard={title:string;subtitle?:string;stats?:{label:string;value:string;tone?:"danger"}[];columns:string[];rows:{cells:string[];href?:string;pick?:string}[];link?:{label:string;href:string};note?:string};
 
 /** Tabela de dados consultados no CRM: os valores vêm prontos do servidor. */
