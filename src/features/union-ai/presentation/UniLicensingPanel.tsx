@@ -50,7 +50,7 @@ export function UniLicensingPanel({organizationId}:{organizationId:string}){
       <td className="p-2 font-semibold">{c.name}</td><td className="p-2">{c.enabled?"Habilitada":"Desabilitada"}</td><td className="p-2">{planName(c.plan_key)}</td>
       <td className="p-2 text-right">{formatUsd(c.monthly_budget_usd)}</td><td className="p-2 text-right">{c.usage_available?formatUsd(c.spent_usd):"—"}</td>
       <td className="p-2 text-right">{c.usage_available?formatUsd(Math.max(0,c.monthly_budget_usd-c.spent_usd-c.reserved_usd)):"—"}</td>
-      <td className="p-2 text-right">{c.requests}</td><td className="p-2 text-right">{c.voice_sessions} · {Math.ceil(c.voice_seconds/60)} min</td><td className="p-2 text-right">{c.active_users}</td>
+      <td className="p-2 text-right">{c.requests}</td><td className="whitespace-nowrap p-2 text-right">{c.voice_sessions} · {Math.ceil(c.voice_seconds/60)} min</td><td className="p-2 text-right">{c.active_users}</td>
       <td className="p-2 text-right"><AdminIconButton variant="ghost" ariaLabel={`Editar licença de ${c.name}`} title="Licença e consumo" onClick={()=>setCompany(c)}><Pencil size={15}/></AdminIconButton></td>
      </tr>)}</tbody>
     </table></div>}
