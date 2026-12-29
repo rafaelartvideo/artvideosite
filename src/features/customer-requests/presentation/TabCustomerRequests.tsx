@@ -1,3 +1,4 @@
+import { RequestImagePicker, RequestSavedImages } from "./CustomerRequestImages";
 import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAppValidatedMark";
 import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
@@ -5,7 +6,7 @@ import { useProgressiveItemsQuery } from "@/shared/application/useProgressivePag
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
 import { getStatusBadgeClass } from "@/shared/domain/status-tone";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Check, ClipboardList, Eraser, Search, LoaderCircle, Plus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
@@ -22,7 +23,7 @@ import { QuickCustomerModal } from "@/features/orders/presentation/QuickCustomer
 import {
   createCustomerRequest, findRequestCustomers, listCustomerRequests,
   requestCustomerName, updateCustomerRequestStatus,
-  type CustomerRequest, type RequestCustomer, type RequestKind, type RequestSort, type RequestStatus,
+  uploadRequestImage, type RequestImageDraft, type CustomerRequest, type RequestCustomer, type RequestKind, type RequestSort, type RequestStatus,
 } from "../infrastructure/customer-requests.repository";
 
 const statusOptions: Array<{ value: RequestStatus; label: string }> = [
@@ -55,6 +56,8 @@ function primaryAddressLabel(customer: any) {
 export function TabCustomerRequests() {
   const { activeOrganizationId, hasPermission, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
+  const currentOrganization = useRef(activeOrganizationId);
+  currentOrganization.current = activeOrganizationId;
   const canCreate = hasPermission("customer_requests.create");
   const canUpdate = hasPermission("customer_requests.update");
   const [status, setStatus] = useState<RequestStatus | "all">("all");
@@ -120,6 +123,8 @@ export function TabCustomerRequests() {
   const [kindDraft, setKindDraft] = useState<RequestKind>("product");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+  const [images, setImages] = useState<RequestImageDraft[]>([]);
+  const [savedRequestId, setSavedRequestId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CustomerRequest | null>(null);
   const [detailCustomer, setDetailCustomer] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -172,7 +177,11 @@ export function TabCustomerRequests() {
     setQuickCustomerInitial(undefined);
     setDescription("");
     setKindDraft("product");
+    setImages([]);
+    setSavedRequestId(null);
   };
+
+  useEffect(() => { setOpen(false); setDetail(null); resetForm(); }, [activeOrganizationId]);
 
   const closeForm = () => {
     if (!saving && !quickCustomerOpen) { setOpen(false); resetForm(); }
@@ -206,14 +215,22 @@ export function TabCustomerRequests() {
     }
     setSaving(true);
     try {
-      await createCustomerRequest({ organizationId: activeOrganizationId, customerId: selectedCustomer?.id ?? null, customerName: customerSearch, kind: kindDraft, description });
+      const requestId = savedRequestId || await createCustomerRequest({ organizationId: activeOrganizationId, customerId: selectedCustomer?.id ?? null, customerName: customerSearch, kind: kindDraft, description });
+      if (currentOrganization.current !== activeOrganizationId) return;
+      setSavedRequestId(requestId);
+      setVersion(current => current + 1);
+      for (const draft of images) {
+        await uploadRequestImage(activeOrganizationId, requestId, draft);
+        if (currentOrganization.current !== activeOrganizationId) return;
+        setImages(previous => previous.filter(item => item.id !== draft.id));
+      }
       setOpen(false);
       resetForm();
       setPage(1);
       setVersion(current => current + 1);
       notifyAdmin("Pedido avulso registrado.", "success");
     } catch (error) {
-      notifyAdmin(error instanceof Error ? error.message : "Não foi possível salvar o pedido.", "error");
+      notifyAdmin(error instanceof Error ? error.message : "Não foi possível concluir o registro. Se o pedido já foi criado, reenvie somente as imagens pendentes.", "error");
     } finally { setSaving(false); }
   };
 
@@ -393,6 +410,8 @@ export function TabCustomerRequests() {
           onClick={() => { const form = document.getElementById("customer-request-form") as HTMLFormElement | null; form?.requestSubmit(); }}>Salvar</BtnPrimary>
       </div>}>
       <form id="customer-request-form" onSubmit={event => void save(event)} className="space-y-5">
+        {savedRequestId && <p role="status" className="text-sm text-muted-foreground">Pedido registrado. Reenvie as imagens pendentes para concluir.</p>}
+        <fieldset disabled={saving || Boolean(savedRequestId)} className="space-y-5">
         <div>
           <label className="mb-1.5 block text-xs font-bold text-foreground" htmlFor="customer-request-customer">Cliente <span className="font-normal text-muted-foreground">(opcional)</span></label>
           {selectedCustomer
@@ -438,6 +457,8 @@ export function TabCustomerRequests() {
             className={cn(INPUT, "h-auto min-h-28 resize-y py-3")} />
           <p className="mt-1 text-right text-xs text-muted-foreground">{description.length}/1000</p>
         </div>
+        </fieldset>
+        {open && <RequestImagePicker files={images} onChange={setImages} disabled={saving}/>}
       </form>
     </AdminDialog>
 
@@ -493,7 +514,9 @@ export function TabCustomerRequests() {
             </div>
           </div>
         </Section>
+        {activeOrganizationId === detail.organization_id && <Section title="Imagens"><RequestSavedImages key={detail.id} organizationId={detail.organization_id} requestId={detail.id} canUpload={canUpdate}/></Section>}
       </div>}
     </AdminDialog>
   </div>;
 }
+

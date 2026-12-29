@@ -45,3 +45,35 @@ test("Skeleton de Pedidos Avulsos só existe na carga inicial sem dados; atualiz
   const compiled = await transformWithEsbuild(source, "TabCustomerRequests.tsx", { loader: "tsx" });
   assert.ok(compiled.code.length > 0);
 });
+
+
+test("Pedidos avulsos: imagens por arquivo, câmera e QR no cadastro e detalhes", async () => {
+ const tab = read("src/features/customer-requests/presentation/TabCustomerRequests.tsx");
+ const picker = read("src/features/customer-requests/presentation/CustomerRequestImages.tsx");
+ const repository = read("src/features/customer-requests/infrastructure/customer-requests.repository.ts");
+ const mobile = read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+ const edge = read("supabase/functions/device-capture/index.ts");
+ const migration = read("supabase/migrations/20261229123000_customer_request_images.sql");
+ assert.match(tab, /<RequestImagePicker files=\{images\}/);
+ assert.match(tab, /<RequestSavedImages key=\{detail.id\}/);
+ assert.match(tab, /savedRequestId \|\| await createCustomerRequest/);
+ assert.match(tab, /await uploadRequestImage\(activeOrganizationId, requestId, draft\)/);
+ assert.match(picker, /type="file" multiple accept=\{REQUEST_IMAGE_ACCEPT\}/);
+ assert.match(picker, /capture="environment"/);
+ assert.match(picker, /<DeviceCaptureBridge context="customer_request"/);
+ assert.match(picker, /<OrderImageLightbox/);
+ assert.match(repository, /createSignedUrls\(files, 600\)/);
+ assert.match(repository, /upsert: false/);
+ assert.match(mobile, /result.capture_context === "customer_request"/);
+ assert.match(edge, /capture_context === "customer_request"\)return canCaptureCustomerRequest/);
+ assert.match(edge, /"customer_requests.create"/);
+ assert.match(edge, /"customer_requests.update"/);
+ assert.match(migration, /'customer-request-images','customer-request-images',false/);
+ assert.match(migration, /r.organization_id::text=\(storage.foldername\(name\)\)\[1\]/);
+ assert.match(migration, /r.id::text=\(storage.foldername\(name\)\)\[2\]/);
+ assert.match(migration, /as restrictive for all to anon/);
+ assert.match(migration, /customer_request_images_read_guard/);
+ for (const [name, source, loader] of [["tab.tsx",tab,"tsx"],["picker.tsx",picker,"tsx"],["repository.ts",repository,"ts"],["mobile.tsx",mobile,"tsx"],["edge.ts",edge,"ts"]]) {
+   assert.ok((await transformWithEsbuild(source, name, { loader })).code);
+ }
+});

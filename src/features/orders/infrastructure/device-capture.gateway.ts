@@ -87,7 +87,7 @@ export async function bindDeviceCaptureChecklist(sessionId: string, equipmentTyp
 export async function createDeviceCaptureSession(
   organizationId: string,
   equipmentTypeId?: string | null,
-  context: "order" | "product" | "registration" | "quote" | "invoice" = "order",
+  context: "order" | "product" | "registration" | "quote" | "invoice" | "customer_request" = "order",
   quoteTargets:QuoteCaptureTarget[] = [],
   quoteOrderId?:string,
 ): Promise<DeviceCaptureSession> {
@@ -310,3 +310,4 @@ export async function pollDeviceChecklistEvents(
         createdAt: event.created_at,
       });
 }
+
