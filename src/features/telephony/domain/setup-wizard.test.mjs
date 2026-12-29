@@ -58,14 +58,17 @@ test('etapas puladas guardadas localmente ignoram valores inválidos e etapas ob
 test('assistente: Iniciar abre o passo a passo e Concluir só vale com as etapas em dia', () => {
   assert.match(ui, /"Iniciar"/);
   assert.match(ui, /"Continuar"/);
-  assert.match(ui, /disabled=\{!canFinish\}/);
+  assert.match(ui, /disabled=\{!canFinish\|\|navBlocked/);
   assert.match(ui, /if \(!canFinish\) return;/);
-  assert.match(ui, /disabled=\{state === "pending"\}/);
+  assert.match(ui, /disabled=\{state === "pending"\|\|navBlocked/);
   assert.match(ui, /Pular etapa/);
   assert.match(ui, /const blocking = autoOpen && needsSetup/);
   assert.match(ui, /if \(blocking\) onDismiss\?\.\(\)/);
-  // A etapa abre a tela de configuração existente e o assistente espera por cima dela.
-  assert.match(ui, /onOpenSection\(step\.section\)/);
+  // As etapas contêm os editores reais, sem disparar o modal padrão.
+  assert.doesNotMatch(ui, /onOpenSection/);
+  for (const form of ["Extensions", "Queues", "Flows", "Trunks"]) assert.match(ui, new RegExp("<UnionPbx"+form+"Page"));
+  assert.match(ui, /PbxWizardNavigation.Provider/);
+  assert.match(ui, /listUniversalTelephony/);
   assert.match(ui, /settingsOpen \|\| !\(open/);
 });
 

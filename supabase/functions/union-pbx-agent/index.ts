@@ -243,7 +243,11 @@ Deno.serve(async request=>{
     if(body.action==="poll"){
       const routingReady=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-routing-v1");
       const periodicReady=routingReady||Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-periodic-v1");
-      const periodicCap=await admin.from("pbx_agents").update({queue_periodic_ready_at:periodicReady?new Date().toISOString():null,queue_timeout_ready_at:routingReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
+      // queue-routing-v1 was introduced after zero-wait support and is advertised
+      // by the current provisioner only after runtime admission. Older agents
+      // without this proof must not be silently enabled.
+      const unlimitedReady=(body.protocol_version===2||body.protocol_version===3)&&routingReady;
+      const periodicCap=await admin.from("pbx_agents").update({unlimited_queue_wait_ready:unlimitedReady,queue_periodic_ready_at:periodicReady?new Date().toISOString():null,queue_timeout_ready_at:routingReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
       if(periodicCap.error)console.error("PBX periodic capability unavailable");
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
       // e sem bloquear ramais ou a entrega de credenciais em caso de falha.

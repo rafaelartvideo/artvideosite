@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter, PbxSettingsHeaderAction, usePbxWizardNavigationLock } from "./PbxSettingsPreparation";
 import { FInput, AdminSelect, RequiredFieldLabel, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
 import { useEffect, useRef, useMemo, useState } from "react";
@@ -83,6 +83,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
   const [expandedQueue,setExpandedQueue]=useState<string|null>(null);
   const [confirmQueue,setConfirmQueue]=useState<PbxQueue|null>(null);
   const [form,setForm]=useState<QueueForm>(emptyForm);
+  const wizard=usePbxWizardNavigationLock(formOpen||saving||receptionQueue!==null||confirmQueue!==null);
 
   useEffect(()=>{
     let cancelled=false;
@@ -141,6 +142,18 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     return()=>{active=false;void supabase.removeChannel(channel);};
   },[activeOrganizationId,canManage]);
 
+  useEffect(()=>{
+    if(!formOpen||!activeOrganizationId||!canManage)return;
+    let cancelled=false;
+    const check=async()=>{
+      const result=await pbxRequest(signal=>supabase.rpc("pbx_unlimited_queue_wait_ready",{p_org:activeOrganizationId}).abortSignal(signal),"Capacidade de espera",{signal:requestScope.current.signal}).catch(pbxOperationError);
+      if(!cancelled)setUnlimitedReady(!result.error&&result.data===true);
+    };
+    void check();
+    const timer=setInterval(()=>void check(),10000);
+    return()=>{cancelled=true;clearInterval(timer);};
+  },[formOpen,activeOrganizationId,canManage]);
+
   const memberByQueue=useMemo(()=>{
     const map=new Map<string,string[]>();
     for(const entry of members){
@@ -186,7 +199,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     if(!activeOrganizationId||!canManage||saving)return;
     const testExtension=Number(next.testExtension);
     const ringSeconds=Number(next.ringSeconds);
-    const maxWaitSeconds=Number(next.maxWaitSeconds);
+    const maxWaitSeconds=next.maxWaitSeconds.trim()===""?NaN:Number(next.maxWaitSeconds);
     if(next.name.trim().length<2||next.name.trim().length>80 ||
       !Number.isInteger(testExtension)||testExtension<850||testExtension>899 ||
       !Number.isInteger(ringSeconds)||ringSeconds<10||ringSeconds>40 ||
@@ -268,6 +281,10 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     {notice && <p role="status" className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-700 dark:text-emerald-400">{notice}</p>}
 
     {formOpen && canManage && <section className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+        <h3 className="text-sm font-semibold">{form.id?"Editar fila":"Nova fila"}</h3>
+        <PbxSettingsHeaderAction><FToggle label="Fila ativa" checked={form.enabled} disabled={saving} onChange={enabled=>setForm(f=>({...f,enabled}))}/></PbxSettingsHeaderAction>
+      </header>
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="space-y-1 text-xs font-semibold text-foreground"><RequiredFieldLabel label="Nome da fila" required/>
           <FInput value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}
@@ -288,11 +305,10 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
             />
         </label>}
         <div className="space-y-2">
-          <div className="flex items-center gap-2"><FToggle label="Espera ilimitada" checked={form.maxWaitSeconds==="0"} disabled={saving||!unlimitedReady} onChange={value=>setForm(f=>({...f,maxWaitSeconds:value?"0":"120"}))}/><PbxHelp>Sem encerramento por tempo de fila. A operadora ainda pode limitar a ligação.</PbxHelp></div>
+          <div className="flex items-center gap-2"><FToggle label="Espera ilimitada" checked={form.maxWaitSeconds==="0"} disabled={saving||(!unlimitedReady&&form.maxWaitSeconds!=="0")} onChange={value=>setForm(f=>({...f,maxWaitSeconds:value?"0":"120"}))}/><PbxHelp>Sem encerramento por tempo de fila. A operadora ainda pode limitar a ligação.</PbxHelp></div>
           {form.maxWaitSeconds!=="0"&&<FInput label="Espera máxima (30–300 s)" type="number" min={30} max={300} value={form.maxWaitSeconds} onChange={e=>setForm(f=>({...f,maxWaitSeconds:e.target.value}))}/>}
-          {!unlimitedReady?<p className="text-xs text-muted-foreground">Requer atualização do agente da central.</p>:null}
+          {!unlimitedReady?<p className="text-xs text-muted-foreground">Aguardando confirmação de compatibilidade da central. Atualize o agente somente se ele não oferecer suporte.</p>:null}
         </div>
-        <div className="self-end py-2"><FToggle label="Fila ativa" checked={form.enabled} disabled={saving} onChange={enabled=>setForm(f=>({...f,enabled}))}/></div>
       </div>
       <div className="space-y-2 border-t border-border pt-4">
         <h3 className="text-sm font-semibold text-foreground">Ramais participantes</h3>
@@ -357,7 +373,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
             </div>}
           </article>;
         })}
-      <PbxSettingsFooter><AdminButton variant="secondary" onClick={onBack} disabled={saving}>Fechar</AdminButton>{canManage&&<AdminButton onClick={beginNew} disabled={saving||loading}><Plus size={16}/> Nova fila</AdminButton>}</PbxSettingsFooter>
+      <PbxSettingsFooter>{!wizard&&<AdminButton variant="secondary" onClick={onBack} disabled={saving}>Fechar</AdminButton>}{canManage&&<AdminButton onClick={beginNew} disabled={saving||loading}><Plus size={16}/> Nova fila</AdminButton>}</PbxSettingsFooter>
     </section>}
     {confirmQueue&&<PbxActionConfirmation title={confirmQueue.enabled?"Desativar fila":"Ativar fila"} description={`Deseja ${confirmQueue.enabled?"desativar":"ativar"} a fila ${confirmQueue.test_extension} · ${confirmQueue.name}? A mudança será sincronizada com a central.`} confirmLabel={confirmQueue.enabled?"Desativar":"Ativar"} destructive={confirmQueue.enabled} onCancel={()=>setConfirmQueue(null)} onConfirm={()=>changeEnabled(confirmQueue)}/>}
   </div>;

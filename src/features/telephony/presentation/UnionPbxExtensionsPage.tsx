@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter, usePbxWizardNavigationLock } from "./PbxSettingsPreparation";
 import { listExtensionCallModes, setExtensionCallMode, callModeLabel, callModeOptions, type CallMode, type CallModePair, type ExtensionCallMode } from "../application/call-modes";
 import { FInput, AdminSelect, AdminFieldLabel, RequiredFieldLabel } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
@@ -10,7 +10,6 @@ import { PageHeader, AdminButton, AdminCard, AdminSectionEmpty } from "@/shared/
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { PbxChoice, PbxHelp, PbxStatus, PbxSyncStatus } from "./PbxSettingsUi";
-import { UnionPbxAgentPanel } from "./UnionPbxAgentPanel";
 
 type Extension = {
   id: string;
@@ -59,6 +58,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
   const [message, setMessage] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const wizard=usePbxWizardNavigationLock(formOpen||saving);
   const [section,setSection] = useState<"ramais"|"grupos">("ramais");
   const [expandedId,setExpandedId] = useState<string|null>(null);
   const [form, setForm] = useState<ExtensionForm>(emptyForm);
@@ -313,7 +313,7 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       onChange={setSection}/>}
     {(!embedded||error||groupError||queueError)&&!formOpen&&<div className="flex justify-end"><AdminButton variant="secondary" type="button" size="sm" onClick={() => setReloadKey(key => key + 1)} disabled={saving||loading} aria-label="Atualizar ramais"><RefreshCw size={14}/> Atualizar</AdminButton></div>}
     {!formOpen&&<PbxSettingsFooter>
-      <AdminButton variant="secondary" disabled={saving} onClick={onBack}>Fechar</AdminButton>
+      {!wizard&&<AdminButton variant="secondary" disabled={saving} onClick={onBack}>Fechar</AdminButton>}
       {section==="ramais"&&canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving||loading||formOpen}><Plus size={16}/> Novo ramal</AdminButton>}
     </PbxSettingsFooter>}
 
@@ -424,7 +424,6 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
         </table>
       </div></AdminCard>}
     </section>}
-    {section==="ramais"&&!formOpen&&canManage && activeOrganizationId && <UnionPbxAgentPanel organizationId={activeOrganizationId} hideHealthyStatus canConfigure />}
     <p className="text-xs text-muted-foreground">{isPlatformOperatorOrganization ? "O ramal 301 existente permanece protegido." : null}</p>
     {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >Voltar para o telefone</AdminButton>}
   </div>;

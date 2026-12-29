@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter, usePbxWizardNavigationLock } from "./PbxSettingsPreparation";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
 import { UnionPbxReceptionAudioPublisher } from './UnionPbxReceptionSettings';
@@ -64,6 +64,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   const [destinations, setDestinations] = useState<Destination[]>([]);
   const [form, setForm] = useState<CallFlowDraft>(()=>nativeCallFlow(newCallFlow()));
   const [editorOpen, setEditorOpen] = useState(false);
+  usePbxWizardNavigationLock(editorOpen||busy||syncState!==null);
   useLayoutEffect(()=>{onCloseBlockedChange?.(editorOpen&&maintenanceNumbers.length>0);},[editorOpen,maintenanceNumbers.length,onCloseBlockedChange]);
   useLayoutEffect(()=>()=>onCloseBlockedChange?.(false),[onCloseBlockedChange]);
   const [tab, setTab] = useState<Tab>('flows');

@@ -3,7 +3,7 @@ import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { useState, useCallback } from "react";
 import { AdminModalMenu } from "@/shared/ui/admin/AdminLayout";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
-import { PbxSettingsPreparation, PbxSettingsFooterContext } from "./PbxSettingsPreparation";
+import { PbxSettingsPreparation, PbxSettingsFooterContext, PbxSettingsHeaderContext } from "./PbxSettingsPreparation";
 import { UnionPbxExtensionsPage as Extensions } from "./UnionPbxExtensionsPage";
 import { UnionPbxQueuesPage as Queues } from "./UnionPbxQueuesPage";
 import { UnionPbxFlowsPage as Flows, type FlowSyncState } from "./UnionPbxFlowsPage";
@@ -28,17 +28,20 @@ export function UnionPbxSettingsDialog({section:initialSection,onClose,canManage
  const flowSyncing=compactFlow&&flowSyncState==="syncing";
  const [footerCount,setFooterCount]=useState(0);
  const [footerTarget,setFooterTarget]=useState<HTMLDivElement|null>(null);
+ const [headerTarget,setHeaderTarget]=useState<HTMLDivElement|null>(null);
  const register=useCallback((delta:number)=>setFooterCount(count=>Math.max(0,count+delta)),[]);
  const authorized=section==="historico"||section==="gravacoes"&&canRecordings||
  (section==="entrada"?canManageInbound:section==="ramais"||section==="filas"||section==="fluxos"||section==="troncos")&&canManage;
  const openSection=(next:UnionPbxSection)=>{setPreparing(true);setRecordingsTab(false);setFlowSyncState(null);setFlowEditBlocked(false);setSection(next);};
  return <AdminModalMenu viewKey={section??"closed"} onBack={section==="entrada"&&canManage?()=>openSection("troncos"):undefined} navigationBusy={flowSyncing||blockClose} open={Boolean(initialSection)} onClose={()=>{if(!flowSyncing&&!blockClose)onClose();}}
+  headerActions={section==="filas"?<div ref={setHeaderTarget} className="mr-2"/>:undefined}
   title={section==="entrada"?"Troncos SIP":section?sectionTitles[section]:"Configurações do PABX"}
   className={compactFlow?"!w-[calc(100vw-1.5rem)] !max-w-[460px]":section==="gravacoes"?(fixedRecordings?"!w-[calc(100vw-1.5rem)] !max-w-[1100px] !h-[min(740px,calc(100dvh_-_var(--admin-shell-header-height,4rem)_-_var(--admin-browser-bottom-inset,0px)_-_3rem))]":"!w-[calc(100vw-1.5rem)] !max-w-[1100px]"):section==="historico"?"!w-[calc(100vw-1.5rem)] !max-w-[1100px]":"!w-[calc(100vw-1.5rem)] !max-w-[900px]"}
   bodyClassName={fixedRecordings?"!pt-0 !overflow-hidden flex flex-col":section==="gravacoes"||section==="fluxos"||section==="ramais"?"!pt-0":undefined} footer={!flowSyncing&&footerCount>0?<div ref={setFooterTarget} className="flex flex-wrap items-center justify-end gap-3"/>:undefined}
   minimizable={false} closable={!flowSyncing&&!blockClose} hideHeader={compactFlow} transitionKey={section==="fluxos"?(compactFlow?"flow-sync":"flow-content"):undefined} preparing={Boolean(authorized&&section&&preparing)}
   preparingKey={organizationKey+":"+section} preparingText="Preparando informações...">
   <PbxSettingsPreparation.Provider value={setPreparing}>
+  <PbxSettingsHeaderContext.Provider value={headerTarget}>
   <PbxSettingsFooterContext.Provider value={{target:footerTarget,register}}>
    {authorized&&section?(
     section==="ramais"?<Extensions key={organizationKey} onBack={onClose}/>:
@@ -50,6 +53,7 @@ export function UnionPbxSettingsDialog({section:initialSection,onClose,canManage
     section==="historico"?<History key={organizationKey} onBack={onClose}/>:null
    ):<p className="text-sm text-muted-foreground">Sem permissão para acessar esta configuração.</p>}
   </PbxSettingsFooterContext.Provider>
+  </PbxSettingsHeaderContext.Provider>
   </PbxSettingsPreparation.Provider>
  </AdminModalMenu>;
 }

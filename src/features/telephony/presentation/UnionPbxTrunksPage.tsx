@@ -1,4 +1,4 @@
-import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter } from "./PbxSettingsPreparation";
+import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter, usePbxWizardNavigationLock } from "./PbxSettingsPreparation";
 import { useEffect, useRef, useState } from 'react';
 import { PbxTrunkStatus } from './PbxTrunkStatus';
 import { UnionPbxUniversalTelephony } from './UnionPbxUniversalTelephony';
@@ -36,6 +36,7 @@ function TrunksWorkspace({ organizationId, platform, onBack, onOpenInbound }: { 
   const [universalLoading,setUniversalLoading]=useState(true);
   const embedded=usePbxSettingsPreparation(loading||universalLoading);
   const [busy, setBusy] = useState(false);
+  usePbxWizardNavigationLock(!!draft||busy||!!confirmDisable);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);

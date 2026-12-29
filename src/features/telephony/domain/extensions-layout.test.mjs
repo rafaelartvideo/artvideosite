@@ -7,7 +7,8 @@ const read = name => readFileSync(`src/features/telephony/presentation/${name}.t
 test('ramais destacam cadastro e lista antes da administração técnica', () => {
   const page = read('UnionPbxExtensionsPage');
   assert.doesNotMatch(page, /Gerenciamento seguro|Nenhuma senha SIP|atualização manual sem consultas repetidas/);
-  assert.ok(page.indexOf('Ramais cadastrados') < page.lastIndexOf('<UnionPbxAgentPanel'));
+  assert.ok(page.includes("Ramais cadastrados"));
+  assert.doesNotMatch(page, /<UnionPbxAgentPanel/);
   assert.match(page, /canManage && <AdminButton[^>]*onClick=\{beginNew\}/);
 });
 

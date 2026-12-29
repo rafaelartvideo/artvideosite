@@ -749,7 +749,7 @@ export function AdminDashboard({
               onHistory={() => setPbxModalSection("historico")}
               onBack={() => navigateAdmin("tools")}
             />
-            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} settingsOpen={pbxModalSection !== null} onOpenSection={setPbxModalSection} onDismiss={() => navigateAdmin("tools")}/></Suspense>
+            <Suspense fallback={null}><PbxInitialSetupAssistant key={activeOrganizationId} organizationId={activeOrganizationId} canManage={canManagePbxTool} autoOpen={activeTab === "tools" && route.resourceId === "union-pbx"} settingsOpen={pbxModalSection !== null} onDismiss={() => navigateAdmin("tools")}/></Suspense>
             {pbxModalSection&&<Suspense fallback={<AdminDialog open onClose={()=>setPbxModalSection(null)} title="Configurações do PABX"
               minimizable={false}
               preparing preparingText="Preparando configurações..." preparingKey={pbxModalSection}><div/></AdminDialog>}>

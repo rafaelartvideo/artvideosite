@@ -111,7 +111,8 @@ test("a ponte assinada do PABX não exige portas públicas, credenciais FVX ou s
   const manager=read("src/features/telephony/presentation/UnionPbxExtensionsPage.tsx");
   const edge=read("supabase/functions/union-pbx-agent/index.ts");
   const worker=read("scripts/union-pbx-agent/agent.py");
-  assert.match(manager, /<UnionPbxAgentPanel organizationId=\{activeOrganizationId\}/);
+  assert.doesNotMatch(manager, /<UnionPbxAgentPanel/);
+  assert.match(read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx"), /<UnionPbxAgentPanel key=\{activeOrganizationId\} organizationId=\{activeOrganizationId\}/);
   assert.match(panel, /\.rpc\("pbx_register_agent"/);
   assert.match(panel, /\.rpc\("pbx_list_agents"/);
   assert.match(panel, /\.rpc\("pbx_disable_agent"/);

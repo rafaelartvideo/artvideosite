@@ -1,5 +1,5 @@
 import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
-import { PbxSettingsFooter } from "./PbxSettingsPreparation";
+import { usePbxWizardNavigationLock, PbxSettingsFooter } from "./PbxSettingsPreparation";
 import { Eye, EyeOff, RefreshCw, PhoneCall, SlidersHorizontal } from 'lucide-react';
 import { PbxCapacityEditor } from './PbxCapacityEditor';
 import { PbxTrunkStatus, ChannelUsage, freshObservation, type TrunkObservation } from './PbxTrunkStatus';
@@ -44,6 +44,7 @@ export function UnionPbxUniversalTelephony({organizationId,onPreparingChange,emb
  const [actors,setActors]=useState<Record<string,string>>({});
  const [destinations,setDestinations]=useState<{id:string;kind:string;label:string}[]>([]);
  const [data,setData]=useState<UniversalEnvelope|null>(null); const [document,setDocument]=useState<UniversalDocument|null>(null); const [section,setSection]=useState<UniversalCollection>('providers'); const [draft,setDraft]=useState<UniversalEntity|null>(null); const [password,setPassword]=useState('');const [showPassword,setShowPassword]=useState(false);const [confirmRemove,setConfirmRemove]=useState(false); const [busy,setBusy]=useState(false);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [reload,setReload]=useState(0); const generation=useRef(0);const lock=useRef(false);const scope=useRef<AbortController|null>(null);
+ usePbxWizardNavigationLock(!!draft||busy);
  useEffect(()=>{onPreparingChange?.(loading);},[loading,onPreparingChange]);
  useEffect(()=>{const controller=new AbortController();scope.current=controller;return()=>{controller.abort();scope.current=null;generation.current++;};},[organizationId,user?.id]);
  useEffect(()=>{const controller=new AbortController();const epoch=++generation.current;setLoading(true);setCentralOrganization(null);setCentralUser(null);setDraft(null);setPassword('');setShowPassword(false);setError('');void Promise.all([listUniversalTelephony(supabase,organizationId,controller.signal),hasUniversalTelephonyCentral(supabase,organizationId,controller.signal)]).then(([value,linked])=>{if(controller.signal.aborted||epoch!==generation.current)return;setData(value);setDocument(value.document);setCentralOrganization(linked?organizationId:null);setCentralUser(linked&&user?user.id:null);if(!linked)setError(UNIVERSAL_CENTRAL_UNLINKED);}).catch(failure=>{if(!controller.signal.aborted&&epoch===generation.current){setData(null);setDocument(null);setCentralOrganization(null);setError(failure instanceof UniversalTelephonyError?universalTelephonyErrorMessage(failure):'Gestão universal indisponível. Atualize após a preparação da central. Consulte as linhas existentes na seção de configuração anterior.');}}).finally(()=>{if(!controller.signal.aborted&&epoch===generation.current){setLoading(false);setBusy(false);lock.current=false;}});return()=>controller.abort();},[organizationId,user?.id,reload]);
