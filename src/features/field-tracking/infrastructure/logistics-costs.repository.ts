@@ -85,19 +85,16 @@ export const listCostVehicles = (org: string) => rows<CostVehicle[]>(db.from("lo
 
 export const listFuelPrices = (org: string) => rows<FuelPrice[]>(db.from("logistics_fuel_prices")
   .select("id,fuel,vehicle_id,unit_price,effective_from,created_at").eq("organization_id", org).order("effective_from", { ascending: false }).order("created_at", { ascending: false }).limit(500));
-export const addFuelPrice = (org: string, input: { fuel: string; vehicle_id: string | null; unit_price: number | null }) =>
+// Só existe o preço da empresa. Linhas antigas por veículo permanecem no banco, sem uso.
+export const addFuelPrice = (org: string, input: { fuel: string; unit_price: number }) =>
   rows(db.from("logistics_fuel_prices").insert({ ...input, organization_id: org }));
 
-/** Preço vigente: exceção do veículo, senão o da empresa (mesma precedência do banco). */
-export function currentFuelPrice(prices: FuelPrice[], fuel: string | null, vehicleId: string | null, at = Date.now()) {
+/** Preço vigente da empresa (mesma regra do banco). */
+export function currentFuelPrice(prices: FuelPrice[], fuel: string | null, at = Date.now()) {
   if (!fuel) return null;
-  const effective = prices.filter(price => price.fuel === fuel && Date.parse(price.effective_from) <= at);
-  const latest = (vehicle: string | null) => effective.filter(price => price.vehicle_id === vehicle)
-    .sort((a, b) => Date.parse(b.effective_from) - Date.parse(a.effective_from) || Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-  const own = vehicleId ? latest(vehicleId) : undefined;
-  if (own?.unit_price != null) return { price: Number(own.unit_price), source: "vehicle" as const };
-  const company = latest(null);
-  return company?.unit_price != null ? { price: Number(company.unit_price), source: "company" as const } : null;
+  const [latest] = prices.filter(price => price.vehicle_id === null && price.fuel === fuel && Date.parse(price.effective_from) <= at)
+    .sort((a, b) => Date.parse(b.effective_from) - Date.parse(a.effective_from) || Date.parse(b.created_at) - Date.parse(a.created_at));
+  return latest?.unit_price != null ? { price: Number(latest.unit_price), source: "company" as const } : null;
 }
 
 export type Simulation = { id: string; name: string; mode: "journey" | "route" | "manual"; inputs: any; result: any; includes_pay: boolean; shift_id: string | null; driver_id: string | null; vehicle_id: string | null; created_at: string };
@@ -124,9 +121,3 @@ export type RouteOptimizationInput = {
   original_km: number; optimized_km: number; original_minutes: number; optimized_minutes: number; stops_original: string[]; stops_optimized: string[];
 };
 export const saveRouteOptimization = (org: string, data: RouteOptimizationInput) => call<string>("save_route_optimization_v1", { p_org: org, p_data: data });
-
-export type ManualJobInput = {
-  id: string; operation: "pickup" | "delivery" | "service"; contact: string; phone: string; description: string; address: string;
-  window_start: string; window_end: string; notes: string; priority: number; generates_pay: boolean; requires_evidence: boolean;
-};
-export const createManualJob = (org: string, job: ManualJobInput) => call<string>("create_manual_logistics_job_v1", { p_org: org, p_job: job });

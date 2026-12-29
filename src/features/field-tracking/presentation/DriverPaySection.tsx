@@ -1,22 +1,22 @@
-import { Pencil } from "lucide-react";
+import { History, Pencil } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
-import { FInput, FSelect, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { FCurrencyInput, FInput, FSelect, FTextarea, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { pickPayRule } from "../domain/cost-formulas.mjs";
 import { listPayRules, savePayRule, type PayRule, type PayRuleInput } from "../infrastructure/logistics-costs.repository";
-import { dateTime, money, optionalNumber } from "./cost-ui";
+import { dateTime, optionalNumber, unitMoney } from "./cost-ui";
 
 const AMOUNTS = [
-  ["pickup_amount", "Por coleta concluída (R$)", "0.01"],
-  ["delivery_amount", "Por entrega concluída (R$)", "0.01"],
-  ["service_amount", "Por outro serviço concluído (R$)", "0.01"],
-  ["journey_amount", "Fixo por jornada (R$)", "0.01"],
-  ["km_amount", "Por quilômetro (R$)", "0.0001"],
-  ["hour_amount", "Por hora trabalhada (R$)", "0.01"],
+  ["pickup_amount", "Por coleta concluída", 2],
+  ["delivery_amount", "Por entrega concluída", 2],
+  ["service_amount", "Por outro serviço concluído", 2],
+  ["journey_amount", "Fixo por jornada", 2],
+  ["km_amount", "Por quilômetro", 4],
+  ["hour_amount", "Por hora trabalhada", 2],
 ] as const;
 const ROUNDING = [
   { value: "minute", label: "Proporcional ao minuto" }, { value: "quarter", label: "A cada 15 minutos iniciados" },
@@ -49,7 +49,7 @@ export function PayRuleFields({ draft, onChange, disabled = false }: { draft: Pa
     <FToggle label="Remuneração ativa" checked={draft.active} disabled={disabled} onChange={active => set({ active })} />
     {draft.active && <>
       <div className="grid gap-3 sm:grid-cols-2">
-        {AMOUNTS.map(([key, label, step]) => <FInput key={key} type="number" min="0" step={step} label={label} disabled={disabled} placeholder="Não paga" value={draft.values[key] ?? ""} onChange={(e: any) => set({ values: { ...draft.values, [key]: e.target.value } })} />)}
+        {AMOUNTS.map(([key, label, places]) => <FCurrencyInput key={key} decimalPlaces={places} label={label} hint={draft.values[key] ? undefined : "Não paga"} disabled={disabled} value={draft.values[key] ?? ""} onChange={(e) => set({ values: { ...draft.values, [key]: e.target.value } })} />)}
       </div>
       {optionalNumber(draft.values.hour_amount) !== null && <div className="grid gap-3 sm:grid-cols-2">
         <FSelect label="Contagem das horas" disabled={disabled} value={draft.rounding} options={ROUNDING} onChange={(e: any) => set({ rounding: e.target.value })} />
@@ -62,11 +62,21 @@ export function PayRuleFields({ draft, onChange, disabled = false }: { draft: Pa
   </div>;
 }
 
-function ruleSummary(rule: PayRule) {
-  if (!rule.is_active) return "Remuneração desativada";
-  const parts = AMOUNTS.filter(([key]) => rule[key] != null && Number(rule[key]) > 0)
-    .map(([key, label]) => `${label.replace(" (R$)", "")}: ${money(rule[key])}`);
-  return parts.join(" · ") || "Sem valores";
+/** Valores da regra em linhas alinhadas (rótulo à esquerda, valor à direita). */
+function RuleRows({ rule }: { rule: PayRule }) {
+  if (!rule.is_active) return <p className="text-muted-foreground">Remuneração desativada.</p>;
+  const rows = AMOUNTS.filter(([key]) => rule[key] != null && Number(rule[key]) > 0);
+  if (!rows.length) return <p className="text-muted-foreground">Sem valores.</p>;
+  return <dl className="divide-y divide-border">
+    {rows.map(([key, label, places]) => <div key={key} className="flex items-baseline justify-between gap-3 py-1">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="shrink-0 font-medium tabular-nums">{unitMoney(rule[key], places)}</dd>
+    </div>)}
+    {Number(rule.hour_amount) > 0 && <div className="flex items-baseline justify-between gap-3 py-1">
+      <dt className="text-muted-foreground">Contagem das horas</dt>
+      <dd className="text-right font-medium">{ROUNDING.find(item => item.value === rule.hour_rounding)?.label}{rule.hour_max_minutes ? ` · até ${rule.hour_max_minutes / 60} h` : ""}</dd>
+    </div>}
+  </dl>;
 }
 
 export function DriverPaySection({ org, driverId }: { org: string; driverId: string }) {
@@ -94,22 +104,23 @@ export function DriverPaySection({ org, driverId }: { org: string; driverId: str
       setBusy(false);
     }
   };
-  return <Section title="Remuneração" actions={canEdit && !draft && !query.isPending && <AdminButton variant="secondary" size="sm" onClick={() => setDraft(draftFrom(current))}><Pencil size={15} aria-hidden="true" />{current ? "Alterar" : "Configurar"}</AdminButton>}>
+  const rules = query.data ?? [];
+  return <Section title="Remuneração" actions={!draft && !query.isPending && !query.isError && <>
+    {!!rules.length && <AdminButton variant="secondary" size="sm" aria-pressed={history} aria-label="Histórico da remuneração" onClick={() => setHistory(open => !open)}><History size={15} aria-hidden="true" />Histórico</AdminButton>}
+    {canEdit && <AdminButton variant="secondary" size="sm" aria-label={current ? "Alterar remuneração" : "Configurar remuneração"} onClick={() => { setHistory(false); setDraft(draftFrom(current)); }}><Pencil size={15} aria-hidden="true" />{current ? "Alterar" : "Configurar"}</AdminButton>}
+  </>}>
     {query.isPending ? <LoadingState text="Consultando remuneração..." delayMs={500} />
       : query.isError ? <div className="space-y-2"><p role="alert" className="text-sm">Não foi possível consultar a remuneração.</p><AdminButton variant="secondary" size="sm" onClick={() => void query.refetch()}>Tentar novamente</AdminButton></div>
       : draft ? <div className="space-y-3">
         <PayRuleFields draft={draft} onChange={setDraft} disabled={busy} />
         <div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={() => setDraft(null)}>Cancelar</AdminButton><AdminButton loading={busy} disabled={busy || !draft.validFrom} onClick={() => void save()}>Salvar remuneração</AdminButton></div>
       </div>
-      : <div className="space-y-2 text-sm">
-        <p>{current ? ruleSummary(current) : "Não configurada."}</p>
-        {!!query.data?.length && <AdminButton variant="secondary" size="sm" onClick={() => setHistory(open => !open)}>{history ? "Ocultar histórico" : `Histórico (${query.data.length})`}</AdminButton>}
-        {history && <ul className="divide-y divide-border text-xs">{query.data?.map(rule => <li key={rule.id} className="space-y-0.5 py-2">
-          <strong className="block">Vigente a partir de {new Date(rule.valid_from).toLocaleDateString("pt-BR")}{rule.id === current?.id ? " · atual" : ""}</strong>
-          <span className="block text-muted-foreground">{ruleSummary(rule)}</span>
-          {rule.notes && <span className="block text-muted-foreground">{rule.notes}</span>}
-          <span className="block text-muted-foreground">Registrada em {dateTime(rule.created_at)}</span>
-        </li>)}</ul>}
-      </div>}
+      : history ? <ul className="divide-y divide-border text-sm">{rules.map(rule => <li key={rule.id} className="space-y-1 py-2 first:pt-0">
+        <strong className="block">Vigente a partir de {new Date(rule.valid_from).toLocaleDateString("pt-BR")}{rule.id === current?.id ? " · atual" : ""}</strong>
+        <RuleRows rule={rule} />
+        {rule.notes && <span className="block text-xs text-muted-foreground">{rule.notes}</span>}
+        <span className="block text-xs text-muted-foreground">Registrada em {dateTime(rule.created_at)}</span>
+      </li>)}</ul>
+      : <div className="text-sm">{current ? <RuleRows rule={current} /> : <p className="text-muted-foreground">Não configurada.</p>}</div>}
   </Section>;
 }

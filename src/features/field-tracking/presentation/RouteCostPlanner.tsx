@@ -15,7 +15,6 @@ import type { JourneyDestination, RoutePoint } from "../infrastructure/logistics
 import { useHeiGITLocations, useHeiGITRoute } from "./useHeiGITRouting";
 import { InitialJourneyMap, routePointFromAddress } from "./JourneyOriginFields";
 import { SavedOriginField } from "./JourneyLocations";
-import { ManualJobDialog } from "./ManualJobDialog";
 import { AssumptionFields, CostResult, DriverVehicleFields, emptyAssumptions, useCostContext } from "./cost-calculator-shared";
 import { decimal, duration, money, optionalNumber } from "./cost-ui";
 
@@ -50,7 +49,6 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
   const [newAddress, setNewAddress] = useState(""), [newKind, setNewKind] = useState<PlanStop["kind"]>("delivery");
   const [manualKm, setManualKm] = useState("");
   const [target, setTarget] = useState<string | null>(null);
-  const [manualJob, setManualJob] = useState<{ stopId?: string; address: string; operation: PlanStop["kind"] } | null>(null);
   const [before, setBefore] = useState<{ id: string; order: string[]; km: number; minutes: number; total: number; road: { km: number; minutes: number } | null; notes: string[] } | null>(null);
   const [optimizing, setOptimizing] = useState(false);
 
@@ -184,7 +182,6 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
               </span>
               <span className="mt-1 flex flex-wrap gap-2">
                 <AdminButton size="sm" variant="secondary" onClick={() => setTarget(stop.id)}>Ajustar ponto</AdminButton>
-                {!stop.jobId && canManage && <AdminButton size="sm" variant="secondary" onClick={() => setManualJob({ stopId: stop.id, address: stop.address, operation: stop.kind })}>Criar operação</AdminButton>}
               </span>
             </div>
             <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
@@ -200,7 +197,6 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
           </div>
           <div className="flex flex-wrap gap-2">
             <AdminButton size="sm" variant="secondary" disabled={newAddress.trim().length < 5} onClick={addAddress}>Adicionar parada</AdminButton>
-            {canManage && <AdminButton size="sm" variant="secondary" onClick={() => setManualJob({ address: newAddress.trim(), operation: newKind })}>Nova operação manual</AdminButton>}
           </div>
         </div>
       </Section>
@@ -232,11 +228,5 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
         actions={onCreateJourney && canManage && <AdminButton disabled={!linked.length || !driverId || !vehicleId} onClick={createJourney}><Plus size={15} aria-hidden="true" />Criar jornada com este plano</AdminButton>} />
       {onCreateJourney && canManage && <p className="text-xs text-muted-foreground">{!linked.length || !driverId || !vehicleId ? "Para criar a jornada, escolha motorista, veículo e ao menos uma operação registrada." : stops.length > linked.length ? `${stops.length - linked.length} parada(s) sem operação registrada ficam fora da jornada.` : ""}</p>}
     </div>
-    {manualJob && <ManualJobDialog org={org} preset={{ address: manualJob.address, operation: manualJob.operation }} onClose={() => setManualJob(null)} onCreated={(id, job) => {
-      const stop: PlanStop = { id, jobId: id, label: job.contact, address: job.address, kind: job.operation, priority: job.priority, window_start: job.window_start, window_end: job.window_end };
-      setStops(old => manualJob.stopId ? old.map(item => item.id === manualJob.stopId ? { ...stop, manual: item.manual } : item) : [...old, stop]);
-      setNewAddress("");
-      setBefore(null);
-    }} />}
   </div>;
 }

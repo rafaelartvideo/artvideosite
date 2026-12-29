@@ -246,7 +246,7 @@ type AdminIconButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean;
 };
 
-export function AdminIconButton({
+export const AdminIconButton = React.forwardRef<HTMLButtonElement, AdminIconButtonProps>(function AdminIconButton({
   children,
   variant = "secondary",
   type = "button",
@@ -257,7 +257,7 @@ export function AdminIconButton({
   disabled,
   onClick,
   ...buttonProps
-}: AdminIconButtonProps) {
+}, ref) {
   const pageClose = React.useContext(AdminPageCloseContext);
   const resolvedOnClick = pageClose && onClick && onClick === (pageClose.onClose as unknown as typeof onClick)
     ? (pageClose.requestClose as unknown as typeof onClick)
@@ -305,6 +305,7 @@ export function AdminIconButton({
 
   return <button
     {...buttonProps}
+    ref={ref}
     type={type}
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
@@ -329,7 +330,7 @@ export function AdminIconButton({
           ? <Play size={15} />
           : children}
   </button>;
-}
+});
 
 export function AdminCard({ className = "", children, square = false }: { className?: string; children: React.ReactNode; square?: boolean }) {
   return <div className={cn(

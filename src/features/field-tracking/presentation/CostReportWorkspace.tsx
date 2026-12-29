@@ -80,7 +80,7 @@ export function CostReportWorkspace({ org, range }: { org: string; range: { from
           {rows.length > limit && <div className="mt-2 flex justify-center"><AdminButton size="sm" variant="secondary" onClick={() => setLimit(n => n + 30)}>Ver mais</AdminButton></div>}
         </Section>
       </>}
-    {detail && <AdminDialog open onClose={() => setDetail(null)} title={"Custos · " + (detail.driver ?? "Motorista")} description={dateTime(detail.ended_at)} className="max-w-2xl" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={() => setDetail(null)}>Fechar</AdminButton></div>}>
+    {detail && <AdminDialog open onClose={() => setDetail(null)} title={"Custos · " + (detail.driver ?? "Motorista")} description={dateTime(detail.ended_at)} className="max-w-2xl h-[min(640px,calc(100dvh-2rem))]" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={() => setDetail(null)}>Fechar</AdminButton></div>}>
       <JourneyFinancePanel org={org} shiftId={detail.shift_id} />
     </AdminDialog>}
   </div>;

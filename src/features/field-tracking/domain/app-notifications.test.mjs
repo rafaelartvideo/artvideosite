@@ -12,7 +12,8 @@ test('situação e motivo legíveis', () => {
 test('notificações ficam nas configurações do Mapa de Campo, só para quem gerencia', () => {
   const tab = readFileSync('src/features/field-tracking/presentation/TabFieldTracking.tsx', 'utf8');
   assert.ok(tab.includes('AppNotificationsView'));
-  assert.ok(tab.includes('{canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Notificações do aplicativo</strong>'));
+  assert.ok(tab.includes('{canManage&&<DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>setSettingsDialog("notices")}><Bell size={15}/> Notificações do aplicativo</DropdownMenuItem>}'));
+  assert.ok(tab.includes('{settingsDialog==="notices"&&canManage&&activeOrganizationId&&<AppNotificationsView'));
   const view = readFileSync('src/features/field-tracking/presentation/AppNotificationsView.tsx', 'utf8');
   assert.ok(view.includes('sendDriverNotice'));
 });

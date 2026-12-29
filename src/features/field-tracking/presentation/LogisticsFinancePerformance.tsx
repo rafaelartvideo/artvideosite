@@ -1,10 +1,10 @@
+import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import {useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,AdminCard,AdminDialog} from "@/shared/ui/admin/AdminLayout";
 import {useAuth} from "@/lib/auth";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {exportExpense,logisticsFinanceCategories,logisticsPerformance,type Expense} from "../infrastructure/logistics-pilot.repository";
-const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 const money=(v:number)=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const fmt=(v:number)=>v.toLocaleString("pt-BR",{maximumFractionDigits:1});
 export function ExpenseFinance({org,expense}:{org:string;expense:Expense}){
@@ -14,14 +14,15 @@ export function ExpenseFinance({org,expense}:{org:string;expense:Expense}){
  if(expense.financial_entry_id)return <span className="text-xs text-emerald-600">Enviada ao Financeiro</span>;
  if(!can)return null;
  const save=async()=>{if(!category||!due||!person.trim()||busy)return;setBusy(true);setError("");try{await exportExpense(org,expense.id,category,due,person.trim());setOpen(false);await qc.invalidateQueries({queryKey:["logistics-expenses",org]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
- return <><AdminButton variant="secondary" onClick={()=>{setOpen(true);setError("");}}>Enviar ao Financeiro</AdminButton><AdminDialog open={open} onClose={()=>{if(!busy)setOpen(false);}} title="Gerar conta a pagar" className="max-w-lg">
- <form className="space-y-3" onSubmit={e=>{e.preventDefault();void save();}}><p className="text-sm">{expense.description} · <strong>{money(Number(expense.amount))}</strong></p>
- <label className="block text-xs">Categoria de despesa<select className={field} required value={category} onChange={e=>setCategory(e.target.value)}><option value="">Selecione</option>{q.data?.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+ return <><AdminButton variant="secondary" onClick={()=>{setOpen(true);setError("");}}>Enviar ao Financeiro</AdminButton><AdminDialog open={open} onClose={()=>{if(!busy)setOpen(false);}} title="Gerar conta a pagar" className="max-w-md h-[min(520px,calc(100dvh-2rem))]"
+ footer={<AdminButton type="submit" form={"expense-payable-"+expense.id} loading={busy} disabled={busy||!category||!due||!person.trim()||q.isError}>Gerar conta a pagar</AdminButton>}>
+ <form id={"expense-payable-"+expense.id} className="space-y-3" onSubmit={e=>{e.preventDefault();void save();}}><p className="text-sm">{expense.description} · <strong>{money(Number(expense.amount))}</strong></p>
+ <FSelect label="Categoria de despesa" required loading={q.isFetching} value={category} options={[{value:"",label:"Selecione"},...(q.data??[]).map(c=>({value:c.id,label:c.name}))]} onChange={(e:any)=>setCategory(e.target.value)}/>
  {q.isError&&<p role="alert" className="text-xs">Não foi possível carregar as categorias financeiras.</p>}
- <label className="block text-xs">Favorecido / fornecedor<input className={field} required maxLength={200} value={person} onChange={e=>setPerson(e.target.value)}/></label>
- <label className="block text-xs">Vencimento<input className={field} required type="date" value={due} onChange={e=>setDue(e.target.value)}/></label>
+ <FInput label="Favorecido / fornecedor" required maxLength={200} value={person} onChange={(e:any)=>setPerson(e.target.value)}/>
+ <FInput label="Vencimento" required type="date" value={due} onChange={(e:any)=>setDue(e.target.value)}/>
  <p className="text-xs text-muted-foreground">Cria uma conta a pagar no valor da despesa. A baixa deve ser realizada no Financeiro; se já foi paga, registre a baixa lá. Não gera duplicata ao repetir.</p>
- {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}<button disabled={busy||!category||!due||!person.trim()||q.isError} className="w-full rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50">Gerar conta a pagar</button></form></AdminDialog></>;
+ {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}</form></AdminDialog></>;
 }
 export function IndividualPerformance({org,range}:{org:string;range:{from:string;to:string}}){
  const [group,setGroup]=useState<"driver"|"vehicle">("driver");

@@ -180,7 +180,7 @@ function SavedSimulations({ org }: { org: string }) {
 
 export function CostCalculatorDialog({ org, onClose, onCreateJourney }: { org: string; onClose: () => void; onCreateJourney?: (draft: JourneyDraft) => void }) {
   const [mode, setMode] = useState<Mode>("journey");
-  return <AdminDialog open onClose={onClose} title="Calcular custos" description="Simulações não geram lançamentos financeiros." className="max-w-6xl" bodyClassName="h-[min(640px,76dvh)] min-h-0 overflow-y-auto overflow-x-hidden"
+  return <AdminDialog open onClose={onClose} title="Calcular custos" description="Simulações não geram lançamentos financeiros." className="max-w-5xl h-[min(760px,calc(100dvh-2rem))]" bodyClassName="min-h-0 overflow-y-auto overflow-x-hidden"
     footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton></div>}>
     <div className="space-y-4">
       <AdminSubsectionTabs<Mode> centered value={mode} onChange={setMode} ariaLabel="Modo de cálculo" items={[{ id: "journey", label: "Jornada existente" }, { id: "route", label: "Planejar rota" }, { id: "manual", label: "Simulação manual" }, { id: "saved", label: "Salvas" }]} />
