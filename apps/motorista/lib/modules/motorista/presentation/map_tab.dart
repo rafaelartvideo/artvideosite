@@ -131,6 +131,7 @@ class _MapTabState extends State<MapTab> {
                             children: [
                               if (s.group.hasPickup) const OperationTag(pickup: true),
                               if (s.group.hasDelivery) const OperationTag(pickup: false),
+                              if (s.group.hasService) const OperationTag(pickup: false, service: true),
                               Text(
                                 [
                                   plural(s.group.stops.length, 'equipamento', 'equipamentos'),

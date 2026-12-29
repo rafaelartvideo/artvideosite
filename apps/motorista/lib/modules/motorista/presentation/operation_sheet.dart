@@ -233,7 +233,7 @@ class _OperationSheetState extends State<OperationSheet> {
         ? _recipientKey
         : _needsPayment && _paymentProblem.isNotEmpty
         ? _paymentKey
-        : _evidences.isEmpty
+        : _stop.requiresEvidence && _evidences.isEmpty
         ? _evidenceKey
         : null;
     if (missing != null) {
@@ -244,7 +244,9 @@ class _OperationSheetState extends State<OperationSheet> {
     }
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    final what = _stop.isPickup ? 'Coleta' : 'Entrega';
+    final what = _stop.operationLabel;
+    final done = _stop.isService ? 'registrado' : 'registrada';
+    final kept = _stop.isService ? 'guardado no aparelho. Será enviado' : 'guardada no aparelho. Será enviada';
     setState(() => _error = '');
     _autosave?.cancel();
     _submitted = true;
@@ -263,8 +265,8 @@ class _OperationSheetState extends State<OperationSheet> {
     showFeedback(
       messenger,
       _c.online
-          ? '$what registrada. Enviando as evidências.'
-          : '$what guardada no aparelho. Será enviada quando houver internet.',
+          ? '$what $done.${_evidences.isEmpty ? '' : ' Enviando as evidências.'}'
+          : '$what $kept quando houver internet.',
       _c.online ? FeedbackTone.success : FeedbackTone.warning,
     );
     if (mounted) await navigator.maybePop();
@@ -273,14 +275,15 @@ class _OperationSheetState extends State<OperationSheet> {
   @override
   Widget build(BuildContext context) {
     final pickup = _stop.isPickup;
-    final what = pickup ? 'coleta' : 'entrega';
+    final what = _stop.operationLabel.toLowerCase();
+    final of = _stop.isService ? 'do' : 'da';
     final tone = pickup ? context.uw.pickup : context.uw.delivery;
     final fill = pickup ? context.uw.pickupFill : context.uw.deliveryFill;
     final point = _stop.latitude != null && _stop.longitude != null;
     return UwSheetBody(
       title: 'Confirmar $what',
       leading: Icon(Icons.local_shipping_outlined, color: tone, size: 26),
-      trailing: OperationTag(pickup: pickup),
+      trailing: OperationTag(pickup: pickup, service: _stop.isService),
       footer: ListenableBuilder(
         listenable: _c,
         builder: (context, _) => Column(
@@ -423,11 +426,12 @@ class _OperationSheetState extends State<OperationSheet> {
         _Block(
           key: _evidenceKey,
           icon: Icons.photo_camera_outlined,
-          label: 'Evidência da $what',
-          required: true,
-          error: _tried && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
+          label: 'Evidência $of $what',
+          required: _stop.requiresEvidence,
+          optional: !_stop.requiresEvidence,
+          error: _tried && _stop.requiresEvidence && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
           child: EvidenceRow(
-            label: 'Evidência da $what',
+            label: 'Evidência $of $what',
             addLabel: 'Adicionar\nfoto ou vídeo',
             items: _evidences,
             max: maxEvidences,

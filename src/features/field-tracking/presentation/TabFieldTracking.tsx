@@ -12,6 +12,7 @@ import {
   ExternalLink,
   CarFront,
   Copy,
+  Calculator,
   Crosshair,
   MapPinned,
   Navigation,
@@ -35,10 +36,11 @@ import { JourneyMapResize } from "./JourneyMapSupport";
 import { LiveVehicleMarker } from "./LiveVehicleMarker";
 import { useLogisticsRealtime } from "./useLogisticsRealtime";
 import { FleetWorkspace } from "./FleetWorkspace";
-import { LogisticsDashboard } from "./LogisticsPilotWorkspace";
+import { LogisticsMetricsWorkspace } from "./LogisticsMetricsWorkspace";
 import {listFleet} from "../infrastructure/logistics.repository";
 import {listJobs} from "../infrastructure/logistics-jobs.repository";
 import {logisticsMetrics} from "../infrastructure/logistics-pilot.repository";
+import {defaultPeriod,periodBounds} from "../domain/report-period.mjs";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { cn } from "@/shared/domain/formatters";
@@ -46,6 +48,9 @@ import { AdminButton, AdminCard, AdminDialog, AdminIconButton, AdminModalMenu, P
 import { LiveJourneysPanel } from "./LiveJourneysPanel";
 import { TrackingDiagnostics, TrackingSettingsForm } from "./TrackingSettingsViews";
 import { AppNotificationsView } from "./AppNotificationsView";
+import { FuelPricesSettings } from "./FuelPricesSettings";
+import { CostCalculatorDialog } from "./CostCalculatorDialog";
+import type { JourneyDraft } from "./RouteCostPlanner";
 import { listLiveJourneys } from "../infrastructure/tracking-live.repository";
 import { AdminSubsectionTabs, type AdminSubsectionItem } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminSelect, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
@@ -222,9 +227,12 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const canView = hasPermission("field_tracking.view");
   const canShare = generalTrackingAllowed && (hasPermission("field_tracking.share") || locationRequired);
   const canManage = hasPermission("field_tracking.manage");
+  const canViewCosts = canView && hasPermission("field_tracking.costs.view");
+  const [calculatorOpen,setCalculatorOpen] = useState(false);
+  const [journeyDraft,setJourneyDraft] = useState<JourneyDraft|null>(null);
   const [now, setNow] = useState(Date.now());
   const [workspace,setWorkspace] = useState<Workspace>("map");
-  const [metricsSince]=useState(()=>new Date(Date.now()-30*86400000).toISOString());
+  const [metricsRange]=useState(()=>periodBounds(defaultPeriod()) as {from:string;to:string});
   useEffect(() => { setWorkspace("map"); }, [activeOrganizationId, canView, canManage]);
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -232,10 +240,10 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [detailOpen,setDetailOpen] = useState(false);
   const [settingsOpen,setSettingsOpen] = useState(false);
-  const [settingsView,setSettingsView] = useState<"menu"|"gps"|"diagnostics"|"notices">("menu");
+  const [settingsView,setSettingsView] = useState<"menu"|"gps"|"diagnostics"|"notices"|"costs">("menu");
   const selectTracker = (id:string) => { if(id!==selectedId)setHistoryOpen(false);setSelectedId(id);setDetailOpen(true); };
   const [historyHours, setHistoryHours] = useState<1 | 6 | 24>(6);
-  useEffect(() => { setSelectedId(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setDeleteUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
+  useEffect(() => { setSelectedId(null); setCalculatorOpen(false); setJourneyDraft(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setDeleteUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
   useEffect(()=>{if(workspace!=="map"){setDetailOpen(false);setHistoryOpen(false);}},[workspace]);
   const [trackingEnabled, setTrackingEnabledState] = useState(false);
   const [trackingBusy, setTrackingBusy] = useState(false);
@@ -298,7 +306,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
     return () => { if (pending !== undefined) clearTimeout(pending); unsubscribe(); };
   }, [activeOrganizationId, canView, queryClient]);
 
-  useEffect(()=>{if(!activeOrganizationId||!canView||!canManage||!unitsQuery.isSuccess)return;const org=activeOrganizationId;void queryClient.prefetchQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-metrics",org,metricsSince],queryFn:()=>logisticsMetrics(org,metricsSince),staleTime:60000,gcTime:30*60_000,retry:false});},[activeOrganizationId,canView,canManage,queryClient,unitsQuery.isSuccess,metricsSince]);
+  useEffect(()=>{if(!activeOrganizationId||!canView||!canManage||!unitsQuery.isSuccess)return;const org=activeOrganizationId;void queryClient.prefetchQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-metrics",org,metricsRange.from,metricsRange.to],queryFn:()=>logisticsMetrics(org,metricsRange.from,metricsRange.to),staleTime:60000,gcTime:30*60_000,retry:false});},[activeOrganizationId,canView,canManage,queryClient,unitsQuery.isSuccess,metricsRange]);
   const mapFleet=useQuery({queryKey:["logistics-fleet",activeOrganizationId],queryFn:()=>listFleet(activeOrganizationId!),enabled:workspace==="map"&&Boolean(activeOrganizationId&&canView&&canManage),staleTime:60000,gcTime:30*60_000,retry:false});
   useLogisticsRealtime(workspace==="map"&&canView&&canManage?activeOrganizationId??"":"",false);
   const vehicleByTracker=useMemo(()=>new Map((mapFleet.data?.activeShifts??[]).filter(s=>!s.start_pending&&!s.ended_at).map(s=>{const vehicle=mapFleet.data?.vehicles.find(v=>v.id===s.vehicle_id);const driver=mapFleet.data?.drivers.find(d=>d.id===s.driver_id);const employee=mapFleet.data?.employees.find(e=>e.id===driver?.employee_id);return [s.tracker_id,{vehicle,driverName:employee?.full_name} ] as const;})),[mapFleet.data]);
@@ -526,13 +534,14 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       subtitle="Acompanhe rastreadores, veículos, coletas e entregas."
       actions={<>
         {canShare&&employee?.id&&hasPermission("field_tracking.share")&&<AdminButton variant="secondary" onClick={()=>window.location.assign("/admin/motorista")}><ExternalLink size={16}/> Painel do motorista</AdminButton>}
+        {canViewCosts&&<AdminButton variant="secondary" onClick={()=>setCalculatorOpen(true)}><Calculator size={16}/> Calcular custos</AdminButton>}
         {workspace==="map"&&(canShare||canManage)&&<AdminButton variant="secondary" onClick={()=>{setSettingsView("menu");setSettingsOpen(true);}}><Settings2 size={16}/> Configurações</AdminButton>}
         {workspace==="map"&&canManage&&<AdminButton onClick={openNewTracker}><Plus size={16}/> Novo rastreador</AdminButton>}
       </>}
     />
     {canView&&canManage&&<div className="shrink-0"><AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/></div>}
     <div className={workspace==="map"?"contents":"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
-    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsDashboard key={activeOrganizationId} org={activeOrganizationId} since={metricsSince}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations"/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
+    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsMetricsWorkspace key={activeOrganizationId} org={activeOrganizationId}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations" journeyDraft={journeyDraft} onDraftConsumed={()=>setJourneyDraft(null)}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
         <h2 className="mt-3 text-base font-black text-foreground">Rastreamento do dispositivo</h2>
@@ -748,11 +757,14 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       <p className="text-sm">Excluir <strong>{deleteUnit?.name}</strong> do mapa de campo? O dispositivo deixará de transmitir ao CRM. O histórico das jornadas será preservado.</p>
     </AdminDialog>
 
-    <AdminModalMenu viewKey={settingsView} onBack={settingsView==="menu"?undefined:()=>setSettingsView("menu")} open={settingsOpen} onClose={()=>setSettingsOpen(false)} title={settingsView==="gps"?"GPS do aplicativo":settingsView==="diagnostics"?"Diagnóstico dos aparelhos":settingsView==="notices"?"Notificações do aplicativo":"Configurações do Mapa de Campo"} className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
-      {settingsView==="gps"&&activeOrganizationId?<TrackingSettingsForm key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="diagnostics"?<TrackingDiagnostics data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt}/>:settingsView==="notices"&&activeOrganizationId?<AppNotificationsView key={activeOrganizationId} org={activeOrganizationId}/>:<div className="divide-y divide-border">
+    {calculatorOpen&&canViewCosts&&activeOrganizationId&&<CostCalculatorDialog key={activeOrganizationId} org={activeOrganizationId} onClose={()=>setCalculatorOpen(false)} onCreateJourney={canManage?draft=>{setCalculatorOpen(false);setJourneyDraft(draft);setWorkspace("operations");}:undefined}/>}
+
+    <AdminModalMenu viewKey={settingsView} onBack={settingsView==="menu"?undefined:()=>setSettingsView("menu")} open={settingsOpen} onClose={()=>setSettingsOpen(false)} title={settingsView==="gps"?"GPS do aplicativo":settingsView==="diagnostics"?"Diagnóstico dos aparelhos":settingsView==="notices"?"Notificações do aplicativo":settingsView==="costs"?"Combustíveis e custos":"Configurações do Mapa de Campo"} className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
+      {settingsView==="gps"&&activeOrganizationId?<TrackingSettingsForm key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="diagnostics"?<TrackingDiagnostics data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt}/>:settingsView==="notices"&&activeOrganizationId?<AppNotificationsView key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="costs"&&activeOrganizationId&&canViewCosts?<FuelPricesSettings key={activeOrganizationId} org={activeOrganizationId}/>:<div className="divide-y divide-border">
         {canManage&&<div className="flex items-center justify-between gap-3 py-3 first:pt-0"><div><strong className="text-sm">GPS do aplicativo</strong><p className="text-xs text-muted-foreground">Intervalos, precisão, histórico e alertas.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("gps")}>Configurar</AdminButton></div>}
         {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Diagnóstico dos aparelhos</strong><p className="text-xs text-muted-foreground">Permissões e GPS de quem está em jornada.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("diagnostics")}>Ver</AdminButton></div>}
         {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Notificações do aplicativo</strong><p className="text-xs text-muted-foreground">Aviso aos motoristas, aparelhos e envios.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("notices")}>Abrir</AdminButton></div>}
+        {canViewCosts&&<div className="flex items-center justify-between gap-3 py-3 first:pt-0"><div><strong className="text-sm">Combustíveis e custos</strong><p className="text-xs text-muted-foreground">Preços, histórico e valores por veículo.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("costs")}>Configurar</AdminButton></div>}
         {canShare&&<div className="space-y-3 py-3 first:pt-0"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Localização deste dispositivo</strong><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></div><p className="text-sm text-muted-foreground">Compartilhe a localização pelo navegador enquanto estiver em uso.</p><AdminButton variant={trackingEnabled?"secondary":"primary"} loading={trackingBusy} disabled={locationRequired&&trackingEnabled} onClick={()=>trackingEnabled?void disableTracking():enableTracking()}>{trackingEnabled?<WifiOff size={16}/>:<Navigation size={16}/>} {locationRequired&&trackingEnabled?"Localização obrigatória":trackingEnabled?"Pausar compartilhamento":"Ativar compartilhamento"}</AdminButton></div>}
         {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Traccar Server</strong><p className="text-xs text-muted-foreground">Integração de rastreadores externos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);void openServerConfig();}}>Configurar</AdminButton></div>}
         <div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Manual do rastreamento</strong><p className="text-xs text-muted-foreground">Como vincular e configurar dispositivos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);setManualDialogOpen(true);}}><BookOpen size={16}/> Abrir</AdminButton></div>

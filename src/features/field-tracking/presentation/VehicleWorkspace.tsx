@@ -17,6 +17,8 @@ import {DeviceCaptureBridge} from "@/features/orders/presentation/DeviceCaptureB
 import {fuelSummary} from "../domain/vehicle-consumption.mjs";
 import {vehicleProfile,saveVehicleProfile,listVehicleRecords,addVehicleRecord,vehicleOdometer,listVehicleFiles,vehicleFileUrls,vehicleFileUrl,addVehicleFile,type VehicleProfile,type VehicleRecord,type VehicleType} from "../infrastructure/vehicle-profile.repository";
 import type {Vehicle,Shift} from "../infrastructure/logistics.repository";
+import {useAuth} from "@/lib/auth";
+import {VehicleCostsSection} from "./VehicleCostsSection";
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground";
 const fmt=(v:number)=>v.toLocaleString("pt-BR",{maximumFractionDigits:2});
 const money=(v:number)=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
@@ -63,17 +65,19 @@ export function VehicleWorkspace({org,vehicles,activeShifts,driverName,driverCho
 </>;
 }
 function VehicleDetail({org,id,inShift,currentDriver,driverName,driverChoices,onBack,onSaved}:{org:string;id:string;inShift:boolean;currentDriver?:string;driverName:(id:string)=>string;driverChoices:DriverChoice[];onBack:()=>void;onSaved:()=>void}){
- const [tab,setTab]=useState<"profile"|"photos"|"records">("profile");const [editing,setEditing]=useState(false);
+ const [tab,setTab]=useState<"profile"|"photos"|"records"|"costs">("profile");const [editing,setEditing]=useState(false);
+ const {hasPermission}=useAuth();const canViewCosts=hasPermission("field_tracking.costs.view");
  const q=useQuery({queryKey:["fleet-vehicle-profile",org,id],queryFn:()=>vehicleProfile(org,id),retry:false});
  if(q.isPending)return <AdminDialog open onClose={onBack} title="Veículo" className="max-w-2xl"><p className="p-4 text-center text-sm text-muted-foreground">Carregando veículo...</p></AdminDialog>;
  if(q.isError)return <AdminDialog open onClose={onBack} title="Veículo" className="max-w-2xl" footer={<AdminButton variant="secondary" onClick={onBack}>Fechar</AdminButton>}><p className="p-4 text-center text-sm">Veículo indisponível.</p></AdminDialog>;
  const v=q.data;
  if(editing)return <VehicleEditor org={org} id={id} initial={v} driverChoices={driverChoices} ownershipLocked={inShift} onClose={()=>setEditing(false)} onSaved={()=>{setEditing(false);void q.refetch();onSaved();}}/>;
  return <AdminDialog open onClose={onBack} title={<span className="flex flex-wrap items-center gap-2"><span>{v.name} · {v.plate}</span><VehicleStatus v={v} inShift={inShift}/></span>} minimizedTitle={v.name+" · "+v.plate} description={<span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span>{[v.brand,v.model,v.model_year].filter(Boolean).join(" · ")}</span><span>{v.owner_driver_id?"Proprietário: "+driverName(v.owner_driver_id):"Veículo da empresa"}</span>{currentDriver&&<span>Motorista: <strong className="font-semibold text-foreground">{driverName(currentDriver)}</strong></span>}</span>} className="max-w-5xl" bodyClassName="h-[min(560px,65dvh)] overflow-y-auto" footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" onClick={onBack}>Fechar</AdminButton><AdminButton onClick={()=>setEditing(true)}>Editar</AdminButton></div>}>
- <div className="space-y-3"><AdminSubsectionTabs centered value={tab} items={[{id:"profile",label:"Dados"},{id:"photos",label:"Fotos e documentos"},{id:"records",label:"Abastecimentos e manutenção"}]} onChange={setTab} ariaLabel="Detalhes do veículo"/>
+ <div className="space-y-3"><AdminSubsectionTabs centered value={tab} items={[{id:"profile",label:"Dados"},{id:"photos",label:"Fotos e documentos"},{id:"records",label:"Abastecimentos e manutenção"},...(canViewCosts?[{id:"costs" as const,label:"Custos operacionais"}]:[])]} onChange={setTab} ariaLabel="Detalhes do veículo"/>
  {tab==="profile"&&<VehicleOverview org={org} v={v}/>}
  {tab==="photos"&&<VehicleFiles org={org} id={id} registrationPhotos={v.registration_photos??[]}/>}
- {tab==="records"&&<VehicleRecords org={org} id={id} v={v}/>}</div></AdminDialog>;
+ {tab==="records"&&<VehicleRecords org={org} id={id} v={v}/>}
+ {tab==="costs"&&canViewCosts&&<VehicleCostsSection org={org} vehicle={{...v,id}}/>}</div></AdminDialog>;
 }
 function VehicleOverview({org,v}:{org:string;v:Vehicle&VehicleProfile}){
  const records=useQuery({queryKey:["fleet-vehicle-records",org,v.id],queryFn:()=>listVehicleRecords(org,v.id),retry:false,staleTime:30000});

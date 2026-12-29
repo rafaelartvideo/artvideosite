@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/profile.dart';
+import 'package:motorista_union/modules/motorista/presentation/earnings_page.dart';
 import 'package:motorista_union/modules/motorista/presentation/permissions_screen.dart';
 import 'package:motorista_union/modules/motorista/presentation/profile_pages.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
@@ -63,7 +64,7 @@ class _ProfileTabState extends State<ProfileTab> {
         final menu = <(IconData, String, VoidCallback, bool)>[
           (Icons.directions_car_outlined, 'Meu veículo', () => _open(VehiclePage(controller: _c, summary: _summary)), false),
           (Icons.route_outlined, 'Minhas jornadas', () => _open(JourneysPage(controller: _c)), false),
-          (Icons.account_balance_wallet_outlined, 'Financeiro', () => _open(DriverFinancePage(controller: _c)), false),
+          (Icons.account_balance_wallet_outlined, 'Meus ganhos', () => _open(EarningsPage(controller: _c)), false),
           (Icons.receipt_long_outlined, 'Minhas despesas', () => _open(ExpensesPage(controller: _c)), false),
           (Icons.person_outline_rounded, 'Dados pessoais', () => _open(PersonalDataPage(summary: _summary)), false),
           (Icons.verified_user_outlined, 'Permissões', () => openPermissions(context, _c), false),

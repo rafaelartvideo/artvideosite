@@ -44,13 +44,21 @@ class LabelThumb extends StatelessWidget {
   }
 }
 
-/// Coleta (azul) ou entrega (verde), sempre com o nome escrito: nunca só a cor.
+/// Coleta (azul), entrega ou serviço (verde), sempre com o nome escrito: nunca só a cor.
 class OperationTag extends StatelessWidget {
-  const OperationTag({super.key, required this.pickup});
+  const OperationTag({super.key, required this.pickup, this.service = false});
   final bool pickup;
+  final bool service;
 
   @override
-  Widget build(BuildContext context) => Text(pickup ? 'Coleta' : 'Entrega', style: context.text.titleSmall);
+  Widget build(BuildContext context) => Text(
+    service
+        ? 'Serviço'
+        : pickup
+        ? 'Coleta'
+        : 'Entrega',
+    style: context.text.titleSmall,
+  );
 }
 
 /// Cor de cada situação do endereço, igual na lista, na rota e no mapa. São cores de

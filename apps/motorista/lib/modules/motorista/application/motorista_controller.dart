@@ -11,6 +11,7 @@ import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/domain/earnings.dart';
 import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
 import 'package:motorista_union/modules/motorista/domain/incident.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
@@ -446,6 +447,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       await local.deletePrefix('history_detail_${uid}_');
       await local.deletePrefix('expenses_${uid}_');
       await local.deletePrefix('profile_${uid}_');
+      await local.deletePrefix('earnings_${uid}_');
     }
     await labels.prune(const {});
   }
@@ -841,7 +843,9 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   Future<String?> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto}) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
-    if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
+    if (photoPaths.isEmpty && items.any((i) => i.stop.requiresEvidence)) {
+      throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
+    }
     for (final item in items) {
       if (stepFor(item.stop, journeyStarted: current.started) != StopStep.confirmOperation) {
         throw StateError('Esta operação não está disponível para confirmação.');
@@ -1141,6 +1145,35 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     } catch (_) {
       final cached = await local.read(key);
       return cached != null ? ProfileSummary.fromJson(cached) : ProfileSummary(activeSince: _server?.startedAt);
+    }
+  }
+
+  // ── Ganhos ────────────────────────────────────────────────────────────────────────────
+  Future<Saved<Earnings>> earnings() =>
+      _savedRead('earnings_${userId}_$org', () => backend.earnings(org), Earnings.fromJson);
+
+  Future<Saved<JourneyEarnings>> journeyEarnings(String shift) => _savedRead(
+    'earnings_${userId}_${org}_$shift',
+    () => backend.journeyEarnings(org, shift),
+    JourneyEarnings.fromJson,
+  );
+
+  /// Muda quando algo que altera os ganhos muda: paradas da jornada, fila de envio e conexão.
+  String get earningsStamp =>
+      '${journey?.id}|${journey?.stops.map((s) => s.status).join(',')}|${engine.pending.length}|$online';
+
+  Future<Saved<T>> _savedRead<T>(String key, Future<Json?> Function() read, T Function(Json) parse) async {
+    final uid = userId;
+    final session = _session;
+    try {
+      final data = await read();
+      if (data == null || _stale(session, uid)) return Saved<T>();
+      await local.write(key, {'data': data, 'saved_at': _clock().toUtc().toIso8601String()});
+      return Saved<T>(data: parse(data));
+    } catch (_) {
+      final cached = await local.read(key);
+      if (cached == null || _stale(session, uid)) return Saved<T>(failed: true);
+      return Saved<T>(data: parse(asJson(cached['data'])), savedAt: parseDate(cached['saved_at']));
     }
   }
 

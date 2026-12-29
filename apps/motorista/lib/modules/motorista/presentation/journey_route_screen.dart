@@ -173,6 +173,7 @@ class _RouteRow extends StatelessWidget {
               children: [
                 if (group.hasPickup) const OperationTag(pickup: true),
                 if (group.hasDelivery) const OperationTag(pickup: false),
+                if (group.hasService) const OperationTag(pickup: false, service: true),
                 Text(
                   [
                     plural(group.stops.length, 'equipamento', 'equipamentos'),
