@@ -18,7 +18,8 @@ insert into public.permissions(key,label,description,module_name,sort_order) val
   ('comandas.scale','Lançar pratos','Ler a comanda na balança e lançar o prato.','Comandas',6010),
   ('comandas.serve','Lançar itens e mesas','Lançar bebidas e sobremesas e vincular comandas a mesas.','Comandas',6020),
   ('comandas.exit','Conferir saída','Ler a comanda na saída e liberá-la.','Comandas',6030),
-  ('comandas.manage','Gerenciar comandas','Preços, cartões, produtos, cancelamentos, bloqueios e recebimento por fora.','Comandas',6040)
+  ('comandas.manage','Gerenciar comandas','Preços, cartões, produtos, cancelamentos, bloqueios e recebimento por fora.','Comandas',6040),
+  ('comandas.receive','Confirmar recebimento por Pix','Cobrar pela chave Pix do restaurante e confirmar que o dinheiro entrou.','Comandas',6050)
 on conflict (key) do nothing;
 
 create table public.comanda_settings (
@@ -29,6 +30,10 @@ create table public.comanda_settings (
   tare_grams integer not null default 0 check (tare_grams between 0 and 5000),
   cap_at_buffet boolean not null default true,
   manual_receipt_enabled boolean not null default false,
+  restaurant_name text not null default '' check (length(restaurant_name) <= 80),
+  pix_key text not null default '' check (length(pix_key) <= 77),
+  pix_merchant_name text not null default '' check (length(pix_merchant_name) <= 25),
+  pix_city text not null default '' check (length(pix_city) <= 15),
   updated_by uuid,
   updated_at timestamptz not null default now()
 );
@@ -120,7 +125,7 @@ create table public.comanda_payments (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null,
   tab_id uuid not null,
-  method text not null check (method in ('pix','manual')),
+  method text not null check (method in ('pix','pix_key','manual')),
   amount_cents integer not null check (amount_cents > 0),
   status text not null default 'pending' check (status in ('pending','confirmed','cancelled')),
   provider_reference text,
@@ -141,6 +146,15 @@ returns boolean language sql stable security definer set search_path to '' as $$
 $$;
 revoke all on function private.comanda_can(uuid, text) from public, anon;
 grant execute on function private.comanda_can(uuid, text) to authenticated;
+
+create function private.is_organization_module_enabled_public(p_organization_id uuid, p_module_key text)
+returns boolean language sql stable security definer set search_path to '' as $$
+  select exists (select 1 from public.organizations o
+    join public.organization_modules m on m.organization_id=o.id and m.module_key=p_module_key and m.is_enabled
+    join public.system_modules s on s.key=m.module_key and s.is_active
+   where o.id=p_organization_id and o.status='active');
+$$;
+revoke all on function private.is_organization_module_enabled_public(uuid, text) from public, anon, authenticated;
 
 create function private.comanda_require(p_organization_id uuid, p_permission_key text)
 returns void language plpgsql stable security definer set search_path to '' as $$
@@ -206,17 +220,24 @@ begin
 end $$;
 revoke all on function private.comanda_replay(uuid, uuid, integer, text, uuid, integer, integer) from public, anon, authenticated;
 
-create function public.comanda_save_settings_v1(p_organization_id uuid, p_price_per_kg_cents integer, p_buffet_price_cents integer,
-  p_child_price_cents integer, p_tare_grams integer, p_cap_at_buffet boolean, p_manual_receipt_enabled boolean)
+create function public.comanda_save_settings_v1(p_organization_id uuid, p_settings jsonb)
 returns void language plpgsql security definer set search_path to '' as $$
 begin
   perform private.comanda_require(p_organization_id, 'comandas.manage');
-  insert into public.comanda_settings values (p_organization_id, p_price_per_kg_cents, p_buffet_price_cents, p_child_price_cents,
-    p_tare_grams, p_cap_at_buffet, p_manual_receipt_enabled, auth.uid(), now())
-  on conflict (organization_id) do update set price_per_kg_cents=excluded.price_per_kg_cents,
-    buffet_price_cents=excluded.buffet_price_cents, child_price_cents=excluded.child_price_cents, tare_grams=excluded.tare_grams,
-    cap_at_buffet=excluded.cap_at_buffet, manual_receipt_enabled=excluded.manual_receipt_enabled,
-    updated_by=excluded.updated_by, updated_at=excluded.updated_at;
+  insert into public.comanda_settings(organization_id) values (p_organization_id) on conflict (organization_id) do nothing;
+  update public.comanda_settings set
+    price_per_kg_cents = coalesce((p_settings->>'price_per_kg_cents')::integer, price_per_kg_cents),
+    buffet_price_cents = coalesce((p_settings->>'buffet_price_cents')::integer, buffet_price_cents),
+    child_price_cents = coalesce((p_settings->>'child_price_cents')::integer, child_price_cents),
+    tare_grams = coalesce((p_settings->>'tare_grams')::integer, tare_grams),
+    cap_at_buffet = coalesce((p_settings->>'cap_at_buffet')::boolean, cap_at_buffet),
+    manual_receipt_enabled = coalesce((p_settings->>'manual_receipt_enabled')::boolean, manual_receipt_enabled),
+    restaurant_name = coalesce(btrim(p_settings->>'restaurant_name'), restaurant_name),
+    pix_key = coalesce(btrim(p_settings->>'pix_key'), pix_key),
+    pix_merchant_name = coalesce(btrim(p_settings->>'pix_merchant_name'), pix_merchant_name),
+    pix_city = coalesce(btrim(p_settings->>'pix_city'), pix_city),
+    updated_by = auth.uid(), updated_at = now()
+   where organization_id = p_organization_id;
 end $$;
 
 create function public.comanda_setup_v1(p_organization_id uuid, p_cards integer, p_tables integer)
@@ -378,24 +399,44 @@ begin
   end loop;
 end $$;
 
-create function public.comanda_register_manual_payment_v1(p_organization_id uuid, p_card_number integer)
-returns integer language plpgsql security definer set search_path to '' as $$
-declare v_tab public.comanda_tabs; v_totals record; v_amount integer;
+-- Recebimento confirmado por um funcionário, de uma ou várias comandas. O valor é calculado aqui e tem de
+-- ser o mesmo que a tela mostrou: se o consumo mudou nesse meio tempo, nada é registrado.
+create function public.comanda_register_payment_v1(p_organization_id uuid, p_card_numbers integer[], p_method text, p_expected_cents integer)
+returns jsonb language plpgsql security definer set search_path to '' as $$
+declare v_number integer; v_tab public.comanda_tabs; v_totals record; v_amount integer; v_sum integer := 0;
 begin
-  perform private.comanda_require(p_organization_id, 'comandas.manage');
-  if not exists (select 1 from public.comanda_settings where organization_id=p_organization_id and manual_receipt_enabled) then
-    raise exception 'Recebimento por fora está desativado.' using errcode='22023';
+  if p_method = 'pix_key' then
+    perform private.comanda_require(p_organization_id, 'comandas.receive');
+    if not exists (select 1 from public.comanda_settings where organization_id=p_organization_id and pix_key <> '') then
+      raise exception 'Cadastre a chave Pix do restaurante.' using errcode='22023';
+    end if;
+  elsif p_method = 'manual' then
+    perform private.comanda_require(p_organization_id, 'comandas.manage');
+    if not exists (select 1 from public.comanda_settings where organization_id=p_organization_id and manual_receipt_enabled) then
+      raise exception 'Recebimento por fora está desativado.' using errcode='22023';
+    end if;
+  else
+    raise exception 'Forma de recebimento inválida.' using errcode='22023';
   end if;
-  v_tab := private.comanda_open_tab(p_organization_id, p_card_number, false);
-  if v_tab.id is null then raise exception 'Comanda sem consumo.' using errcode='22023'; end if;
-  select * into v_totals from private.comanda_totals(v_tab.id);
-  v_amount := v_totals.total_cents - v_totals.paid_cents;
-  if v_amount <= 0 then raise exception 'Nada a receber nesta comanda.' using errcode='22023'; end if;
-  -- A cobrança Pix pendente deixa de valer (o provedor também terá de cancelá-la quando for ligado).
-  update public.comanda_payments set status='cancelled' where tab_id=v_tab.id and method='pix' and status='pending';
-  insert into public.comanda_payments(organization_id, tab_id, method, amount_cents, status, created_by, confirmed_at)
-  values (p_organization_id, v_tab.id, 'manual', v_amount, 'confirmed', auth.uid(), now());
-  return v_amount;
+  if coalesce(array_length(p_card_numbers,1),0) not between 1 and 50 then
+    raise exception 'Informe de 1 a 50 comandas.' using errcode='22023';
+  end if;
+  -- Ordem fixa das travas evita impasse entre dois recebimentos em grupo.
+  for v_number in select distinct n from unnest(p_card_numbers) n order by n loop
+    v_tab := private.comanda_open_tab(p_organization_id, v_number, false);
+    if v_tab.id is null then raise exception 'Comanda % sem consumo.', v_number using errcode='22023'; end if;
+    select * into v_totals from private.comanda_totals(v_tab.id);
+    v_amount := v_totals.total_cents - v_totals.paid_cents;
+    if v_amount <= 0 then raise exception 'Nada a receber na comanda %.', v_number using errcode='22023'; end if;
+    update public.comanda_payments set status='cancelled' where tab_id=v_tab.id and method='pix' and status='pending';
+    insert into public.comanda_payments(organization_id, tab_id, method, amount_cents, status, created_by, confirmed_at)
+    values (p_organization_id, v_tab.id, p_method, v_amount, 'confirmed', auth.uid(), now());
+    v_sum := v_sum + v_amount;
+  end loop;
+  if p_expected_cents is distinct from v_sum then
+    raise exception 'O consumo mudou. Confira o novo valor antes de confirmar.' using errcode='40001';
+  end if;
+  return jsonb_build_object('received_cents', v_sum);
 end $$;
 
 -- Chamada só pelo servidor (futuro webhook do provedor de Pix). Repetir o aviso não paga duas vezes.
@@ -512,6 +553,113 @@ begin
   if not found then raise exception 'Comanda bloqueada não encontrada.' using errcode='P0002'; end if;
 end $$;
 
+-- Situação operacional em uma chamada só (balança, garçom, saída, mesas e gerente).
+create function public.comanda_board_v1(p_organization_id uuid)
+returns jsonb language plpgsql stable security definer set search_path to '' as $$
+declare v_result jsonb;
+begin
+  perform private.comanda_require(p_organization_id, 'comandas.view');
+  select jsonb_build_object(
+    'settings', coalesce((select to_jsonb(s) - 'organization_id' - 'updated_by' from public.comanda_settings s where s.organization_id=p_organization_id), '{}'::jsonb),
+    'tables', coalesce((select jsonb_agg(jsonb_build_object('number', m.number, 'seats', m.seats) order by m.number)
+        from public.comanda_tables m where m.organization_id=p_organization_id and m.is_active), '[]'::jsonb),
+    'cards', coalesce((select jsonb_agg(jsonb_build_object(
+          'number', c.number, 'token', c.qr_token, 'blocked', c.blocked_at is not null,
+          'tab', case when t.id is null then null else jsonb_build_object(
+              'id', t.id, 'table', m.number, 'opened_at', t.opened_at, 'bill_requested_at', t.bill_requested_at,
+              'paid_cents', (select coalesce(sum(p.amount_cents),0) from public.comanda_payments p where p.tab_id=t.id and p.status='confirmed'),
+              'items', coalesce((select jsonb_agg(jsonb_build_object(
+                    'id', i.id, 'kind', i.kind, 'description', i.description, 'quantity', i.quantity, 'total_cents', i.total_cents,
+                    'created_at', i.created_at, 'by', coalesce(a.full_name, a.username, 'Funcionário'),
+                    'cancelled', i.cancelled_at is not null, 'cancel_reason', i.cancel_reason) order by i.seq)
+                  from public.comanda_items i left join public.profiles a on a.id=i.created_by where i.tab_id=t.id), '[]'::jsonb)
+            ) end) order by c.number)
+        from public.comanda_cards c
+        left join public.comanda_tabs t on t.organization_id=c.organization_id and t.card_id=c.id and t.status='open'
+        left join public.comanda_tables m on m.id=t.table_id
+       where c.organization_id=p_organization_id), '[]'::jsonb),
+    'products', coalesce((select jsonb_agg(jsonb_build_object(
+          'id', v.id, 'name', v.name, 'price_cents', pr.price_cents, 'category', pr.category,
+          'available', greatest(0, floor(v.quantity
+            - (select coalesce(sum(r.quantity_base),0) from public.sales_stock_reservations r
+                where r.organization_id=p_organization_id and r.inventory_item_id=v.id and r.status='active' and r.expires_at>now()))
+            - (select coalesce(sum(i.quantity),0) from public.comanda_items i join public.comanda_tabs t2 on t2.id=i.tab_id and t2.status='open'
+                where i.organization_id=p_organization_id and i.inventory_item_id=v.id and i.kind='product' and i.cancelled_at is null))
+          ) order by v.name)
+        from public.comanda_products pr join public.inventory_items v on v.id=pr.inventory_item_id and v.organization_id=pr.organization_id
+       where pr.organization_id=p_organization_id and pr.is_active and v.is_active), '[]'::jsonb)
+  ) into v_result;
+  return v_result;
+end $$;
+
+-- Itens de estoque para o gerente escolher o que vende na comanda (sem exigir permissão de Estoque).
+create function public.comanda_inventory_options_v1(p_organization_id uuid, p_search text default '')
+returns jsonb language plpgsql stable security definer set search_path to '' as $$
+begin
+  perform private.comanda_require(p_organization_id, 'comandas.manage');
+  return coalesce((select jsonb_agg(x order by x.configured desc, x.name) from (
+    select v.id, v.name, v.quantity, v.sale_price, pr.price_cents, pr.category, coalesce(pr.is_active,false) as active,
+           pr.inventory_item_id is not null as configured
+      from public.inventory_items v
+      left join public.comanda_products pr on pr.organization_id=v.organization_id and pr.inventory_item_id=v.id
+     where v.organization_id=p_organization_id and v.is_active
+       and (pr.inventory_item_id is not null or v.name ilike '%' || coalesce(btrim(p_search),'') || '%')
+     order by (pr.inventory_item_id is not null) desc, v.name limit 100) x), '[]'::jsonb);
+end $$;
+
+-- Resumo de um dia (horário de Brasília): o que foi recebido, o que saiu e quem lançou.
+create function public.comanda_report_v1(p_organization_id uuid, p_day date)
+returns jsonb language plpgsql stable security definer set search_path to '' as $$
+declare v_from timestamptz; v_to timestamptz;
+begin
+  perform private.comanda_require(p_organization_id, 'comandas.manage');
+  v_from := p_day::timestamp at time zone 'America/Sao_Paulo';
+  v_to := (p_day + 1)::timestamp at time zone 'America/Sao_Paulo';
+  return jsonb_build_object(
+    'received', coalesce((select jsonb_agg(x) from (select method, count(*) as count, sum(amount_cents) as cents
+        from public.comanda_payments where organization_id=p_organization_id and status='confirmed'
+         and confirmed_at>=v_from and confirmed_at<v_to group by method order by method) x), '[]'::jsonb),
+    'closed_tabs', (select count(*) from public.comanda_tabs where organization_id=p_organization_id and status='closed' and closed_at>=v_from and closed_at<v_to),
+    'needs_review', coalesce((select jsonb_agg(x) from (select c.number as card, p.amount_cents as cents, p.confirmed_at
+        from public.comanda_payments p join public.comanda_tabs t on t.id=p.tab_id join public.comanda_cards c on c.id=t.card_id
+       where p.organization_id=p_organization_id and p.needs_review order by p.confirmed_at desc limit 50) x), '[]'::jsonb),
+    'items', coalesce((select jsonb_agg(x) from (select case when i.kind='product' then i.description when i.kind='plate_weight' then 'Prato por quilo'
+          when i.kind='plate_buffet' then 'Buffet livre' else 'Buffet livre infantil' end as name,
+          sum(i.quantity) as quantity, sum(i.total_cents) as cents, sum(i.net_grams) as grams
+        from public.comanda_items i where i.organization_id=p_organization_id and i.cancelled_at is null
+         and i.created_at>=v_from and i.created_at<v_to group by 1 order by 3 desc) x), '[]'::jsonb),
+    'staff', coalesce((select jsonb_agg(x) from (select coalesce(a.full_name, a.username, 'Funcionário') as name, count(*) as launches, sum(i.total_cents) as cents
+        from public.comanda_items i left join public.profiles a on a.id=i.created_by
+       where i.organization_id=p_organization_id and i.cancelled_at is null and i.created_at>=v_from and i.created_at<v_to group by 1 order by 3 desc) x), '[]'::jsonb),
+    'cancelled', coalesce((select jsonb_agg(x) from (select i.description, i.total_cents as cents, i.cancel_reason as reason,
+          coalesce(a.full_name, a.username, 'Funcionário') as by, i.cancelled_at
+        from public.comanda_items i left join public.profiles a on a.id=i.cancelled_by
+       where i.organization_id=p_organization_id and i.cancelled_at>=v_from and i.cancelled_at<v_to order by i.cancelled_at desc limit 100) x), '[]'::jsonb),
+    'stock_shortfalls', (select coalesce(sum(stock_shortfall),0) from public.comanda_tabs where organization_id=p_organization_id and closed_at>=v_from and closed_at<v_to)
+  );
+end $$;
+
+-- Página do cliente: só pelo servidor (Edge Function com limite de taxa), a partir do token do QR.
+create function public.comanda_public_v1(p_token uuid)
+returns jsonb language plpgsql stable security definer set search_path to '' as $$
+declare v_card public.comanda_cards%rowtype; v_tab uuid; v_totals record; v_cfg public.comanda_settings%rowtype;
+begin
+  select * into v_card from public.comanda_cards where qr_token=p_token;
+  if not found or not private.is_organization_module_enabled_public(v_card.organization_id, 'comandas') then return null; end if;
+  select * into v_cfg from public.comanda_settings where organization_id=v_card.organization_id;
+  if v_card.blocked_at is null then
+    select id into v_tab from public.comanda_tabs where organization_id=v_card.organization_id and card_id=v_card.id and status='open';
+  end if;
+  if v_tab is not null then select * into v_totals from private.comanda_totals(v_tab); end if;
+  return jsonb_build_object(
+    'restaurant_name', coalesce(v_cfg.restaurant_name,''), 'number', v_card.number, 'blocked', v_card.blocked_at is not null,
+    'total_cents', coalesce(v_totals.total_cents,0), 'paid_cents', coalesce(v_totals.paid_cents,0),
+    'items', coalesce((select jsonb_agg(jsonb_build_object('description', description, 'quantity', quantity, 'total_cents', total_cents) order by seq)
+        from public.comanda_items where tab_id=v_tab and cancelled_at is null), '[]'::jsonb),
+    'pix', jsonb_build_object('key', coalesce(v_cfg.pix_key,''), 'merchant_name', coalesce(v_cfg.pix_merchant_name,''), 'city', coalesce(v_cfg.pix_city,''))
+  );
+end $$;
+
 do $grants$
 declare f regprocedure;
 begin
@@ -520,7 +668,7 @@ begin
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f);
     execute format('grant execute on function %s to %s', f,
-      case when f::text like '%comanda_confirm_pix_v1%' then 'service_role' else 'authenticated' end);
+      case when f::text ~ 'comanda_(confirm_pix|public)_v1' then 'service_role' else 'authenticated' end);
   end loop;
 end $grants$;
 
@@ -534,6 +682,9 @@ create trigger universal_audit_row_changes after insert or update or delete on p
 create trigger universal_audit_row_changes after update or delete on public.comanda_cards
   for each row execute function private.audit_log_row_change();
 
+-- Tempo real: as telas recarregam o painel quando algo muda (a RLS continua valendo para cada leitor).
+alter publication supabase_realtime add table public.comanda_tabs, public.comanda_items, public.comanda_payments, public.comanda_cards;
+
 -- Única alteração em tabela existente: aceitar a nova origem de movimento (a lista só cresce).
 -- Fica por último para a trava em inventory_movements durar o mínimo.
 alter table public.inventory_movements
@@ -545,7 +696,7 @@ commit;
 
 -- Reversão, só antes de haver uso real (depois disso, basta desligar o módulo das empresas). Nesta ordem:
 --   delete from public.organization_modules where module_key='comandas';
---   drop function (todas) public.comanda_*; private.comanda_replay, comanda_totals, comanda_open_tab;
+--   drop function (todas) public.comanda_*; private.comanda_replay, comanda_totals, comanda_open_tab, is_organization_module_enabled_public;
 --   drop table public.comanda_payments, comanda_items, comanda_tabs, comanda_products, comanda_tables, comanda_cards, comanda_settings;
 --   drop function private.comanda_require, private.comanda_can;
 --   delete from public.role_permissions where permission_id in (select id from public.permissions where key like 'comandas.%');

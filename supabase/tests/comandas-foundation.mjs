@@ -46,7 +46,7 @@ const denied = (user, sql, params, pattern, role) => assert.rejects(as(user, sql
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const A = id(10);
 const B = id(11);
-const KEYS = ["comandas.view", "comandas.scale", "comandas.serve", "comandas.exit", "comandas.manage"];
+const KEYS = ["comandas.view", "comandas.scale", "comandas.serve", "comandas.exit", "comandas.manage", "comandas.receive"];
 await db.query("insert into public.system_modules(key,name,category) values('inventory','Estoque','operation') on conflict (key) do nothing");
 for (const [org, name] of [[A, "empresa-a"], [B, "empresa-b"]]) {
   await db.query("insert into public.organizations(id,name,slug,status) values($1,$2,$2,'active')", [org, name]);
@@ -75,7 +75,8 @@ await db.query("select set_config('request.jwt.claim.sub', $1, false)", [gestor]
 const suco = await value("insert into public.inventory_items(organization_id,name,quantity) values($1,'Suco',2) returning id", [A]);
 await db.query("select set_config('request.jwt.claim.sub', '', false)");
 
-await as(gestor, "select comanda_save_settings_v1($1,6000,3500,2000,0,true,false)", [A]);
+const save = (who, settings, org = A) => as(who, "select comanda_save_settings_v1($1,$2)", [org, JSON.stringify(settings)]);
+await save(gestor, { price_per_kg_cents: 6000, buffet_price_cents: 3500, child_price_cents: 2000, restaurant_name: "Casa Teste" });
 await as(gestor, "select comanda_setup_v1($1,6,3)", [A]);
 await as(gestor, "select comanda_save_product_v1($1,$2,900,'drink',true)", [A, suco]);
 
@@ -111,7 +112,10 @@ await denied("", "select comanda_exit_status_v1($1,1)", [A], /permission denied/
 // pagamento: Pix só pelo servidor, repetir o aviso não paga duas vezes
 assert.deepEqual(await exit(1), { status: "owes", total_cents: 3500, paid_cents: 0, has_plate: true });
 await assert.rejects(call(saida, "select comanda_release_v1($1,1)", [A]), /ainda não paga/);
-await assert.rejects(call(gestor, "select comanda_register_manual_payment_v1($1,1)", [A]), /desativado/);
+const receive = (who, cards, method, cents) => call(who, "select comanda_register_payment_v1($1,$2,$3,$4)", [A, cards, method, cents]);
+await assert.rejects(receive(gestor, [1], "manual", 3500), /desativado/);
+await assert.rejects(receive(gestor, [1], "pix_key", 3500), /chave Pix/);
+await assert.rejects(receive(garcom, [1], "pix_key", 3500), /Sem permissão/);
 await db.query("insert into comanda_payments(organization_id,tab_id,method,amount_cents,provider_reference) select organization_id,id,'pix',3500,'ref-1' from comanda_tabs t where card_id=(select id from comanda_cards where organization_id=$1 and number=1)", [A]);
 const confirm = async (ref) => (await call("", "select comanda_confirm_pix_v1($1,$2)", [A, ref], "service_role")).status;
 assert.equal(await confirm("ref-1"), "confirmed");
@@ -122,8 +126,10 @@ assert.equal((await call(saida, "select comanda_release_v1($1,1)", [A])).status,
 assert.equal((await exit(1)).status, "empty");
 
 // sem prato: exige conferência; a saída baixa o estoque com origem própria
-await as(gestor, "select comanda_save_settings_v1($1,6000,3500,2000,0,true,true)", [A]);
-assert.equal(await call(gestor, "select comanda_register_manual_payment_v1($1,3)", [A]), 1800);
+await save(gestor, { manual_receipt_enabled: true, pix_key: "chave@exemplo.com", pix_merchant_name: "Casa Teste", pix_city: "Cidade" });
+await assert.rejects(receive(gestor, [3], "pix_key", 100), /consumo mudou/);
+assert.equal(await value("select count(*)::int from comanda_payments where method='pix_key'"), 0);
+assert.equal((await receive(gestor, [3], "pix_key", 1800)).received_cents, 1800);
 assert.equal((await exit(3)).status, "check");
 await assert.rejects(call(saida, "select comanda_release_v1($1,3)", [A]), /Anote a conferência/);
 await call(saida, "select comanda_release_v1($1,3,'Só bebida')", [A]);
@@ -156,7 +162,7 @@ assert.equal((await exit(6)).total_cents, 2400);
 
 // Pix pendente substituído por recebimento por fora: se o dinheiro chegar depois, fica marcado para revisão
 await db.query("insert into comanda_payments(organization_id,tab_id,method,amount_cents,provider_reference) select t.organization_id,t.id,'pix',2400,'ref-2' from comanda_tabs t join comanda_cards c on c.id=t.card_id where c.organization_id=$1 and c.number=6 and t.status='open'", [A]);
-await call(gestor, "select comanda_register_manual_payment_v1($1,6)", [A]);
+await receive(gestor, [6], "manual", 2400);
 await call(saida, "select comanda_release_v1($1,6)", [A]);
 assert.equal(await confirm("ref-2"), "needs_review");
 assert.equal(await value("select count(*)::int from comanda_payments where needs_review"), 1);
@@ -167,10 +173,31 @@ await as(gestor, "select comanda_unblock_card_v1($1,2)", [A]);
 assert.equal((await exit(2)).status, "empty");
 assert.ok((await value("select count(*)::int from organization_audit_logs where organization_id=$1", [A])) > 0);
 
+// painel, relatório, opções de estoque e página pública
+const board = await call(saida, "select comanda_board_v1($1)", [A]);
+assert.equal(board.cards.length, 6);
+assert.equal(board.products[0].available, 0);
+assert.equal(board.cards.find((c) => c.number === 5).tab.items.length, 1);
+await denied(forasteiro, "select comanda_board_v1($1)", [A], /Sem permissão/);
+const report = await call(gestor, "select comanda_report_v1($1,(now() at time zone 'America/Sao_Paulo')::date)", [A]);
+assert.ok(report.received.some((r) => r.method === "pix_key" && Number(r.cents) === 1800));
+assert.ok(report.cancelled.length >= 2 && report.items.length > 0 && report.staff.length > 0);
+await denied(saida, "select comanda_report_v1($1,current_date)", [A], /Sem permissão/);
+assert.equal((await call(gestor, "select comanda_inventory_options_v1($1,'su')", [A]))[0].name, "Suco");
+const token = await value("select qr_token from comanda_cards where organization_id=$1 and number=5", [A]);
+await denied(gestor, "select comanda_public_v1($1)", [token], /permission denied/);
+await denied("", "select comanda_public_v1($1)", [token], /permission denied/, "anon");
+const shown = await call("", "select comanda_public_v1($1)", [token], "service_role");
+assert.equal(shown.restaurant_name, "Casa Teste");
+assert.equal(shown.pix.key, "chave@exemplo.com");
+assert.ok(!("token" in shown) && !JSON.stringify(shown).includes(A));
+assert.equal(await call("", "select comanda_public_v1($1)", [id(999)], "service_role"), null);
+
 // módulo desligado bloqueia tudo
 await db.query("update organization_modules set is_enabled=false where organization_id=$1 and module_key='comandas'", [A]);
 await assert.rejects(plate(balanca, 4, "weight", 300, id(910)), /Sem permissão/);
 assert.equal((await as(saida, "select * from comanda_cards")).length, 0);
+assert.equal(await call("", "select comanda_public_v1($1)", [token], "service_role"), null);
 
 console.log("Comandas: ok");
 await db.close();
