@@ -6,8 +6,8 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { POLICY_LIMITS, validatePolicy, type WorkstationPolicy } from "../domain/workstation-format";
 import {
-  CODEC_OPTIONS, FPS_OPTIONS, PRESET_OPTIONS, RESOLUTION_OPTIONS, WEEKDAYS, resolutionLabel, validateScreenPolicy,
-  type NoticeMode, type RemotePolicy, type ScreenConfig, type ScreenPolicy, type StreamSettings,
+  CAPTURE_OPTIONS, CODEC_OPTIONS, FPS_OPTIONS, PRESET_OPTIONS, RESOLUTION_OPTIONS, WEEKDAYS, resolutionLabel, validateScreenPolicy,
+  type CaptureMechanism, type NoticeMode, type RemotePolicy, type ScreenConfig, type ScreenPolicy, type StreamSettings,
 } from "../domain/screens-format";
 import { getIceConfig, getRemotePolicy, getScreenConfig, saveRemotePolicy, saveScreenPolicy, saveStreamSettings } from "../infrastructure/screens.gateway";
 import { listWorkstations, saveWorkstationPolicy } from "../infrastructure/workstations.gateway";
@@ -88,7 +88,7 @@ function LiveSection({ organizationId, policy, onDirtyChange }: { organizationId
   const save = useSaveScreen(organizationId, policy);
   const { draft, set, dirty } = useDraft({
     live_enabled: policy.live_enabled, scope: policy.scope, live_codec: policy.live_codec, live_quality_preset: policy.live_quality_preset,
-    live_hw_accel: policy.live_hw_accel, live_adaptive: policy.live_adaptive, live_max_width: String(policy.live_max_width), live_max_fps: String(policy.live_max_fps),
+    live_hw_accel: policy.live_hw_accel, live_adaptive: policy.live_adaptive, live_capture_backend: policy.live_capture_backend ?? "auto", live_max_width: String(policy.live_max_width), live_max_fps: String(policy.live_max_fps),
     live_max_kbps: String(policy.live_max_kbps), live_max_sessions: String(policy.live_max_sessions), live_max_minutes: String(policy.live_max_minutes),
   });
   const [advanced, setAdvanced] = useState(false);
@@ -107,6 +107,7 @@ function LiveSection({ organizationId, policy, onDirtyChange }: { organizationId
       <p className="text-xs text-muted-foreground">O vídeo só é enviado durante uma sessão autorizada e auditada.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <FSelect label="Computadores abrangidos" value={draft.scope} options={SCOPE_OPTIONS} onChange={(e: Select) => set({ scope: e.target.value as ScreenPolicy["scope"] })} />
+        <FSelect label="Mecanismo de captura" value={draft.live_capture_backend} options={CAPTURE_OPTIONS.map(({ value, label }) => ({ value, label }))} onChange={(e: Select) => set({ live_capture_backend: e.target.value as CaptureMechanism })} />
         <FSelect label="Codec" value={draft.live_codec} options={CODEC_OPTIONS} onChange={(e: Select) => set({ live_codec: e.target.value as ScreenPolicy["live_codec"] })} />
         <FSelect label="Resolução máxima" value={draft.live_max_width} options={widthOptions} onChange={(e: Select) => set({ live_max_width: e.target.value })} />
         <FSelect label="Quadros por segundo (máximo)" value={draft.live_max_fps} options={fpsOptions} onChange={(e: Select) => set({ live_max_fps: e.target.value })} />
@@ -114,6 +115,7 @@ function LiveSection({ organizationId, policy, onDirtyChange }: { organizationId
         <FInput label="Sessões simultâneas" type="number" min={1} max={20} value={draft.live_max_sessions} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ live_max_sessions: text(e) })} />
         <FInput label="Duração máxima (min)" type="number" min={5} max={240} value={draft.live_max_minutes} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ live_max_minutes: text(e) })} />
       </div>
+      <p className="text-xs text-muted-foreground">{CAPTURE_OPTIONS.find(option => option.value === draft.live_capture_backend)?.help} Vale para a transmissão e as capturas periódicas em computadores com o aplicativo atualizado.</p>
       <FToggle label="Aceleração por hardware" description="Usa o codificador H.264 da placa de vídeo quando o computador tiver um; senão, codifica por software." checked={draft.live_hw_accel} onChange={v => set({ live_hw_accel: v })} />
       <FToggle label="Qualidade adaptativa" description="Reduz taxa, quadros ou resolução quando a rede ou o computador não acompanham. Desligada, mantém o configurado e avisa quando não for possível." checked={draft.live_adaptive} onChange={v => set({ live_adaptive: v })} />
       <button type="button" className="text-xs font-semibold text-primary underline" aria-expanded={advanced} onClick={() => setAdvanced(v => !v)}>{advanced ? "Ocultar controles avançados" : "Controles avançados de taxa"}</button>
