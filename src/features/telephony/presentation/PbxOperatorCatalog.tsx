@@ -57,6 +57,7 @@ export function PbxOperatorCatalog({operators,onSaved}:{operators:SipOperator[];
    <div className="sm:col-span-2"><FToggle label="Várias empresas podem usar os mesmos IPs" description="Marque só depois de confirmar em teste que a operadora devolve a identificação de cada registro. Exige registro SIP e IPs informados." checked={draft.shared&&draft.auth_mode==='registration'} disabled={pending||draft.auth_mode!=='registration'} onChange={shared=>update({shared})}/></div>
   </fieldset>
   <details className="border-t border-border pt-4"><summary className="cursor-pointer text-sm font-medium">Configurações avançadas</summary><fieldset disabled={pending} className="mt-3 grid gap-4 sm:grid-cols-2"><Field label="Realm" htmlFor="operator-realm">{input('operator-realm',draft.realm,'realm')}</Field></fieldset></details>
+  {draft.target?.shared_signaling&&<p role="note" className="text-xs text-muted-foreground">Desativar esta operadora, ou mudar servidor, porta ou redes, pode impedir uma empresa que divide o IP de reativar a linha.</p>}
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   <PbxSettingsFooter><AdminButton type="button" variant="secondary" disabled={pending} onClick={()=>setDraft(null)}>Voltar</AdminButton><AdminButton type="submit" form={formId} disabled={pending}>{pending?'Salvando…':'Salvar operadora'}</AdminButton></PbxSettingsFooter>
  </form>;
