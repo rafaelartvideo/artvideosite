@@ -63,7 +63,7 @@ Alguns minutos depois, repetir `--check`: a central da empresa nova deve aparece
 
 ## Reverter o banco
 
-A migration `20261231010000` não apaga dados. Para voltar ao comportamento anterior, em ordem: desmarcar o suporte a IP compartilhado na operadora; desativar o roteamento da segunda empresa e aguardar a drenagem; publicar uma migration nova com as definições anteriores de `private.pbx_admit_universal_telephony_poll` e `private.pbx_save_universal_telephony`.
+A migration `20261231120000` não apaga dados. Para voltar ao comportamento anterior, em ordem: desmarcar o suporte a IP compartilhado na operadora; desativar o roteamento da segunda empresa e aguardar a drenagem; publicar uma migration nova com as definições anteriores de `private.pbx_admit_universal_telephony_poll` e `private.pbx_save_universal_telephony`.
 
 ## Testes
 

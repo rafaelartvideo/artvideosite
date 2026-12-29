@@ -21,5 +21,5 @@ for name in \
   psql -X -q -d postgres -v ON_ERROR_STOP=1 -f "supabase/migrations-archive/$name.sql"
 done
 psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_sip_operators_fixture.sql
-psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261231010000_pbx_sip_operator_catalog.sql
+psql -X -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261231120000_pbx_sip_operator_catalog.sql
 psql -X -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_sip_operators_database.sql
