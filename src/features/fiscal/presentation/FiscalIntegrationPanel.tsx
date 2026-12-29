@@ -3,6 +3,8 @@ import { NfeHomologationPanel } from "./NfeHomologationPanel";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminButton, AdminSegmentedControl, Section } from "@/shared/ui/admin/AdminLayout";
 import { supabase } from "@/lib/supabase";
+import { FiscalPreparationForm, PreparationSaveError, type PreparationForm } from "./FiscalPreparationForm";
+import { functionErrorDetail, preparationErrorMessage } from "../domain/preparation-errors.mjs";
 type Account={id:string;provider:string;label:string;cnpj_limit:number;is_active:boolean;inventory_verified_at:string|null;used:number};
 type Company={name:string;cnpj:string};
 type ProfileSummary={id:string|number|null;version:string|number|null;model:string|number|null;catalogCode:string|number|null;status:string|number|null;fields:string[]};
@@ -11,7 +13,7 @@ type MunicipalDiagnosis={available?:boolean;status?:string;series?:{series?:stri
 type PreparationModel="55"|"NFSE"|"65";
 type NfseReviewField={name:string;label:string;value:string|number|boolean|null;required:boolean;locked?:boolean;declaration?:boolean};
 type NfseReview={sections:{title:string;fields:NfseReviewField[]}[];expectedVersion:number|null;canPrepare:boolean;state:string|null;declarations?:string[];modelConfirmed?:boolean;schemaRecognized?:boolean;providerVersion?:number|null;providerSaved?:boolean|null;evidencePresent?:boolean|null;reviewReason?:string|null};
-type NfsePreparation={issuerId:number;environment:1|2;serviceDiagnosis:MunicipalDiagnosis|null;consumerDiagnosis:MunicipalDiagnosis|null;serviceProfiles:{id:string|number|null;version:string|number|null;fields?:unknown;label?:string}[];preparation:unknown;commercialSchema?:unknown;review?:NfseReview|null;providerStatus:number|null;providerCode:string|null;productionEnabled:false};
+type NfsePreparation={issuerId:number;environment:1|2;serviceDiagnosis:MunicipalDiagnosis|null;consumerDiagnosis:MunicipalDiagnosis|null;serviceProfiles:{id:string|number|null;version:string|number|null;fields?:unknown;label?:string}[];preparation:unknown;commercialSchema?:unknown;review?:NfseReview|null;form?:PreparationForm|null;providerStatus:number|null;providerCode:string|null;productionEnabled:false};
 export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,tenant=false,environment,onWriteBusyChange,writeBusy=false}:{accountId?:string;organizationId:string;fiscalModel:PreparationModel;tenant?:boolean;environment?:1|2;onWriteBusyChange?:(busy:boolean)=>void;writeBusy?:boolean}){
   const service=fiscalModel==="NFSE";
   const [production,setProduction]=useState(true);
@@ -21,45 +23,27 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
   const [data,setData]=useState<NfsePreparation|null>(null);
   const [reviewOpen,setReviewOpen]=useState(false);
   const [reviewStep,setReviewStep]=useState(0);
-  const [editingReview,setEditingReview]=useState(false);
-  const [draft,setDraft]=useState<Record<string,string|number|boolean>>({});
+  const [formMode,setFormMode]=useState<"edit"|"new"|null>(null);
   const [saveNotice,setSaveNotice]=useState("");
-  const [saveBlocked,setSaveBlocked]=useState(false);
-  const declarations=service?["municipal_habilitation_declared","operation_confirmed","fiscal_confirmed","numbering_confirmed"]:data?.review?.declarations??[];
-  const declarationText:Record<string,string>={
-    municipal_habilitation_declared:"Confirmei o credenciamento municipal neste ambiente.",
-    operation_confirmed:"Confirmei que o perfil corresponde à operação.",
-    credentialing_confirmed:"Confirmei o credenciamento neste ambiente.",
-    credentialing_declared:"Confirmei o credenciamento neste ambiente.",
-    fiscal_confirmed:"Os dados fiscais foram revisados pelo responsável.",
-    numbering_confirmed:service?"Confirmei a série exclusiva e o próximo RPS.":"Confirmei a série e a próxima numeração."
-  };
-  function startEdit(){
-    if(writeBusy||tenant&&!productionRead||!data?.review?.canPrepare||data.review.expectedVersion===null)return;
-    setDraft(Object.fromEntries(data.review.sections.flatMap(s=>s.fields).map(f=>[f.name,declarations.includes(f.name)?false:f.value??""])));
-    setEditingReview(true);setReviewStep(0);setReviewOpen(true);setSaveNotice("");setSaveBlocked(false);
-  }
-  async function saveReview(){
-    if(writeBusy||tenant&&!productionRead||loading||saveBlocked||!editingReview||!data?.review?.canPrepare||data.review.expectedVersion===null||!declarations.every(k=>draft[k]===true))return;
-    if(!window.confirm("Salvar e validar a configuração de "+(productionRead?"PRODUÇÃO":"homologação")+" no Fiscontrole, sem emitir nota? Confirme somente informações revisadas pelo responsável fiscal."))return;
-    setLoading(true);onWriteBusyChange?.(true);setError("");setSaveNotice("");setSaveBlocked(true);
+  async function saveForm(values:Record<string,string|boolean>){
+    if(writeBusy||tenant&&!productionRead||!data?.form)throw Error("Gravação indisponível neste ambiente.");
+    onWriteBusyChange?.(true);setError("");setSaveNotice("");
     try{
-      const r=await supabase.functions.invoke(productionRead?"fiscal-read":"fiscal-admin",{body:{action:productionRead?(service?"nfse_production_prepare":"goods_production_prepare"):service?"nfse_prepare":"goods_prepare",...(service?{}:{fiscalModel}),...(productionRead?{}:{accountId}),organizationId,expectedVersion:data.review.expectedVersion,fields:draft,confirm:true}});
+      const r=await supabase.functions.invoke(productionRead?"fiscal-read":"fiscal-admin",{body:{action:productionRead?(service?"nfse_production_prepare":"goods_production_prepare"):service?"nfse_prepare":"goods_prepare",...(service?{}:{fiscalModel}),...(productionRead?{}:{accountId}),organizationId,expectedVersion:data.form.version,fields:values,confirm:true}});
       if(r.error||!r.data?.data?.saved){
-        let code="";try{const ctx=(r.error as {context?:Response}|null)?.context;const detail=ctx?await ctx.json():r.data;code=typeof detail?.error==="string"?detail.error:"";if(detail?.providerStatus)code+=" · HTTP "+String(detail.providerStatus);}catch{}
-        throw Error("Gravação não confirmada. Consulte novamente antes de qualquer nova tentativa."+(code?" ("+code+")":""));
+        const detail=await functionErrorDetail(r);
+        throw new PreparationSaveError(preparationErrorMessage(detail.error,"Gravação não confirmada. Consulte novamente antes de qualquer nova tentativa."),detail.fieldMessages??{});
       }
-      setData(r.data.data as NfsePreparation);setEditingReview(false);setSaveNotice("Configuração salva e conferida no provedor. Verifique abaixo a disponibilidade de emissão.");
-    }catch(e){setError(e instanceof Error?e.message:"Resultado não confirmado. Consulte novamente.");}
-    finally{setLoading(false);onWriteBusyChange?.(false);}
+      setData(r.data.data as NfsePreparation);setFormMode(null);setSaveNotice("Configuração salva e conferida no provedor. Verifique abaixo a disponibilidade de emissão.");
+    }finally{onWriteBusyChange?.(false);}
   }
   const [error,setError]=useState("");
   async function check(){
     if(loading)return;
-    setLoading(true);setError("");setData(null);setReviewOpen(false);setReviewStep(0);setEditingReview(false);setDraft({});setSaveNotice("");setSaveBlocked(false);
+    setLoading(true);setError("");setData(null);setReviewOpen(false);setReviewStep(0);setFormMode(null);setSaveNotice("");
     try{
       const r=await supabase.functions.invoke(tenant||productionRead?"fiscal-read":"fiscal-admin",{body:{action:service?(productionRead?"nfse_production_status":"nfse_preparation"):(productionRead?"goods_production_status":"goods_preparation"),...(service?{}:{fiscalModel}),...(tenant||productionRead?{}:{accountId}),organizationId}});
-      if(r.error||!r.data?.data)throw Error("Não foi possível consultar a preparação fiscal. Confira o vínculo da empresa.");
+      if(r.error||!r.data?.data)throw Error(preparationErrorMessage((await functionErrorDetail(r)).error,"Não foi possível consultar a preparação fiscal. Confira o vínculo da empresa."));
       setData(r.data.data as NfsePreparation);
     }catch(e){setError(e instanceof Error?e.message:"Falha na consulta.");}
     finally{setLoading(false);}
@@ -70,7 +54,7 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
   {!tenant&&<div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h4 className="text-sm font-semibold">{title} · Preparação fiscal</h4><p className="text-xs text-muted-foreground">{productionRead?"Produção":"Homologação"}. A consulta não emite notas nem altera dados fiscais.</p></div>
-      {environment===undefined&&<div className="flex gap-2" role="group" aria-label="Ambiente fiscal">{[true,false].map(v=><AdminButton key={String(v)} size="sm" variant={production===v?undefined:"secondary"} disabled={loading} onClick={()=>{setProduction(v);setData(null);setError("");setReviewOpen(false);setEditingReview(false);setSaveNotice("");setDraft({});}}>{v?"Produção":"Homologação"}</AdminButton>)}</div>}
+      {environment===undefined&&<div className="flex gap-2" role="group" aria-label="Ambiente fiscal">{[true,false].map(v=><AdminButton key={String(v)} size="sm" variant={production===v?undefined:"secondary"} disabled={loading} onClick={()=>{setProduction(v);setData(null);setError("");setReviewOpen(false);setFormMode(null);setSaveNotice("");}}>{v?"Produção":"Homologação"}</AdminButton>)}</div>}
       {checkButton}
     </div></div>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -86,31 +70,29 @@ export function FiscalPreparationPanel({accountId,organizationId,fiscalModel,ten
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><h5 className="font-medium">Configuração fiscal · {title}</h5><p className="text-xs text-muted-foreground">Dados atuais do Fiscontrole · {productionRead?"Produção":"Homologação"}{data.review.expectedVersion!==null?` · Revisão ${data.review.expectedVersion}`:data.review.providerVersion!=null?` · Versão da preparação ${data.review.providerVersion}`:" · Revisão não informada"}</p></div>
           <div className="flex gap-2"><AdminButton size="sm" variant="secondary" disabled={loading} onClick={()=>{setReviewOpen(v=>!v);setReviewStep(0);}}>{reviewOpen?"Fechar revisão":"Revisar dados fiscais"}</AdminButton>
-          {(productionRead||!tenant)&&data.review.canPrepare&&data.review.expectedVersion!==null&&!editingReview&&<AdminButton size="sm" disabled={loading||writeBusy} onClick={startEdit}>Editar preparação</AdminButton>}</div>
+          {(productionRead||!tenant)&&data.form&&<AdminButton size="sm" disabled={loading||writeBusy} onClick={()=>setFormMode("edit")}>Editar preparação</AdminButton>}
+          {(productionRead||!tenant)&&data.form&&fiscalModel==="55"&&<AdminButton size="sm" variant="secondary" disabled={loading||writeBusy} onClick={()=>setFormMode("new")}>Novo perfil</AdminButton>}</div>
         </div>
+        {data.form?.warnings.map(warning=><p key={warning} role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{warning}</p>)}
         {data.review.providerSaved!=null&&<p className="text-xs text-muted-foreground">{data.review.providerSaved?"Preparação registrada no provedor.":"O provedor não confirmou uma preparação salva."}</p>}
-        {tenant&&!data.review.canPrepare&&<p className="text-xs text-muted-foreground">A alteração depende da autorização do provedor.</p>}
-        {productionRead&&<p className="text-xs text-muted-foreground">Configuração de produção. A edição exige autorização fiscal e confirmação do responsável; a numeração permanece protegida.</p>}
-        {!productionRead&&!data.review.canPrepare&&<p className="text-xs text-muted-foreground">{fiscalModel==="65"?"Configuração de nota de consumidor em consulta; gravação ainda não validada.":data.review.reviewReason==="expanded_contract"?"Consulta ampliada disponível. Gravação protegida até confirmação do contrato de preparação ampliada (nota de produto).":"A edição depende de um contrato de preparação reconhecido e de autorização fiscal no provedor."}</p>}
+        {!data.form&&<p className="text-xs text-muted-foreground">{fiscalModel==="65"?"Configuração de nota de consumidor somente para consulta.":"O provedor não devolveu um formulário de preparação reconhecido. Os dados estão somente para consulta."}</p>}
         {reviewOpen&&<div className="space-y-3">
           {data.review.evidencePresent!=null&&<p className="text-xs text-muted-foreground">Evidência fiscal: {data.review.evidencePresent?"Informada no provedor":"Não informada"}</p>}
           <div className="flex flex-wrap gap-1.5" aria-label="Etapas da revisão fiscal">{data.review.sections.map((section,index)=><button key={section.title} type="button" aria-current={reviewStep===index?"step":undefined} onClick={()=>setReviewStep(index)} className={`rounded-md border px-2.5 py-1.5 text-xs font-medium ${reviewStep===index?"border-primary text-primary":"border-border text-muted-foreground"}`}>{index+1}. {section.title}</button>)}</div>
           <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
             {data.review.sections[reviewStep]?.fields.map(field=><div key={field.name} className="min-w-0">
               <div className="text-xs font-medium text-muted-foreground">{field.label}{field.required&&<span className="ml-1 text-destructive">*</span>}</div>
-              {editingReview&&!field.locked&&field.name!=="series"&&field.name!=="next_number"?
-                typeof draft[field.name]==="boolean"?<label className="mt-1 flex min-h-9 items-center gap-2"><input type="checkbox" disabled={loading||saveBlocked} checked={draft[field.name]===true} onChange={e=>setDraft(v=>({...v,[field.name]:e.target.checked}))}/><span>{declarationText[field.name]??"Sim"}</span></label>:
-                <input aria-label={field.label} className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm" maxLength={240} required={field.required} disabled={loading||saveBlocked} value={String(draft[field.name]??"")} onChange={e=>setDraft(v=>({...v,[field.name]:typeof field.value==="number"&&/^-?\d+$/.test(e.target.value)?Number(e.target.value):e.target.value}))}/>:
-                <div className="mt-1 min-h-9 break-words rounded-md border border-border bg-muted/20 px-3 py-2 text-sm">{typeof field.value==="boolean"?(field.value?"Confirmado":"Não confirmado"):field.value===null||field.value===""?"Não informado":String(field.value)}</div>}
+              <div className="mt-1 min-h-9 break-words rounded-md border border-border bg-muted/20 px-3 py-2 text-sm">{typeof field.value==="boolean"?(field.value?"Confirmado":"Não confirmado"):field.value===null||field.value===""?"Não informado":String(data.form?.definition.fields.find(f=>f.name===field.name)?.options?.[String(field.value)]??field.value)}</div>
             </div>)}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
             <AdminButton size="sm" variant="secondary" disabled={reviewStep===0} onClick={()=>setReviewStep(n=>Math.max(0,n-1))}>Voltar</AdminButton>
-            {reviewStep<data.review.sections.length-1?<AdminButton size="sm" disabled={loading} onClick={()=>setReviewStep(n=>n+1)}>Continuar</AdminButton>:editingReview?<AdminButton size="sm" disabled={loading||writeBusy||saveBlocked||!declarations.every(k=>draft[k]===true)||data.review.sections.some(s=>s.fields.some(f=>f.required&&typeof draft[f.name]==="string"&&!String(draft[f.name]).trim()))} onClick={()=>void saveReview()}>{loading?"Validando…":productionRead?"Salvar configuração":"Salvar e validar em homologação"}</AdminButton>:<a href="https://www.fiscontrole.com.br/app/" target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline">Abrir Fiscontrole</a>}
+            {reviewStep<data.review.sections.length-1&&<AdminButton size="sm" disabled={loading} onClick={()=>setReviewStep(n=>n+1)}>Continuar</AdminButton>}
           </div>
-          <p className="text-xs text-muted-foreground">A preparação não emite notas. Série e próxima numeração são preservadas. Confirme apenas dados verificados.</p>
+          <p className="text-xs text-muted-foreground">A preparação não emite notas. Confirme apenas dados verificados.</p>
         </div>}
       </div>}
+      {formMode&&data.form&&<FiscalPreparationForm key={formMode+":"+data.form.version} form={data.form} environment={productionRead?1:2} newProfile={formMode==="new"} onSave={saveForm} onClose={()=>setFormMode(null)}/>}
       <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Diagnóstico da integração</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted/30 p-3">{JSON.stringify({profiles:data.serviceProfiles,options:data.preparation,commercialSchema:data.commercialSchema},null,2)}</pre></details>
       <p className="text-xs text-muted-foreground">{service?"Emissão de nota de serviço depende da preparação e habilitação municipal.":fiscalModel==="65"?"Emissão de nota de consumidor depende da preparação, credenciamento e cobertura do autorizador.":"A emissão depende de perfil, série e autorização fiscal válidos no ambiente selecionado."}</p>
     </div>}

@@ -1,3 +1,4 @@
+import {nfeFormDefinition,nfseFormDefinition,preparationForm,buildPreparationPayload,preparationReadbackMatches} from "./preparation-forms.mjs";
 import {consolidateNfseItems} from "./nfse-consolidation.mjs";
 import {unsentRetryEvidence} from "./safe-unsent-retry.mjs";
 import {canReconcileAracaju} from "./nfse-reconciliation.mjs";
@@ -130,34 +131,8 @@ export function projectNfseReview(raw,environment=2){
     return {name,label,value:safe(raw.fields[name]),required:d?.required===true};
   })})).filter(g=>g.fields.length);
   if(!sections.length)return null;
-  return {sections,expectedVersion:Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null,canPrepare:raw.fiscal_admin===true,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
-}
-// Candidate write contract inferred from the documented preparation endpoint
-// and its versioned read response. Do not treat the response as saved until
-// the provider's read-back confirms the exact fields and a newer revision.
-export function buildNfsePreparationPayload(raw,changes,expectedVersion,confirm,environment=2){
-  const review=projectNfseReview(raw,environment);
-  if(confirm!==true||!review?.canPrepare)reject("NFSE_PREPARATION_CONFIRMATION_REQUIRED");
-  if(review.expectedVersion===null||expectedVersion!==review.expectedVersion)reject("NFSE_PREPARATION_VERSION_CHANGED");
-  if(!changes||typeof changes!=="object"||Array.isArray(changes))reject("NFSE_PREPARATION_INVALID_FIELDS");
-  const list=review.sections.flatMap(s=>s.fields);
-  const known=new Map(list.map(f=>[f.name,f]));
-  if(Object.keys(raw.fields).some(k=>!known.has(k))||Object.keys(changes).some(k=>!known.has(k)))reject("NFSE_PREPARATION_SCHEMA_UNRECOGNIZED");
-  const declarations=["municipal_habilitation_declared","operation_confirmed","fiscal_confirmed","numbering_confirmed"];
-  const fields={};
-  for(const f of list){
-    const v=Object.hasOwn(changes,f.name)?changes[f.name]:f.value;
-    if(declarations.includes(f.name)){
-      if(!Object.hasOwn(changes,f.name)||v!==true)reject("NFSE_PREPARATION_CONFIRMATION_REQUIRED");
-    }else if(typeof f.value==="boolean"){
-      if(typeof v!=="boolean")reject("NFSE_PREPARATION_INVALID_FIELDS");
-    }else if(typeof v!=="string"||v.length>240||/[\p{Cc}\p{Cf}]|https?:\/\/|-----BEGIN|\bBearer\s+|\b(?:token|senha|secret|password|private_key)\s*[:=]/iu.test(v)||(f.required&&!v.trim()))reject("NFSE_PREPARATION_INVALID_FIELDS");
-    fields[f.name]=v;
-  }
-  if(declarations.some(k=>fields[k]!==true))reject("NFSE_PREPARATION_CONFIRMATION_REQUIRED");
-  if(fields.series!==raw.fields.series||fields.next_number!==raw.fields.next_number)reject("NFSE_PREPARATION_NUMBERING_LOCKED");
-  if(!/^\d+$/.test(fields.next_number??"")||!fields.series)reject("NFSE_PREPARATION_INVALID_FIELDS");
-  return {model:"NFSE",expected_version:expectedVersion,fields};
+  const expectedVersion=Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null;
+  return {sections,expectedVersion,canPrepare:raw.fiscal_admin===true&&expectedVersion!==null&&!!nfseFormDefinition(raw),state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
 }
 // Only scalar, explicitly allowed fiscal fields may be projected. Never
 // return CSC, credentials, certificates, raw provider configuration or unknown
@@ -171,7 +146,6 @@ const GOODS_GROUPS=[
  {title:"Numeração e revisão",fields:{series:"Série",next_number:"Próximo número",fiscal_version:"Versão fiscal",valid_from:"Vigência inicial",valid_until:"Revisão até",credentialing_confirmed:"Credenciamento confirmado",credentialing_declared:"Credenciamento declarado",operation_confirmed:"Operação confirmada",fiscal_confirmed:"Revisão fiscal confirmada",numbering_confirmed:"Numeração confirmada"}}
 ];
 const GOODS_DECLARATIONS=["credentialing_confirmed","credentialing_declared","operation_confirmed","fiscal_confirmed","numbering_confirmed"];
-const GOODS_REQUIRED_DECLARATIONS=["operation_confirmed","fiscal_confirmed","numbering_confirmed"];
 const GOODS_LOCKED=["model","series","next_number","profile_id","profile_version","catalog_code","product_code","fiscal_version"];
 function safeGoodsValue(v){
  if(typeof v==="boolean")return v;
@@ -196,28 +170,23 @@ export function projectGoodsPreparation(raw,model,environment=2){
  const fields=sections.flatMap(s=>s.fields);
  const recognized=Object.keys(raw.fields).every(k=>fields.some(f=>f.name===k))&&fields.every(f=>f.value!==null);
  const declarations=fields.filter(f=>f.declaration).map(f=>f.name);
- const expectedVersion=Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null;
- const canPrepare=model==="55"&&!Object.hasOwn(raw,"expanded")&&identity.match&&raw.fiscal_admin===true&&recognized&&expectedVersion!==null&&GOODS_REQUIRED_DECLARATIONS.every(k=>declarations.includes(k))&&declarations.every(k=>typeof raw.fields[k]==="boolean")&&typeof raw.fields.series==="string"&&/^\d{1,3}$/.test(raw.fields.series)&&/^\d+$/.test(String(raw.fields.next_number??""));
+ const definition=model==="55"?nfeFormDefinition(raw):null;
  const providerVersion=Number.isSafeInteger(raw.version)&&raw.version>=0?raw.version:null;
- const reviewReason=model==="65"?"nfce_read_only":Object.hasOwn(raw,"expanded")?"expanded_contract":!identity.match?"model_unverified":expectedVersion===null?"revision_unverified":raw.fiscal_admin!==true?"permission_unverified":!recognized?"schema_unrecognized":!canPrepare?"confirmation_required":null;
- return {sections,expectedVersion,providerVersion,providerSaved:typeof raw.saved==="boolean"?raw.saved:null,evidencePresent:typeof raw.fields.evidence==="string"?!!raw.fields.evidence.trim():null,reviewReason,canPrepare,declarations,modelConfirmed:identity.match,schemaRecognized:recognized,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
+ const expectedVersion=definition?providerVersion:Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null;
+ const canPrepare=!!definition&&providerVersion!==null&&raw.fiscal_admin!==false;
+ const reviewReason=model==="65"?"nfce_read_only":canPrepare?null:raw.fiscal_admin===false?"permission_unverified":"contract_unrecognized";
+ return {sections,expectedVersion,providerVersion,providerSaved:typeof raw.saved==="boolean"?raw.saved:null,evidencePresent:typeof raw.fields.evidence==="string"?!!raw.fields.evidence.trim():null,reviewReason,canPrepare,modelConfirmed:identity.match,schemaRecognized:recognized,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
 }
-export function buildGoodsPreparationPayload(raw,model,changes,expectedVersion,confirm,environment=2){
- const review=projectGoodsPreparation(raw,model,environment);
- if(model!=="55"||confirm!==true||!review?.canPrepare)reject("GOODS_PREPARATION_NOT_CONFIRMED");
- if(review.expectedVersion!==expectedVersion)reject("GOODS_PREPARATION_VERSION_CHANGED");
- if(!changes||typeof changes!=="object"||Array.isArray(changes))reject("GOODS_PREPARATION_INVALID_FIELDS");
- const list=review.sections.flatMap(s=>s.fields);
- if(Object.keys(changes).some(k=>!list.some(f=>f.name===k)))reject("GOODS_PREPARATION_INVALID_FIELDS");
- const fields={};
- for(const f of list){
-   const v=Object.hasOwn(changes,f.name)?changes[f.name]:f.value;
-   if(f.locked&&v!==f.value)reject("GOODS_PREPARATION_LOCKED_FIELD");
-   if(f.declaration&&(!Object.hasOwn(changes,f.name)||v!==true))reject("GOODS_PREPARATION_NOT_CONFIRMED");
-   if(typeof v!==typeof f.value||safeGoodsValue(v)===null||(f.required&&typeof v==="string"&&!v.trim()))reject("GOODS_PREPARATION_INVALID_FIELDS");
-   fields[f.name]=v;
- }
- return {model,expected_version:expectedVersion,fields};
+const todayInBrazil=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Maceio"}).format(new Date());
+// Maior número de NF-e autorizado por série, lido das chaves capturadas do próprio CNPJ.
+export function highestNfeNumbers(keys,cnpj){
+  const highest={};
+  for(const key of keys){
+    if(typeof key!=="string"||!/^\d{44}$/.test(key)||key.slice(6,20)!==cnpj||key.slice(20,22)!=="55")continue;
+    const series=String(Number(key.slice(22,25))),number=Number(key.slice(25,34));
+    if(number>(highest[series]??0))highest[series]=number;
+  }
+  return highest;
 }
 // Read-only discovery of the commercial schema from documents already stored
 // by the authenticated issuer. Never return a document ID or commercial values.
@@ -556,7 +525,14 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const environment=body.action.startsWith("goods_production_")?1:2;
     if(!["55","65"].includes(model)||saving&&model!=="55")reject("GOODS_PREPARATION_INVALID_MODEL");
     let data=await bootstrap(id,issuer.identity_source,true,environment);
-    let preparation=null,review=null,providerStatus=null,providerCode=null,saved=false;
+    let preparation=null,review=null,form=null,providerStatus=null,providerCode=null,saved=false;
+    const today=todayInBrazil();
+    const highestUsed=async()=>{
+      if(environment!==1)return {};
+      const found=await admin.from("fiscal_captured_documents").select("fiscal_key").eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("cnpj",b.cnpj).eq("document_type","nfe").in("fiscal_direction",["issued","both"]).order("issued_date_key",{ascending:false}).limit(1000);
+      if(found?.error||!Array.isArray(found?.data))throw Error("GOODS_PREPARATION_NUMBERING_UNVERIFIED");
+      return highestNfeNumbers(found.data.map(r=>r.fiscal_key),b.cnpj);
+    };
     try{
       const options=await provider.emission({operation:"nfe_preparation_options",company:id,environment,payload:{model}});
       if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_ID_MISMATCH");
@@ -564,13 +540,18 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
       if(model==="55"&&goodsModelIdentity(options,model).mismatch)reject("GOODS_PREPARATION_CONTEXT_UNVERIFIED");
       preparation=describePreparationOptions(options);
       review=projectGoodsPreparation(options,model,environment);
+      let used={};
+      try{used=await highestUsed();}catch(error){if(saving)throw error;}
+      if(model==="55")form=preparationForm(options,model,{today,highestUsed:used});
       if(saving){
-        const payload=buildGoodsPreparationPayload(options,model,body.fields,body.expectedVersion,body.confirm,environment);
+        if(model!=="55")reject("GOODS_PREPARATION_INVALID_MODEL");
+        const payload=buildPreparationPayload(options,model,body.fields,body.expectedVersion,body.confirm,{today,highestUsed:used});
         await provider.emission({operation:"prepare_nfe",company:id,environment,payload,confirm:true});
         const after=await provider.emission({operation:"nfe_preparation_options",company:id,environment,payload:{model}});
         if(norm(after?.company?.cnpj)!==b.cnpj||after?.environment!==environment||!goodsModelIdentity(after,model).match)reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
         review=projectGoodsPreparation(after,model,environment);
-        if(!review||review.expectedVersion===null||review.expectedVersion<=body.expectedVersion||!Object.entries(payload.fields).every(([k,v])=>after.fields?.[k]===v))reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
+        if(!review||!preparationReadbackMatches(options,after,model,payload))reject("GOODS_PREPARATION_RESULT_UNCERTAIN");
+        form=preparationForm(after,model,{today,highestUsed:used});
         preparation=describePreparationOptions(after);
         data=await bootstrap(id,issuer.identity_source,true,environment);
         saved=true;
@@ -583,7 +564,7 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const diagnosis=model==="55"?data.goodsDiagnosis:data.consumerDiagnosis;
     const profiles=data.goodsProfiles.filter(p=>p.model===model);
     console.info(JSON.stringify({event:"goods_preparation_diagnosis",model,issuerId:id,profileCount:profiles.length,preparation,providerStatus,providerCode,canPrepare:review?.canPrepare??false,saved}));
-    return {issuerId:id,environment,model,serviceDiagnosis:diagnosis,serviceProfiles:profiles,preparation,review,providerStatus,providerCode,productionEnabled:environment===1&&diagnosis?.available===true&&diagnosis.status==="ready",saved};
+    return {issuerId:id,environment,model,serviceDiagnosis:diagnosis,serviceProfiles:profiles,preparation,review,form,providerStatus,providerCode,productionEnabled:environment===1&&diagnosis?.available===true&&diagnosis.status==="ready",saved};
   }
   // Production consultation is deliberately separate from homologation writes.
   // Never copy an RPS series or profile version across environments.
@@ -845,46 +826,48 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const options=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
     if(options?.environment!==1)reject("NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED");
     if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_IDENTITY_UNVERIFIED");
+    const today=/^\d{4}-\d{2}-\d{2}$/.test(options.today??"")?options.today:todayInBrazil();
     if(body.action==="nfse_production_prepare"){
-      const payload=buildNfsePreparationPayload(options,body.fields,body.expectedVersion,body.confirm,1);
+      const payload=buildPreparationPayload(options,"NFSE",body.fields,body.expectedVersion,body.confirm,{today});
       await provider.emission({operation:"prepare_nfse",company:id,environment:1,payload,confirm:true});
       const after=await provider.emission({operation:"preparation_options",company:id,environment:1,payload:{model:"NFSE"}});
       const verified=projectNfseReview(after,1);
-      if(after?.environment!==1||norm(after?.company?.cnpj)!==b.cnpj||!verified||verified.expectedVersion===null||verified.expectedVersion<=body.expectedVersion||!Object.entries(payload.fields).filter(([k])=>k!=="next_number").every(([k,v])=>after.fields?.[k]===v))reject("FISCAL_NFSE_PREPARATION_UNCERTAIN");
+      if(after?.environment!==1||norm(after?.company?.cnpj)!==b.cnpj||!verified||!preparationReadbackMatches(options,after,"NFSE",payload))reject("FISCAL_NFSE_PREPARATION_UNCERTAIN");
       const fresh=await bootstrap(id,issuer.identity_source,true,1);
-      return {issuerId:id,environment:1,serviceDiagnosis:fresh.serviceDiagnosis,consumerDiagnosis:null,serviceProfiles:fresh.serviceProfiles,preparation:describePreparationOptions(after),review:verified,providerStatus:null,providerCode:null,productionEnabled:fresh.serviceDiagnosis?.available===true,saved:true};
+      return {issuerId:id,environment:1,serviceDiagnosis:fresh.serviceDiagnosis,consumerDiagnosis:null,serviceProfiles:fresh.serviceProfiles,preparation:describePreparationOptions(after),review:verified,form:preparationForm(after,"NFSE",{today}),providerStatus:null,providerCode:null,productionEnabled:fresh.serviceDiagnosis?.available===true,saved:true};
     }
     return {issuerId:id,environment:1,serviceDiagnosis:data.serviceDiagnosis,consumerDiagnosis:null,
       serviceProfiles:data.serviceProfiles,preparation:describePreparationOptions(options),
-      review:projectNfseReview(options,1),commercialSchema:await inspectNfseCommercialSchema(provider,id),providerStatus:null,providerCode:null,productionEnabled:false};
+      review:projectNfseReview(options,1),form:preparationForm(options,"NFSE",{today}),commercialSchema:await inspectNfseCommercialSchema(provider,id),providerStatus:null,providerCode:null,productionEnabled:false};
   }
   if(body.action==="nfse_preparation"||body.action==="nfse_prepare"){
     const data=await bootstrap(id,issuer.identity_source,true);
-    let preparation=null,review=null,providerStatus=null,providerCode=null;
+    let preparation=null,review=null,form=null,providerStatus=null,providerCode=null;
     try{
       const options=await provider.emission({operation:"preparation_options",company:id,environment:2,payload:{model:"NFSE"}});
       preparation=describePreparationOptions(options);
       if(options?.company?.cnpj&&norm(options.company.cnpj)!==b.cnpj)reject("EMITTER_ID_MISMATCH");
       if(options?.environment!==2)reject("NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED");
       review=projectNfseReview(options);
+      const today=/^\d{4}-\d{2}-\d{2}$/.test(options.today??"")?options.today:todayInBrazil();
+      form=preparationForm(options,"NFSE",{today});
       if(body.action==="nfse_prepare"){
         if(norm(options?.company?.cnpj)!==b.cnpj)reject("EMITTER_ID_MISMATCH");
-        const payload=buildNfsePreparationPayload(options,body.fields,body.expectedVersion,body.confirm);
+        const payload=buildPreparationPayload(options,"NFSE",body.fields,body.expectedVersion,body.confirm,{today});
         await provider.emission({operation:"prepare_nfse",company:id,environment:2,payload,confirm:true});
         const after=await provider.emission({operation:"preparation_options",company:id,environment:2,payload:{model:"NFSE"}});
         if(norm(after?.company?.cnpj)!==b.cnpj||after?.environment!==2)reject("NFSE_PREPARATION_RESULT_UNCERTAIN");
         const verified=projectNfseReview(after);
-        if(!verified||verified.expectedVersion===null||verified.expectedVersion<=body.expectedVersion||
-          !Object.entries(payload.fields).every(([k,v])=>after.fields?.[k]===v))reject("NFSE_PREPARATION_RESULT_UNCERTAIN");
+        if(!verified||!preparationReadbackMatches(options,after,"NFSE",payload))reject("NFSE_PREPARATION_RESULT_UNCERTAIN");
         const fresh=await bootstrap(id,issuer.identity_source,true);
-        return {issuerId:id,environment:2,serviceDiagnosis:fresh.serviceDiagnosis,consumerDiagnosis:fresh.consumerDiagnosis,serviceProfiles:fresh.serviceProfiles,preparation:describePreparationOptions(after),review:verified,providerStatus:null,providerCode:null,productionEnabled:false,saved:true};
+        return {issuerId:id,environment:2,serviceDiagnosis:fresh.serviceDiagnosis,consumerDiagnosis:fresh.consumerDiagnosis,serviceProfiles:fresh.serviceProfiles,preparation:describePreparationOptions(after),review:verified,form:preparationForm(after,"NFSE",{today}),providerStatus:null,providerCode:null,productionEnabled:false,saved:true};
       }
     }catch(error){
       if(body.action==="nfse_prepare"||["EMITTER_ID_MISMATCH","NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED"].includes(error?.message))throw error;
       providerStatus=error?.name==="FiscalProviderError"?error.status??0:0;
       providerCode=error?.name==="FiscalProviderError"?error.providerCode??null:null;
     }
-    const output={issuerId:id,environment:2,serviceDiagnosis:data.serviceDiagnosis,consumerDiagnosis:data.consumerDiagnosis,serviceProfiles:data.serviceProfiles,preparation,review,providerStatus,providerCode,productionEnabled:false};
+    const output={issuerId:id,environment:2,serviceDiagnosis:data.serviceDiagnosis,consumerDiagnosis:data.consumerDiagnosis,serviceProfiles:data.serviceProfiles,preparation,review,form,providerStatus,providerCode,productionEnabled:false};
     console.info(JSON.stringify({event:"nfse_preparation_diagnosis",issuerId:id,serviceDiagnosis:data.serviceDiagnosis,profileCount:data.serviceProfiles.length,preparation,providerStatus,providerCode}));
     return output;
   }

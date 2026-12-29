@@ -387,3 +387,11 @@ test("Editar OS usa ação contornada com contraste e rótulo acessível",()=>{
  assert.match(s,/<AdminButton variant="tertiary" onClick=\{onEdit\} aria-label="Editar OS" title="Editar OS"/);
  assert.match(s,/<Pencil[^>]*\/><span className="sr-only md:not-sr-only">Editar OS<\/span>/);
 });
+
+test("prévia fiscal da OS mostra a operação nos dados, nunca no esqueleto de carregamento",()=>{
+ const fiscal=read("src/features/fiscal/presentation/OrderFiscalPreviewButton.tsx");
+ const skeleton=fiscal.slice(fiscal.indexOf("function PreviewSkeleton"),fiscal.indexOf("export function OrderFiscalPreviewDialog"));
+ assert.ok(skeleton.includes('<Section title="Operação fiscal">'));
+ assert.ok(!skeleton.includes("p.operation"));
+ assert.ok(fiscal.slice(fiscal.indexOf("export function OrderFiscalPreviewDialog")).includes("operationLabels[p.operation.code]"));
+});
