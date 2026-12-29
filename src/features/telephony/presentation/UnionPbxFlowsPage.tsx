@@ -2,9 +2,8 @@ import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter, usePb
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
 import { UnionPbxReceptionAudioPublisher } from './UnionPbxReceptionSettings';
-import { ArrowLeft, Pencil, Power, Network, Volume2, Plus, Trash2, LoaderCircle, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { ArrowLeft, Pencil, Power, Volume2, Plus, Trash2, LoaderCircle, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { PbxStatus, PbxSyncStatus } from './PbxSettingsUi';
-import { AdminSubsectionTabs } from '@/shared/ui/admin/AdminSubsectionTabs';
 import { formatPhone } from '@/shared/domain/formatters';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
@@ -19,7 +18,6 @@ import { createPbxCallFlowsApi, newCallFlow, nativeCallFlow, nativeMenuPhrases, 
 
 type Destination = { id: string; label: string; kind: 'extension' | 'queue'; ready: boolean };
 type PendingUpload = { prompt: PbxAudioPrompt; prepared: PreparedPrompt; stage: 'upload' | 'finish' };
-type Tab = 'flows' | 'audio';
 type Voice = 'feminino' | 'masculino';
 const phoneLabel=(number:string)=>{const digits=number.replace(/\D/g,'');const national=digits.startsWith('55')&&(digits.length===12||digits.length===13)?digits.slice(2):digits;return national.length===10||national.length===11?formatPhone(national):number;};
 type EditorAction='edit'|'activate'|'deactivate';
@@ -67,7 +65,6 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   usePbxWizardNavigationLock(editorOpen||busy||syncState!==null);
   useLayoutEffect(()=>{onCloseBlockedChange?.(editorOpen&&maintenanceNumbers.length>0);},[editorOpen,maintenanceNumbers.length,onCloseBlockedChange]);
   useLayoutEffect(()=>()=>onCloseBlockedChange?.(false),[onCloseBlockedChange]);
-  const [tab, setTab] = useState<Tab>('flows');
   const [uploadOpen, setUploadOpen] = useState(false);
   const [holidayDate, setHolidayDate] = useState('');
   const [preview, setPreview] = useState<{id:string; url:string}|null>(null);
@@ -78,7 +75,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   const [fileKey, setFileKey] = useState(0);
 
   useEffect(() => {
-    setForm(nativeCallFlow(newCallFlow())); setEntryNumber('');setReturnTarget('');setEditorOpen(false); setHolidays(''); setTab('flows'); setUploadOpen(false); setPreview(null); setHolidayDate('');
+    setForm(nativeCallFlow(newCallFlow())); setEntryNumber('');setReturnTarget('');setEditorOpen(false); setHolidays(''); setUploadOpen(false); setPreview(null); setHolidayDate('');
     setFile(null); setLabel(''); setPendingUpload(null); setFileKey(value => value + 1);
     setNotice(''); setError('');setSyncState(null);setSyncError('');setSyncSuccess(false);setSyncSteps([]);setSyncStep(0);setEditorAction('edit');setMaintenanceNumbers([]);
   }, [activeOrganizationId]);
@@ -252,9 +249,10 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   const lockedLink=linked.length>0;
   const routePending=Boolean(telephony&&telephony.status!=='applied');
   const needsRouting=maintenanceNumbers.length>0||lockedLink;
+  const externalRouteBlocked=(needsRouting||Boolean(entryNumber))&&(!telephony||routePending||!telephony.hot_inbound_ready||!telephony.document.routing_enabled);
   const routingStage=editorAction==='deactivate'||editorAction==='activate'||lockedLink||(needsRouting&&(!telephony||routePending));
   const temporaryDefault=(flow:PbxCallFlow)=>{const fallback=targetValue(flow.config.fallback);return destinations.some(item=>item.ready&&targetValue({kind:item.kind,id:item.id})===fallback)?fallback:destinations.filter(item=>item.ready&&item.kind==='queue').length===1?targetValue({kind:'queue',id:destinations.find(item=>item.ready&&item.kind==='queue')!.id}):'';};
-  const beginEdit=(flow:PbxCallFlow,action:EditorAction='edit')=>{const numbers=linkedNumbers(flow.id);setEditorAction(action);setMaintenanceNumbers(numbers);setEntryNumber(numbers[0]||'');setReturnTarget(temporaryDefault(flow));setForm(action==='edit'?nativeCallFlow(flow):structuredClone(flow));setHolidays(flow.config.holidays.join('\n'));setHolidayDate('');setNotice('');setError('');setEditorOpen(true);};
+  const beginEdit=(flow:PbxCallFlow,action:EditorAction='edit')=>{setPreview(null);const numbers=linkedNumbers(flow.id);setEditorAction(action);setMaintenanceNumbers(numbers);setEntryNumber(numbers[0]||'');setReturnTarget(temporaryDefault(flow));setForm(action==='edit'?nativeCallFlow(flow):structuredClone(flow));setHolidays(flow.config.holidays.join('\n'));setHolidayDate('');setNotice('');setError('');setEditorOpen(true);};
   const destinationLabel=(target:FlowTarget)=>target.kind==='hangup'?'Encerrar chamada':destinations.find(item=>item.kind===target.kind&&item.id===target.id)?.label||'Destino indisponível';
   const beginNewFlow=()=>{const draft=nativeCallFlow(newCallFlow());const used=new Set([...flows.map(flow=>flow.test_extension),...destinations.filter(item=>item.kind==='extension').map(item=>Number(item.label.match(/^Ramal (\d+)/)?.[1]))]);while(used.has(draft.test_extension)&&draft.test_extension<9999)draft.test_extension++;const queues=destinations.filter(item=>item.kind==='queue'&&item.ready);if(queues.length===1)draft.config.fallback={kind:'queue',id:queues[0].id};setForm(draft);setEditorAction('edit');setMaintenanceNumbers([]);setEntryNumber('');setReturnTarget('');setNotice('');setHolidays('');setHolidayDate('');setEditorOpen(true);};
   const targetOptions = [{ value: 'hangup', label: 'Encerrar chamada' }, ...destinations.map(item => ({ value: `${item.kind}:${item.id}`, label: item.label + (item.ready ? '' : ' · indisponível para ativação') }))];
@@ -340,42 +338,20 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   </div>;
   return <div className="min-w-0 space-y-3 text-foreground">
     {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Configure horários, menus e destinos das chamadas." />}
-    {!editorOpen&&<AdminSubsectionTabs<Tab> ariaLabel="URA e horários" value={tab} onChange={next=>{if(!busy&&!editorOpen){setTab(next);setPreview(null);}}} items={[{id:'flows',label:'Fluxos',Icon:Network},{id:'audio',label:'Áudios',Icon:Volume2}]}/>}
     {(!embedded||error)&&<div className="flex gap-2">{!embedded&&<AdminButton variant="ghost" onClick={onBack}>Voltar</AdminButton>}{error&&<AdminButton variant="secondary" disabled={busy||loading} onClick={refresh}>Tentar novamente</AdminButton>}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
     {notice && <p role="status" className={syncSuccess?"flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400":"rounded-lg bg-muted p-3 text-sm"}>{syncSuccess&&<CheckCircle2 size={17} aria-hidden="true"/>}{notice}</p>}
     {!canView ? <p>Você não tem permissão para consultar o PABX.</p> : loading || Boolean(loadedOrg && loadedOrg !== activeOrganizationId) ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton />) : <>
-      {tab==='audio'&&<>
-      <section className="space-y-3"><h2 className="text-sm font-semibold">Vozes padrão</h2><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>
-      <section className="space-y-3 border-t border-border pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Saudações personalizadas</h2>{canPublishReception&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>setUploadOpen(value=>!value)}><Plus size={16}/> Novo áudio personalizado</AdminButton>}</div>
-        {!canPublishReception&&<p className="text-xs text-muted-foreground">Solicite à Union World uma saudação exclusiva para sua empresa.</p>}
-        {canPublishReception && (uploadOpen||pendingUpload) && <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-prompt-label" label="Nome do aviso" value={label} maxLength={80} disabled={!writable || Boolean(pendingUpload)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setLabel(event.target.value)} /><FInput key={fileKey} id="pbx-prompt-file" label="Arquivo de áudio" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg" disabled={!writable || Boolean(pendingUpload)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFile(event.target.files?.[0] || null)} /></div>
-          <AdminButton disabled={!writable || !file || Boolean(pendingUpload)} loading={busy} loadingText="Processando..." onClick={upload}>Adicionar áudio</AdminButton>
-          {pendingUpload && <div role="status" className="space-y-2 rounded-lg border border-amber-500/30 p-3 text-sm"><p>Envio pendente: {pendingUpload.prompt.label}. Tente concluir o envio.</p><AdminButton variant="secondary" disabled={!writable} onClick={retryUpload}>{pendingUpload.stage === 'upload' ? 'Tentar envio novamente' : 'Concluir envio'}</AdminButton></div>}
-        </div>}
-        {!prompts.some(p=>canPublishReception||receptionGrants.includes(p.id)) && <AdminSectionEmpty>Nenhuma saudação personalizada liberada.</AdminSectionEmpty>}
-        <div className="space-y-2">{prompts.filter(p=>canPublishReception||receptionGrants.includes(p.id)).map(prompt => <div key={prompt.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3">
-          <div><p className="text-sm font-semibold">{prompt.label}</p><p className="text-xs text-muted-foreground">{Number(prompt.duration_seconds).toFixed(1)} segundos · {prompt.status === 'uploaded' ? 'Pronto para uso' : 'Upload pendente'}</p></div>
-          {preview?.id===prompt.id&&<audio controls autoPlay src={preview.url} aria-label={prompt.label}/>}
-          {activeOrganizationId&&prompt.status==='uploaded'&&<UnionPbxReceptionAudioPublisher organizationId={activeOrganizationId} promptId={prompt.id} allowed={canPublishReception&&loadedOrg===activeOrganizationId} published={receptionGrants.includes(prompt.id)} onPublished={()=>{setReceptionGrants(old=>[...old,prompt.id]);setNotice('Áudio liberado para recepção desta empresa.');}}/>}
-          {canView && <div className="flex flex-wrap gap-2">{prompt.status==='uploaded'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>listen(prompt)}><Volume2 size={16}/> Ouvir</AdminButton>}
-            {canPublishReception&&prompt.status === 'pending' && <AdminButton variant="secondary" size="sm" disabled={!writable} onClick={() => void operate(async (api, current) => { await api.finishPrompt(prompt.id); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Envio concluído.'); refresh(); } })}>Concluir envio</AdminButton>}
-            {canPublishReception&&<AdminButton variant="danger" size="sm" disabled={!writable || receptionGrants.includes(prompt.id) || flows.some(flow => flow.enabled && [flow.config.prompt_id, flow.config.closed_prompt_id].includes(prompt.id))} onClick={() => void operate(async (api, current) => { await api.deletePrompt(prompt); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Aviso excluído.'); refresh(); } })} ><Trash2 size={16}/> Excluir</AdminButton>}
-          </div>}
-        </div>)}</div>
-      </section></>}
-      {tab==='flows'&&editorOpen && <section className="space-y-4">
+      {editorOpen && <section className="space-y-4">
         {editorAction!=='edit'&&<h2 className="font-semibold">{editorAction==='activate'?'Ativar fluxo':'Desativar fluxo'}</h2>}
         {routingStage?<section className="space-y-4">
           <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><span className="rounded-md bg-primary/10 px-2 py-1 text-primary">1. {editorAction==='activate'?'Vincular entrada':'Encaminhar entrada'}</span>{editorAction==='edit'&&<><span>→</span><span>2. Editar configurações</span><span>→</span><span>3. Sincronizar</span></>}</div>
           {editorAction==='activate'?<><AdminFieldLabel label="Número de entrada"/><AdminSelect ariaLabel="Número de entrada" value={entryNumber} disabled={!writable||routePending} options={[{value:'',label:'Sem vínculo externo'},...numberOptions.map(number=>({value:number,label:phoneLabel(number)}))]} onValueChange={setEntryNumber}/><p className="text-xs text-muted-foreground">O fluxo será ativado antes de encaminhar a entrada selecionada.</p></>:<>
           {maintenanceNumbers.length>0&&<div><AdminFieldLabel label="Número de entrada"/><div className="rounded-md border border-border px-3 py-2 text-sm font-medium">{maintenanceNumbers.map(phoneLabel).join(', ')}</div></div>}
           {lockedLink&&<><p className="text-sm text-muted-foreground">Escolha onde as chamadas serão atendidas {editorAction==='deactivate'?'após desativar este fluxo':'durante a edição'}. As linhas SIP permanecem ativas.</p><AdminFieldLabel label="Destino alternativo"/><AdminSelect ariaLabel="Destino alternativo" value={returnTarget} options={[{value:'',label:'Selecione'},...destinations.filter(item=>item.ready).map(item=>({value:item.kind+':'+item.id,label:item.label}))]} disabled={!writable||routePending} onValueChange={setReturnTarget}/></>}
-          {routePending&&<div role={telephony?.status==='failed'?'alert':'status'} className={`flex items-center gap-2 text-sm ${telephony?.status==='failed'?'text-destructive':'text-amber-600 dark:text-amber-400'}`}>{telephony?.status==='failed'?<><AlertCircle size={17}/> A central não confirmou a rota. Confira a telefonia antes de continuar.</>:<><LoaderCircle size={17} className="animate-spin"/> Confirmando rota na central...</>}</div>}
+          {(needsRouting||Boolean(entryNumber))&&routePending&&<div role={telephony?.status==='failed'?'alert':'status'} className={`flex items-center gap-2 text-sm ${telephony?.status==='failed'?'text-destructive':'text-amber-600 dark:text-amber-400'}`}>{telephony?.status==='failed'?<><AlertCircle size={17}/> A central não confirmou a rota. Confira a telefonia antes de continuar.</>:<><LoaderCircle size={17} className="animate-spin"/> Confirmando rota na central...</>}</div>}
           </>}
-          <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||telephony?.status==='pending'} onClick={()=>{setEditorOpen(false);setMaintenanceNumbers([]);setEntryNumber('');}}><ArrowLeft size={16}/>{maintenanceNumbers.length&&(!lockedLink||routePending)?'Sair e conferir rotas':'Voltar'}</AdminButton>{lockedLink?<AdminButton disabled={!writable||!returnTarget||!telephony?.hot_inbound_ready||routePending} onClick={detach}>{editorAction==='deactivate'?'Encaminhar e desativar':'Encaminhar e continuar'}</AdminButton>:editorAction!=='edit'?<AdminButton disabled={!writable||routePending} onClick={toggleUnlinked}>{editorAction==='activate'?'Ativar fluxo':'Desativar fluxo'}</AdminButton>:null}</PbxSettingsFooter>
+          <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||(needsRouting&&telephony?.status==='pending')} onClick={()=>{setEditorOpen(false);setMaintenanceNumbers([]);setEntryNumber('');}}><ArrowLeft size={16}/>{maintenanceNumbers.length&&(!lockedLink||routePending)?'Sair e conferir rotas':'Voltar'}</AdminButton>{lockedLink?<AdminButton disabled={!writable||!returnTarget||!telephony?.hot_inbound_ready||routePending} onClick={detach}>{editorAction==='deactivate'?'Encaminhar e desativar':'Encaminhar e continuar'}</AdminButton>:editorAction!=='edit'?<AdminButton disabled={!writable||externalRouteBlocked} onClick={toggleUnlinked}>{editorAction==='activate'?'Ativar fluxo':'Desativar fluxo'}</AdminButton>:null}</PbxSettingsFooter>
         </section>:<>
         {maintenanceNumbers.length>0?<div className="space-y-2"><div className="flex items-center gap-2 text-xs font-medium text-muted-foreground"><span className="text-emerald-600 dark:text-emerald-400">1. Entrada encaminhada</span><span>→</span><span className="rounded-md bg-primary/10 px-2 py-1 text-primary">2. Editar configurações</span><span>→</span><span>3. Sincronizar</span></div><AdminFieldLabel label="Número de entrada"/><div className="rounded-md border border-border px-3 py-2 text-sm font-medium">{maintenanceNumbers.map(phoneLabel).join(', ')}</div><p className="text-xs text-muted-foreground">A entrada será vinculada novamente ao salvar.</p></div>:canManage&&<div className="space-y-1"><AdminFieldLabel label="Número de entrada"/><AdminSelect ariaLabel="Número de entrada" value={entryNumber} disabled={!writable||!telephony?.hot_inbound_ready||routePending} options={[{value:'',label:'Sem vínculo externo'},...numberOptions.map(number=>({value:number,label:phoneLabel(number)+' · '+activeNumbers.filter(did=>String(did.number)===number).length+' linha(s) SIP'}))]} onValueChange={value=>{setEntryNumber(value);if(value)setForm(old=>({...old,enabled:true}));}}/></div>}
         <fieldset className="space-y-4 min-w-0" disabled={!writable}>
@@ -413,11 +389,13 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
         </div>
         <details className="space-y-3 border-t border-border pt-3"><summary className="cursor-pointer text-sm font-medium">Configurações adicionais</summary><div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-number" label="Número interno (para testes)" type="number" min={100} max={9999} value={form.test_extension} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setForm(value=>({...value,test_extension:Number(event.target.value)}))}/>{form.config.schedule_enabled&&<FInput id="pbx-flow-zone" label="Fuso horário" value={form.config.timezone} maxLength={64} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>updateConfig({timezone:event.target.value})}/>}</div></details>
         </fieldset>
-        <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||routePending} onClick={maintenanceNumbers.length?restoreAndExit:()=>{setEditorOpen(false);setEntryNumber('');}}><ArrowLeft size={16}/>{maintenanceNumbers.length?"Restaurar vínculo e sair":"Voltar"}</AdminButton><AdminButton disabled={!writable||lockedLink||routePending} onClick={save}>{maintenanceNumbers.length?"Salvar e restabelecer entrada":entryNumber?"Salvar e vincular número":"Salvar fluxo"}</AdminButton></PbxSettingsFooter>
+        {externalRouteBlocked&&<p role="status" className="text-sm text-muted-foreground">Para vincular um número externo, conclua e sincronize a configuração SIP ou selecione Sem vínculo externo.</p>}
+        <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||(maintenanceNumbers.length>0&&externalRouteBlocked)} onClick={maintenanceNumbers.length?restoreAndExit:()=>{setEditorOpen(false);setEntryNumber('');}}><ArrowLeft size={16}/>{maintenanceNumbers.length?"Restaurar vínculo e sair":"Voltar"}</AdminButton><AdminButton disabled={!writable||lockedLink||externalRouteBlocked} onClick={save}>{maintenanceNumbers.length?"Salvar e restabelecer entrada":entryNumber?"Salvar e vincular número":"Salvar fluxo"}</AdminButton></PbxSettingsFooter>
         </>}
       </section>}
-      {tab==='flows'&&!editorOpen&&<section className="space-y-3">
-        <PbxSettingsFooter><AdminButton disabled={!writable} onClick={beginNewFlow}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
+      {!editorOpen&&<section className="space-y-3">
+        <h2 className="text-sm font-semibold">Fluxos</h2>
+        <PbxSettingsFooter><AdminButton disabled={!writable} onClick={()=>{setPreview(null);beginNewFlow();}}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
         {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado.</AdminSectionEmpty>}
         {flows.length>0&&<AdminCard square><div className="overflow-x-auto"><table className="w-full min-w-[800px] border-collapse text-left text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs"><tr>{['Fluxo','Número de entrada','Dentro do horário','Fora do horário','Situação','Ações'].map(label=><th key={label} scope="col" className="border-b border-border px-2.5 py-3 font-semibold whitespace-nowrap">{label}</th>)}</tr></thead>
@@ -427,9 +405,30 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
             <td className="px-2.5 py-3">{flow.config.mode==='direct'?destinationLabel(flow.config.fallback):'Menu de opções'}</td>
             <td className="px-2.5 py-3">{flow.config.schedule_enabled?destinationLabel(flow.config.closed_target):'Sem restrição'}</td>
             <td className="px-2.5 py-3"><div className="flex flex-col items-start gap-1"><PbxStatus tone={flow.enabled?'success':'neutral'}>{flow.enabled?'Ativo':'Inativo'}</PbxStatus><PbxSyncStatus status={status}/></div></td>
-            <td className="px-2.5 py-3"><div className="flex flex-wrap items-center gap-1.5">{canManage&&<><AdminButton variant="tertiary" size="sm" disabled={!writable||!telephony||routePending||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow)}><Pencil size={14}/> Editar</AdminButton><AdminButton variant={flow.enabled?'quaternary':'success'} size="sm" disabled={!writable||!telephony||routePending||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow,flow.enabled?'deactivate':'activate')}><Power size={14}/> {flow.enabled?'Desativar':'Ativar'}</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>retryFlow(flow.id,flow.enabled)}>Tentar novamente</AdminButton>}</>}</div>{flow.last_error&&<p role="alert" className="mt-1 text-destructive">{flow.last_error}</p>}</td>
+            <td className="px-2.5 py-3"><div className="flex flex-wrap items-center gap-1.5">{canManage&&<><AdminButton variant="tertiary" size="sm" disabled={!writable||!telephony||(numbers.length>0&&routePending)||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow)}><Pencil size={14}/> Editar</AdminButton><AdminButton variant={flow.enabled?'quaternary':'success'} size="sm" disabled={!writable||!telephony||(numbers.length>0&&routePending)||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow,flow.enabled?'deactivate':'activate')}><Power size={14}/> {flow.enabled?'Desativar':'Ativar'}</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>retryFlow(flow.id,flow.enabled)}>Tentar novamente</AdminButton>}</>}</div>{flow.last_error&&<p role="alert" className="mt-1 text-destructive">{flow.last_error}</p>}</td>
           </tr>;})}</tbody></table></div></AdminCard>}
       </section>}
+      {!editorOpen&&<div className="space-y-3 border-t border-border pt-4"><h2 className="text-sm font-semibold">Áudios</h2>
+      <section className="space-y-3"><h2 className="text-sm font-semibold">Vozes padrão</h2><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>
+      <section className="space-y-3 border-t border-border pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Saudações personalizadas</h2>{canPublishReception&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>setUploadOpen(value=>!value)}><Plus size={16}/> Novo áudio personalizado</AdminButton>}</div>
+        {!canPublishReception&&<p className="text-xs text-muted-foreground">Solicite à Union World uma saudação exclusiva para sua empresa.</p>}
+        {canPublishReception && (uploadOpen||pendingUpload) && <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-prompt-label" label="Nome do aviso" value={label} maxLength={80} disabled={!writable || Boolean(pendingUpload)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setLabel(event.target.value)} /><FInput key={fileKey} id="pbx-prompt-file" label="Arquivo de áudio" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg" disabled={!writable || Boolean(pendingUpload)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFile(event.target.files?.[0] || null)} /></div>
+          <AdminButton disabled={!writable || !file || Boolean(pendingUpload)} loading={busy} loadingText="Processando..." onClick={upload}>Adicionar áudio</AdminButton>
+          {pendingUpload && <div role="status" className="space-y-2 rounded-lg border border-amber-500/30 p-3 text-sm"><p>Envio pendente: {pendingUpload.prompt.label}. Tente concluir o envio.</p><AdminButton variant="secondary" disabled={!writable} onClick={retryUpload}>{pendingUpload.stage === 'upload' ? 'Tentar envio novamente' : 'Concluir envio'}</AdminButton></div>}
+        </div>}
+        {!prompts.some(p=>canPublishReception||receptionGrants.includes(p.id)) && <AdminSectionEmpty>Nenhuma saudação personalizada liberada.</AdminSectionEmpty>}
+        <div className="space-y-2">{prompts.filter(p=>canPublishReception||receptionGrants.includes(p.id)).map(prompt => <div key={prompt.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3">
+          <div><p className="text-sm font-semibold">{prompt.label}</p><p className="text-xs text-muted-foreground">{Number(prompt.duration_seconds).toFixed(1)} segundos · {prompt.status === 'uploaded' ? 'Pronto para uso' : 'Upload pendente'}</p></div>
+          {preview?.id===prompt.id&&<audio controls autoPlay src={preview.url} aria-label={prompt.label}/>}
+          {activeOrganizationId&&prompt.status==='uploaded'&&<UnionPbxReceptionAudioPublisher organizationId={activeOrganizationId} promptId={prompt.id} allowed={canPublishReception&&loadedOrg===activeOrganizationId} published={receptionGrants.includes(prompt.id)} onPublished={()=>{setReceptionGrants(old=>[...old,prompt.id]);setNotice('Áudio liberado para recepção desta empresa.');}}/>}
+          {canView && <div className="flex flex-wrap gap-2">{prompt.status==='uploaded'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>listen(prompt)}><Volume2 size={16}/> Ouvir</AdminButton>}
+            {canPublishReception&&prompt.status === 'pending' && <AdminButton variant="secondary" size="sm" disabled={!writable} onClick={() => void operate(async (api, current) => { await api.finishPrompt(prompt.id); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Envio concluído.'); refresh(); } })}>Concluir envio</AdminButton>}
+            {canPublishReception&&<AdminButton variant="danger" size="sm" disabled={!writable || receptionGrants.includes(prompt.id) || flows.some(flow => flow.enabled && [flow.config.prompt_id, flow.config.closed_prompt_id].includes(prompt.id))} onClick={() => void operate(async (api, current) => { await api.deletePrompt(prompt); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Aviso excluído.'); refresh(); } })} ><Trash2 size={16}/> Excluir</AdminButton>}
+          </div>}
+        </div>)}</div>
+      </section></div>}
     </>}
   </div>;
 }

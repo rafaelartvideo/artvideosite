@@ -1,8 +1,8 @@
 import { usePbxSettingsPreparation, PbxSettingsSpinner, PbxSettingsFooter, PbxSettingsHeaderAction, usePbxWizardNavigationLock } from "./PbxSettingsPreparation";
-import { FInput, AdminSelect, RequiredFieldLabel, FToggle } from "@/shared/ui/admin/AdminFormControls";
+import { FInput, AdminSelect, AdminFieldLabel, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { pbxRequest, pbxOperationError } from "../application/pbx-request";
 import { useEffect, useRef, useMemo, useState } from "react";
-import { Headphones, Pencil, Plus, RefreshCw, Save, Users, ChevronDown, Settings2, Power, ArrowLeft } from "lucide-react";
+import { Headphones, Pencil, Plus, RefreshCw, Save, Users, ChevronDown, Settings2, Power, ArrowLeft, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { PageHeader, AdminButton, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
@@ -82,13 +82,14 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
   const [receptionQueue,setReceptionQueue]=useState<string|null>(null);
   const [expandedQueue,setExpandedQueue]=useState<string|null>(null);
   const [confirmQueue,setConfirmQueue]=useState<PbxQueue|null>(null);
+  const [deleteQueue,setDeleteQueue]=useState<PbxQueue|null>(null);
   const [form,setForm]=useState<QueueForm>(emptyForm);
-  const wizard=usePbxWizardNavigationLock(formOpen||saving||receptionQueue!==null||confirmQueue!==null);
+  const wizard=usePbxWizardNavigationLock(formOpen||saving||receptionQueue!==null||confirmQueue!==null||deleteQueue!==null);
 
   useEffect(()=>{
     let cancelled=false;
     setLoading(true);setUnlimitedReady(false);setError("");setQueues([]);setMembers([]);setExtensions([]);
-    setFormOpen(false);setForm(emptyForm);setReceptionQueue(null);setExpandedQueue(null);setConfirmQueue(null);
+    setFormOpen(false);setForm(emptyForm);setReceptionQueue(null);setExpandedQueue(null);setConfirmQueue(null);setDeleteQueue(null);
     if(!canManage||!activeOrganizationId) {
       setLoading(false);
       return ()=>{cancelled=true;};
@@ -271,6 +272,17 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     await save(updated);
   }
 
+  async function removeQueue(item:PbxQueue){
+    if(!activeOrganizationId||!canManage||saving||item.enabled||item.provisioning_status!=="applied")return;
+    setSaving(true);setError("");setNotice("");
+    const result=await pbxRequest(signal=>supabase.rpc("pbx_delete_queue",{
+      p_organization_id:activeOrganizationId,p_queue_id:item.id,
+    }).abortSignal(signal),"Excluir fila",{signal:requestScope.current.signal}).catch(pbxOperationError);
+    setSaving(false);setDeleteQueue(null);
+    if(result.error){setError(result.error.message);return;}
+    setNotice("Fila excluída.");setReload(n=>n+1);
+  }
+
   return <div className="min-w-0 space-y-5">
     {!embedded&&<PageHeader title="Filas do PABX Union"
       subtitle="Distribua chamadas entre ramais e teste as filas antes de configurar a linha externa."/>}
@@ -282,41 +294,27 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
 
     {formOpen && canManage && <section className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <h3 className="text-sm font-semibold">{form.id?"Editar fila":"Nova fila"}</h3>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+          <h3 className="text-sm font-semibold">{form.id?"Editar fila":"Nova fila"}</h3>
+          <div className="flex flex-wrap items-center gap-2"><FToggle label="Espera ilimitada" checked={form.maxWaitSeconds==="0"} disabled={saving||(!unlimitedReady&&form.maxWaitSeconds!=="0")} onChange={value=>setForm(f=>({...f,maxWaitSeconds:value?"0":"120"}))}/><PbxHelp>Sem encerramento por tempo de fila. A operadora ainda pode limitar a ligação.</PbxHelp>
+          {form.maxWaitSeconds!=="0"&&<div className="w-[145px] pbx-wait-reveal"><FInput label="Espera máxima (s)" aria-label="Espera máxima em segundos" type="number" min={30} max={300} value={form.maxWaitSeconds} onChange={e=>setForm(f=>({...f,maxWaitSeconds:e.target.value}))}/></div>}</div>
+        </div>
         <PbxSettingsHeaderAction><FToggle label="Fila ativa" checked={form.enabled} disabled={saving} onChange={enabled=>setForm(f=>({...f,enabled}))}/></PbxSettingsHeaderAction>
       </header>
+      {!unlimitedReady&&<p className="text-xs text-muted-foreground">Aguardando confirmação de compatibilidade da central.</p>}
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1 text-xs font-semibold text-foreground"><RequiredFieldLabel label="Nome da fila" required/>
-          <FInput value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}
-            maxLength={80} placeholder="Atendimento geral" />
-        </label>
-        <label className="space-y-1 text-xs font-semibold text-foreground"><RequiredFieldLabel label="Número interno de teste" required/>
-          <FInput value={form.testExtension} type="number" min={850} max={899}
-            onChange={e=>setForm(f=>({...f,testExtension:e.target.value}))}
-            />
-        </label>
-        <label className="space-y-1 text-xs font-semibold text-foreground"><RequiredFieldLabel label="Distribuição" required/>
-          <AdminSelect value={form.strategy} onValueChange={strategy=>setForm(f=>({...f,strategy:strategy as PbxQueue['strategy']}))}
-            ariaLabel="Distribuição da fila" options={Object.entries(strategyLabels).map(([value,label])=>({value,label}))} />
-        </label>
-        {(form.strategy!=="ringall") && <label className="space-y-1 text-xs font-semibold text-foreground">Toque por tentativa (10–40 s)
-          <FInput type="number" min={10} max={40} value={form.ringSeconds}
-            onChange={e=>setForm(f=>({...f,ringSeconds:e.target.value}))}
-            />
-        </label>}
-        <div className="space-y-2">
-          <div className="flex items-center gap-2"><FToggle label="Espera ilimitada" checked={form.maxWaitSeconds==="0"} disabled={saving||(!unlimitedReady&&form.maxWaitSeconds!=="0")} onChange={value=>setForm(f=>({...f,maxWaitSeconds:value?"0":"120"}))}/><PbxHelp>Sem encerramento por tempo de fila. A operadora ainda pode limitar a ligação.</PbxHelp></div>
-          {form.maxWaitSeconds!=="0"&&<FInput label="Espera máxima (30–300 s)" type="number" min={30} max={300} value={form.maxWaitSeconds} onChange={e=>setForm(f=>({...f,maxWaitSeconds:e.target.value}))}/>}
-          {!unlimitedReady?<p className="text-xs text-muted-foreground">Aguardando confirmação de compatibilidade da central. Atualize o agente somente se ele não oferecer suporte.</p>:null}
-        </div>
+        <FInput label="Nome da fila" required value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} maxLength={80} placeholder="Atendimento geral"/>
+        <FInput label="Número interno de teste" required value={form.testExtension} type="number" min={850} max={899} onChange={e=>setForm(f=>({...f,testExtension:e.target.value}))}/>
+        <div className="space-y-1"><AdminFieldLabel label="Distribuição" required/><AdminSelect value={form.strategy} onValueChange={strategy=>setForm(f=>({...f,strategy:strategy as PbxQueue['strategy']}))} ariaLabel="Distribuição da fila" options={Object.entries(strategyLabels).map(([value,label])=>({value,label}))}/></div>
+        {form.strategy!=="ringall"&&<FInput label="Toque por tentativa (10–40 s)" type="number" min={10} max={40} value={form.ringSeconds} onChange={e=>setForm(f=>({...f,ringSeconds:e.target.value}))}/>}
       </div>
       <div className="space-y-2 border-t border-border pt-4">
         <h3 className="text-sm font-semibold text-foreground">Ramais participantes</h3>
         <p className="text-xs text-muted-foreground">
           {form.strategy==="ringall" ? "Os ramais disponíveis tocam simultaneamente até alguém atender, o cliente desligar ou a espera máxima terminar." : "Selecione os ramais na ordem desejada. Para a estratégia sequencial, o primeiro selecionado toca primeiro."}
         </p>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {eligibleExtensions.map(extension=><PbxChoice key={extension.id} selected={form.extensionIds.includes(extension.id)} disabled={saving} onChange={()=>toggleMember(extension.id)}><span className="min-w-0 flex-1 truncate">{extension.number} · {extension.display_name}</span>{form.extensionIds.includes(extension.id)&&<span className="text-xs">{form.extensionIds.indexOf(extension.id)+1}º</span>}</PbxChoice>)}
+        <div className="flex flex-wrap gap-2">
+          {eligibleExtensions.map(extension=>{const selected=form.extensionIds.includes(extension.id);return <PbxChoice key={extension.id} selected={selected} success disabled={saving} onChange={()=>toggleMember(extension.id)}><span className="max-w-[180px] truncate">{extension.number} · {extension.display_name}</span>{selected&&<span className="text-xs">{form.extensionIds.indexOf(extension.id)+1}º</span>}</PbxChoice>;})}
           {!eligibleExtensions.length && <p className="text-xs text-muted-foreground">
             Nenhum ramal ativo disponível. Provisione os ramais na página de gerenciamento primeiro.
           </p>}
@@ -357,24 +355,26 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
                 <AdminButton size="sm" variant="secondary" disabled={saving||queue.provisioning_status==="pending"} onClick={()=>setReceptionQueue(queue.id)}><Settings2 size={14}/> Recepção</AdminButton>
                 <AdminButton size="sm" variant="secondary" disabled={saving||queue.provisioning_status==="pending"} onClick={()=>beginEdit(queue)}><Pencil size={14}/> Editar</AdminButton>
                 <AdminButton size="sm" variant={queue.enabled?"quaternary":"secondary"} disabled={saving||queue.provisioning_status==="pending"} onClick={()=>setConfirmQueue(queue)}><Power size={14}/> {queue.enabled?"Desativar":"Ativar"}</AdminButton>
+                <AdminButton size="sm" variant="danger" aria-label="Excluir fila" title={queue.enabled?"Desative a fila antes de excluir":queue.provisioning_status!=="applied"?"Aguarde a sincronização da desativação":"Excluir fila"} disabled={saving} onClick={()=>{if(queue.enabled||queue.provisioning_status!=="applied"){setNotice("");setError("Desative a fila e aguarde a sincronização antes de excluir.");return;}setDeleteQueue(queue);}}><Trash2 size={15}/></AdminButton>
                 {queue.provisioning_status==="failed"&&<AdminButton size="sm" variant="secondary" disabled={saving} onClick={()=>void retry(queue)}><RefreshCw size={14}/> Repetir</AdminButton>}
               </div>}
             </header>
             {applied&&<div className="border-t border-border px-4 py-3">
               <QueueLiveDetails status={live.items[queue.id]} now={live.now} compact hideMembers/>
-              <AdminButton variant="ghost" size="sm" aria-expanded={expanded} onClick={()=>setExpandedQueue(expanded?null:queue.id)} className="mt-3 w-full !justify-between !px-1 !text-left">
-                <span className="flex items-center gap-2">Atendentes <span className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{assigned.length}</span></span><ChevronDown size={16} className={expanded?"rotate-180 transition-transform":"transition-transform"}/>
+              <div className="mt-3 rounded-lg border border-border"><AdminButton variant="ghost" size="sm" aria-expanded={expanded} onClick={()=>setExpandedQueue(expanded?null:queue.id)} className="w-full !justify-start !px-3 !text-left">
+                <span className="flex items-center gap-2">Atendentes <ChevronDown size={16} className={expanded?"rotate-180 transition-transform":"transition-transform"}/><span className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold text-primary">{assigned.length}</span></span>
               </AdminButton>
-              {expanded&&<UnionPbxMemberAvailability queueId={queue.id}
+              {expanded&&<div className="border-t border-border p-2"><UnionPbxMemberAvailability queueId={queue.id}
                 members={assigned.map(id=>extensionById.get(id)).filter((item):item is PbxExtension=>Boolean(item)).map(item=>({id:item.id,number:item.number,name:item.display_name,remoteEligible:item.is_managed&&Boolean(item.employee_id)&&item.desired_enabled&&item.provisioning_status==="applied"}))}
                 controls={live.controls} status={live.items[queue.id]} now={live.now} ready={live.ready} busy={saving}
                 onChange={(extensionId,paused)=>setMemberPaused(queue.id,extensionId,paused)}
-                remoteCommands={remote.rows} remoteReady={remote.ready} onRemote={(id,action)=>setMemberConnection(queue.id,id,action)} />}
+                remoteCommands={remote.rows} remoteReady={remote.ready} onRemote={(id,action)=>setMemberConnection(queue.id,id,action)} /></div>}</div>
             </div>}
           </article>;
         })}
       <PbxSettingsFooter>{!wizard&&<AdminButton variant="secondary" onClick={onBack} disabled={saving}>Fechar</AdminButton>}{canManage&&<AdminButton onClick={beginNew} disabled={saving||loading}><Plus size={16}/> Nova fila</AdminButton>}</PbxSettingsFooter>
     </section>}
+    {deleteQueue&&<PbxActionConfirmation title="Excluir fila" description={`Excluir definitivamente a fila ${deleteQueue.test_extension} · ${deleteQueue.name}? O histórico de chamadas será preservado. Filas vinculadas a um fluxo ou rota não podem ser excluídas.`} confirmLabel="Excluir" destructive onCancel={()=>setDeleteQueue(null)} onConfirm={()=>removeQueue(deleteQueue)}/>}
     {confirmQueue&&<PbxActionConfirmation title={confirmQueue.enabled?"Desativar fila":"Ativar fila"} description={`Deseja ${confirmQueue.enabled?"desativar":"ativar"} a fila ${confirmQueue.test_extension} · ${confirmQueue.name}? A mudança será sincronizada com a central.`} confirmLabel={confirmQueue.enabled?"Desativar":"Ativar"} destructive={confirmQueue.enabled} onCancel={()=>setConfirmQueue(null)} onConfirm={()=>changeEnabled(confirmQueue)}/>}
   </div>;
 }
