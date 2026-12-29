@@ -110,7 +110,8 @@ test("janela destacada reaproveita a sessão e a mídia, com teclado na janela a
   assert.ok(dialog.includes("useDetachedAdminWindow(titleText)"));
   assert.ok(dialog.includes('<ExternalLink size={16}/> Destacar janela</AdminButton>'));
   assert.ok(dialog.includes("createPortal(") && dialog.includes("Reintegrar ao CRM"));
-  assert.ok(dialog.includes("video.srcObject = streamRef.current") && dialog.includes("[detached, compact]"));
+  assert.ok(dialog.includes("video.srcObject = stream") && dialog.includes("attachVideoStream(node, streamRef.current)"));
+  assert.ok(dialog.includes("ref={bindVideo}") && dialog.includes("void video.play()"));
   assert.ok(dialog.includes('uiWindow.addEventListener("keydown"') && dialog.includes('uiWindow.addEventListener("blur"'));
   assert.ok(dialog.includes('variant="tertiary" onClick={() => setMode'));
 });
@@ -145,10 +146,21 @@ test("mensagem personalizada só é anunciada no visualizador quando o aviso com
   assert.ok(live.includes('live && !config.isError && (noticeMode === "full" || noticeMode === "discreet")'));
   assert.ok(live.includes('watching.length < maxSessions'));
   assert.ok(live.includes('previous.filter(value => value !== id)'));
-  assert.ok(dialog.includes('Math.min(30, maxFps)'));
-  assert.ok(dialog.includes('Math.min(1280, maxWidth)'));
+  assert.ok(dialog.includes('useState(preview ? 30 : 0)') && dialog.includes('Math.min(fps, maxFps)'));
+  assert.ok(dialog.includes('useState(preview ? 1280 : 0)') && dialog.includes('Math.min(width, maxWidth)'));
   assert.ok(dialog.includes('preview.onCollapse()'));
   assert.ok(dialog.includes('status.fps} FPS'));
   assert.ok(dialog.includes('onClick={() => preview?.onExpand()}'));
   assert.ok(dialog.includes('status.grants.input && !compact'));
+});
+
+test("expandir monta a superfície com o mesmo MediaStream, preserva o quadro e não renegocia automaticamente", () => {
+  assert.equal((dialog.match(/ref=\{bindVideo\}/g) || []).length, 2);
+  assert.equal((dialog.match(/ref=\{bindCanvas\}/g) || []).length, 2);
+  assert.ok(dialog.includes("attachVideoStream(node, streamRef.current)"));
+  assert.ok(dialog.includes("video.srcObject = stream") && dialog.includes("void video.play()"));
+  assert.ok(dialog.includes("drawImage(previous, 0, 0)") && dialog.includes("!videoReady && hasSnapshot"));
+  assert.ok(dialog.includes("onPlaying={() => setVideoReady(true)}"));
+  assert.ok(dialog.includes("[station.id, mode, attempt, attachVideoStream]"));
+  assert.ok(!dialog.includes("effectiveFps = compact") && !dialog.includes("effectiveWidth = compact"));
 });
