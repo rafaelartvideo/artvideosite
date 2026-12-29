@@ -14,6 +14,8 @@ public sealed class TrayHost : ApplicationContext
     readonly ToolStripMenuItem installItem = new("Instalar atualização") { Visible = false };
     readonly ToolStripMenuItem endLiveItem = new("Encerrar transmissão agora") { Visible = false };
     readonly Control marshal = new();
+    Icon idleIcon = SystemIcons.Application, liveIcon = SystemIcons.Application;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
 
     public Control Marshal => marshal;
     /// <summary>A pessoa pediu para encerrar a transmissão pelo menu.</summary>
@@ -45,7 +47,8 @@ public sealed class TrayHost : ApplicationContext
             if (MessageBox.Show("Encerrar o agente do Union World neste computador? Ele volta a iniciar no próximo login se o início automático estiver ativo.",
                 "Union World", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) requestExit();
         });
-        icon = new NotifyIcon { Icon = LoadIcon(appFolder), Text = "Union World", ContextMenuStrip = menu, Visible = true };
+        idleIcon = LoadIcon(appFolder); liveIcon = Badge(idleIcon);
+        icon = new NotifyIcon { Icon = idleIcon, Text = "Union World", ContextMenuStrip = menu, Visible = true };
         icon.DoubleClick += (_, _) => OpenApp(null);
     }
 
@@ -73,6 +76,29 @@ public sealed class TrayHost : ApplicationContext
         }
         catch (Exception) { }
         return SystemIcons.Application;
+    }
+
+    /// <summary>
+    /// O mesmo ícone com um ponto vermelho: indicação local de sessão ativa que não depende da borda do Windows (ausente no DXGI, no GDI e
+    /// na captura sem borda) nem do aviso na tela, que a empresa pode desativar.
+    /// </summary>
+    static Icon Badge(Icon source)
+    {
+        try
+        {
+            using var bitmap = new Bitmap(32, 32);
+            using (var g = Graphics.FromImage(bitmap))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using (var sized = new Icon(source, 32, 32)) g.DrawIcon(sized, new Rectangle(0, 0, 32, 32));
+                g.FillEllipse(Brushes.White, 14, 14, 18, 18);
+                g.FillEllipse(Brushes.Red, 16, 16, 14, 14);
+            }
+            var handle = bitmap.GetHicon();
+            try { return (Icon)Icon.FromHandle(handle).Clone(); }
+            finally { DestroyIcon(handle); }
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.ExternalException or ArgumentException) { return SystemIcons.Warning; }
     }
 
     public void SetStatus(AgentStatus status)
@@ -105,6 +131,7 @@ public sealed class TrayHost : ApplicationContext
                 var what = remoteSupport ? "Suporte remoto em andamento" : "Tela em transmissão";
                 liveItem.Text = active ? $"{what} ({viewer})" : "Sem transmissão de tela";
                 endLiveItem.Visible = active;
+                icon.Icon = active ? liveIcon : idleIcon;
                 var text = active ? "Union World — " + what.ToLowerInvariant() : statusText;
                 icon.Text = text.Substring(0, Math.Min(63, text.Length));
             });

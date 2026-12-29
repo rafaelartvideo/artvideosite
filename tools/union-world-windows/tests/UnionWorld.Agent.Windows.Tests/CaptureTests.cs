@@ -28,6 +28,7 @@ public class CaptureTests
     {
         if (!HasScreen) return;
         using var capture = new ScreenCaptureService();
+        capture.Prefer("wgc");
         var frame = capture.CaptureRaw(0, 960);
         Assert.NotNull(frame);
         Assert.Equal("wgc", capture.Backend);
@@ -54,12 +55,60 @@ public class CaptureTests
     public void Gdi_continua_funcionando_como_plano_b_e_gera_jpeg()
     {
         if (!HasScreen) return;
-        using var capture = new ScreenCaptureService { ForceGdi = true };
+        using var capture = new ScreenCaptureService();
+        capture.Prefer("gdi");
         Assert.Equal("gdi", capture.Backend);
         var jpeg = capture.Capture(0, 800, 60);
         Assert.NotNull(jpeg);
         Assert.Equal(0xff, jpeg!.Jpeg[0]); Assert.Equal(0xd8, jpeg.Jpeg[1]);
         Assert.Equal(0, capture.ActiveSessions);
+    }
+
+    [Theory]
+    [InlineData("wgc")]
+    [InlineData("dxgi")]
+    [InlineData("gdi")]
+    public void Cada_mecanismo_entrega_a_tela_nas_duas_disposicoes_e_na_resolucao_nativa(string mechanism)
+    {
+        if (!HasScreen) return;
+        using var capture = new ScreenCaptureService(Console.WriteLine);
+        capture.Prefer(mechanism);
+        var frame = new VideoFrame(FrameLayout.Nv12);
+        Assert.True(capture.CaptureInto(0, 0, frame, out var changed));
+        Assert.True(changed);
+        Assert.Equal(mechanism, capture.Backend);
+        Console.WriteLine($"MEDIDA {mechanism} borda_do_windows={capture.SystemBorder}");
+        var monitor = capture.Monitors()[0];
+        Assert.Equal((monitor.Width & ~1, monitor.Height & ~1), (frame.Width, frame.Height));
+        Assert.True(frame.Data.Take(frame.Width * frame.Height).Distinct().Count() > 2, "imagem uniforme");
+        var small = new VideoFrame(FrameLayout.I420);
+        Assert.True(capture.CaptureInto(0, 1280, small, out _));
+        Assert.Equal(1280, small.Width);
+        capture.Release();
+        Assert.Equal(0, capture.ActiveSessions);
+        // Recriada várias vezes: o PRIMEIRO quadro de cada fonte nova já tem de ser a tela (uma captura agendada pede um só).
+        for (var i = 0; i < 6; i++)
+        {
+            var first = capture.CaptureRaw(0, 640);
+            Assert.NotNull(first);
+            Assert.True(NotBlack(first!), $"primeiro quadro uniforme na recriação {i}");
+            capture.Release();
+        }
+    }
+
+    [Fact]
+    public void Trocar_o_mecanismo_durante_o_uso_vale_no_quadro_seguinte()
+    {
+        if (!HasScreen) return;
+        using var capture = new ScreenCaptureService();
+        var frame = new VideoFrame(FrameLayout.Nv12);
+        foreach (var mechanism in new[] { "dxgi", "gdi", "wgc", "dxgi" })
+        {
+            capture.Prefer(mechanism);
+            Assert.True(capture.CaptureInto(0, 960, frame, out var changed));
+            Assert.True(changed);
+            Assert.Equal(mechanism, capture.Backend);
+        }
     }
 
     [Fact]

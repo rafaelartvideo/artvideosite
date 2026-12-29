@@ -21,16 +21,25 @@ public static class ControlMessages
             }).ToArray()),
         }.ToJsonString();
 
-    public static string Stats(double rttMs, double kbps, int fps, int width, string path, double cpuPct) =>
-        new JsonObject { ["t"] = "stats", ["rtt"] = Math.Round(rttMs), ["kbps"] = Math.Round(kbps), ["fps"] = fps, ["w"] = width, ["path"] = path, ["cpu"] = Math.Round(cpuPct, 1) }.ToJsonString();
+    public static string Stats(double rttMs, double kbps, int fps, int width, string path, double cpuPct, string? capture = null, bool? border = null) =>
+        WithCapture(new JsonObject { ["t"] = "stats", ["rtt"] = Math.Round(rttMs), ["kbps"] = Math.Round(kbps), ["fps"] = fps, ["w"] = width, ["path"] = path, ["cpu"] = Math.Round(cpuPct, 1) }, capture, border).ToJsonString();
 
-    public static string VideoStats(double rttMs, string path, double cpuPct, long ramMb, PumpMetrics m, int targetFps, int targetKbps, string codec, int level) =>
-        new JsonObject
+    /// <summary>Mecanismo que realmente produziu a imagem e se o Windows está mostrando a borda de captura.</summary>
+    static JsonObject WithCapture(JsonObject message, string? capture, bool? border)
+    {
+        if (capture is not null) message["capture"] = capture;
+        if (border is not null) message["border"] = border;
+        return message;
+    }
+
+    public static string VideoStats(double rttMs, string path, double cpuPct, long ramMb, PumpMetrics m, int targetFps, int targetKbps, string codec, int level,
+        string? capture = null, bool? border = null) =>
+        WithCapture(new JsonObject
         {
             ["t"] = "stats", ["rtt"] = Math.Round(rttMs), ["kbps"] = m.Kbps, ["fps"] = m.Fps, ["w"] = m.Width, ["h"] = m.Height, ["path"] = path, ["cpu"] = Math.Round(cpuPct, 1),
             ["ram"] = ramMb, ["target_fps"] = targetFps, ["target_kbps"] = targetKbps, ["codec"] = codec, ["encoder"] = m.Encoder, ["hw"] = m.Hardware,
             ["capture_ms"] = m.CaptureMs, ["encode_ms"] = m.EncodeMs, ["dropped"] = m.Dropped, ["level"] = level,
-        }.ToJsonString();
+        }, capture, border).ToJsonString();
 
     public static string Bye(string reason) => new JsonObject { ["t"] = "bye", ["reason"] = reason }.ToJsonString();
     public static string Consent(string state) => new JsonObject { ["t"] = "consent", ["state"] = state }.ToJsonString();

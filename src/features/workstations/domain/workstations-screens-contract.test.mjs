@@ -87,3 +87,16 @@ test("a visão geral lista as estações e usa o tipo de evento realmente gravad
   assert.ok(sql.includes("'stations'") && sql.includes("'update_requested'"));
   assert.ok(sql.includes("private.ws_can_v1(p_organization_id, 'workstations.view')"));
 });
+
+test("mecanismo de captura: padrão automático, validado no banco, entregue ao computador e registrado", () => {
+  const capture = read("supabase/migrations/20261231100000_workstations_capture_backend.sql");
+  assert.ok(capture.includes("live_capture_backend text not null default 'auto' check (live_capture_backend in ('auto','wgc','dxgi','gdi'))"));
+  assert.ok(capture.includes("'capture', p_pol->>'live_capture_backend'"));
+  assert.ok(capture.includes("if v_capture not in ('auto','wgc','dxgi','gdi') then raise exception"));
+  assert.ok(capture.includes("private.ws_can_v1(p_organization_id, 'workstations.settings.manage')"), "salvar continua exigindo a permissão");
+  assert.ok(capture.includes("in (''wgc'',''dxgi'',''gdi'')"), "a sessão guarda só mecanismos conhecidos");
+  assert.ok(!/drop (table|column)|delete from|truncate/i.test(capture), "migration não destrutiva");
+  const ui = read("src/features/workstations/presentation/ScreenSettings.tsx");
+  assert.ok(ui.includes('label="Mecanismo de captura"'));
+  assert.ok(read("src/features/workstations/presentation/LiveViewerDialog.tsx").includes('["Captura da tela", captureLabel(agent?.capture, agent?.border)]'));
+});

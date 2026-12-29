@@ -11,11 +11,14 @@ public sealed class VideoFrame
     public int Height { get; private set; }
     public FrameLayout Layout { get; private set; }
     public VideoFrame(FrameLayout layout = FrameLayout.I420) => Layout = layout;
+    /// <summary>Qual imagem (e largura pedida) o buffer já contém: tela parada não é convertida de novo. Zero = desconhecida.</summary>
+    public (long Image, int MaxWidth) Content { get; set; }
 
     public void Ensure(int width, int height, FrameLayout layout)
     {
         var size = checked(width * height * 3 / 2);
         if (Data.Length != size) Data = new byte[size];
+        Content = default;
         Width = width; Height = height; Layout = layout;
     }
 }
@@ -57,6 +60,37 @@ public static class FrameConverter
         width = Math.Max(Math.Min(160, sourceWidth), width);
         var height = width == sourceWidth ? sourceHeight : (int)Math.Round(sourceHeight * (width / (double)sourceWidth));
         return (Math.Max(2, width & ~1), Math.Max(2, height & ~1));
+    }
+
+    /// <summary>BGRA reduzido (média 2x2), direto da memória mapeada, para a captura em JPEG.</summary>
+    public static unsafe byte[] ToBgra(IntPtr source, int srcW, int srcH, int stride, int maxWidth, out int dstW, out int dstH)
+    {
+        (dstW, dstH) = Fit(srcW, srcH, maxWidth);
+        var dst = new byte[dstW * dstH * 4];
+        var w = dstW; var h = dstH;
+        var xRatio = srcW / (double)dstW; var yRatio = srcH / (double)dstH;
+        var same = dstW == srcW && dstH == srcH;
+        fixed (byte* d = dst)
+        {
+            var sp = source; var dp = (IntPtr)d;
+            Parallel.For(0, h, y =>
+            {
+                var sBase = (byte*)sp; var dBase = (byte*)dp;
+                if (same) { Buffer.MemoryCopy(sBase + (long)y * stride, dBase + (long)y * w * 4, w * 4, w * 4); return; }
+                var y0 = Math.Min(srcH - 1, (int)(y * yRatio)); var y1 = Math.Min(srcH - 1, y0 + 1);
+                for (var x = 0; x < w; x++)
+                {
+                    var x0 = Math.Min(srcW - 1, (int)(x * xRatio)); var x1 = Math.Min(srcW - 1, x0 + 1);
+                    var p00 = sBase + (long)y0 * stride + x0 * 4; var p01 = sBase + (long)y0 * stride + x1 * 4;
+                    var p10 = sBase + (long)y1 * stride + x0 * 4; var p11 = sBase + (long)y1 * stride + x1 * 4;
+                    var o = dBase + ((long)y * w + x) * 4;
+                    o[0] = (byte)((p00[0] + p01[0] + p10[0] + p11[0]) >> 2); o[1] = (byte)((p00[1] + p01[1] + p10[1] + p11[1]) >> 2);
+                    o[2] = (byte)((p00[2] + p01[2] + p10[2] + p11[2]) >> 2);
+                }
+            });
+        }
+        for (var i = 3; i < dst.Length; i += 4) dst[i] = 255;
+        return dst;
     }
 
     public static unsafe void FromBgra(IntPtr source, int sourceWidth, int sourceHeight, int stride, int maxWidth, FrameLayout layout, VideoFrame target)

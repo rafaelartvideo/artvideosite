@@ -165,9 +165,49 @@ static class Program
             }
         }
         catch (Exception e) { result["error"] = e.GetType().Name + ": " + e.Message; }
+        try { result["mechanisms"] = MeasureMechanisms(); }
+        catch (Exception e) { result["mechanisms_error"] = e.GetType().Name + ": " + e.Message; }
         result["ok"] = ok;
         try { File.WriteAllText(Path.Combine(paths.Root, "self-test.json"), result.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })); } catch (IOException) { }
         return ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Custo local de cada mecanismo de captura no monitor principal, em 720p, 1080p e na resolução nativa: ms por quadro quando há imagem a
+    /// converter e quando a tela está igual. Serve para comparar computadores (inclusive Windows 10) sem rede. "used" é o mecanismo que de
+    /// fato entregou: quando o pedido falha, o agente usa o próximo.
+    /// </summary>
+    static System.Text.Json.Nodes.JsonArray MeasureMechanisms()
+    {
+        var list = new System.Text.Json.Nodes.JsonArray();
+        foreach (var mechanism in new[] { CaptureMechanisms.Wgc, CaptureMechanisms.Dxgi, CaptureMechanisms.Gdi })
+            foreach (var width in new[] { 1280, 1920, 0 })
+            {
+                using var capture = new ScreenCaptureService();
+                capture.Prefer(mechanism);
+                var frame = new VideoFrame(FrameLayout.Nv12);
+                var entry = new System.Text.Json.Nodes.JsonObject { ["requested"] = mechanism, ["max_width"] = width };
+                list.Add(entry);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                if (!capture.CaptureInto(0, width, frame, out _)) { entry["ok"] = false; continue; }
+                entry["ok"] = true; entry["used"] = capture.Backend; entry["system_border"] = capture.SystemBorder;
+                entry["first_frame_ms"] = clock.ElapsedMilliseconds; entry["width"] = frame.Width; entry["height"] = frame.Height;
+                double Average(bool convert)
+                {
+                    var total = 0.0;
+                    for (var i = 0; i < 30; i++)
+                    {
+                        if (convert) frame.Content = default;
+                        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        capture.CaptureInto(0, width, frame, out _);
+                        total += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                        Thread.Sleep(16);
+                    }
+                    return Math.Round(total / 30, 2);
+                }
+                entry["convert_ms"] = Average(true); entry["unchanged_ms"] = Average(false);
+            }
+        return list;
     }
 
     /// <summary>Captura e codifica 20 quadros da tela em 1280 de largura com o codec pedido.</summary>

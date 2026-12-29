@@ -7,10 +7,25 @@ export type ScreenPolicy = {
   live_max_fps: number; live_max_width: number; live_quality: number; live_max_kbps: number; live_max_sessions: number; live_max_minutes: number;
   notice_text: string; version: number;
   live_codec: LiveCodec; live_quality_preset: QualityPreset; live_hw_accel: boolean; live_adaptive: boolean; notice_mode: NoticeMode;
+  live_capture_backend?: CaptureMechanism;
 };
 export type NoticeMode = "full" | "discreet" | "off";
 export type LiveCodec = "auto" | "h264" | "vp8";
 export type QualityPreset = "economy" | "normal" | "high" | "max";
+export type CaptureMechanism = "auto" | "wgc" | "dxgi" | "gdi";
+export const CAPTURE_OPTIONS: { value: CaptureMechanism; label: string; help: string }[] = [
+  { value: "auto", label: "Automático (recomendado)", help: "No Windows 11 usa o Windows Graphics Capture sem a borda amarela, quando o Windows autoriza; no Windows 10 usa o DXGI, que não mostra borda. Se o escolhido falhar, o computador passa para o próximo." },
+  { value: "wgc", label: "Windows Graphics Capture", help: "Captura do Windows pela placa de vídeo. No Windows 10 ela mostra a borda amarela, que não pode ser removida." },
+  { value: "dxgi", label: "DXGI Desktop Duplication", help: "Captura pela placa de vídeo, sem borda. Pode não funcionar em sessão remota e em alguns notebooks com duas placas; nesses casos o computador usa outro mecanismo." },
+  { value: "gdi", label: "GDI (compatibilidade)", help: "Captura pelo processador, para computadores em que os outros falham. Usa mais CPU." },
+];
+
+/** Nome do mecanismo que o computador informou estar usando; agentes anteriores não informam. */
+export function captureLabel(mechanism: string | null | undefined, border?: boolean | null): string {
+  const name = mechanism === "wgc" ? "Windows Graphics Capture" : mechanism === "dxgi" ? "DXGI Desktop Duplication" : mechanism === "gdi" ? "GDI" : null;
+  if (!name) return "—";
+  return mechanism === "wgc" && typeof border === "boolean" ? `${name} · ${border ? "com borda do Windows" : "sem borda"}` : name;
+}
 
 /** O que um suporte remoto pode fazer; vale a interseção de permissão do operador, política da empresa e consentimento. */
 export type RemoteGrants = { input: boolean; clipboard: boolean; files_send: boolean; files_receive: boolean };
