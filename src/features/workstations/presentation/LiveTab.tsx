@@ -29,8 +29,9 @@ function LiveTabSessions({ organizationId, canLive, canCaptures, canRemote }: Pr
     : !data?.live_enabled ? "A visualização ao vivo está desligada. Ative em Configurações → Transmissão."
       : !data?.in_schedule ? "Fora do horário permitido para visualização." : null;
   const live = canLive && !reason && !overview.isError;
-  // A visualização simultânea só fica disponível com aviso completo no computador acompanhado.
-  const previewAllowed = live && !config.isError && config.data?.screen.notice_mode === "full";
+  // O aviso pode ser completo ou discreto; ambos mantêm a indicação de transmissão no computador.
+  const noticeMode = config.data?.screen.notice_mode;
+  const previewAllowed = live && !config.isError && (noticeMode === "full" || noticeMode === "discreet");
   const maxSessions = config.data?.screen.live_max_sessions ?? 1;
   const stop = (id: string) => { setWatching(previous => previous.filter(value => value !== id)); setExpanded(previous => previous === id ? null : previous); void overview.refetch(); };
   useEffect(() => {
@@ -42,7 +43,7 @@ function LiveTabSessions({ organizationId, canLive, canCaptures, canRemote }: Pr
   if (!data) return <p className="text-sm text-muted-foreground" role="status">Carregando…</p>;
   return <div className="space-y-3">
     {reason && <AdminCard className="p-3 text-sm"><p role="status">{reason}</p></AdminCard>}
-    {live && !previewAllowed && !config.isPending && <p role="status" className="text-xs text-muted-foreground">Para assistir em miniaturas, habilite o aviso completo de transmissão em Configurações → Avisos.</p>}
+    {live && !previewAllowed && !config.isPending && <p role="status" className="text-xs text-muted-foreground">Para assistir em miniaturas, selecione o aviso Discreto ou Completo em Configurações → Avisos.</p>}
     {data.stations.length === 0 ? <EmptyState icon={MonitorOff} title="Nenhum computador vinculado" message="Vincule um computador para acompanhar a tela." /> :
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {data.stations.map(station => {

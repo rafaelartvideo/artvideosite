@@ -106,7 +106,7 @@ test("o visualizador pede VP8 (só recepção) e mantém o canal de dados como a
   assert.ok(viewer.includes('addTransceiver("video", { direction: "recvonly" })') && viewer.includes("video/vp8"));
   assert.ok(viewer.includes("setCodecPreferences") && viewer.includes("pc.ontrack"));
   assert.ok(viewer.includes('createDataChannel("uw"') && viewer.includes("sendVideoReport"));
-  assert.ok(tab.includes("<video ref={videoRef} autoPlay muted playsInline") && tab.includes('status.encoder === "jpeg"'));
+  assert.ok(tab.includes("<video ref={bindVideo} autoPlay muted playsInline") && tab.includes('status.encoder === "jpeg"'));
 });
 
 test("mecanismo de captura: opções, nome do efetivo e agente anterior sem informação", () => {
