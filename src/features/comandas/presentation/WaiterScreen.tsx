@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Minus, Plus } from "lucide-react";
-import { AdminButton, AdminSegmentedControl } from "@/shared/ui/admin/AdminLayout";
+import { useSearchParams } from "react-router";
+import { ArrowLeftRight, ChevronLeft, Minus, Plus, PlusCircle, QrCode, Receipt, ScanLine, Utensils } from "lucide-react";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { errorText } from "../application/useComandas";
@@ -9,13 +10,22 @@ import { useComandas } from "./context";
 import { CardReader } from "./CardReader";
 import { ConsumptionList } from "./ConsumptionList";
 import { PixCharge } from "./PixCharge";
+import { CATEGORIES, CategoryTiles, categoryOf, Empty, IconTabs } from "./ui";
 
 type View = "launch" | "consumption" | "pay";
-const CATEGORIES = [["drink", "Bebidas"], ["dessert", "Sobremesas"], ["other", "Outros"]] as const;
+type Category = typeof CATEGORIES[number]["value"];
+const VIEWS = [
+  { value: "launch", label: "Lançar", icon: PlusCircle },
+  { value: "consumption", label: "Consumo", icon: Receipt },
+  { value: "pay", label: "Cobrar", icon: QrCode },
+] as const;
 
 export function WaiterScreen() {
   const { board, organizationId, repository, refresh, launches } = useComandas();
-  const [cardNumber, setCardNumber] = useState<number | null>(null);
+  // Vindo da lista do Início, a comanda já abre escolhida.
+  const [params] = useSearchParams();
+  const [cardNumber, setCardNumber] = useState<number | null>(() => Number(params.get("comanda")) || null);
+  const [category, setCategory] = useState<Category | null>(null);
   const [view, setView] = useState<View>("launch");
   // Um carrinho por comanda: trocar de cartão não mistura nem apaga o pedido do outro.
   const [carts, setCarts] = useState<Record<number, Record<string, number>>>({});
@@ -23,18 +33,18 @@ export function WaiterScreen() {
   const cart = (cardNumber !== null && carts[cardNumber]) || {};
   const card = board.cards.find((item) => item.number === cardNumber) || null;
 
-  const open = (number: number) => { setCardNumber(number); setView("launch"); };
+  const open = (number: number) => { setCardNumber(number); setView("launch"); setCategory(null); };
 
   if (!card || card.blocked) {
     const inUse = board.cards.filter((item) => item.tab);
-    return <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+    return <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <CardReader onCard={(next) => open(next.number)} />
       {card?.blocked && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm font-bold text-red-700 dark:text-red-300">Comanda {card.number} bloqueada.</p>}
       <h2 className="text-sm font-bold text-muted-foreground">Comandas abertas ({inUse.length})</h2>
-      {inUse.length === 0 && <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">Nenhuma comanda em uso.</p>}
+      {inUse.length === 0 && <Empty icon={ScanLine}>Nenhuma comanda em uso.</Empty>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
         {inUse.map((item) => <button key={item.number} type="button" onClick={() => open(item.number)}
-          className="motion-press rounded-xl border border-border bg-card p-3 text-left hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+          className="motion-press rounded-2xl border border-border bg-card p-3 text-left hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
           <p className="text-2xl font-black tabular-nums">{item.number}</p>
           <p className="text-xs text-muted-foreground">{item.tab!.table ? "Mesa " + item.tab!.table : "Sem mesa"}</p>
           <p className="text-sm font-bold tabular-nums">{formatCents(tabTotals(item.tab).totalCents)}</p>
@@ -88,14 +98,30 @@ export function WaiterScreen() {
     }
   };
 
-  return <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-    <header className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-border bg-card p-4">
-      <div>
-        <p className="text-4xl font-black tabular-nums">{card.number}</p>
-        <p className="text-sm font-bold tabular-nums">{formatCents(totals.totalCents)}{totals.paidCents > 0 && totals.dueCents === 0 ? " · pago" : ""}</p>
+  const counts = board.products.reduce<Record<string, number>>((result, product) => ({ ...result, [product.category]: (result[product.category] || 0) + 1 }), {});
+  const groups = CATEGORIES.filter((item) => counts[item.value]);
+  // Com um grupo só não há o que escolher: os produtos aparecem direto.
+  const selected = groups.length > 1 && category && counts[category] ? category : null;
+  const choosing = groups.length > 1 && !selected;
+  const shown = board.products.filter((product) => !selected || product.category === selected);
+  const units = lines.reduce((sum, product) => sum + cart[product.id], 0);
+
+  // Computador: produtos à esquerda e o pedido num painel à direita. Celular: tudo em uma coluna.
+  return <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-4">
+    <header className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4 lg:col-start-2">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold text-muted-foreground">Comanda</p>
+          <p className="text-4xl font-black leading-none tabular-nums">{card.number}</p>
+        </div>
+        <AdminButton variant="ghost" disabled={sending} onClick={() => setCardNumber(null)}><ArrowLeftRight size={16} aria-hidden="true" />Trocar</AdminButton>
+        <div className="text-right">
+          <p className="text-xs font-semibold text-muted-foreground">{totals.paidCents > 0 && totals.dueCents === 0 ? "Pago" : "Consumo"}</p>
+          <p className="text-2xl font-black tabular-nums">{formatCents(totals.totalCents)}</p>
+        </div>
       </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="w-40">
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
           <FSelect label="Mesa" value={card.tab?.table ? String(card.tab.table) : "none"}
             options={[{ value: "none", label: "Sem mesa" }, ...board.tables.map((table) => ({ value: String(table.number), label: "Mesa " + table.number }))]}
             onChange={(event: { target: { value: string } }) => {
@@ -107,46 +133,70 @@ export function WaiterScreen() {
           onClick={() => act(() => repository.requestBill(card.tab!.table!), "Conta pedida.")}>
           {card.tab.bill_requested_at ? "Conta pedida" : "Pedir conta"}
         </AdminButton>}
-        <AdminButton variant="ghost" disabled={sending} onClick={() => setCardNumber(null)}>Trocar comanda</AdminButton>
       </div>
     </header>
 
-    <AdminSegmentedControl<View> className="grid-cols-3" tabs disabled={sending} ariaLabel="Ações da comanda" value={view} onChange={setView}
-      options={[{ value: "launch", label: "Lançar" }, { value: "consumption", label: "Consumo" }, { value: "pay", label: "Cobrar" }]} />
+    <div className="lg:col-start-2"><IconTabs<View> disabled={sending} label="Ações da comanda" value={view} onChange={setView} options={VIEWS} /></div>
 
-    {view === "launch" && <>
-      {board.products.length === 0 && <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">O gerente ainda não escolheu os produtos vendidos na comanda.</p>}
-      {CATEGORIES.map(([category, title]) => {
-        const products = board.products.filter((product) => product.category === category);
-        return products.length === 0 ? null : <section key={category} className="flex flex-col gap-2">
-          <h2 className="text-sm font-bold text-muted-foreground">{title}</h2>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {products.map((product) => <div key={product.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-3">
+    <section aria-label="Produtos" className={"min-w-0 flex-col gap-3 lg:col-start-1 lg:row-span-3 lg:row-start-1 lg:flex " + (view === "launch" ? "flex" : "hidden")}>
+      {board.products.length === 0 && <Empty icon={Utensils}>Nenhum produto à venda. O gerente cadastra em Estoque.</Empty>}
+      {groups.length > 1 && <CategoryTiles<Category> label="Grupos" value={selected} onChange={(next) => setCategory(next === selected ? null : next)}
+        options={groups} counts={counts} className={"grid-cols-2 lg:grid-cols-5 " + (selected ? "hidden lg:grid" : "[&>button]:min-h-28 lg:[&>button]:min-h-20")} />}
+      {selected && <AdminButton variant="ghost" className="self-start lg:hidden" onClick={() => setCategory(null)}>
+        <ChevronLeft size={18} aria-hidden="true" />{categoryOf(selected).label}
+      </AdminButton>}
+      <ul className={"grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 lg:grid " + (choosing ? "hidden" : "grid")}>
+        {shown.map((product) => {
+          const { icon: Icon, tone } = categoryOf(product.category);
+          const quantity = cart[product.id] || 0;
+          const soldOut = product.available < 1;
+          return <li key={product.id} className={"relative flex flex-col overflow-hidden rounded-2xl border-2 bg-card " + (quantity ? "border-primary" : "border-border")}>
+            <button type="button" aria-label={"Adicionar " + product.name} disabled={sending || quantity >= product.available} onClick={() => change(product.id, 1, product.available)}
+              className="motion-press flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary disabled:cursor-default">
+              <span className={"flex h-20 w-full items-center justify-center " + tone + (soldOut ? " opacity-50" : "")}><Icon size={36} strokeWidth={1.5} aria-hidden="true" /></span>
+              <span className="flex flex-1 flex-col gap-0.5 p-3">
+                <span className="break-words text-sm font-black leading-tight">{product.name}</span>
+                <span className="mt-auto text-sm font-bold tabular-nums">{formatCents(product.price_cents)}</span>
+                <span className={"text-xs " + (soldOut ? "font-bold text-red-600 dark:text-red-400" : "text-muted-foreground")}>{soldOut ? "Esgotado" : product.available + " disponíveis"}</span>
+              </span>
+            </button>
+            {quantity > 0 && <>
+              <span className="pointer-events-none absolute right-2 top-2 flex h-8 min-w-8 items-center justify-center rounded-full bg-primary px-2 text-sm font-black text-primary-foreground">{quantity}</span>
+              <button type="button" aria-label={"Tirar " + product.name} disabled={sending} onClick={() => change(product.id, -1, product.available)}
+                className="motion-press absolute left-2 top-2 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden">
+                <Minus size={16} aria-hidden="true" />
+              </button>
+            </>}
+          </li>;
+        })}
+      </ul>
+    </section>
+
+    <div className="flex min-w-0 flex-col gap-3 lg:col-start-2">
+      {view === "launch" && <>
+        <section aria-label="Pedido" className="hidden rounded-2xl border border-border bg-card lg:block">
+          {lines.length === 0 ? <p className="p-4 text-center text-sm text-muted-foreground">Toque nos produtos para montar o pedido.</p> : <ul className="divide-y divide-border">
+            {lines.map((product) => <li key={product.id} className="flex items-center gap-2 px-3 py-2">
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-bold">{product.name}</p>
-                <p className={"text-xs " + (product.available < 1 ? "font-bold text-red-600 dark:text-red-400" : "text-muted-foreground")}>
-                  {formatCents(product.price_cents)} · {product.available < 1 ? "Esgotado" : product.available + " disponíveis"}
-                </p>
+                <p className="text-xs tabular-nums text-muted-foreground">{formatCents(product.price_cents * cart[product.id])}</p>
               </div>
-              {cart[product.id] > 0 && <>
-                <AdminButton variant="secondary" ariaLabel={"Tirar " + product.name} aria-label={"Tirar " + product.name} disabled={sending} onClick={() => change(product.id, -1, product.available)}><Minus size={16} aria-hidden="true" /></AdminButton>
-                <span className="w-6 text-center text-base font-black tabular-nums">{cart[product.id]}</span>
-              </>}
-              <AdminButton ariaLabel={"Adicionar " + product.name} aria-label={"Adicionar " + product.name} disabled={sending || (cart[product.id] || 0) >= product.available}
-                onClick={() => change(product.id, 1, product.available)}><Plus size={16} aria-hidden="true" /></AdminButton>
-            </div>)}
-          </div>
-        </section>;
-      })}
-      {lines.length > 0 && <div className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-10 bg-background pb-2 pt-1 md:bottom-0">
-        <AdminButton size="lg" className="min-h-14 w-full text-base" loading={sending} onClick={send}>
-          Lançar {lines.reduce((sum, product) => sum + cart[product.id], 0)} {lines.length === 1 && cart[lines[0].id] === 1 ? "item" : "itens"} · {formatCents(cartTotal)}
-        </AdminButton>
-      </div>}
-    </>}
-    {view === "consumption" && <ConsumptionList tab={card.tab} />}
-    {view === "pay" && (totals.dueCents > 0
-      ? <PixCharge cardNumbers={[card.number]} dueCents={totals.dueCents} />
-      : <p className="rounded-xl border border-border bg-card p-6 text-center text-sm font-semibold">{totals.totalCents > 0 ? "Comanda paga." : "Nada a cobrar."}</p>)}
+              <AdminButton variant="secondary" ariaLabel={"Tirar um " + product.name} aria-label={"Tirar um " + product.name} disabled={sending} onClick={() => change(product.id, -1, product.available)}><Minus size={14} aria-hidden="true" /></AdminButton>
+              <span className="w-6 text-center text-sm font-black tabular-nums">{cart[product.id]}</span>
+              <AdminButton variant="secondary" ariaLabel={"Somar um " + product.name} aria-label={"Somar um " + product.name} disabled={sending || cart[product.id] >= product.available} onClick={() => change(product.id, 1, product.available)}><Plus size={14} aria-hidden="true" /></AdminButton>
+            </li>)}
+          </ul>}
+        </section>
+        {lines.length > 0 && <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-10 bg-background pb-2 pt-1 md:bottom-0 lg:static lg:p-0">
+          <AdminButton size="lg" className="min-h-14 w-full text-base" loading={sending} onClick={send}>
+            Lançar {units} {units === 1 ? "item" : "itens"} · {formatCents(cartTotal)}
+          </AdminButton>
+        </div>}
+      </>}
+      {view === "consumption" && <ConsumptionList tab={card.tab} />}
+      {view === "pay" && (totals.dueCents > 0
+        ? <PixCharge cardNumbers={[card.number]} dueCents={totals.dueCents} />
+        : <p className="rounded-2xl border border-border bg-card p-6 text-center text-sm font-semibold">{totals.totalCents > 0 ? "Comanda paga." : "Nada a cobrar."}</p>)}
+    </div>
   </div>;
 }

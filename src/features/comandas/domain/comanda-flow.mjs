@@ -16,6 +16,17 @@ export function parseMoneyToCents(value) {
 
 export const centsToInput = (cents) => ((Number(cents) || 0) / 100).toFixed(2).replace(".", ",");
 
+/** Unidades inteiras, até 100 mil; texto vazio ou inválido vira `null`. */
+export function parseQuantity(value) {
+  const text = String(value ?? "").trim();
+  return /^\d{1,6}$/.test(text) && Number(text) <= 100000 ? Number(text) : null;
+}
+
+export function stockState({ quantity, min_quantity: minimum }) {
+  if (quantity < 1) return "out";
+  return minimum > 0 && quantity <= minimum ? "low" : "ok";
+}
+
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 /** Aceita o número digitado (ou vindo de leitor USB), o endereço do QR ou o token solto. */

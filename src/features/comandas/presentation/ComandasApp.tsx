@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { onlineManager } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { BarChart3, LayoutGrid, LogOut, Moon, Scale, ScanLine, Sun, Utensils } from "lucide-react";
+import { BarChart3, ChevronLeft, House, LayoutGrid, LogOut, Moon, Package, Scale, ScanLine, Sun, Utensils } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { FSelect } from "@/shared/ui/admin/AdminFormControls";
@@ -12,23 +12,32 @@ import { ConfirmAction } from "./ConfirmAction";
 import { ComandasContext, type ComandasContextValue } from "./context";
 import { ExitScreen } from "./ExitScreen";
 import { FloorScreen } from "./FloorScreen";
+import { HomeScreen } from "./HomeScreen";
 import { ManagerScreen } from "./ManagerScreen";
 import { ScaleScreen } from "./ScaleScreen";
+import { StockScreen } from "./StockScreen";
+import { TONES, useComandasSkin } from "./ui";
 import { WaiterScreen } from "./WaiterScreen";
 
+// `dock`: telas de operação, sempre à mão na barra do celular. Estoque e Gerente abrem pelo Início.
 const SCREENS = [
-  { id: "balanca", label: "Balança", icon: Scale, permission: "scale", component: ScaleScreen },
-  { id: "garcom", label: "Garçom", icon: Utensils, permission: "serve", component: WaiterScreen },
-  { id: "saida", label: "Saída", icon: ScanLine, permission: "exit", component: ExitScreen },
-  { id: "salao", label: "Salão", icon: LayoutGrid, permission: "view", component: FloorScreen },
-  { id: "gerente", label: "Gerente", icon: BarChart3, permission: "manage", component: ManagerScreen },
+  { id: "balanca", label: "Balança", icon: Scale, tone: TONES.orange, permission: "scale", dock: true, component: ScaleScreen },
+  { id: "garcom", label: "Garçom", icon: Utensils, tone: TONES.cyan, permission: "serve", dock: true, component: WaiterScreen },
+  { id: "saida", label: "Saída", icon: ScanLine, tone: TONES.emerald, permission: "exit", dock: true, component: ExitScreen },
+  { id: "salao", label: "Salão", icon: LayoutGrid, tone: TONES.violet, permission: "view", dock: true, component: FloorScreen },
+  { id: "estoque", label: "Estoque", icon: Package, tone: TONES.amber, permission: "manage", dock: false, component: StockScreen },
+  { id: "gerente", label: "Gerente", icon: BarChart3, tone: TONES.slate, permission: "manage", dock: false, component: ManagerScreen },
 ] as const;
+const HOME = { id: "inicio", label: "Início", icon: House };
 
 // Mesmo tema do CRM: quem usa escuro lá usa escuro aqui.
 const THEME_KEY = "unionworld.admin.theme";
+const HEADER_BUTTON = "motion-press flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60";
+const RAIL_BUTTON = "motion-nav flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ";
 
 export function ComandasApp() {
   const { activeOrganization, hasModule, hasPermission, signOut } = useAuth();
+  useComandasSkin();
   const [dark, setDark] = useState(() => window.localStorage.getItem(THEME_KEY) === "dark");
   useEffect(() => {
     window.localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
@@ -82,8 +91,16 @@ function Workspace({ organizationId, organizationName, dark, onTheme, onSignOut 
   const launches = useLaunchQueue(organizationId, refresh);
   const [params, setParams] = useSearchParams();
   const screens = SCREENS.filter((screen) => hasPermission("comandas." + screen.permission));
-  const screen = screens.find((item) => item.id === params.get("tela")) || screens[0];
-  const select = (id: string) => setParams((current) => { const next = new URLSearchParams(current); next.set("tela", id); return next; }, { replace: true });
+  // Quem só faz uma coisa (balança, por exemplo) já abre nela; os demais abrem no Início.
+  const work = screens.filter((item) => item.id !== "salao");
+  const requested = params.get("tela") || (work.length === 1 ? work[0].id : "inicio");
+  const screen = screens.find((item) => item.id === requested) || null;
+  const select = (id: string, card?: number) => setParams((current) => {
+    const next = new URLSearchParams(current);
+    next.set("tela", id);
+    if (card) next.set("comanda", String(card)); else next.delete("comanda");
+    return next;
+  }, { replace: true });
   const online = useSyncExternalStore((listener) => onlineManager.subscribe(listener), () => onlineManager.isOnline());
   const [discarding, setDiscarding] = useState<{ requestId: string; label: string } | null>(null);
   // Sem isto o botão "Enviar agora" só apareceria quando outra coisa redesenhasse a tela.
@@ -98,30 +115,44 @@ function Workspace({ organizationId, organizationName, dark, onTheme, onSignOut 
     organizationId, board, repository, refresh, launches, can: (permission) => hasPermission("comandas." + permission),
   } : null, [organizationId, board, repository, refresh, launches, hasPermission]);
 
-  const navigation = (vertical: boolean) => screens.map((item) => <button key={item.id} type="button" onClick={() => select(item.id)}
-    aria-current={screen?.id === item.id ? "page" : undefined}
-    className={"motion-nav flex items-center justify-center gap-2 rounded-lg font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 "
-      + (vertical ? "w-full justify-start px-3 py-2.5 text-sm " : "min-w-0 flex-1 flex-col gap-0.5 py-2 text-[11px] ")
-      + (screen?.id === item.id ? "bg-[#0131cd] text-white" : "text-white/70 hover:bg-white/10 hover:text-white")}>
-    <item.icon size={18} aria-hidden="true" />{item.label}
-  </button>);
+  // No celular o Início fica no meio da barra, onde o polegar alcança.
+  const work4 = screens.filter((item) => item.dock);
+  const dock = [...work4.slice(0, Math.ceil(work4.length / 2)), HOME, ...work4.slice(Math.ceil(work4.length / 2))];
+  const active = screen?.id || "inicio";
+  const dockActive = screen?.dock ? screen.id : "inicio";
+  const canServe = hasPermission("comandas.serve");
 
-  return <div className="flex min-h-dvh flex-col md:flex-row">
-    <aside className="hidden w-52 shrink-0 flex-col gap-1 bg-[#0d1b2e] p-3 md:sticky md:top-0 md:flex md:h-dvh">
-      <p className="mb-3 px-3 text-sm font-black text-white">Comandas</p>
-      <nav aria-label="Telas" className="flex flex-col gap-1">{navigation(true)}</nav>
+  return <div className="flex min-h-dvh">
+    <aside className="sticky top-0 hidden h-dvh w-20 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-[#151a23] p-2 text-white md:flex">
+      <span className="mb-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-lg font-black" aria-hidden="true">C</span>
+      <nav aria-label="Telas" className="flex w-full flex-col gap-1">
+        {[HOME, ...screens].map((item) => <button key={item.id} type="button" onClick={() => select(item.id)} aria-current={active === item.id ? "page" : undefined}
+          className={RAIL_BUTTON + (active === item.id ? "bg-primary text-primary-foreground" : "text-white/65 hover:bg-white/10 hover:text-white")}>
+          <item.icon size={22} aria-hidden="true" />{item.label}
+        </button>)}
+      </nav>
+      <div className="mt-auto flex w-full flex-col gap-1">
+        <button type="button" onClick={onTheme} className={RAIL_BUTTON + "text-white/65 hover:bg-white/10 hover:text-white"}>
+          {dark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}{dark ? "Claro" : "Escuro"}
+        </button>
+        <button type="button" onClick={() => void onSignOut()} className={RAIL_BUTTON + "text-white/65 hover:bg-white/10 hover:text-white"}>
+          <LogOut size={20} aria-hidden="true" />Sair
+        </button>
+      </div>
     </aside>
+
     <div className="flex min-w-0 flex-1 flex-col">
-      <header className="flex items-center gap-2 border-b border-border bg-card px-4 py-2">
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-base font-black">{screen?.label || "Comandas"}</h1>
-          <p className="truncate text-xs text-muted-foreground">{board?.settings.restaurant_name || organizationName}</p>
+      <header className="flex items-center gap-2 border-b border-border bg-card px-3 py-2 md:px-5">
+        {screen && <button type="button" aria-label="Voltar ao início" onClick={() => select("inicio")} className={HEADER_BUTTON + " md:hidden"}><ChevronLeft size={22} aria-hidden="true" /></button>}
+        <div className="min-w-0 flex-1 px-1">
+          <p className="truncate text-xs font-semibold text-muted-foreground">{board?.settings.restaurant_name || organizationName}</p>
+          <h1 className="truncate text-lg font-black leading-tight">{screen?.label || "Comandas"}</h1>
         </div>
         <CompanySwitch />
-        <AdminButton variant="ghost" ariaLabel={dark ? "Tema claro" : "Tema escuro"} aria-label={dark ? "Tema claro" : "Tema escuro"} onClick={onTheme}>
-          {dark ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
-        </AdminButton>
-        <AdminButton variant="ghost" ariaLabel="Sair" aria-label="Sair" onClick={() => void onSignOut()}><LogOut size={18} aria-hidden="true" /></AdminButton>
+        <button type="button" aria-label={dark ? "Tema claro" : "Tema escuro"} onClick={onTheme} className={HEADER_BUTTON + " md:hidden"}>
+          {dark ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
+        </button>
+        <button type="button" aria-label="Sair" onClick={() => void onSignOut()} className={HEADER_BUTTON + " md:hidden"}><LogOut size={20} aria-hidden="true" /></button>
       </header>
 
       {launches.pending.length > 0 && <section role="status" className="flex flex-col gap-1 border-b border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm">
@@ -143,9 +174,12 @@ function Workspace({ organizationId, organizationName, dark, onTheme, onSignOut 
       />}
       {error && board && <p role="alert" className="border-b border-red-500/40 bg-red-500/10 px-4 py-2 text-sm font-semibold">Sem atualização: {errorText(error)}</p>}
 
-      <main className="min-w-0 flex-1 p-4 pb-24 md:pb-4">
-        {context && screen
-          ? <ComandasContext.Provider value={context}><screen.component /></ComandasContext.Provider>
+      <main className="min-w-0 flex-1 p-3 pb-28 md:p-5">
+        {context
+          ? <ComandasContext.Provider value={context}>
+              {screen ? <screen.component /> : <HomeScreen tiles={screens.map(({ id, label, icon, tone }) => ({ id, label, icon, tone }))}
+                onOpen={select} onOpenCard={canServe ? (card) => select("garcom", card) : undefined} />}
+            </ComandasContext.Provider>
           : error
             ? <div className="flex flex-col items-center gap-3 py-12 text-center">
                 <p role="alert" className="text-sm font-semibold">{errorText(error)}</p>
@@ -154,6 +188,15 @@ function Workspace({ organizationId, organizationName, dark, onTheme, onSignOut 
             : <LoadingState text="Abrindo comandas..." />}
       </main>
     </div>
-    <nav aria-label="Telas" className="fixed inset-x-0 bottom-0 z-30 flex gap-1 bg-[#0d1b2e] p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">{navigation(false)}</nav>
+
+    <nav aria-label="Telas do celular" className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
+      <div className="mx-auto flex w-full max-w-xl gap-1 p-1">
+        {dock.map((item) => <button key={item.id} type="button" onClick={() => select(item.id)} aria-current={dockActive === item.id ? "page" : undefined}
+          className={"motion-nav flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 "
+            + (dockActive === item.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+          <item.icon size={22} aria-hidden="true" />{item.label}
+        </button>)}
+      </div>
+    </nav>
   </div>;
 }
