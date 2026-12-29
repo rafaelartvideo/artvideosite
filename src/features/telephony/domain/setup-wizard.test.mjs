@@ -76,3 +76,27 @@ test('shell: o módulo do PABX fica sempre ao fundo e o assistente abre por cima
   assert.doesNotMatch(ui, /onBlockedChange|const checking|const hidden/);
   assert.doesNotMatch(admin, /pbxSetupBlocked|setPbxSetupBlocked/);
 });
+
+test('wizard: altura única, larguras por etapa e barra de passos com colunas idênticas', () => {
+  assert.match(ui, /const STEP_WIDTH: Record<SetupSection, string>/);
+  assert.match(ui, /!h-\[min\(700px,calc\(100dvh/);
+  assert.match(ui, /mode === "overview" \? "!max-w-\[560px\]" : STEP_WIDTH\[step.section\]/);
+  assert.match(ui, /grid shrink-0 grid-cols-4/);
+  assert.match(ui, /relative flex min-w-0 flex-col items-center gap-2 px-1 text-center/);
+  assert.match(ui, /top-5 h-0.5 w-\[calc\(100%_-_48px\)\]/);
+  assert.match(ui, /h-10 w-10 shrink-0 items-center justify-center/);
+  assert.match(ui, /aria-current=\{current \? "step"/);
+});
+
+test('wizard: conteúdo rola, carregamento é centralizado sem desmontar o editor, ações ficam no rodapé', () => {
+  assert.match(ui, /bodyClassName="!flex !flex-col !overflow-hidden !p-0"/);
+  assert.match(ui, /absolute inset-0 grid place-items-center"><PbxSettingsSpinner/);
+  assert.match(ui, /min-h-0 flex-1 overflow-y-auto/);
+  assert.match(ui, /preparing \? "invisible" : ""/);
+  assert.match(ui, /PbxSettingsFooterContext.Provider value=\{\{target: footerTarget, register: registerFooter\}\}/);
+  assert.match(ui, /ref=\{setFooterTarget\}/);
+  assert.doesNotMatch(ui, /Verificando cadastros|Verificando o que já foi configurado|description=\{mode|step.summary/);
+  const universal = readFileSync('src/features/telephony/presentation/UnionPbxUniversalTelephony.tsx','utf8');
+  assert.match(universal, /loading&&<PbxSettingsSpinner\/>/);
+  assert.doesNotMatch(universal, /Carregando cadastro/);
+});

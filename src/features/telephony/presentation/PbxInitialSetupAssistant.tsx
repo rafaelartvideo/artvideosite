@@ -10,13 +10,20 @@ import {
   writeSkippedSteps, type SetupCounts, type SetupSection, type SetupStepDefinition,
 } from "../domain/setup-wizard";
 import { PBX_OPEN_SETUP_EVENT } from "./UnionPbxAgentPanel";
-import { PbxSettingsPreparation, PbxWizardNavigation } from "./PbxSettingsPreparation";
+import { PbxSettingsPreparation, PbxSettingsFooterContext, PbxSettingsSpinner, PbxWizardNavigation } from "./PbxSettingsPreparation";
 import { UnionPbxExtensionsPage } from "./UnionPbxExtensionsPage";
 import { UnionPbxQueuesPage } from "./UnionPbxQueuesPage";
 import { UnionPbxFlowsPage } from "./UnionPbxFlowsPage";
 import { UnionPbxTrunksPage } from "./UnionPbxTrunksPage";
 import { listUniversalTelephony } from "../application/universal-telephony";
 
+const STEP_WIDTH: Record<SetupSection, string> = {
+  ramais: "!max-w-[1000px]",
+  filas: "!max-w-[960px]",
+  fluxos: "!max-w-[1040px]",
+  troncos: "!max-w-[1100px]",
+};
+const STEP_LABEL: Record<SetupSection, string> = { ramais: "Ramais", filas: "Filas", fluxos: "URA e horários", troncos: "Troncos SIP" };
 const STEP_ICON: Record<SetupSection, LucideIcon> = { ramais: Users, filas: ListOrdered, fluxos: Workflow, troncos: PhoneCall };
 
 /**
@@ -44,6 +51,10 @@ export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, 
   const [finishing, setFinishing] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [locks, setLocks] = useState(0);
+  const [footerTarget, setFooterTarget] = useState<HTMLDivElement | null>(null);
+  const [footerCount, setFooterCount] = useState(0);
+  const registerFooter = useCallback((delta: number) => setFooterCount(n => Math.max(0, n + delta)), []);
+
   const [countRetry,setCountRetry] = useState(0);
   const registerLock = useCallback((delta:number) => setLocks(n=>Math.max(0,n+delta)), []);
   const navBlocked=locks>0||finishing;
@@ -129,80 +140,90 @@ export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, 
     <AdminButton onClick={start} disabled={!countsReady}>{done.completed > 0 ? "Continuar" : "Iniciar"} <ChevronRight size={14} /></AdminButton>
   </div>;
 
-  const wizardFooter = <div className="flex w-full flex-wrap items-center justify-between gap-2">
-    <AdminButton variant="secondary" disabled={navBlocked||preparing} onClick={() => (stepIndex === 0 ? setMode("overview") : setStepIndex(stepIndex - 1))}><ChevronLeft size={14} /> Voltar</AdminButton>
-    <div className="flex flex-wrap justify-end gap-2">
-      {!step.required && state === "pending" && <AdminButton variant="secondary" disabled={navBlocked||preparing||!countsReady} onClick={() => skipStep(step)}>Pular etapa</AdminButton>}
-      {last
-        ? needsSetup
-          ? <AdminButton loading={finishing} disabled={!canFinish||navBlocked||preparing||!countsReady} onClick={() => void finish()}>Concluir configuração</AdminButton>
-          : <AdminButton disabled={navBlocked} onClick={close}>Fechar</AdminButton>
-        : <AdminButton disabled={state === "pending"||navBlocked||preparing||!countsReady} onClick={() => setStepIndex(stepIndex + 1)}>Próxima etapa <ChevronRight size={14} /></AdminButton>}
+  const showEditorFooter = !finishing && navBlocked && footerCount > 0;
+  const wizardFooter = <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
+    {!showEditorFooter && <AdminButton variant="secondary" disabled={navBlocked||preparing} onClick={() => (stepIndex === 0 ? setMode("overview") : setStepIndex(stepIndex - 1))}><ChevronLeft size={14} /> Voltar</AdminButton>}
+    <div className={"flex min-w-0 flex-wrap items-center justify-end gap-2 " + (showEditorFooter ? "col-span-2" : "")}>
+      <div ref={setFooterTarget} className={preparing ? "hidden" : "contents"} />
+      {!showEditorFooter && <>
+        {!step.required && state === "pending" && <AdminButton variant="secondary" disabled={navBlocked||preparing||!countsReady} onClick={() => skipStep(step)}>Pular etapa</AdminButton>}
+        {last
+          ? needsSetup
+            ? <AdminButton loading={finishing} disabled={!canFinish||navBlocked||preparing||!countsReady} onClick={() => void finish()}>Concluir configuração</AdminButton>
+            : <AdminButton disabled={navBlocked||preparing} onClick={close}>Fechar</AdminButton>
+          : <AdminButton disabled={state === "pending"||navBlocked||preparing||!countsReady} onClick={() => setStepIndex(stepIndex + 1)}>Próxima etapa <ChevronRight size={14} /></AdminButton>}
+      </>}
     </div>
   </div>;
 
   return <AdminDialog open={open} onClose={close} minimizable={false} title="Configuração inicial do PABX"
-    description={mode === "overview"
-      ? "Sua central está ativa. Configure o essencial em poucos passos para liberar o telefone."
-      : "Etapa " + (stepIndex + 1) + " de " + SETUP_STEPS.length + " · " + step.title}
-    closable={!navBlocked} className="!w-[calc(100vw-1.5rem)] !max-w-[900px] !h-[min(760px,calc(100dvh_-_var(--admin-shell-header-height,4rem)_-_3rem))]" transitionKey={mode + ":" + (mode === "wizard" ? stepIndex : "")}
+    closable={!navBlocked}
+    className={"!w-[calc(100vw-1.5rem)] !h-[min(700px,calc(100dvh_-_var(--admin-browser-bottom-inset,0px)_-_1.5rem))] " + (mode === "overview" ? "!max-w-[560px]" : STEP_WIDTH[step.section])}
+    bodyClassName="!flex !flex-col !overflow-hidden !p-0"
+    transitionKey={mode + ":" + (mode === "wizard" ? stepIndex : "")}
     footer={mode === "overview" ? overviewFooter : wizardFooter}>
     {mode === "overview"
-      ? <div className="space-y-4">
-        <p className="text-sm leading-6 text-muted-foreground">O assistente leva você por {SETUP_STEPS.length} etapas, na ordem certa. {countsReady ? done.completed + " de " + done.total + " já estão em dia." : "Verificando o que já foi configurado..."}</p>
-        <ol className="divide-y divide-border rounded-xl border border-border" aria-label="Etapas da configuração inicial">
-          {SETUP_STEPS.map((item, index) => {
-            const itemState = countsReady ? stepState(item, counts, skipped) : "pending";
-            const ItemIcon = STEP_ICON[item.section];
-            return <li key={item.section} className="flex items-center gap-3 p-3 sm:px-4">
-              <StepMarker index={index} state={itemState} />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-foreground">{item.title}</p>
-                <p className="text-xs leading-5 text-muted-foreground">{item.summary}</p>
-              </div>
-              <ItemIcon size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-            </li>;
-          })}
-        </ol>
-      </div>
-      : <div className="space-y-5">
-        <ol className="flex items-center" aria-label="Progresso da configuração">
-          {SETUP_STEPS.map((item, index) => {
-            const itemState = stepState(item, counts, skipped);
-            return <li key={item.section} className={"flex items-center " + (index < SETUP_STEPS.length - 1 ? "flex-1" : "")} aria-current={index === stepIndex ? "step" : undefined}>
-              <div className="flex min-w-0 flex-col items-center gap-1" title={item.title}><StepMarker index={index} state={itemState} current={index === stepIndex} /><span className="hidden text-center text-[11px] text-muted-foreground sm:block">{item.title}</span></div>
-              {index < SETUP_STEPS.length - 1 && <span className={"mx-1.5 h-px flex-1 " + (itemState === "pending" ? "bg-border" : "bg-emerald-500/50")} aria-hidden="true" />}
-            </li>;
-          })}
-        </ol>
-        <section className="space-y-4" aria-labelledby="pbx-setup-step-title">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <div className="min-w-0">
-              <h3 id="pbx-setup-step-title" className="text-base font-semibold">{step.title}</h3>
-              <p className="text-sm text-muted-foreground">{step.summary}</p>
-            </div>
-            <span role="status" className="text-xs text-muted-foreground">{!countsReady?"Verificando cadastros...":countUnavailable?"Consulta indisponível":state==="done"?counts[step.table]+" cadastrado(s)":state==="skipped"?"Etapa pulada":step.required?"Obrigatória":"Opcional"}</span>
-          </header>
-          {countUnavailable&&<AdminButton variant="secondary" onClick={()=>setCountRetry(n=>n+1)}>Reconsultar cadastros</AdminButton>}
-          <PbxWizardNavigation.Provider value={registerLock}>
-            <PbxSettingsPreparation.Provider value={setPreparing}>
-              {step.section==="ramais"?<UnionPbxExtensionsPage key={organizationId+step.section} onBack={inlineBack}/>:
-               step.section==="filas"?<UnionPbxQueuesPage key={organizationId+step.section} onBack={inlineBack}/>:
-               step.section==="fluxos"?<UnionPbxFlowsPage key={organizationId+step.section} onBack={inlineBack}/>:
-               <UnionPbxTrunksPage key={organizationId+step.section} onBack={inlineBack}/>}
-            </PbxSettingsPreparation.Provider>
-          </PbxWizardNavigation.Provider>
-          {navBlocked&&!finishing&&<p className="text-xs text-muted-foreground" role="status">Salve ou cancele a edição atual para ir para outra etapa.</p>}
+      ? !countsReady
+        ? <div className="grid min-h-0 flex-1 place-items-center"><PbxSettingsSpinner /></div>
+        : <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+          <ol className="divide-y divide-border" aria-label="Etapas da configuração inicial">
+            {SETUP_STEPS.map((item, index) => {
+              const itemState = stepState(item, counts, skipped);
+              const ItemIcon = STEP_ICON[item.section];
+              return <li key={item.section} className="flex items-center gap-3 py-4">
+                <StepMarker index={index} state={itemState} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-foreground">{item.title}</p>
+                  <p className="text-xs leading-5 text-muted-foreground">{item.summary}</p>
+                </div>
+                <ItemIcon size={19} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              </li>;
+            })}
+          </ol>
+        </div>
+      : <div className="flex min-h-0 flex-1 flex-col">
+        <SetupStepper counts={counts} skipped={skipped} stepIndex={stepIndex} />
+        <section className="relative flex min-h-0 flex-1 flex-col" aria-label={step.title} aria-busy={preparing}>
+          {preparing && <div className="absolute inset-0 grid place-items-center"><PbxSettingsSpinner /></div>}
+          {/* Keep the editor mounted while loading so requests and preparation callbacks continue. */}
+          <div className={"min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5 " + (preparing ? "invisible" : "")} aria-hidden={preparing}>
+            {countUnavailable&&<div className="mb-3 flex flex-wrap items-center justify-between gap-2" role="alert"><span className="text-xs text-muted-foreground">Não foi possível consultar os cadastros.</span><AdminButton variant="secondary" onClick={()=>setCountRetry(n=>n+1)}>Tentar novamente</AdminButton></div>}
+            <PbxWizardNavigation.Provider value={registerLock}>
+              <PbxSettingsPreparation.Provider value={setPreparing}>
+                <PbxSettingsFooterContext.Provider value={{target: footerTarget, register: registerFooter}}>
+                  {step.section==="ramais"?<UnionPbxExtensionsPage key={organizationId+step.section} onBack={inlineBack}/>:
+                   step.section==="filas"?<UnionPbxQueuesPage key={organizationId+step.section} onBack={inlineBack}/>:
+                   step.section==="fluxos"?<UnionPbxFlowsPage key={organizationId+step.section} onBack={inlineBack}/>:
+                   <UnionPbxTrunksPage key={organizationId+step.section} onBack={inlineBack}/>}
+                </PbxSettingsFooterContext.Provider>
+              </PbxSettingsPreparation.Provider>
+            </PbxWizardNavigation.Provider>
+          </div>
         </section>
       </div>}
   </AdminDialog>;
 }
 
+export function SetupStepper({ counts, skipped, stepIndex }: { counts: SetupCounts; skipped: SetupSection[]; stepIndex: number }) {
+  return <ol className="grid shrink-0 grid-cols-4 border-b border-border px-2 py-4 sm:px-5 sm:py-5" aria-label="Progresso da configuração">
+    {SETUP_STEPS.map((item, index) => {
+      const itemState = stepState(item, counts, skipped);
+      const current = index === stepIndex;
+      return <li key={item.section} className="relative flex min-w-0 flex-col items-center gap-2 px-1 text-center" aria-current={current ? "step" : undefined}>
+        {index < SETUP_STEPS.length - 1 && <span className={"absolute left-[calc(50%_+_24px)] top-5 h-0.5 w-[calc(100%_-_48px)] " + (itemState === "pending" ? "bg-border" : "bg-emerald-500/45")} aria-hidden="true" />}
+        <StepMarker index={index} state={itemState} current={current} />
+        <span className={"text-xs font-medium leading-tight sm:text-sm " + (current ? "text-foreground" : "text-muted-foreground")}>{STEP_LABEL[item.section]}</span>
+        <span className="sr-only">{itemState === "done" ? "Concluída" : itemState === "skipped" ? "Pulada" : "Pendente"}</span>
+      </li>;
+    })}
+  </ol>;
+}
+
 function StepMarker({ index, state, current = false }: { index: number; state: "done" | "skipped" | "pending"; current?: boolean }) {
-  const tone = state === "done" ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-    : state === "skipped" ? "bg-muted text-muted-foreground"
-    : current ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground";
-  return <span className={"flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold " + tone + (current ? " ring-2 ring-primary/40" : "")} aria-hidden="true">
-    {state === "done" ? <Check size={15} strokeWidth={3} /> : index + 1}
+  const tone = current ? "bg-primary text-primary-foreground"
+    : state === "done" ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+    : state === "skipped" ? "border border-dashed border-border bg-muted text-muted-foreground" : "bg-muted text-muted-foreground";
+  return <span className={"relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base font-semibold " + tone + (current ? " ring-2 ring-primary/30 ring-offset-2 ring-offset-card" : "")} aria-hidden="true">
+    {state === "done" && !current ? <Check size={19} strokeWidth={2.5} /> : index + 1}
   </span>;
 }
