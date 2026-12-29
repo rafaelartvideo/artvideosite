@@ -130,3 +130,7 @@ verify_jwt = true
 # manda o cabeçalho x-app-push-key conferido por app_push_worker_check_v1.
 [functions.app-push-dispatch]
 verify_jwt = false
+
+# Cliente da comanda (sem login): token aleatório do QR e limite de taxa dentro da função.
+[functions.comanda-public]
+verify_jwt = false
