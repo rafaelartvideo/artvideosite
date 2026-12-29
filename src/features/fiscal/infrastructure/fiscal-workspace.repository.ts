@@ -2,7 +2,8 @@ import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
  FISCAL_UNSENT_RETRY_UNAVAILABLE:"A Fiscontrole não comprovou que a tentativa anterior ficou sem transmissão ou a identidade fiscal mudou. Consulte a situação do documento original; não crie outra nota.",
- FISCAL_PARTNER_PROFILE_SCHEMA_UNVERIFIED:"O formato da configuração não permite edição segura. Consulte o responsável fiscal no Fiscontrole.",
+ FISCAL_PARTNER_PROFILE_SCHEMA_UNVERIFIED:"Edite o perfil em Preparação fiscal, no topo desta janela.",
+ FISCAL_PROVIDER_BILLING_REQUIRED:"O Fiscontrole recusou a solicitação por assinatura inativa ou pagamento pendente. Confira a assinatura no portal do provedor.",
  FISCAL_PARTNER_PROFILE_REVISION_CHANGED:"A revisão fiscal mudou. Consulte novamente os campos antes de salvar.",
  FISCAL_PARTNER_PROFILE_SAVE_UNCERTAIN:"Gravação do perfil não confirmada. Consulte novamente a preparação e a versão; não repita a alteração sem conferir.",
  FISCAL_RECONCILIATION_NOT_AVAILABLE:"A consulta do RPS original não está disponível neste estado. Aguarde pelo menos dois minutos após a última tentativa e confira a situação; não crie outra nota.",
@@ -38,7 +39,7 @@ const messages:Record<string,string>={
  FISCAL_DRAFT_SOURCE_CHANGED:"A OS mudou depois da preparação. Revise e descarte o rascunho anterior antes de preparar novamente.",
  FISCAL_DRAFT_EXISTS:"Já existe um rascunho para esta OS e modelo. Consulte a lista.",
  FISCAL_PAYMENT_OUTSIDE_PILOT:"A forma de pagamento registrada não corresponde ao piloto à vista em dinheiro.",
- FISCAL_PROFILE_LINK_REQUIRED:"Selecione ou vincule um perfil fiscal vigente em Fiscal > Configurações. Se o produto ou perfil não existir, cadastre-o no portal do Fiscontrole e atualize os perfis.",
+ FISCAL_PROFILE_LINK_REQUIRED:"Selecione ou vincule um perfil fiscal vigente em Fiscal > Configurações. Se o perfil do produto não existir, crie em Preparação fiscal > Novo perfil e depois vincule.",
  FISCAL_USED_PRODUCTS_REVIEW_REQUIRED:"Os produtos utilizados na solução não conferem com os produtos e quantidades comerciais. Revise a OS antes de emitir.",
  FISCAL_ORDER_OUTSIDE_PILOT:"Os itens ou quantidades estão fora do fluxo fiscal atualmente suportado. Confira a composição comercial, unidades e registros de estoque.",
  INVALID_REQUEST:"A solicitação fiscal contém parâmetros não reconhecidos. Atualize o sistema antes de repetir.",

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {nfseCancellationReasons,buildNfseCancelEvent,normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview,buildNfsePreparationPayload,projectGoodsPreparation,buildGoodsPreparationPayload} from "./nfe-admin-service.mjs";
+import {nfseCancellationReasons,buildNfseCancelEvent,normalizeNfeProfiles,selectNfeProfile,describeNfeProductSchema,projectNfseReview,projectGoodsPreparation,highestNfeNumbers} from "./nfe-admin-service.mjs";
 
 const profile={id:7,version:2,model:"55",label:"Venda de teste"};
 test("reads the nested product code from current bootstrap profiles",()=>{
@@ -41,35 +41,27 @@ test("NFS-e review projects only homologation fields without credentials",()=>{
  assert.equal(projectNfseReview({fields:{im:"123"}}),null);
 });
 
-test("NFS-e preparation requires fresh version, four explicit attestations and unchanged numbering",()=>{
- const declarations={municipal_habilitation_declared:true,operation_confirmed:true,fiscal_confirmed:true,numbering_confirmed:true};
- const options={environment:2,fiscal_admin:true,expected_version:3,fields:{series:"53",next_number:"53",service_code:"140201",...Object.fromEntries(Object.keys(declarations).map(k=>[k,false]))}};
- const payload=buildNfsePreparationPayload(options,{...declarations,service_code:"140201"},3,true);
- assert.deepEqual(payload,{model:"NFSE",expected_version:3,fields:{...options.fields,...declarations}});
- assert.throws(()=>buildNfsePreparationPayload(options,declarations,2,true),/VERSION_CHANGED/);
- assert.throws(()=>buildNfsePreparationPayload(options,{},3,true),/CONFIRMATION_REQUIRED/);
- assert.throws(()=>buildNfsePreparationPayload(options,{...declarations,next_number:"1"},3,true),/NUMBERING_LOCKED/);
- assert.throws(()=>buildNfsePreparationPayload(options,{...declarations,token:"secret"},3,true),/SCHEMA_UNRECOGNIZED/);
- assert.throws(()=>buildNfsePreparationPayload({...options,environment:1},declarations,3,true),/CONFIRMATION_REQUIRED/);
+test("revisão de NFS-e só permite gravar com o formulário guiado reconhecido",()=>{
+ const options={environment:2,fiscal_admin:true,expected_version:3,fields:{series:"53",next_number:"53",service_code:"140201"}};
+ assert.equal(projectNfseReview(options).canPrepare,false);
 });
 
 test("goods preparation separates models and never projects secret values or unknown configuration",()=>{
- const raw={model:"55",environment:2,expected_version:4,fiscal_admin:true,fields:{series:"889",next_number:"8",crt:"1",cfop:"5102",operation_confirmed:false,fiscal_confirmed:false,numbering_confirmed:false}};
- assert.equal(projectGoodsPreparation(raw,"55").canPrepare,true);
+ const raw={model:"55",environment:2,expected_version:4,fiscal_admin:true,fields:{series:"889",next_number:"8",crt:"1",cfop:"5102"}};
+ assert.equal(projectGoodsPreparation(raw,"55").canPrepare,false);
  assert.equal(projectGoodsPreparation(raw,"65"),null);
  assert.equal(projectGoodsPreparation({...raw,environment:1},"55"),null);
  assert.equal(projectGoodsPreparation({...raw,model:"65"},"65").canPrepare,false);
- assert.equal(projectGoodsPreparation({...raw,model:undefined},"55").canPrepare,false);
  const withSecret=projectGoodsPreparation({...raw,fields:{...raw.fields,csc:"SECRET",password:"PRIVATE"}},"55");
- assert.equal(withSecret.canPrepare,false);
  assert.equal(JSON.stringify(withSecret).includes("SECRET"),false);
  assert.equal(JSON.stringify(withSecret).includes("PRIVATE"),false);
- const declarations={operation_confirmed:true,fiscal_confirmed:true,numbering_confirmed:true};
- assert.deepEqual(buildGoodsPreparationPayload(raw,"55",{...declarations,cfop:"5102"},4,true),{model:"55",expected_version:4,fields:{...raw.fields,...declarations}});
- assert.throws(()=>buildGoodsPreparationPayload(raw,"55",declarations,3,true),/VERSION_CHANGED/);
- assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{...declarations,next_number:"1"},4,true),/LOCKED_FIELD/);
- assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{},4,true),/NOT_CONFIRMED/);
- assert.throws(()=>buildGoodsPreparationPayload({...raw,model:"65"},"65",declarations,4,true),/NOT_CONFIRMED/);
+});
+
+test("maior número de NF-e considera só o CNPJ, o modelo 55 e a série da chave",()=>{
+ const cnpj="12345678000199";
+ const key=(owner,model,series,number)=>"28"+"2611"+owner+model+series+number+"1"+"00000000"+"0";
+ const highest=highestNfeNumbers([key(cnpj,"55","001","000001332"),key(cnpj,"55","001","000001330"),key("99999999000199","55","001","000009999"),key(cnpj,"65","001","000008888"),key(cnpj,"55","002","000000007"),null,"abc"],cnpj);
+ assert.deepEqual(highest,{"1":1332,"2":7});
 });
 
 test("observed NF-e options expose actual fiscal scalar fields without treating version as write revision",()=>{
@@ -79,14 +71,13 @@ test("observed NF-e options expose actual fiscal scalar fields without treating 
  assert.equal(review.expectedVersion,null);
  assert.equal(review.providerSaved,true);
  assert.equal(review.canPrepare,false);
- assert.equal(review.reviewReason,"expanded_contract");
+ assert.equal(review.reviewReason,"contract_unrecognized");
  assert.equal(review.evidencePresent,true);
  const fields=review.sections.flatMap(s=>s.fields);
  assert.equal(fields.length,Object.keys(raw.fields).length-1);
  assert.equal(fields.find(f=>f.name==="icms_code").value,"102");
  assert.equal(fields.find(f=>f.name==="difal").value,false);
  assert.equal(JSON.stringify(review).includes("PRIVATE_EVIDENCE"),false);
- assert.throws(()=>buildGoodsPreparationPayload(raw,"55",{},1,true),/NOT_CONFIRMED/);
 });
 
 test("NFC-e never displays shared NF-e preparation when model identity is absent or mismatched",()=>{
@@ -114,4 +105,13 @@ test("NFS-e municipality options require explicit declarations and reject refere
  const national=nfseCancellationReasons(note,"9999999").find(r=>r.code==="9");
  assert.ok(national);
  assert.deepEqual(buildNfseCancelEvent(national,{...body,operationNotCompleted:true}),{text:body.eventText,reason_code:"9",operation_not_completed:true});
+});
+
+test("numeração já usada considera também as emissões feitas pelo CRM",()=>{
+  const highest=highestNfeNumbers([],"12345678000199",[
+    {official_number:"1340",state:"authorized",payload:{series:"001"}},
+    {official_number:"2000",state:"rejected",payload:{series:"1"}},
+    {official_number:null,state:"created",payload:{series:"1"}},
+  ]);
+  assert.deepEqual(highest,{"1":1340});
 });
