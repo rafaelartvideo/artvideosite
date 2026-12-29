@@ -32,7 +32,7 @@ export function LiveTab({ organizationId, canLive, canCaptures, canRemote }: Pro
           watchable={canWatch(station, live)} supportable={canSupport(station, live, canRemote && data.remote_enabled === true)}
           onOpen={mode => setWatching({ station, mode })} />)}
       </div>}
-    {watching && <LiveViewerDialog station={watching.station} initialMode={watching.mode} canSupport={canSupport(watching.station, live, canRemote && data.remote_enabled === true)}
+    {watching && <LiveViewerDialog organizationId={organizationId} station={watching.station} initialMode={watching.mode} canSupport={canSupport(watching.station, live, canRemote && data.remote_enabled === true)}
       onClose={() => { setWatching(null); void overview.refetch(); }} />}
   </div>;
 }
@@ -68,7 +68,7 @@ function StationCard({ organizationId, station, canCaptures, watchable, supporta
         {hint && <p className="break-words text-xs text-muted-foreground">{hint}</p>}
       </div>
       <div className="mt-auto flex flex-wrap justify-end gap-2">
-        {supportable && <AdminButton size="sm" variant="secondary" onClick={() => onOpen("support")}><Wrench size={14} /> Suporte</AdminButton>}
+        {supportable && <AdminButton size="sm" variant="tertiary" onClick={() => onOpen("support")}><Wrench size={14} /> Suporte</AdminButton>}
         <AdminButton size="sm" disabled={!watchable} onClick={() => onOpen("view")}><Eye size={14} /> Assistir</AdminButton>
       </div>
     </div>

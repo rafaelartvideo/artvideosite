@@ -96,3 +96,29 @@ test("agente anterior: a qualidade vai como perfil que ele entende e os ajustes 
   assert.ok(dialog.includes('{!status.legacy && <div className="w-48">') && dialog.includes('{!status.legacy && <div className="w-32">'));
   assert.ok(dialog.includes("status.legacy ? LEGACY_QUALITY_OPTIONS"));
 });
+
+test("visualizador limita escolhas à política da empresa e reaplica configuração ao reconectar", () => {
+  assert.ok(dialog.includes("policy?.live_max_fps ?? 60"));
+  assert.ok(dialog.includes("n <= maxFps") && dialog.includes("o.width <= maxWidth"));
+  assert.ok(dialog.includes("Limites da empresa:"));
+  assert.ok(dialog.includes("viewerRef.current?.tune(effectiveFps, effectiveWidth, quality)"));
+  assert.ok(dialog.includes("[live, effectiveFps, effectiveWidth, quality]"));
+  assert.ok(live.includes("organizationId={organizationId} station=") && stations.includes("organizationId={organizationId} station="));
+});
+
+test("janela destacada reaproveita a sessão e a mídia, com teclado na janela atual", () => {
+  assert.ok(dialog.includes("useDetachedAdminWindow(titleText)"));
+  assert.ok(dialog.includes('headerActions={<AdminIconButton ariaLabel="Destacar janela"'));
+  assert.ok(dialog.includes("createPortal(") && dialog.includes("Reintegrar ao CRM"));
+  assert.ok(dialog.includes("video.srcObject = streamRef.current") && dialog.includes("[detached]"));
+  assert.ok(dialog.includes('uiWindow.addEventListener("keydown"') && dialog.includes('uiWindow.addEventListener("blur"'));
+  assert.ok(dialog.includes('variant="tertiary" onClick={() => setMode'));
+});
+
+test("barras ocupam espaço próprio e escondem juntas em tela cheia", () => {
+  assert.ok(dialog.includes('fullscreen && toolbarHidden ? "hidden" : "flex"'));
+  assert.ok(!dialog.includes("absolute inset-x-0 top-0 z-10"));
+  assert.ok(dialog.includes("relative flex min-h-0 flex-1 items-center"));
+  assert.ok(dialog.includes('mode === "support" && <div className="flex w-full'));
+  assert.ok(dialog.includes("e.clientY < 48"));
+});

@@ -193,7 +193,7 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
       onCancel={() => setRevoking(null)}
       onConfirm={async () => { try { await revokeWorkstation(revoking.id, null); setRevoking(null); void refresh(); } catch (error) { fail(error); } }} />}
     {inventory && <InventoryDialog workstation={inventory} onClose={() => setInventory(null)} />}
-    {watching && <LiveViewerDialog station={watching.station} initialMode={watching.mode} canSupport={canSupport(watching.station, liveOpen, remoteOpen)}
+    {watching && <LiveViewerDialog organizationId={organizationId} station={watching.station} initialMode={watching.mode} canSupport={canSupport(watching.station, liveOpen, remoteOpen)}
       onClose={() => { setWatching(null); void screens.refetch(); }} />}
   </div>;
 }
