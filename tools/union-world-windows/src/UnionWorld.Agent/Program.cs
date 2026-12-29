@@ -145,7 +145,7 @@ static class Program
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var first = capture.CaptureRaw(0, 1280);
             result["first_capture_ms"] = clock.ElapsedMilliseconds;
-            result["capture_backend"] = capture.LastBackend;
+            result["capture_backend"] = first is null ? "nenhum" : capture.Backend;
             if (first is null) { result["error"] = "Nenhum quadro capturado (sessão bloqueada, sem monitor ou sem permissão)."; }
             else
             {
