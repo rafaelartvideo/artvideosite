@@ -29,7 +29,15 @@ test("skeletons de OS acompanham tabela, Kanban, detalhes e editor; histórico u
   assert.doesNotMatch(table, /<div className="min-h-40" aria-busy="true" \/>/);
   assert.ok(table.indexOf("legend={<div") < table.indexOf("loading ? null : filtered.length"));
   assert.match(skeletons, /<AdminCard square/);
-  assert.match(skeletons, /<table className="min-w-\[1120px\]">/);
+  // The loading placeholder must follow the same responsive table as the
+  // loaded records: a hard 1120px minimum would reintroduce notebook overflow.
+  assert.match(skeletons, /<table className="orders-responsive-table w-full">/);
+  assert.match(table, /<table className="orders-responsive-table w-full">/);
+  assert.doesNotMatch(skeletons, /min-w-\[1120px\]/);
+  assert.match(skeletons, /<col key=\{column.key\} data-order-column=/);
+  const responsiveCss = read("src/styles/crm-responsive-fit.css");
+  assert.match(responsiveCss, /@container crm-table \(max-width: 74rem\)/);
+  assert.match(responsiveCss, /\.orders-responsive-table \{ table-layout: auto; width: 100%; min-width: 0; \}/);
   assert.match(list, /<OrdersKanbanSkeleton/);
   assert.match(tab, /<OrderDetailsSkeleton/);
   assert.match(tab, /detailIsLoading && <OrderDetailsSkeleton/);

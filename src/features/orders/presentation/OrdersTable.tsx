@@ -316,8 +316,8 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
               return <AdminLegendFilter key={status} label={status} color={getOrderStatusHex(status)} selected={Boolean(id&&selectedStatusIds.includes(id))} onToggle={id&&onStatusToggle?()=>onStatusToggle(id):undefined}/>;
             })}
             <AdminLegendFilter label="Aberta · Equipamento pendente" gradient={ORDER_PENDING_EQUIPMENT_GRADIENT} selected={selectedStatusIds.includes("f0000000-0000-4000-8000-000000000002")} onToggle={onStatusToggle?()=>onStatusToggle("f0000000-0000-4000-8000-000000000002"):undefined}/>
-            {hasActiveFilters && <span className={`inline-flex min-h-4 items-center whitespace-nowrap border-l border-border pl-4 font-normal tabular-nums text-[#0057e7] ${loading ? "invisible" : ""}`} aria-hidden={loading || undefined}>Total do filtro: {totalItems} OS</span>}
-            <span className="ml-auto min-h-4 whitespace-nowrap text-right tabular-nums font-normal" aria-live="polite">{loading ? null : `${pagedOrders.length} de ${totalItems} OS`}</span>
+            {hasActiveFilters && <span className={`inline-flex min-h-4 min-w-[24ch] items-center whitespace-nowrap border-l border-border pl-4 font-normal tabular-nums text-[#0057e7] ${loading ? "invisible" : ""}`} aria-hidden={loading || undefined}>Total do filtro: {totalItems} OS</span>}
+            <span className="ml-auto min-h-4 min-w-[20ch] whitespace-nowrap text-right tabular-nums font-normal" aria-live="polite">{loading ? null : `${pagedOrders.length} de ${totalItems} OS`}</span>
           </div>}
       loadedCount={pagedOrders.length} totalCount={totalItems}
       hasMore={!loading && hasMore} loadingMore={!loading && loadingMore}
