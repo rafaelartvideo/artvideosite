@@ -8,7 +8,7 @@ const messages={
   GOODS_PREPARATION_VERSION_CHANGED:"A configuração mudou no provedor. Consulte novamente antes de salvar.",
   NFSE_PREPARATION_VERSION_CHANGED:"A configuração mudou no provedor. Consulte novamente antes de salvar.",
   GOODS_PREPARATION_NUMBERING_BACKWARDS:"O próximo número não pode ser menor que o já salvo na mesma série.",
-  NFSE_PREPARATION_NUMBERING_BACKWARDS:"O próximo RPS não pode ser menor que o já salvo na mesma série.",
+  NFSE_PREPARATION_NUMBERING_LOCKED:"A série e o próximo RPS já salvos são protegidos e não mudam por aqui.",
   GOODS_PREPARATION_NUMBER_ALREADY_USED:"Este número de NF-e já foi autorizado nesta série. Informe um número maior.",
   GOODS_PREPARATION_NUMBERING_UNVERIFIED:"Não foi possível conferir a numeração já utilizada. Nada foi gravado.",
   GOODS_PREPARATION_INVALID_FIELDS:"Confira os campos obrigatórios e seus formatos.",

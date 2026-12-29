@@ -106,3 +106,12 @@ test("NFS-e municipality options require explicit declarations and reject refere
  assert.ok(national);
  assert.deepEqual(buildNfseCancelEvent(national,{...body,operationNotCompleted:true}),{text:body.eventText,reason_code:"9",operation_not_completed:true});
 });
+
+test("numeração já usada considera também as emissões feitas pelo CRM",()=>{
+  const highest=highestNfeNumbers([],"12345678000199",[
+    {official_number:"1340",state:"authorized",payload:{series:"001"}},
+    {official_number:"2000",state:"rejected",payload:{series:"1"}},
+    {official_number:null,state:"created",payload:{series:"1"}},
+  ]);
+  assert.deepEqual(highest,{"1":1340});
+});

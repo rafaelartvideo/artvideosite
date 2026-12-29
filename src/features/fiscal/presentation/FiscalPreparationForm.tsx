@@ -4,7 +4,7 @@ import { AdminFieldLabel, AdminSelect, FInput } from "@/shared/ui/admin/AdminFor
 import { fieldOptions, validateGuidedForm, visibleFields } from "../../../../supabase/functions/_shared/fiscal/guided-form.mjs";
 
 type Options = Record<string, string>;
-export type GuidedField = { name: string; label: string; type: "text" | "select" | "rate" | "date" | "checkbox"; step: number; group?: string; required?: boolean; help?: string; maxLength?: number; inputMode?: "numeric"; wide?: boolean; options?: Options; optionsBy?: { field: string; map: Record<string, Options>; fallback?: Options }; suggestFrom?: string };
+export type GuidedField = { name: string; label: string; type: "text" | "select" | "rate" | "date" | "checkbox"; step: number; group?: string; required?: boolean; help?: string; maxLength?: number; inputMode?: "numeric"; wide?: boolean; locked?: boolean; options?: Options; optionsBy?: { field: string; map: Record<string, Options>; fallback?: Options }; suggestFrom?: string };
 export type PreparationForm = { model: "55" | "NFSE"; version: number; definition: { steps: { title: string; intro: string }[]; derived: unknown[]; fields: GuidedField[] }; values: Record<string, string | boolean>; today: string | null; warnings: string[] };
 export class PreparationSaveError extends Error {
   constructor(message: string, readonly fieldMessages: Record<string, string> = {}) { super(message); }
@@ -105,7 +105,7 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
       {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : field.help && <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{field.help}</p>}
     </div>;
     return <div key={field.name} className={span}>
-      <FInput id={id} label={field.label} required={field.required} hint={field.help} error={error} type={field.type === "date" ? "date" : "text"} inputMode={field.type === "rate" ? "decimal" : field.inputMode} maxLength={field.maxLength} autoComplete="off" value={value} disabled={busy} onChange={(e: { target: { value: string } }) => change(field, e.target.value)} />
+      <FInput id={id} label={field.label} required={field.required} hint={field.help} error={error} type={field.type === "date" ? "date" : "text"} inputMode={field.type === "rate" ? "decimal" : field.inputMode} maxLength={field.maxLength} autoComplete="off" value={value} disabled={busy || field.locked} onChange={(e: { target: { value: string } }) => change(field, e.target.value)} />
     </div>;
   };
 

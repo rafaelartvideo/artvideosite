@@ -1,4 +1,4 @@
-import {nfeFormDefinition,nfseFormDefinition,preparationForm,buildPreparationPayload,preparationReadbackMatches} from "./preparation-forms.mjs";
+import {nfeFormDefinition,nfseFormDefinition,preparationAllowed,preparationForm,buildPreparationPayload,preparationReadbackMatches} from "./preparation-forms.mjs";
 import {consolidateNfseItems} from "./nfse-consolidation.mjs";
 import {unsentRetryEvidence} from "./safe-unsent-retry.mjs";
 import {canReconcileAracaju} from "./nfse-reconciliation.mjs";
@@ -173,14 +173,18 @@ export function projectGoodsPreparation(raw,model,environment=2){
  const definition=model==="55"?nfeFormDefinition(raw):null;
  const providerVersion=Number.isSafeInteger(raw.version)&&raw.version>=0?raw.version:null;
  const expectedVersion=definition?providerVersion:Number.isSafeInteger(raw.expected_version)&&raw.expected_version>=0?raw.expected_version:null;
- const canPrepare=!!definition&&providerVersion!==null&&raw.fiscal_admin!==false;
- const reviewReason=model==="65"?"nfce_read_only":canPrepare?null:raw.fiscal_admin===false?"permission_unverified":"contract_unrecognized";
+ const canPrepare=!!definition&&providerVersion!==null&&preparationAllowed(raw,"55");
+ const reviewReason=model==="65"?"nfce_read_only":canPrepare?null:!preparationAllowed(raw,"55")?"permission_unverified":"contract_unrecognized";
  return {sections,expectedVersion,providerVersion,providerSaved:typeof raw.saved==="boolean"?raw.saved:null,evidencePresent:typeof raw.fields.evidence==="string"?!!raw.fields.evidence.trim():null,reviewReason,canPrepare,modelConfirmed:identity.match,schemaRecognized:recognized,state:["pending","ready","validated","invalid","missing_configuration","blocked"].includes(raw.state)?raw.state:null};
 }
 const todayInBrazil=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/Maceio"}).format(new Date());
 // Maior número de NF-e autorizado por série, lido das chaves capturadas do próprio CNPJ.
-export function highestNfeNumbers(keys,cnpj){
+export function highestNfeNumbers(keys,cnpj,operations=[]){
   const highest={};
+  for(const row of operations){
+    const series=Number(row?.payload?.series),number=Number(row?.official_number);
+    if(row?.state!=="rejected"&&Number.isInteger(series)&&Number.isSafeInteger(number)&&number>(highest[series]??0))highest[series]=number;
+  }
   for(const key of keys){
     if(typeof key!=="string"||!/^\d{44}$/.test(key)||key.slice(6,20)!==cnpj||key.slice(20,22)!=="55")continue;
     const series=String(Number(key.slice(22,25))),number=Number(key.slice(25,34));
@@ -529,9 +533,20 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const today=todayInBrazil();
     const highestUsed=async()=>{
       if(environment!==1)return {};
-      const found=await admin.from("fiscal_captured_documents").select("fiscal_key").eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("cnpj",b.cnpj).eq("document_type","nfe").in("fiscal_direction",["issued","both"]).order("issued_date_key",{ascending:false}).limit(1000);
-      if(found?.error||!Array.isArray(found?.data))throw Error("GOODS_PREPARATION_NUMBERING_UNVERIFIED");
-      return highestNfeNumbers(found.data.map(r=>r.fiscal_key),b.cnpj);
+      // Lê o histórico inteiro; leitura parcial não vale como conferência.
+      const readAll=async query=>{
+        const rows=[];
+        while(rows.length<=100000){
+          const found=await query().range(rows.length,rows.length+999);
+          if(found?.error||!Array.isArray(found?.data))break;
+          if(!found.data.length)return rows;
+          rows.push(...found.data);
+        }
+        throw Error("GOODS_PREPARATION_NUMBERING_UNVERIFIED");
+      };
+      const captured=await readAll(()=>admin.from("fiscal_captured_documents").select("fiscal_key").eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("cnpj",b.cnpj).eq("document_type","nfe").in("fiscal_direction",["issued","both"]).order("fiscal_key"));
+      const issuedHere=await readAll(()=>admin.from("fiscal_goods_production_operations").select("official_number,state,payload").eq("organization_id",b.organization_id).eq("binding_id",b.id).eq("cnpj",b.cnpj).eq("model","55").order("id"));
+      return highestNfeNumbers(captured.map(r=>r.fiscal_key),b.cnpj,issuedHere);
     };
     try{
       const options=await provider.emission({operation:"nfe_preparation_options",company:id,environment,payload:{model}});

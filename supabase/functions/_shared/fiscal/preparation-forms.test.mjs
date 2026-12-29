@@ -96,3 +96,27 @@ test("mensagens por campo do provedor são curtas e sem dados sensíveis",()=>{
   assert.deepEqual(out,{ncm:"NCM inexistente."});
   assert.equal(safeFieldMessages({error:"x"}),null);
 });
+
+test("NFS-e protege série e próximo RPS já salvos e permite o primeiro preenchimento",()=>{
+  const raw=guidedRaw();
+  const form=preparationForm(raw,"NFSE",{today});
+  assert.deepEqual(form.definition.fields.filter(f=>f.locked).map(f=>f.name),["series","next_number"]);
+  for(const change of [{series:"54"},{next_number:"11"},{next_number:"9"}])
+    assert.throws(()=>buildPreparationPayload(raw,"NFSE",serviceAnswers(raw,change),3,true,{today}),/NFSE_PREPARATION_NUMBERING_LOCKED/);
+  const first=guidedRaw({fields:{series:"",next_number:""}});
+  assert.equal(buildPreparationPayload(first,"NFSE",serviceAnswers(first,{series:"1",next_number:"1"}),3,true,{today}).next_number,"1");
+});
+
+test("série de NF-e é comparada como número",()=>{
+  const raw=productRaw({fields:{series:"1",next_number:"1333"}});
+  assert.throws(()=>buildPreparationPayload(raw,"55",productAnswers(raw,{series:"001",next_number:"1000"}),13,true,{today}),/GOODS_PREPARATION_NUMBERING_BACKWARDS/);
+});
+
+test("só administrador fiscal confirmado abre a gravação",()=>{
+  for(const fiscal_admin of [false,"f","t",0,null,undefined])
+    assert.equal(preparationForm({...guidedRaw(),fiscal_admin},"NFSE",{today}),null);
+  for(const fiscal_admin of [false,"f",0,null])
+    assert.equal(preparationForm({...productRaw(),fiscal_admin},"55",{today}),null);
+  assert.ok(preparationForm(productRaw(),"55",{today}));
+  assert.ok(preparationForm({...productRaw(),fiscal_admin:true},"55",{today}));
+});

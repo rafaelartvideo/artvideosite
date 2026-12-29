@@ -150,12 +150,29 @@ export function nfseFormDefinition(raw){
   return {steps,derived:[],fields};
 }
 
+/**
+ * A NFS-e exige a confirmação de administrador fiscal. A resposta de NF-e não traz
+ * o campo; quando ele vier, só `true` libera.
+ */
+export function preparationAllowed(raw,model){
+  return raw?.fiscal_admin===true||model==="55"&&!!raw&&raw.fiscal_admin===undefined;
+}
+
+// NFS-e: série e próximo RPS já salvos não mudam por aqui.
+const NFSE_LOCKED=["series","next_number"];
+const savedText=v=>String(v??"").trim();
+function lockNumbering(definition,saved){
+  const fields=definition.fields.map(f=>NFSE_LOCKED.includes(f.name)&&savedText(saved[f.name])?{...f,locked:true,help:"Protegido para não repetir a numeração."}:f);
+  return {...definition,fields};
+}
+
 /** Formulário com os valores atuais. `highestUsed` é o maior número de NF-e já autorizado por série. */
 export function preparationForm(raw,model,{today,highestUsed={}}={}){
-  if(raw?.fiscal_admin===false)return null;
-  const definition=model==="55"?nfeFormDefinition(raw):model==="NFSE"?nfseFormDefinition(raw):null;
+  if(!preparationAllowed(raw,model))return null;
+  let definition=model==="55"?nfeFormDefinition(raw):model==="NFSE"?nfseFormDefinition(raw):null;
   const version=model==="55"?raw?.version:raw?.expected_version;
   if(!definition||!Number.isSafeInteger(version)||version<0||!isObject(raw.fields))return null;
+  if(model==="NFSE")definition=lockNumbering(definition,raw.fields);
   const values=initialFormValues(definition,raw.fields);
   return {model,version,definition,values,today:today??null,highestUsed,warnings:preparationWarnings(values,model,{today,highestUsed})};
 }
@@ -175,9 +192,14 @@ export function preparationWarnings(values,model,{today,highestUsed={}}={}){
 }
 
 function checkNumbering(values,saved,model,highestUsed){
-  const sameSeries=String(values.series)===String(saved.series??"");
-  if(sameSeries&&/^\d+$/.test(String(saved.next_number??""))&&BigInt(values.next_number)<BigInt(saved.next_number))fail(model==="55"?"GOODS_PREPARATION_NUMBERING_BACKWARDS":"NFSE_PREPARATION_NUMBERING_BACKWARDS");
-  if(model==="55"&&Number(values.next_number)<=Number(highestUsed[String(Number(values.series))]??0))fail("GOODS_PREPARATION_NUMBER_ALREADY_USED");
+  if(model==="NFSE"){
+    if(NFSE_LOCKED.some(k=>savedText(saved[k])&&savedText(values[k])!==savedText(saved[k])))fail("NFSE_PREPARATION_NUMBERING_LOCKED");
+    return;
+  }
+  // Série comparada como número: "1" e "001" são a mesma.
+  const sameSeries=/^\d+$/.test(savedText(saved.series))&&Number(values.series)===Number(saved.series);
+  if(sameSeries&&/^\d+$/.test(savedText(saved.next_number))&&Number(values.next_number)<Number(saved.next_number))fail("GOODS_PREPARATION_NUMBERING_BACKWARDS");
+  if(Number(values.next_number)<=Number(highestUsed[String(Number(values.series))]??0))fail("GOODS_PREPARATION_NUMBER_ALREADY_USED");
 }
 
 /** Monta o corpo de gravação a partir das respostas, revalidando tudo no servidor. */
