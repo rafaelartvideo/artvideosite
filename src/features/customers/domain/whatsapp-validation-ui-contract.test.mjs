@@ -141,3 +141,18 @@ test("telas que exibem o cadastro mostram quando o número está validado", () =
     assert.ok(read("src/features/" + path + ".tsx").includes("<WhatsAppValidatedMark customerRef="), path);
   }
 });
+
+
+test("dispensa exige justificativa registrada antes da criação e mostra alerta junto ao número",()=>{
+ assert.match(prompt,/label="Justificativa"/);
+ assert.match(prompt,/required rows=\{4\}/);
+ assert.match(prompt,/validWhatsAppJustification\(reason\)/);
+ assert.match(gate,/await reserveWhatsAppJustification/);
+ assert.ok(gate.indexOf("await reserveWhatsAppJustification")<gate.indexOf('settle("dismissed")'));
+ assert.match(field,/justification \? <WhatsAppJustificationMark/);
+ const mark=read("src/features/customers/presentation/WhatsAppJustificationMark.tsx");
+ assert.match(mark,/Ver justificativa do WhatsApp não validado/);
+ assert.match(mark,/justification.reason/);
+ assert.match(read("src/features/orders/presentation/OrderDetailsContent.tsx"),/showJustification orderId=\{detail.id\}/);
+ assert.match(read("src/features/registrations/presentation/RegistrationDetails.tsx"),/showJustification/);
+});

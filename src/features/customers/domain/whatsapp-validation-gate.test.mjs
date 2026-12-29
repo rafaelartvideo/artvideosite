@@ -17,7 +17,7 @@ const compiled = code
   .replace(/from "@tanstack\/react-query"/, `from "${stub("export const useQueryClient = () => globalThis.__gateClient;")}"`)
   .replace(/from "\.\.\/domain\/whatsapp-validation\.mjs"/, `from "${rules}"`)
   .replace(/from "\.\.\/infrastructure\/customer-whatsapp-validation\.repository"/,
-    `from "${stub("export const whatsAppValidationStatusQuery = (...args) => ({ args });")}"`);
+    `from "${stub("export const whatsAppValidationStatusQuery = (...args) => ({ args }); export const reserveWhatsAppJustification = (...args) => globalThis.__gateReserve(...args);")}"`);
 
 const cells = [];
 let cursor = 0;
@@ -38,17 +38,20 @@ globalThis.__gateHooks = {
 };
 let status;
 let queries = 0;
+let reservations=[]; let reserveError=null;
+globalThis.__gateReserve=async (...args)=>{ if(reserveError)throw reserveError; reservations.push(args); };
+const reason="Cliente não conseguiu receber o código no telefone e confirmou presencialmente.";
 globalThis.__gateClient = { fetchQuery: async () => { queries++; if (status instanceof Error) throw status; return status; } };
 
 const { useUnvalidatedWhatsAppGate } = await import(stub(compiled));
 const connected = { enabled: true, integration_configured: true, connected: true, validated: false };
 const base = { organizationId: "org", customerRef: null, phone: "(79) 9 9999-8888" };
 const render = (props = base) => { cursor = 0; return useUnvalidatedWhatsAppGate(props); };
-const mount = (next = connected) => { cells.length = 0; queries = 0; status = next; return render(); };
+const mount = (next = connected) => { cells.length = 0; queries = 0; reservations=[];reserveError=null; status = next; return render(); };
 const settled = () => new Promise((done) => setImmediate(done));
 
 test("sem o que perguntar, a criação segue sem abrir o modal", async () => {
-  for (const next of [{ ...connected, enabled: false }, { ...connected, integration_configured: false }, { ...connected, validated: true }, new Error("rede")]) {
+  for (const next of [{ ...connected, enabled: false }, { ...connected, integration_configured: false }, { ...connected, validated: true }]) {
     assert.equal(await mount(next).confirm(), "proceed");
     assert.equal(render().prompt, null);
   }
@@ -60,10 +63,12 @@ test("Sim, criar segue a criação uma única vez, mesmo com clique duplo", asyn
   assert.equal(await gate.confirm(), "cancel", "segundo clique não cria outro registro");
   await settled();
   assert.equal(render().prompt, "validate");
-  render().createAnyway();
+  await render().createAnyway(reason);
   assert.equal(await first, "dismissed");
   assert.equal(render().prompt, null);
   assert.equal(queries, 1);
+  assert.equal(reservations.length,1);
+  assert.equal(reservations[0][4],reason);
 });
 
 test("Não, validar e fechar o modal cancelam a criação", async () => {
@@ -87,7 +92,7 @@ test("WhatsApp desconectado avisa e ainda permite criar", async () => {
   const answer = mount({ ...connected, connected: false }).confirm();
   await settled();
   assert.equal(render().prompt, "unavailable");
-  render().createAnyway();
+  await render().createAnyway(reason);
   assert.equal(await answer, "dismissed");
 });
 
@@ -101,4 +106,29 @@ test("número alterado durante o cadastro invalida a pergunta e a consulta em an
   const pending = mount().confirm();
   render({ ...base, phone: "79999997777" });
   assert.equal(await pending, "cancel");
+});
+
+
+test("justificativa curta, espaços e falha ao registrar não autorizam criação", async () => {
+  const answer=mount().confirm();
+  await settled();
+  await render().createAnyway("curta");
+  await render().createAnyway(" ".repeat(90));
+  assert.equal(reservations.length,0);
+  assert.equal(render().prompt,"validate");
+  reserveError=new Error("rede");
+  await render().createAnyway(reason);
+  assert.ok(render().justificationError);
+  assert.equal(render().prompt,"validate");
+  reserveError=null;
+  await render().createAnyway(reason);
+  assert.equal(await answer,"dismissed");
+  assert.equal(reservations.length,1);
+});
+test("erro ao consultar também exige justificativa", async()=>{
+ const answer=mount(new Error("rede")).confirm();
+ await settled();
+ assert.equal(render().prompt,"unavailable");
+ await render().createAnyway(reason);
+ assert.equal(await answer,"dismissed");
 });
