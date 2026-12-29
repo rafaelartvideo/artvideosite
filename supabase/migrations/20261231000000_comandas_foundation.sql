@@ -216,9 +216,32 @@ begin
      or v_item.inventory_item_id is distinct from p_inventory_item_id or v_item.request_grams is distinct from p_grams then
     raise exception 'Identificador já usado em outro lançamento.' using errcode='22023';
   end if;
-  return jsonb_build_object('item_id', v_item.id, 'total_cents', v_item.total_cents);
+  return jsonb_build_object('item_id', v_item.id, 'total_cents', v_item.total_cents, 'tab_id', v_item.tab_id);
 end $$;
 revoke all on function private.comanda_replay(uuid, uuid, integer, text, uuid, integer, integer) from public, anon, authenticated;
+
+-- Lançamento guardado sem rede e enviado depois: só vale se o cartão ainda é do mesmo atendimento, para
+-- nunca cobrar o próximo cliente. No primeiro envio os dois parâmetros vêm nulos.
+create function private.comanda_check_resend(p_organization_id uuid, p_card_number integer, p_expected_tab uuid, p_age_seconds integer)
+returns void language plpgsql security definer set search_path to '' as $$
+declare v_card uuid; v_since timestamptz;
+begin
+  if p_expected_tab is null and p_age_seconds is null then return; end if;
+  select id into v_card from public.comanda_cards where organization_id=p_organization_id and number=p_card_number for update;
+  if p_expected_tab is not null then
+    if exists (select 1 from public.comanda_tabs where organization_id=p_organization_id and id=p_expected_tab and card_id=v_card and status='open') then
+      return;
+    end if;
+  else
+    v_since := now() - make_interval(secs => greatest(0, p_age_seconds));
+    if not exists (select 1 from public.comanda_tabs where organization_id=p_organization_id and card_id=v_card
+                    and (opened_at > v_since or closed_at > v_since)) then
+      return;
+    end if;
+  end if;
+  raise exception 'O atendimento desta comanda mudou. Confira antes de lançar de novo.' using errcode='22023';
+end $$;
+revoke all on function private.comanda_check_resend(uuid, integer, uuid, integer) from public, anon, authenticated;
 
 create function public.comanda_save_settings_v1(p_organization_id uuid, p_settings jsonb)
 returns void language plpgsql security definer set search_path to '' as $$
@@ -264,7 +287,8 @@ begin
   on conflict (organization_id, inventory_item_id) do update set price_cents=excluded.price_cents, category=excluded.category, is_active=excluded.is_active;
 end $$;
 
-create function public.comanda_launch_plate_v1(p_organization_id uuid, p_card_number integer, p_mode text, p_grams integer, p_request_id uuid)
+create function public.comanda_launch_plate_v1(p_organization_id uuid, p_card_number integer, p_mode text, p_grams integer, p_request_id uuid,
+  p_expected_tab uuid default null, p_age_seconds integer default null)
 returns jsonb language plpgsql security definer set search_path to '' as $$
 declare v_tab public.comanda_tabs; v_item public.comanda_items%rowtype; v_cfg public.comanda_settings%rowtype;
   v_totals record; v_price integer; v_value integer; v_net integer; v_cap integer; v_name text; v_replay jsonb;
@@ -274,6 +298,7 @@ begin
   if p_request_id is null then raise exception 'Identificador do lançamento não informado.' using errcode='22023'; end if;
   v_replay := private.comanda_replay(p_organization_id, p_request_id, p_card_number, 'plate_'||p_mode, null, 1, v_request_grams);
   if v_replay is not null then return v_replay; end if;
+  perform private.comanda_check_resend(p_organization_id, p_card_number, p_expected_tab, p_age_seconds);
   v_tab := private.comanda_open_tab(p_organization_id, p_card_number);
   select * into v_cfg from public.comanda_settings where organization_id=p_organization_id;
   if not found then raise exception 'Configure os preços antes de lançar.' using errcode='22023'; end if;
@@ -305,10 +330,11 @@ begin
   values (p_organization_id, v_tab.id, 'plate_'||p_mode, v_name, v_net, v_price, v_value,
     p_request_id, p_card_number, v_request_grams, v_cap, auth.uid())
   returning * into v_item;
-  return jsonb_build_object('item_id', v_item.id, 'total_cents', v_item.total_cents);
+  return jsonb_build_object('item_id', v_item.id, 'total_cents', v_item.total_cents, 'tab_id', v_item.tab_id);
 end $$;
 
-create function public.comanda_add_product_v1(p_organization_id uuid, p_card_number integer, p_inventory_item_id uuid, p_quantity integer, p_request_id uuid)
+create function public.comanda_add_product_v1(p_organization_id uuid, p_card_number integer, p_inventory_item_id uuid, p_quantity integer, p_request_id uuid,
+  p_expected_tab uuid default null, p_age_seconds integer default null)
 returns jsonb language plpgsql security definer set search_path to '' as $$
 declare v_tab public.comanda_tabs; v_item public.comanda_items%rowtype; v_product public.comanda_products%rowtype;
   v_stock public.inventory_items%rowtype; v_available numeric; v_replay jsonb;
@@ -318,6 +344,7 @@ begin
   if p_quantity is null or p_quantity not between 1 and 99 then raise exception 'Quantidade inválida.' using errcode='22023'; end if;
   v_replay := private.comanda_replay(p_organization_id, p_request_id, p_card_number, 'product', p_inventory_item_id, p_quantity, null);
   if v_replay is not null then return v_replay; end if;
+  perform private.comanda_check_resend(p_organization_id, p_card_number, p_expected_tab, p_age_seconds);
   v_tab := private.comanda_open_tab(p_organization_id, p_card_number);
   select * into v_product from public.comanda_products
     where organization_id=p_organization_id and inventory_item_id=p_inventory_item_id and is_active;
@@ -340,7 +367,7 @@ begin
   values (p_organization_id, v_tab.id, 'product', v_stock.id, v_stock.name, p_quantity, v_product.price_cents, v_product.price_cents*p_quantity,
     p_request_id, p_card_number, auth.uid())
   returning * into v_item;
-  return jsonb_build_object('item_id', v_item.id, 'total_cents', v_item.total_cents);
+  return jsonb_build_object('item_id', v_item.id, 'total_cents', v_item.total_cents, 'tab_id', v_item.tab_id);
 end $$;
 
 create function public.comanda_set_table_v1(p_organization_id uuid, p_card_number integer, p_table_number integer)
@@ -656,7 +683,8 @@ begin
     'total_cents', coalesce(v_totals.total_cents,0), 'paid_cents', coalesce(v_totals.paid_cents,0),
     'items', coalesce((select jsonb_agg(jsonb_build_object('description', description, 'quantity', quantity, 'total_cents', total_cents) order by seq)
         from public.comanda_items where tab_id=v_tab and cancelled_at is null), '[]'::jsonb),
-    'pix', jsonb_build_object('key', coalesce(v_cfg.pix_key,''), 'merchant_name', coalesce(v_cfg.pix_merchant_name,''), 'city', coalesce(v_cfg.pix_city,''))
+    'pix', case when coalesce(v_totals.total_cents,0) > coalesce(v_totals.paid_cents,0) then
+      jsonb_build_object('key', coalesce(v_cfg.pix_key,''), 'merchant_name', coalesce(v_cfg.pix_merchant_name,''), 'city', coalesce(v_cfg.pix_city,'')) end
   );
 end $$;
 
@@ -696,9 +724,10 @@ commit;
 
 -- Reversão, só antes de haver uso real (depois disso, basta desligar o módulo das empresas). Nesta ordem:
 --   delete from public.organization_modules where module_key='comandas';
---   drop function (todas) public.comanda_*; private.comanda_replay, comanda_totals, comanda_open_tab, is_organization_module_enabled_public;
+--   drop function (todas) public.comanda_*; private.comanda_check_resend, comanda_replay, comanda_totals, comanda_open_tab, is_organization_module_enabled_public;
 --   drop table public.comanda_payments, comanda_items, comanda_tabs, comanda_products, comanda_tables, comanda_cards, comanda_settings;
 --   drop function private.comanda_require, private.comanda_can;
+--   remover a Edge Function comanda-public e a sua entrada no config.toml;
 --   delete from public.role_permissions where permission_id in (select id from public.permissions where key like 'comandas.%');
 --   delete from public.permissions where key like 'comandas.%';
 --   delete from public.system_modules where key='comandas';

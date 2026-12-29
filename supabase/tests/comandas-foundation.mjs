@@ -189,7 +189,10 @@ await denied(gestor, "select comanda_public_v1($1)", [token], /permission denied
 await denied("", "select comanda_public_v1($1)", [token], /permission denied/, "anon");
 const shown = await call("", "select comanda_public_v1($1)", [token], "service_role");
 assert.equal(shown.restaurant_name, "Casa Teste");
-assert.equal(shown.pix.key, "chave@exemplo.com");
+// sem nada a pagar, a chave Pix não sai na resposta pública
+assert.equal(shown.pix, null);
+await plate(balanca, 5, "weight", 300, id(911));
+assert.equal((await call("", "select comanda_public_v1($1)", [token], "service_role")).pix.key, "chave@exemplo.com");
 assert.ok(!("token" in shown) && !JSON.stringify(shown).includes(A));
 assert.equal(await call("", "select comanda_public_v1($1)", [id(999)], "service_role"), null);
 
@@ -199,5 +202,15 @@ await assert.rejects(plate(balanca, 4, "weight", 300, id(910)), /Sem permissão/
 assert.equal((await as(saida, "select * from comanda_cards")).length, 0);
 assert.equal(await call("", "select comanda_public_v1($1)", [token], "service_role"), null);
 
+// reenvio da fila: nunca cai no atendimento de outro cliente
+await db.query("update organization_modules set is_enabled=true where organization_id=$1 and module_key='comandas'", [A]);
+const resend = (card, request, expectedTab, age) =>
+  call(balanca, "select comanda_launch_plate_v1($1,$2,'weight',300,$3,$4,$5)", [A, card, request, expectedTab, age]);
+const first = await resend(6, id(930), null, null);
+assert.equal((await resend(6, id(931), first.tab_id, 30)).tab_id, first.tab_id);
+await assert.rejects(resend(6, id(932), null, 30), /atendimento desta comanda mudou/);
+await assert.rejects(resend(6, id(933), id(999), 30), /atendimento desta comanda mudou/);
+assert.equal((await resend(6, id(930), id(999), 30)).tab_id, first.tab_id);
+assert.ok((await resend(4, id(934), null, 30)).tab_id);
 console.log("Comandas: ok");
 await db.close();
