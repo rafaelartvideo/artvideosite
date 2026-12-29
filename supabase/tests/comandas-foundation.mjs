@@ -1,0 +1,176 @@
+// Comandas sobre o schema real (baseline de produção + migrations) num PostgreSQL em memória, com duas
+// empresas. PGlite fica fora do projeto:
+//   PGLITE_MODULE=<pasta externa>/node_modules/@electric-sql/pglite/dist/index.js node supabase/tests/comandas-foundation.mjs
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { newDb, scaffold, UNSUPPORTED_EXT } from "../../scripts/supabase-baseline/verify/scaffold.mjs";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const dir = path.join(repo, "supabase/migrations");
+const db = await newDb();
+await scaffold(db);
+for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql") && f >= "20261218150000").sort()) {
+  let sql = fs.readFileSync(path.join(dir, file), "utf8");
+  if (file.endsWith("_production_baseline.sql")) {
+    sql = sql.split("\n").map((line) => (/^create extension/.test(line) && UNSUPPORTED_EXT.some((e) => line.includes(` ${e} `)) ? `-- ${line}` : line)).join("\n");
+  }
+  try {
+    await db.exec(sql);
+  } catch (error) {
+    throw new Error(`${file}: ${error.message}`);
+  }
+  await db.exec("reset all");
+}
+await db.exec("set search_path = public, extensions");
+
+const rows = async (sql, params) => (await db.query(sql, params)).rows;
+const value = async (sql, params) => Object.values((await rows(sql, params))[0])[0];
+const as = async (user, sql, params, role = "authenticated") => {
+  await db.query("begin");
+  try {
+    await db.query("select set_config('request.jwt.claim.sub', $1, true)", [user || ""]);
+    await db.query(`set local role ${role}`);
+    const result = await rows(sql, params);
+    await db.query("commit");
+    return result;
+  } catch (error) {
+    await db.query("rollback");
+    throw error;
+  }
+};
+const call = async (user, sql, params, role) => Object.values((await as(user, sql, params, role))[0])[0];
+const denied = (user, sql, params, pattern, role) => assert.rejects(as(user, sql, params, role), pattern);
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const A = id(10);
+const B = id(11);
+const KEYS = ["comandas.view", "comandas.scale", "comandas.serve", "comandas.exit", "comandas.manage"];
+await db.query("insert into public.system_modules(key,name,category) values('inventory','Estoque','operation') on conflict (key) do nothing");
+for (const [org, name] of [[A, "empresa-a"], [B, "empresa-b"]]) {
+  await db.query("insert into public.organizations(id,name,slug,status) values($1,$2,$2,'active')", [org, name]);
+  for (const module of ["comandas", "inventory"]) {
+    await db.query("insert into public.organization_modules(organization_id,module_key,is_enabled) values($1,$2,true) on conflict (organization_id,module_key) do update set is_enabled=true", [org, module]);
+  }
+}
+let seq = 100;
+const user = async (name, keys, org = A) => {
+  const uid = id(++seq);
+  await db.query("insert into auth.users(id,email) values($1,$2)", [uid, `${name}@teste.invalid`]);
+  await db.query("insert into public.profiles(id,username) values($1,$2) on conflict (id) do update set username=excluded.username", [uid, `${name}.teste`]);
+  const role = await value("insert into public.roles(name,organization_id) values($1,$2) returning id", [`Perfil ${name}`, org]);
+  await db.query("delete from public.role_permissions where role_id=$1", [role]);
+  await db.query("insert into public.role_permissions(role_id,permission_id) select $1,id from public.permissions where key=any($2)", [role, keys]);
+  await db.query("insert into public.organization_members(organization_id,user_id,role_id,status) values($1,$2,$3,'active') on conflict (organization_id,user_id) do update set role_id=excluded.role_id,status='active'", [org, uid, role]);
+  return uid;
+};
+const gestor = await user("gestor", KEYS);
+const balanca = await user("balanca", ["comandas.view", "comandas.scale"]);
+const garcom = await user("garcom", ["comandas.view", "comandas.serve"]);
+const saida = await user("saida", ["comandas.view", "comandas.exit"]);
+const forasteiro = await user("forasteiro", KEYS, B);
+
+await db.query("select set_config('request.jwt.claim.sub', $1, false)", [gestor]);
+const suco = await value("insert into public.inventory_items(organization_id,name,quantity) values($1,'Suco',2) returning id", [A]);
+await db.query("select set_config('request.jwt.claim.sub', '', false)");
+
+await as(gestor, "select comanda_save_settings_v1($1,6000,3500,2000,0,true,false)", [A]);
+await as(gestor, "select comanda_setup_v1($1,6,3)", [A]);
+await as(gestor, "select comanda_save_product_v1($1,$2,900,'drink',true)", [A, suco]);
+
+const plate = (who, card, mode, grams, request, org = A) =>
+  call(who, "select comanda_launch_plate_v1($1,$2,$3,$4,$5)", [org, card, mode, grams, request]);
+const add = (who, card, qty, request) => call(who, "select comanda_add_product_v1($1,$2,$3,$4,$5)", [A, card, suco, qty, request]);
+const exit = (card) => call(saida, "select comanda_exit_status_v1($1,$2)", [A, card]);
+
+// preço calculado no servidor, reenvio idempotente, teto e buffet
+assert.equal((await plate(balanca, 1, "weight", 450, id(901))).total_cents, 2700);
+assert.equal((await plate(balanca, 1, "weight", 450, id(901))).total_cents, 2700);
+assert.equal(await value("select count(*)::int from comanda_items"), 1);
+assert.equal((await plate(balanca, 1, "weight", 400, id(902))).total_cents, 800);
+assert.equal((await plate(balanca, 2, "buffet", null, id(903))).total_cents, 3500);
+await assert.rejects(plate(balanca, 2, "weight", 300, id(904)), /já tem buffet livre/);
+
+// estoque: não vende além do disponível
+assert.equal((await add(garcom, 3, 2, id(905))).total_cents, 1800);
+await assert.rejects(add(garcom, 4, 1, id(906)), /Estoque insuficiente/);
+
+// cada papel só faz o seu; outra empresa não vê nem grava; gravação direta é negada
+await assert.rejects(add(balanca, 3, 1, id(907)), /Sem permissão/);
+await assert.rejects(plate(garcom, 3, "weight", 300, id(908)), /Sem permissão/);
+await assert.rejects(plate(forasteiro, 1, "weight", 300, id(909)), /Sem permissão/);
+assert.equal((await as(forasteiro, "select * from comanda_items")).length, 0);
+assert.equal((await as(forasteiro, "select * from comanda_cards")).length, 0);
+assert.ok((await as(saida, "select * from comanda_cards")).length === 6);
+await denied(gestor, "insert into comanda_cards(organization_id,number) values($1,99)", [A], /permission denied/);
+await denied(gestor, "update comanda_items set total_cents=0", [], /permission denied/);
+await denied(gestor, "select comanda_confirm_pix_v1($1,'x')", [A], /permission denied/);
+await denied("", "select comanda_exit_status_v1($1,1)", [A], /permission denied/, "anon");
+
+// pagamento: Pix só pelo servidor, repetir o aviso não paga duas vezes
+assert.deepEqual(await exit(1), { status: "owes", total_cents: 3500, paid_cents: 0, has_plate: true });
+await assert.rejects(call(saida, "select comanda_release_v1($1,1)", [A]), /ainda não paga/);
+await assert.rejects(call(gestor, "select comanda_register_manual_payment_v1($1,1)", [A]), /desativado/);
+await db.query("insert into comanda_payments(organization_id,tab_id,method,amount_cents,provider_reference) select organization_id,id,'pix',3500,'ref-1' from comanda_tabs t where card_id=(select id from comanda_cards where organization_id=$1 and number=1)", [A]);
+const confirm = async (ref) => (await call("", "select comanda_confirm_pix_v1($1,$2)", [A, ref], "service_role")).status;
+assert.equal(await confirm("ref-1"), "confirmed");
+assert.equal(await confirm("ref-1"), "already_confirmed");
+assert.equal(await confirm("outra"), "unknown_reference");
+assert.equal((await exit(1)).status, "ok");
+assert.equal((await call(saida, "select comanda_release_v1($1,1)", [A])).status, "released");
+assert.equal((await exit(1)).status, "empty");
+
+// sem prato: exige conferência; a saída baixa o estoque com origem própria
+await as(gestor, "select comanda_save_settings_v1($1,6000,3500,2000,0,true,true)", [A]);
+assert.equal(await call(gestor, "select comanda_register_manual_payment_v1($1,3)", [A]), 1800);
+assert.equal((await exit(3)).status, "check");
+await assert.rejects(call(saida, "select comanda_release_v1($1,3)", [A]), /Anote a conferência/);
+await call(saida, "select comanda_release_v1($1,3,'Só bebida')", [A]);
+assert.equal(Number(await value("select quantity from inventory_items where id=$1", [suco])), 0);
+assert.equal(await value("select count(*)::int from inventory_movements where movement_origin='comanda_sale'"), 1);
+
+// mesa, cancelamento e cartão perdido
+await as(garcom, "select comanda_set_table_v1($1,2,1)", [A]);
+assert.equal(await call(garcom, "select comanda_request_bill_v1($1,1)", [A]), 1);
+await assert.rejects(call(gestor, "select comanda_block_card_v1($1,2)", [A]), /vai receber/);
+await as(gestor, "select comanda_block_card_v1($1,2,5)", [A]);
+assert.equal((await exit(2)).status, "blocked");
+assert.equal((await exit(5)).total_cents, 3500);
+const item = await value("select id from comanda_items where request_id=$1", [id(903)]);
+await assert.rejects(call(garcom, "select comanda_cancel_item_v1($1,$2,'lançado errado')", [A, item]), /Sem permissão/);
+await as(gestor, "select comanda_cancel_item_v1($1,$2,'lançado errado')", [A, item]);
+assert.equal((await exit(5)).total_cents, 0);
+
+// reenvio: não abre atendimento fantasma depois da saída, nem aceita o identificador em outro pedido
+assert.equal((await plate(balanca, 1, "weight", 450, id(901))).total_cents, 2700);
+assert.equal((await exit(1)).status, "empty");
+await assert.rejects(plate(balanca, 4, "weight", 450, id(901)), /Identificador já usado/);
+await assert.rejects(plate(balanca, 1, "weight", 999, id(901)), /Identificador já usado/);
+
+// cancelar recalcula o prato reduzido pelo teto
+await plate(balanca, 6, "weight", 450, id(920));
+assert.equal((await plate(balanca, 6, "weight", 400, id(921))).total_cents, 800);
+await as(gestor, "select comanda_cancel_item_v1($1,$2,'peso errado')", [A, await value("select id from comanda_items where request_id=$1", [id(920)])]);
+assert.equal((await exit(6)).total_cents, 2400);
+
+// Pix pendente substituído por recebimento por fora: se o dinheiro chegar depois, fica marcado para revisão
+await db.query("insert into comanda_payments(organization_id,tab_id,method,amount_cents,provider_reference) select t.organization_id,t.id,'pix',2400,'ref-2' from comanda_tabs t join comanda_cards c on c.id=t.card_id where c.organization_id=$1 and c.number=6 and t.status='open'", [A]);
+await call(gestor, "select comanda_register_manual_payment_v1($1,6)", [A]);
+await call(saida, "select comanda_release_v1($1,6)", [A]);
+assert.equal(await confirm("ref-2"), "needs_review");
+assert.equal(await value("select count(*)::int from comanda_payments where needs_review"), 1);
+
+// desbloqueio do cartão encontrado
+await assert.rejects(call(garcom, "select comanda_unblock_card_v1($1,2)", [A]), /Sem permissão/);
+await as(gestor, "select comanda_unblock_card_v1($1,2)", [A]);
+assert.equal((await exit(2)).status, "empty");
+assert.ok((await value("select count(*)::int from organization_audit_logs where organization_id=$1", [A])) > 0);
+
+// módulo desligado bloqueia tudo
+await db.query("update organization_modules set is_enabled=false where organization_id=$1 and module_key='comandas'", [A]);
+await assert.rejects(plate(balanca, 4, "weight", 300, id(910)), /Sem permissão/);
+assert.equal((await as(saida, "select * from comanda_cards")).length, 0);
+
+console.log("Comandas: ok");
+await db.close();
