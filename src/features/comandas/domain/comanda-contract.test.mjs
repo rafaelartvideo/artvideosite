@@ -27,7 +27,11 @@ test("a função pública limita a taxa antes de consultar e só ela fala com o 
 
 test("telas protegem o próximo cliente e não cobram duas vezes", () => {
   const screen = (name) => read("src/features/comandas/presentation/" + name + ".tsx");
-  assert.ok(screen("ScaleScreen").includes('setMode("weight");'));
+  // A balança só pesa (o buffet é do garçom) e a saída só confere: não recebe nem confirma pagamento.
+  assert.ok(screen("ScaleScreen").includes('kind: "plate", mode: "weight"'));
+  assert.equal(screen("ExitScreen").includes("PixCharge"), false);
+  assert.equal(screen("ExitScreen").includes("registerPayment"), false);
+  assert.ok(screen("ExitScreen").includes("<ConsumptionList tab={card.tab} readOnly />"));
   assert.ok(screen("ScaleScreen").includes("<CardReader key={round} disabled={sending}"));
   assert.ok(screen("WaiterScreen").includes('<IconTabs<View> disabled={sending}'));
   assert.ok(screen("WaiterScreen").includes('if (!waiting) notifyAdmin("Pedido lançado'));
