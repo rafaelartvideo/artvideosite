@@ -164,6 +164,16 @@ Windows 11 Pro 26200, i3-10105F, AMD Radeon HD 6450 (sem H.264 por hardware), do
 
 **Leitura**: DXGI teve a menor captura e a menor memória; WGC ficou próximo; GDI custa de 30 a 70 ms por quadro neste computador (o GDI anterior media o mesmo), por isso não chega a 30 quadros/s e é só compatibilidade. 60 quadros/s em 1080p por software não é alcançado aqui.
 
+**Sessão prolongada** (mesmo computador, nativo, 30 quadros/s, sem a janelinha, amostra a cada 30 s):
+
+| Mecanismo | Duração | RAM (MB) | Handles | Perdas | Leitura |
+|---|---|---|---|---|---|
+| WGC | 8 min | 132–209 | 658–724 (terminou em 701) | 0 | sem crescimento contínuo |
+| DXGI | 8 min | 128–193 | 634–667 | 0 | sem crescimento contínuo |
+| GDI | 5 min | 122–205 | 617–626 | 0 | sem crescimento contínuo |
+
+As taxas e tempos dessa execução não são comparáveis entre si: houve instalação de dependências e build no computador ao mesmo tempo e o conteúdo da tela variou. Nela, o Chrome sem interface descartou 1100 quadros no trecho WGC (0 nos outros). Não se repetiu em 150 s com a janelinha (WGC 29,5 e DXGI 29,7 quadros/s, 0 descartes, 0 travamentos) e, com a tela quase parada por 240 s, o WGC novo descartou 43 quadros contra 203 do agente anterior. O Chrome também conta “travamentos” quando os quadros chegam espaçados porque a tela não muda. Sessões de 30 minutos ou mais não foram medidas.
+
 **Não medido**: Windows 10; H.264 por hardware; uso de GPU (o contador do Windows devolveu 0 para o processo, sem valor de comparação); bloqueio, suspensão e troca de resolução durante uma sessão; monitor girado (só teste unitário); rede real e relay TURN; tela totalmente parada.
 
 ## Validação nos computadores da empresa
