@@ -76,6 +76,7 @@ returns boolean language sql stable security definer set search_path to '' as $f
         and o.port::text = p_connection->>'port' and o.transport = p_connection->>'transport'
         and peer->>'id' = p_other_connection::text and peer->>'auth_mode' = 'registration'
         and lower(peer->>'host') = lower(o.host)
+        and peer->>'port' = o.port::text and peer->>'transport' = o.transport
         and exists (select 1 from unnest(o.signaling_cidrs) published where p_network <<= published)
         and exists (select 1 from unnest(o.signaling_cidrs) published where p_other_network <<= published)), false);
 $function$;
@@ -123,8 +124,9 @@ begin
  if p_expected_revision is distinct from coalesce(cfg.revision,0) then raise exception 'Configuration changed; refresh before saving' using errcode='40001'; end if;
  perform private.pbx_validate_universal(p_organization_id,d);
  -- Redes largas não são aceitas como forma de contornar a identificação da operadora.
- -- A checagem fica na gravação (não na validação do poll) para não invalidar documentos já aplicados.
- if exists(select 1 from jsonb_array_elements(d->'connections') c cross join lateral jsonb_array_elements_text(c->'inbound_cidrs') signal(network)
+ -- A checagem fica na gravação (não na validação do poll) para não invalidar documentos já aplicados, e não
+ -- vale enquanto o roteamento está ativo: desligar (única mudança permitida nesse estado) nunca é barrado.
+ if cfg.document->'routing_enabled' is distinct from 'true'::jsonb and exists(select 1 from jsonb_array_elements(d->'connections') c cross join lateral jsonb_array_elements_text(c->'inbound_cidrs') signal(network)
    where not private.pbx_signaling_network_narrow(signal.network::cidr)) then perform private.pbx_universal_error(); end if;
  if jsonb_typeof(p_secrets) is distinct from 'object' or octet_length(p_secrets::text)>30000 then perform private.pbx_universal_error(); end if;
  select id into agent from public.pbx_agents where organization_id=p_organization_id and enabled;

@@ -47,7 +47,7 @@ begin
  perform set_config('test.platform_admin','off',true);
 
  -- Empresa A (f.org) já ativa: conta por registro que reserva o IP da FVX.
- peer_doc=jsonb_build_object('connections',jsonb_build_array(jsonb_build_object('id',peer_conn,'auth_mode','registration','host','sip2.fvx.com.br')));
+ peer_doc=jsonb_build_object('connections',jsonb_build_array(jsonb_build_object('id',peer_conn,'auth_mode','registration','host','sip2.fvx.com.br','port',5060,'transport','udp')));
  insert into private.pbx_universal_configs(organization_id,agent_id,revision,document) select f.org,a.id,1,peer_doc from public.pbx_agents a where a.organization_id=f.org limit 1;
  get diagnostics rows=row_count; if rows<>1 then raise exception 'Peer fixture missing'; end if;
  insert into private.pbx_universal_ingress_claims(connection_id,organization_id,network) values(peer_conn,f.org,net);
@@ -95,6 +95,10 @@ begin
  perform pg_temp.ingress_refused(f.other_org,d,'Shared with IP-only peer');
  update private.pbx_universal_configs set document=jsonb_set(peer_doc,'{connections,0,host}','"other.example.com"') where organization_id=f.org;
  perform pg_temp.ingress_refused(f.other_org,d,'Shared across servers');
+ update private.pbx_universal_configs set document=jsonb_set(peer_doc,'{connections,0,port}','5061') where organization_id=f.org;
+ perform pg_temp.ingress_refused(f.other_org,d,'Shared across ports');
+ update private.pbx_universal_configs set document=jsonb_set(peer_doc,'{connections,0,transport}','"tls"') where organization_id=f.org;
+ perform pg_temp.ingress_refused(f.other_org,d,'Shared across transports');
  update private.pbx_universal_configs set document=peer_doc where organization_id=f.org;
 
  -- 4) Esta empresa identificada só por IP: a regra nunca se aplica.
@@ -105,6 +109,11 @@ begin
  perform public.pbx_save_universal_telephony(f.other_org,1,jsonb_set(d,'{routing_enabled}','true'));
  if (select count(distinct organization_id) from private.pbx_universal_ingress_claims where network=net)<>2 then raise exception 'Shared claim missing'; end if;
  if not exists(select 1 from private.pbx_universal_claims where connection_id=conn and username='companyb') then raise exception 'Account identity missing'; end if;
+
+ -- Rede larga herdada de um documento antigo nunca impede desligar o roteamento.
+ update private.pbx_universal_configs set document=jsonb_set(document,'{connections,0,inbound_cidrs}','["208.89.0.0/16"]') where organization_id=f.other_org;
+ perform public.pbx_save_universal_telephony(f.other_org,2,(select jsonb_set(document,'{routing_enabled}','false') from private.pbx_universal_configs where organization_id=f.other_org));
+ if (select document->>'routing_enabled' from private.pbx_universal_configs where organization_id=f.other_org)<>'false' then raise exception 'Routing not disabled'; end if;
 
  -- Evidência: só chamada atendida da própria empresa e conta.
  if public.pbx_sip_connection_evidence(f.other_org)<>'[]'::jsonb then raise exception 'Invented call evidence'; end if;
