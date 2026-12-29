@@ -2,13 +2,13 @@ import { useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
-import { FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
+import { FCurrencyInput, FInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { costSummaryText, FUEL_LABELS, fuelUnit, journeyCost, pickPayRule, PRICE_FUELS, priceFuelFor } from "../domain/cost-formulas.mjs";
 import { listFleet } from "../infrastructure/logistics.repository";
 import { currentFuelPrice, emptyVehicleCosts, getVehicleCosts, listCostVehicles, listFuelPrices, listPayRules, saveSimulation, type Simulation } from "../infrastructure/logistics-costs.repository";
-import { CostBreakdown, decimal, duration, money, optionalNumber, Stat } from "./cost-ui";
+import { CostBreakdown, decimal, duration, money, optionalNumber, Stat, unitMoney } from "./cost-ui";
 
 export type Assumptions = { priceFuel: string; fuelPrice: string; consumption: string; highwayShare: string; tolls: string; parking: string; food: string; otherExpenses: string };
 export const emptyAssumptions: Assumptions = { priceFuel: "", fuelPrice: "", consumption: "", highwayShare: "", tolls: "", parking: "", food: "", otherExpenses: "" };
@@ -27,8 +27,8 @@ export function useCostContext(org: string, driverId: string, vehicleId: string,
   const vehicle = vehicles.data?.find(item => item.id === vehicleId) ?? null;
   const vehicleCosts = costs.data ?? emptyVehicleCosts;
   const priceFuel = (assumptions.priceFuel || (vehicle ? priceFuelFor(vehicle.fuel_type, vehicleCosts.price_fuel) : null)) as string | null;
-  const stored = currentFuelPrice(prices.data ?? [], priceFuel, vehicleId || null);
-  const fuelPrice = optionalNumber(assumptions.fuelPrice) ?? stored?.price ?? null;
+  const stored = currentFuelPrice(prices.data ?? [], priceFuel);
+  const fuelPrice = optionalNumber(assumptions.fuelPrice) || stored?.price || null;
   const payRule = driverId ? pickPayRule(rules.data ?? [], new Date().toISOString()) : null;
   const drivers = (fleet.data?.drivers ?? []).map(driver => ({ id: driver.id, name: fleet.data?.employees.find(e => e.id === driver.employee_id)?.full_name ?? "Motorista", active: driver.is_active }));
 
@@ -61,15 +61,18 @@ export function AssumptionFields({ context, value, onChange }: { context: CostCo
   const unit = fuelUnit(context.priceFuel);
   const number = (key: keyof Assumptions, label: string, step = "0.01", placeholder = "0") =>
     <FInput type="number" min="0" step={step} label={label} placeholder={placeholder} value={value[key]} onChange={(e: any) => set({ [key]: e.target.value })} />;
+  const amount = (key: keyof Assumptions, label: string) =>
+    <FCurrencyInput label={label} value={value[key]} onChange={(e) => set({ [key]: e.target.value })} />;
   return <div className="grid gap-3 sm:grid-cols-2">
     <FSelect label="Combustível" value={value.priceFuel} options={[{ value: "", label: context.priceFuel && !value.priceFuel ? `Do veículo (${(FUEL_LABELS as any)[context.priceFuel]})` : "Do veículo" }, ...PRICE_FUELS.map((id: string) => ({ value: id, label: (FUEL_LABELS as any)[id] }))]} onChange={(e: any) => set({ priceFuel: e.target.value })} />
-    {number("fuelPrice", `Preço por ${unit} (R$)`, "0.001", context.storedPrice ? String(context.storedPrice.price) : "Não cadastrado")}
+    <FCurrencyInput decimalPlaces={3} label={`Preço por ${unit}`} value={value.fuelPrice} onChange={(e) => set({ fuelPrice: e.target.value })}
+      hint={context.storedPrice ? `Vazio usa o cadastrado: ${unitMoney(context.storedPrice.price)}` : "Sem preço cadastrado pela empresa"} />
     {number("consumption", `Consumo (km/${unit})`, "0.1", "Do veículo")}
     {number("highwayShare", "Trecho em rodovia (%)", "1")}
-    {number("tolls", "Pedágios (R$)")}
-    {number("parking", "Estacionamento (R$)")}
-    {number("food", "Alimentação (R$)")}
-    {number("otherExpenses", "Outras despesas (R$)")}
+    {amount("tolls", "Pedágios")}
+    {amount("parking", "Estacionamento")}
+    {amount("food", "Alimentação")}
+    {amount("otherExpenses", "Outras despesas")}
   </div>;
 }
 

@@ -3,7 +3,11 @@ import { STATUS_TONE_CLASSES, STATUS_TONE_HEX } from "@/shared/domain/status-ton
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Bell,
   BookOpen,
+  Fuel,
+  LocateFixed,
+  Stethoscope,
   ChevronLeft,
   Truck,
   Trash2,
@@ -18,7 +22,7 @@ import {
   Navigation,
   Plus,
   Server,
-  Settings2,
+  Settings,
   Smartphone,
   UserRound,
   Wifi,
@@ -44,11 +48,12 @@ import {defaultPeriod,periodBounds} from "../domain/report-period.mjs";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { cn } from "@/shared/domain/formatters";
-import { AdminButton, AdminCard, AdminDialog, AdminIconButton, AdminModalMenu, PageHeader } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminCard, AdminDialog, AdminIconButton, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import { LiveJourneysPanel } from "./LiveJourneysPanel";
-import { TrackingDiagnostics, TrackingSettingsForm } from "./TrackingSettingsViews";
+import { TrackingDiagnosticsDialog, TrackingSettingsDialog } from "./TrackingSettingsViews";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { AppNotificationsView } from "./AppNotificationsView";
-import { FuelPricesSettings } from "./FuelPricesSettings";
+import { FuelPricesDialog } from "./FuelPricesSettings";
 import { CostCalculatorDialog } from "./CostCalculatorDialog";
 import type { JourneyDraft } from "./RouteCostPlanner";
 import { listLiveJourneys } from "../infrastructure/tracking-live.repository";
@@ -239,11 +244,10 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [detailOpen,setDetailOpen] = useState(false);
-  const [settingsOpen,setSettingsOpen] = useState(false);
-  const [settingsView,setSettingsView] = useState<"menu"|"gps"|"diagnostics"|"notices"|"costs">("menu");
+  const [settingsDialog,setSettingsDialog] = useState<"gps"|"diagnostics"|"notices"|"costs"|"device"|null>(null);
   const selectTracker = (id:string) => { if(id!==selectedId)setHistoryOpen(false);setSelectedId(id);setDetailOpen(true); };
   const [historyHours, setHistoryHours] = useState<1 | 6 | 24>(6);
-  useEffect(() => { setSelectedId(null); setCalculatorOpen(false); setJourneyDraft(null); setHistoryOpen(false); setDetailOpen(false); setSettingsOpen(false); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setDeleteUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
+  useEffect(() => { setSelectedId(null); setCalculatorOpen(false); setJourneyDraft(null); setHistoryOpen(false); setDetailOpen(false); setSettingsDialog(null); setTrackerDialogOpen(false); setServerDialogOpen(false); setManualDialogOpen(false); setIdentifierResetUnit(null); setDeleteUnit(null); setTraccarSetup(null); setServerToken(""); setServerInfo(null); }, [activeOrganizationId]);
   useEffect(()=>{if(workspace!=="map"){setDetailOpen(false);setHistoryOpen(false);}},[workspace]);
   const [trackingEnabled, setTrackingEnabledState] = useState(false);
   const [trackingBusy, setTrackingBusy] = useState(false);
@@ -285,7 +289,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   // Uma consulta traz todos os motoristas em jornada; o intervalo cobre quem ficou sem sinal.
   const liveQuery = useQuery({
     queryKey: ["logistics-live-journeys", activeOrganizationId],
-    enabled: Boolean(activeOrganizationId && canView && canManage && (workspace === "map" || settingsOpen)),
+    enabled: Boolean(activeOrganizationId && canView && canManage && (workspace === "map" || settingsDialog === "diagnostics")),
     queryFn: () => listLiveJourneys(activeOrganizationId!),
     refetchInterval: 20_000,
     refetchIntervalInBackground: false,
@@ -529,13 +533,26 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       className={canView&&canManage?"shrink-0 border-b-0 !gap-2 pb-0":"shrink-0 !gap-2 !pb-3"}
       title={<span className="flex min-w-0 flex-wrap items-center gap-2.5">
         <AdminIconButton ariaLabel="Voltar" onClick={onBack} className="!size-9 !shrink-0"><ChevronLeft size={20}/></AdminIconButton><span>Mapa de Campo</span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <AdminIconButton ariaLabel="Configurações do Mapa de Campo" title="Configurações" className="!size-9 !shrink-0"><Settings size={18}/></AdminIconButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-64">
+            {canManage&&<DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>setSettingsDialog("gps")}><LocateFixed size={15}/> GPS do aplicativo</DropdownMenuItem>}
+            {canManage&&<DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>setSettingsDialog("diagnostics")}><Stethoscope size={15}/> Diagnóstico dos aparelhos</DropdownMenuItem>}
+            {canManage&&<DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>setSettingsDialog("notices")}><Bell size={15}/> Notificações do aplicativo</DropdownMenuItem>}
+            {canViewCosts&&<DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>setSettingsDialog("costs")}><Fuel size={15}/> Preços dos combustíveis</DropdownMenuItem>}
+            {canManage&&<DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>void openServerConfig()}><Server size={15}/> Traccar Server</DropdownMenuItem>}
+            <DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>setManualDialogOpen(true)}><BookOpen size={15}/> Manual do rastreamento</DropdownMenuItem>
+            {canShare&&<><DropdownMenuSeparator/><DropdownMenuItem className="gap-2 font-semibold" onSelect={()=>setSettingsDialog("device")}><Navigation size={15}/> Localização deste dispositivo</DropdownMenuItem></>}
+          </DropdownMenuContent>
+        </DropdownMenu>
         {canShare&&workspace==="map"&&<span title="Compartilhamento de localização neste dispositivo"><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></span>}
       </span>}
       subtitle="Acompanhe rastreadores, veículos, coletas e entregas."
       actions={<>
         {canShare&&employee?.id&&hasPermission("field_tracking.share")&&<AdminButton variant="secondary" onClick={()=>window.location.assign("/admin/motorista")}><ExternalLink size={16}/> Painel do motorista</AdminButton>}
         {canViewCosts&&<AdminButton variant="secondary" onClick={()=>setCalculatorOpen(true)}><Calculator size={16}/> Calcular custos</AdminButton>}
-        {workspace==="map"&&(canShare||canManage)&&<AdminButton variant="secondary" onClick={()=>{setSettingsView("menu");setSettingsOpen(true);}}><Settings2 size={16}/> Configurações</AdminButton>}
         {workspace==="map"&&canManage&&<AdminButton onClick={openNewTracker}><Plus size={16}/> Novo rastreador</AdminButton>}
       </>}
     />
@@ -560,7 +577,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
           <Metric label="Veículos" value={vehicles} icon={CarFront} />
         </div>
 
-        {selectedUnit && <AdminDialog open={detailOpen} onClose={()=>setDetailOpen(false)} title="Detalhes do rastreador" className="max-w-xl" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setDetailOpen(false)}>Fechar</AdminButton></div>}>
+        {selectedUnit && <AdminDialog open={detailOpen} onClose={()=>setDetailOpen(false)} title="Detalhes do rastreador" className="max-w-xl h-[min(520px,calc(100dvh-2rem))]" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setDetailOpen(false)}>Fechar</AdminButton></div>}>
           <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -759,24 +776,22 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
 
     {calculatorOpen&&canViewCosts&&activeOrganizationId&&<CostCalculatorDialog key={activeOrganizationId} org={activeOrganizationId} onClose={()=>setCalculatorOpen(false)} onCreateJourney={canManage?draft=>{setCalculatorOpen(false);setJourneyDraft(draft);setWorkspace("operations");}:undefined}/>}
 
-    <AdminModalMenu viewKey={settingsView} onBack={settingsView==="menu"?undefined:()=>setSettingsView("menu")} open={settingsOpen} onClose={()=>setSettingsOpen(false)} title={settingsView==="gps"?"GPS do aplicativo":settingsView==="diagnostics"?"Diagnóstico dos aparelhos":settingsView==="notices"?"Notificações do aplicativo":settingsView==="costs"?"Combustíveis e custos":"Configurações do Mapa de Campo"} className="max-w-lg" footer={<div className="flex justify-end"><AdminButton variant="secondary" onClick={()=>setSettingsOpen(false)}>Fechar</AdminButton></div>}>
-      {settingsView==="gps"&&activeOrganizationId?<TrackingSettingsForm key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="diagnostics"?<TrackingDiagnostics data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt}/>:settingsView==="notices"&&activeOrganizationId?<AppNotificationsView key={activeOrganizationId} org={activeOrganizationId}/>:settingsView==="costs"&&activeOrganizationId&&canViewCosts?<FuelPricesSettings key={activeOrganizationId} org={activeOrganizationId}/>:<div className="divide-y divide-border">
-        {canManage&&<div className="flex items-center justify-between gap-3 py-3 first:pt-0"><div><strong className="text-sm">GPS do aplicativo</strong><p className="text-xs text-muted-foreground">Intervalos, precisão, histórico e alertas.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("gps")}>Configurar</AdminButton></div>}
-        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Diagnóstico dos aparelhos</strong><p className="text-xs text-muted-foreground">Permissões e GPS de quem está em jornada.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("diagnostics")}>Ver</AdminButton></div>}
-        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Notificações do aplicativo</strong><p className="text-xs text-muted-foreground">Aviso aos motoristas, aparelhos e envios.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("notices")}>Abrir</AdminButton></div>}
-        {canViewCosts&&<div className="flex items-center justify-between gap-3 py-3 first:pt-0"><div><strong className="text-sm">Combustíveis e custos</strong><p className="text-xs text-muted-foreground">Preços, histórico e valores por veículo.</p></div><AdminButton variant="secondary" onClick={()=>setSettingsView("costs")}>Configurar</AdminButton></div>}
-        {canShare&&<div className="space-y-3 py-3 first:pt-0"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Localização deste dispositivo</strong><LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/></div><p className="text-sm text-muted-foreground">Compartilhe a localização pelo navegador enquanto estiver em uso.</p><AdminButton variant={trackingEnabled?"secondary":"primary"} loading={trackingBusy} disabled={locationRequired&&trackingEnabled} onClick={()=>trackingEnabled?void disableTracking():enableTracking()}>{trackingEnabled?<WifiOff size={16}/>:<Navigation size={16}/>} {locationRequired&&trackingEnabled?"Localização obrigatória":trackingEnabled?"Pausar compartilhamento":"Ativar compartilhamento"}</AdminButton></div>}
-        {canManage&&<div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Traccar Server</strong><p className="text-xs text-muted-foreground">Integração de rastreadores externos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);void openServerConfig();}}>Configurar</AdminButton></div>}
-        <div className="flex items-center justify-between gap-3 py-3"><div><strong className="text-sm">Manual do rastreamento</strong><p className="text-xs text-muted-foreground">Como vincular e configurar dispositivos.</p></div><AdminButton variant="secondary" onClick={()=>{setSettingsOpen(false);setManualDialogOpen(true);}}><BookOpen size={16}/> Abrir</AdminButton></div>
-      </div>}
-    </AdminModalMenu>
+    {settingsDialog==="gps"&&canManage&&activeOrganizationId&&<TrackingSettingsDialog key={activeOrganizationId} org={activeOrganizationId} onClose={()=>setSettingsDialog(null)}/>}
+    {settingsDialog==="diagnostics"&&canManage&&<TrackingDiagnosticsDialog data={liveQuery.data} fetchedAt={liveQuery.dataUpdatedAt} pending={liveQuery.isPending&&liveQuery.fetchStatus!=="idle"} failed={liveQuery.isError} onRetry={()=>void liveQuery.refetch()} onClose={()=>setSettingsDialog(null)}/>}
+    {settingsDialog==="notices"&&canManage&&activeOrganizationId&&<AppNotificationsView key={activeOrganizationId} org={activeOrganizationId} onClose={()=>setSettingsDialog(null)}/>}
+    {settingsDialog==="costs"&&canViewCosts&&activeOrganizationId&&<FuelPricesDialog key={activeOrganizationId} org={activeOrganizationId} open onClose={()=>setSettingsDialog(null)}/>}
+    {settingsDialog==="device"&&canShare&&<AdminDialog open onClose={()=>setSettingsDialog(null)} title="Localização deste dispositivo" titleAccessory={<LifecycleStatusBadge status={trackingEnabled?"Ativado":"Desativado"}/>} className="max-w-sm"
+      footer={<AdminButton variant={trackingEnabled?"secondary":"primary"} loading={trackingBusy} disabled={locationRequired&&trackingEnabled} onClick={()=>trackingEnabled?void disableTracking():enableTracking()}>{trackingEnabled?<WifiOff size={16}/>:<Navigation size={16}/>} {locationRequired&&trackingEnabled?"Localização obrigatória":trackingEnabled?"Pausar compartilhamento":"Ativar compartilhamento"}</AdminButton>}>
+      <p className="text-sm text-muted-foreground">Compartilhe a localização pelo navegador enquanto estiver em uso.</p>
+    </AdminDialog>}
 
     <AdminDialog
       open={manualDialogOpen}
       onClose={() => setManualDialogOpen(false)}
       title="Manual do Mapa de Campo"
       description="Passo a passo para configurar um celular com o Traccar Client e começar a enviar posições ao Union World."
-      className="max-w-2xl"
+      className="max-w-2xl h-[min(640px,calc(100dvh-2rem))]"
+      footer={<AdminButton variant="secondary" onClick={() => setManualDialogOpen(false)}>Fechar</AdminButton>}
     >
       <div className="space-y-5">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -844,10 +859,6 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
         <div className="border border-amber-300/60 bg-amber-50/70 p-4 text-xs leading-5 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/25 dark:text-amber-200">
           Se gerar um novo Device Identifier no CRM, o identificador antigo deixa de funcionar. Nesse caso, atualize também o Traccar Client no aparelho.
         </div>
-
-        <div className="flex justify-end border-t border-border pt-4">
-          <AdminButton onClick={() => setManualDialogOpen(false)}>Fechar</AdminButton>
-        </div>
       </div>
     </AdminDialog>
 
@@ -860,6 +871,11 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       title="Gerar novo identificador?"
       description={identifierResetUnit ? `Você está prestes a alterar o Device Identifier de ${identifierResetUnit.name}.` : "Confirme a alteração do identificador do rastreador."}
       className="max-w-lg"
+      footer={<>
+        <AdminButton variant="secondary" disabled={trackerSaving} onClick={() => setIdentifierResetUnit(null)}>Cancelar</AdminButton>
+        <AdminButton variant="danger" loading={trackerSaving} loadingText="Gerando..." disabled={!identifierResetUnit}
+          onClick={() => { if (identifierResetUnit) void regenerateTraccarIdentifier(identifierResetUnit); }}>Gerar novo identificador</AdminButton>
+      </>}
     >
       <div className="space-y-4">
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200">
@@ -872,27 +888,6 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
         <p className="text-xs leading-5 text-muted-foreground">
           Use esta opção somente quando precisar reconfigurar o aparelho ou substituir a credencial atual do rastreador.
         </p>
-
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <AdminButton
-            variant="secondary"
-            disabled={trackerSaving}
-            onClick={() => setIdentifierResetUnit(null)}
-          >
-            Cancelar
-          </AdminButton>
-          <AdminButton
-            variant="danger"
-            loading={trackerSaving}
-            loadingText="Gerando..."
-            disabled={!identifierResetUnit}
-            onClick={() => {
-              if (identifierResetUnit) void regenerateTraccarIdentifier(identifierResetUnit);
-            }}
-          >
-            Gerar novo identificador
-          </AdminButton>
-        </div>
       </div>
     </AdminDialog>
 
@@ -907,7 +902,11 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       description={traccarSetup
         ? "Copie os dados abaixo para o Traccar Client instalado no celular. O identificador é exclusivo deste rastreador."
         : "Cadastre o técnico, veículo ou dispositivo. O CRM gera automaticamente um identificador seguro para o Traccar Client."}
-      className="max-w-xl"
+      className="max-w-xl h-[min(620px,calc(100dvh-2rem))]"
+      footer={!traccarSetup ? <>
+        <AdminButton variant="secondary" disabled={trackerSaving} onClick={() => setTrackerDialogOpen(false)}>Cancelar</AdminButton>
+        <AdminButton loading={trackerSaving} loadingText="Criando..." disabled={!trackerForm.name.trim()} onClick={() => void handleCreateTracker()}>Criar rastreador</AdminButton>
+      </> : <AdminButton onClick={() => { setTrackerDialogOpen(false); setTraccarSetup(null); }}>Concluir</AdminButton>}
     >
       {!traccarSetup ? <div className="space-y-4">
         <FInput
@@ -960,17 +959,6 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
         <p className="text-xs leading-5 text-muted-foreground">
           IMEI, placa e série servem apenas para identificar o equipamento. A autenticação do rastreamento usa um ID aleatório gerado pelo Union World.
         </p>
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <AdminButton variant="secondary" disabled={trackerSaving} onClick={() => setTrackerDialogOpen(false)}>Cancelar</AdminButton>
-          <AdminButton
-            loading={trackerSaving}
-            loadingText="Criando..."
-            disabled={!trackerForm.name.trim()}
-            onClick={() => void handleCreateTracker()}
-          >
-            Criar rastreador
-          </AdminButton>
-        </div>
       </div> : <div className="space-y-4">
         <div className="rounded-xl border border-primary/20 bg-primary-soft/50 p-4">
           <p className="text-xs font-black text-foreground">No Traccar Client</p>
@@ -1012,13 +1000,6 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
         <p className="text-xs leading-5 text-muted-foreground">
           Guarde o Device Identifier no aplicativo. Por segurança o valor completo não fica visível depois que este modal for fechado; se precisar configurar outro aparelho, gere um novo identificador pelo ícone de celular na lista.
         </p>
-
-        <div className="flex justify-end border-t border-border pt-4">
-          <AdminButton onClick={() => {
-            setTrackerDialogOpen(false);
-            setTraccarSetup(null);
-          }}>Concluir</AdminButton>
-        </div>
       </div>}
     </AdminDialog>
 
@@ -1031,7 +1012,13 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
       }}
       title="Traccar Server"
       description="Opcional. Use quando quiser concentrar celulares e rastreadores GPS físicos em um servidor Traccar antes de encaminhar as posições ao Union World."
-      className="max-w-2xl"
+      className="max-w-2xl h-[min(560px,calc(100dvh-2rem))]"
+      footer={<>
+        <p className="mr-auto min-w-0 flex-1 text-xs leading-5 text-muted-foreground">Gerar um novo token invalida o token anterior e exige atualizar o Traccar Server.</p>
+        <AdminButton loading={serverBusy} loadingText="Gerando..." onClick={() => void rotateServerToken()}>
+          <Server size={14} /> {serverInfo?.configured ? "Gerar novo token" : "Gerar token"}
+        </AdminButton>
+      </>}
     >
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1073,15 +1060,6 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
             <Copy size={14} /> Copiar configuração
           </AdminButton>
         </div>}
-
-        <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-5 text-muted-foreground">
-            Gerar um novo token invalida o token anterior e exige atualizar o Traccar Server.
-          </p>
-          <AdminButton loading={serverBusy} loadingText="Gerando..." onClick={() => void rotateServerToken()}>
-            <Server size={14} /> {serverInfo?.configured ? "Gerar novo token" : "Gerar token"}
-          </AdminButton>
-        </div>
       </div>
     </AdminDialog>
   </div>;

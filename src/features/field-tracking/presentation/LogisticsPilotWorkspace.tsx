@@ -2,6 +2,7 @@ import {OperationalLoading} from "@/shared/ui/operational/OperationalShell";
 import { useState } from "react";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
 import { AdminCard,AdminButton } from "@/shared/ui/admin/AdminLayout";
+import { FCurrencyInput,FInput,FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { advanceJob,type LogisticsJob,type JobStatus } from "../infrastructure/logistics-jobs.repository";
 import { driverPortalContext,startDisplacement } from "../infrastructure/driver-portal.repository";
@@ -36,11 +37,11 @@ export function Expenses({org,shift,allowFinance=true}:{org:string;shift:string;
  const save=async()=>{if(!valid||busy)return;setBusy(true);setError("");setMessage("");try{await addExpense(org,shift,{category,amount:Number(amount),description:description.trim(),liters:category==="fuel"&&liters?Number(liters):null});setAmount("");setLiters("");setDescription("");setMessage("Despesa registrada.");await qc.invalidateQueries({queryKey:["logistics-expenses",org]});await qc.invalidateQueries({queryKey:["logistics-metrics",org]});}catch(e){setError(systemErrorMessage(e));}finally{setBusy(false);}};
  if(!allowFinance&&q.isPending)return <OperationalLoading/>;
  return <AdminCard className="space-y-3 p-4"><h2 className="font-semibold">Despesas da jornada</h2><form className="grid gap-2 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();void save();}}>
- <label className="text-xs">Categoria<select className={field} value={category} onChange={e=>setCategory(e.target.value as ExpenseCategory)}>{Object.entries(categories).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
- <label className="text-xs">Valor (R$)<input className={field} type="number" min="0.01" max="100000" step="0.01" required value={amount} onChange={e=>setAmount(e.target.value)}/></label>
- {category==="fuel"&&<label className="text-xs">Litros (opcional)<input className={field} type="number" min="0.001" step="0.001" value={liters} onChange={e=>setLiters(e.target.value)}/></label>}
- <label className="text-xs sm:col-span-2">Descrição<input className={field} required maxLength={500} value={description} onChange={e=>setDescription(e.target.value)}/></label>
- <button disabled={!valid||busy} className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground disabled:opacity-50 sm:col-span-2">Registrar despesa</button></form>
+ <FSelect label="Categoria" value={category} options={Object.entries(categories).map(([value,label])=>({value,label}))} onChange={(e:any)=>setCategory(e.target.value as ExpenseCategory)}/>
+ <FCurrencyInput label="Valor" required value={amount} onChange={e=>setAmount(e.target.value)}/>
+ {category==="fuel"&&<FInput label="Litros (opcional)" type="number" min="0.001" step="0.001" value={liters} onChange={(e:any)=>setLiters(e.target.value)}/>}
+ <div className="sm:col-span-2"><FInput label="Descrição" required maxLength={500} value={description} onChange={(e:any)=>setDescription(e.target.value)}/></div>
+ <AdminButton type="submit" loading={busy} disabled={!valid||busy} className="sm:col-span-2">Registrar despesa</AdminButton></form>
  {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}{message&&<p role="status" className="text-sm text-emerald-600">{message}</p>}
  {q.isError?<p role="alert" className="text-sm">Não foi possível consultar despesas.</p>:q.isPending?<p>Carregando...</p>:<><strong>{q.data.length>500?"Primeiras 500 despesas":"Total registrado"}: {money(q.data.slice(0,500).reduce((n,e)=>n+Number(e.amount),0))}</strong>{q.data.slice(0,500).map(e=><div className="flex justify-between gap-2 border-t border-border pt-2 text-sm" key={e.id}><div>{categories[e.category]} · {e.description}<p className="text-xs text-muted-foreground">{date(e.created_at)}</p></div><div className="flex flex-col items-end gap-1"><span>{money(Number(e.amount))}</span><ExpenseReceiptButton path={e.receipt_path}/>{allowFinance&&<ExpenseFinance org={org} expense={e}/>}</div></div>)}</>}
  </AdminCard>;

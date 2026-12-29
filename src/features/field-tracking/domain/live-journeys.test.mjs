@@ -28,7 +28,8 @@ test("usa o relógio do servidor", () => {
 test("mapa de campo mostra os motoristas em jornada sem cadastro de rastreador", () => {
   const tab = readFileSync(new URL("../presentation/TabFieldTracking.tsx", import.meta.url), "utf8");
   assert.ok(tab.includes("<LiveJourneysPanel"));
-  assert.ok(tab.includes("<AdminModalMenu"));
+  assert.ok(tab.includes('setSettingsDialog("diagnostics")'));
+  assert.ok(tab.includes("<TrackingDiagnosticsDialog"));
   const sql = readFileSync(new URL("../../../../supabase/migrations/20261224180000_driver_integrated_gps.sql", import.meta.url), "utf8");
   assert.ok(sql.includes("not s.start_pending"), "lista ao vivo só com jornada iniciada e aberta");
 });

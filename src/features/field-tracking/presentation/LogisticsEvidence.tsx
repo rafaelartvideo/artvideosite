@@ -49,7 +49,7 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange,embedded=
  {canUpload&&<button type="button" disabled={busy} onClick={()=>fileInput.current?.click()} className="w-full rounded-lg border border-dashed border-border p-3 text-sm disabled:opacity-50">Adicionar foto ou vídeo (até 30 s)</button>}
  </div>);
  return <>{canShowLogisticsEvidence(job)&&!embedded&&controlledOpen===undefined&&<AdminButton variant="secondary" size="sm" onClick={()=>{setOpen(true);setError("");setSuccess("");}}><Images size={15}/> Evidências</AdminButton>}
- {embedded?content:<AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={evidenceTitle(job)} headerActions={<EvidenceSignatureAction job={job} busy={busy} signing={signing} onClick={()=>setSigning(!signing)}/>} className="max-w-xl">
+ {embedded?content:<AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={evidenceTitle(job)} headerActions={<EvidenceSignatureAction job={job} busy={busy} signing={signing} onClick={()=>setSigning(!signing)}/>} className="max-w-xl h-[min(600px,calc(100dvh-2rem))]">
  {content}</AdminDialog>}
  {preview&&<OrderImageLightbox image={preview} onClose={()=>setPreview(null)}/>}</>;
 }

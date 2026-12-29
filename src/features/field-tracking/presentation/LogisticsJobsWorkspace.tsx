@@ -25,7 +25,6 @@ import { LogisticsEvidence, canShowLogisticsEvidence, EvidenceSignatureAction, e
 import {EvidenceFileField} from "./EvidenceFileField";
 import {prepareEvidencePhoto,uploadEvidence} from "../infrastructure/logistics-evidence.repository";
 import {LinkPreorderPickup} from "./LogisticsPreorder";
-import {ManualJobDialog} from "./ManualJobDialog";
 import { listFleet } from "../infrastructure/logistics.repository";
 import { AdminLegendFilter, AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 
@@ -99,8 +98,8 @@ function LogisticsHelp({active}:{active:boolean}){
  return <Popover><PopoverTrigger asChild><button type="button" aria-label="Ajuda: status logístico" className="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-primary"><CircleHelp size={15}/></button></PopoverTrigger><PopoverContent align="start" className="z-[350] w-72 max-w-[calc(100vw-2rem)] border-border bg-popover p-3 text-xs leading-relaxed">{active?"Existe uma operação em andamento. Acompanhe as etapas no histórico. Uma nova solicitação só poderá ser registrada após o encerramento da atual.":"Este é o último registro de logística da OS. Consulte o histórico para acompanhar as etapas e evidências."}</PopoverContent></Popover>;
 }
 type LogisticsViewAction=LogisticsAction|"payment";
-const logisticsModalClass="max-w-xl";
-const logisticsModalBody="max-h-[min(65dvh,520px)] min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain";
+const logisticsModalClass="max-w-xl h-[min(620px,calc(100dvh-2rem))]";
+const logisticsModalBody="min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain";
 const displayLabel="text-[11px] font-bold uppercase tracking-wider text-muted-foreground";
 const actionTitles:Record<LogisticsViewAction,string>={payment:"Pagamento na entrega",evidence:"Evidências",incident:"Ocorrências",schedule:"Reagendar",cancel:"Cancelar operação"};
 function LogisticsOperationObservations({job,names={}}:{job:LogisticsJob;names?:Record<string,string>}){
@@ -300,8 +299,6 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
   const qc=useQueryClient();
   const [filter,setFilter]=useState<"all"|"pickup"|"delivery"|"unlinked">("all");
   const {hasPermission}=useAuth();
-  const canCreateManual=hasPermission("field_tracking.manage");
-  const [manualOpen,setManualOpen]=useState(false);
   const [legendKinds,setLegendKinds]=useState<JobKind[]>([]);
   const toggleKind=(value:JobKind)=>{
     const next=legendKinds.includes(value)?legendKinds.filter(item=>item!==value):[...legendKinds,value];
@@ -377,7 +374,6 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
         <div className="min-w-[160px] flex-1 sm:max-w-sm"><FInput value={search} onChange={(e:any)=>setSearch(e.target.value)} placeholder="Buscar OS, cliente ou endereço" aria-label="Buscar operação"/></div>
         <div className="min-w-[160px] sm:w-[210px]"><FSelect value={filter} onChange={(e:any)=>changeOperationFilter(e.target.value as typeof filter)} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"},...(scope==="all"?[]:[{value:"unlinked",label:"Aguardando vínculo à OS"}])]}/></div>
         {scope==="all"&&<AdminButton variant="secondary" size="sm" onClick={()=>{setHistoryPage(0);setHistoryFilter("all");setHistoryKind("all");setHistoryOpen(true);}}><History size={16}/> Histórico</AdminButton>}
-        {canCreateManual&&<AdminButton variant="secondary" size="sm" onClick={()=>setManualOpen(true)}><Plus size={16}/> Operação manual</AdminButton>}
       </div>
     </AdminCardHeader></AdminCard>}
       <div role="region" aria-label="Lista de coletas e entregas" className="min-w-0">
@@ -386,7 +382,6 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
         {scope==="journey"?compactJourneyTable(visible,operationLimit):renderTable(visible,operationLimit)}
       </AdminProgressiveTable>
       </div>
-    {manualOpen&&<ManualJobDialog org={org} onClose={()=>setManualOpen(false)}/>}
     {detail&&<AdminModalMenu open={!selected} onClose={closeDetail} viewKey={detailView} onBack={detailView!=="details"?()=>setDetailView(detailView==="new-journey"?"assign":"details"):undefined} navigationBusy={detailBusy}
       title={<span className="flex min-w-0 flex-wrap items-center gap-2">{detailView==="details"?<><span>{title(detail.kind,detail.is_service)} · {detail.order_id?<a href={"/admin/orders/"+encodeURIComponent(detail.order_id)} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline underline-offset-2">{jobReference(detail)}</a>:jobReference(detail)}</span><LogisticsStatusBadge job={detail}/><DeliveryPaymentBadge job={detail}/></>:<span>{detailView==="evidence"?evidenceTitle(detail):detailView==="assign"?"Atribuir jornada":detailView==="new-journey"?"Nova jornada":actionTitles[detailView]}</span>}</span>} description={detailView==="details"||detailView==="evidence"?undefined:jobReference(detail)} className={logisticsModalClass} bodyClassName={logisticsModalBody} nestedScrollAssist minimizable={!detailBusy}
       headerActions={detailView==="details"?<>{["requested","assigned","arrived","loaded"].includes(detail.status)&&<AdminIconButton variant="tertiary" ariaLabel={hasLogisticsSchedule(detail)?"Reagendar":"Agendar"} title={hasLogisticsSchedule(detail)?"Reagendar":"Agendar"} onClick={()=>setDetailView("schedule")}><CalendarClock size={16}/></AdminIconButton>}{canCancelLogisticsJob(detail)&&<AdminIconButton variant="quaternary" ariaLabel="Cancelar operação" title="Cancelar operação" onClick={()=>setDetailView("cancel")}><CircleX size={16}/></AdminIconButton>}{canShowLogisticsEvidence(detail)&&<AdminIconButton variant="secondary" ariaLabel="Evidências" title="Evidências" onClick={()=>{setDetailSigning(false);setDetailView("evidence");}}><Images size={15}/></AdminIconButton>}</>:detailView==="evidence"?<EvidenceSignatureAction job={detail} busy={detailBusy} signing={detailSigning} onClick={()=>setDetailSigning(v=>!v)}/>:undefined}
@@ -398,7 +393,7 @@ export function LogisticsJobsWorkspace({organizationId:org,scope="all",shiftId,o
         <div className="space-y-3 border-t border-border pt-3"><JobDistances org={org} job={detail} shift={detailShift} kind="both"/><div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">{detailField("Chegada",detail.arrived_at?date(detail.arrived_at):null)}{detail.kind==="pickup"&&detailField("Coleta",detail.collected_at?date(detail.collected_at):null)}{detailField("Conclusão",detail.finished_at?date(detail.finished_at):null)}{detailField("Responsável",detail.recipient)}</div><LogisticsOperationObservations job={detail}/>{detail.notes&&!getOperationObservations(detail).some(note=>note.text===detail.notes?.trim())&&detailField("Observações",detail.notes)}</div>
       </div>}
     </AdminModalMenu>}
-    {scope==="all"&&<AdminDialog open={historyOpen&&!detailJob} onClose={()=>setHistoryOpen(false)} title="Histórico de coletas e entregas" className="max-w-6xl" bodyClassName="h-[min(580px,70dvh)] min-h-0 overflow-y-auto" footer={<div className="flex flex-wrap items-center justify-end gap-2">
+    {scope==="all"&&<AdminDialog open={historyOpen&&!detailJob} onClose={()=>setHistoryOpen(false)} title="Histórico de coletas e entregas" className="max-w-5xl h-[min(720px,calc(100dvh-2rem))]" bodyClassName="min-h-0 overflow-y-auto" footer={<div className="flex flex-wrap items-center justify-end gap-2">
       <div className="flex items-center gap-2"><AdminIconButton variant="secondary" ariaLabel="Página anterior" disabled={historyPage===0||history.isFetching} onClick={()=>setHistoryPage(p=>Math.max(0,p-1))}><ChevronLeft size={16}/></AdminIconButton><span className="text-xs text-muted-foreground">Página {historyPage+1} de {Math.max(1,Math.ceil((history.data?.total??0)/LOGISTICS_HISTORY_PAGE_SIZE))}</span><AdminIconButton variant="secondary" ariaLabel="Próxima página" disabled={!history.data||history.isFetching||(historyPage+1)*LOGISTICS_HISTORY_PAGE_SIZE>=history.data.total} onClick={()=>setHistoryPage(p=>p+1)}><ChevronRight size={16}/></AdminIconButton></div>
       <AdminButton variant="secondary" onClick={()=>setHistoryOpen(false)}>Fechar</AdminButton></div>}>
       <div className="space-y-3"><div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><FSelect label="Situação" value={historyFilter} onChange={(e:any)=>{setHistoryPage(0);setHistoryFilter(e.target.value as LogisticsHistoryFilter);}} options={[{value:"all",label:"Todas as encerradas"},{value:"completed",label:"Concluídas"},{value:"cancelled",label:"Canceladas"},{value:"unlinked",label:"Aguardando vínculo à OS"}]}/><FSelect label="Operação" value={historyKind} onChange={(e:any)=>{setHistoryPage(0);setHistoryKind(e.target.value as "all"|JobKind);}} options={[{value:"all",label:"Todas as operações"},{value:"pickup",label:"Coletas"},{value:"delivery",label:"Entregas"}]}/></div>

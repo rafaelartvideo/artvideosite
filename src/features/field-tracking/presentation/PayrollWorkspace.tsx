@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
-import { FInput, FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
+import { FCurrencyInput, FInput, FSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { getFinancialEntryDetail } from "@/features/finance/infrastructure/finance-entries.repository";
@@ -40,7 +40,7 @@ function SettlementBridge({ org, entryId, onClose, onDone }: { org: string; entr
       setSaving(false);
     }
   };
-  return <AdminDialog open onClose={() => { if (!busy && !saving) onClose(); }} title="Registrar pagamento" className="max-w-3xl"
+  return <AdminDialog open onClose={() => { if (!busy && !saving) onClose(); }} title="Registrar pagamento" className="max-w-3xl h-[min(640px,calc(100dvh-2rem))]"
     footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={saving} onClick={onClose}>Cancelar</AdminButton><AdminButton type="submit" form="finance-settlement-form" loading={saving} disabled={!ready || saving}>Confirmar pagamento</AdminButton></div>}>
     {detail.isError ? <p role="alert" className="text-sm">Não foi possível abrir a conta a pagar.</p>
       : !ready ? <LoadingState text="Abrindo a conta a pagar..." delayMs={300} />
@@ -184,7 +184,7 @@ export function PayrollWorkspace({ org, range }: { org: string; range: { from: s
     {ask && <AdminDialog open onClose={() => { if (!busy) setAsk(null); }} title={ask.kind === "adjust" ? "Ajuste manual" : ask.kind === "cancel" ? "Cancelar valor" : "Desfazer aprovação"} className="max-w-md"
       footer={<div className="flex justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={() => setAsk(null)}>Voltar</AdminButton><AdminButton loading={busy} disabled={busy || !reason.trim() || (ask.kind === "adjust" && !Number(amount.replace(",", ".")))} onClick={confirmAsk}>Confirmar</AdminButton></div>}>
       <div className="space-y-3">
-        {ask.kind === "adjust" && <FInput label="Valor do ajuste (R$)" required inputMode="decimal" hint="Use valor negativo para descontar." value={amount} onChange={(e: any) => setAmount(e.target.value)} />}
+        {ask.kind === "adjust" && <FCurrencyInput label="Valor do ajuste" required allowNegative hint="Digite o sinal de menos para descontar." value={amount} onChange={(e) => setAmount(e.target.value)} />}
         <FTextarea label="Motivo" required maxLength={500} value={reason} onChange={(e: any) => setReason(e.target.value)} />
         <p className="text-xs text-muted-foreground">O motivo fica registrado na auditoria.</p>
       </div>
