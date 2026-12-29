@@ -60,6 +60,7 @@ export const APPLICATION_CATALOG: readonly ApplicationDefinition[] = [
       { title: "Vincular o computador", text: "Abra o Union World, escolha Vincular computador, cole o código e confirme. O computador recebe uma identidade própria; nenhuma senha de usuário é gravada." },
       { title: "Conferir o status", text: "Em Início, confira se o agente está conectado. No CRM, o computador aparece como Online em Estações de trabalho." },
       { title: "Monitoramento e privacidade", text: "Presença, inventário, visualização de tela, capturas e suporte remoto só funcionam se a empresa ativar cada recurso. O aviso na tela segue o modo escolhido pela empresa, e a transmissão pode ser encerrada no próprio computador. O suporte remoto, disponível nas versões novas, precisa ser aceito no computador a cada sessão. Não há captura do teclado local nem coleta de senhas." },
+      { title: "Mecanismo de captura", text: "Em Estações de trabalho → Configurações → Transmissão, deixe em Automático. No Windows 11 a captura usa o Windows Graphics Capture sem a borda amarela, quando o Windows autoriza; no Windows 10 usa o DXGI, sem borda. Se um mecanismo falhar, o computador usa o próximo, e a janela ao vivo mostra qual está em uso." },
       { title: "Desvincular", text: "Para remover o computador, use Revogar em Estações de trabalho no CRM. A identidade local é descartada na próxima conexão." },
     ],
     videos: [],
