@@ -956,7 +956,7 @@ export function TabOrders({
   const detailIsLoading = routedDetailLoading || (detailPageVisible && !detailsController.detailHydrated && !detailHasError && !switchingRoutedOrder);
 
   const content = (
-    <div className="space-y-5">
+    <div className="orders-list-workspace space-y-5">
       {toast && <Toast message={toast.msg} type={toast.type} persistent={toast.type === "error"} onRetry={toast.msg.startsWith("Erro ao carregar dados da OS") ? workspaceBase.retryLoadWorkspace : undefined} onClose={() => setToast(null)} />}
 
       {queueSettings && workspaceBase.organizationId && <QueueOsCodeDialog

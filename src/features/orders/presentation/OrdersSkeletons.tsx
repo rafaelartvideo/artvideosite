@@ -109,8 +109,8 @@ export function OrdersTableSkeleton({ hasPermission, hasActiveFilters, pageSize,
       </div>)}
     </div>
     <div className="hidden overflow-x-auto md:block" aria-hidden="true">
-      <table className="min-w-[1120px]">
-        <colgroup>{columns.map(column => <col key={column.key} className={column.width} />)}</colgroup>
+      <table className="orders-responsive-table w-full">
+        <colgroup>{columns.map(column => <col key={column.key} data-order-column={column.key === "order" ? "os" : column.key === "service" ? "type" : column.key} className={column.width} />)}</colgroup>
         <tbody>{rows.map(index => <tr key={index} className="h-[57px]">
           {columns.map(column => {
             if (column.key === "order") return <td key={column.key}><div className="flex items-center gap-2"><Skeleton className="h-8 w-1.5 shrink-0 rounded-full" /><Skeleton className="h-5 w-16" /></div></td>;

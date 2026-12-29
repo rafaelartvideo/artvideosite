@@ -3,6 +3,7 @@
 @import './theme.css';
 @import './design-tokens.css';
 @import './crm-polish.css';
+@import './crm-responsive-fit.css';
 
 body {
 	font-family: "Poppins", sans-serif;

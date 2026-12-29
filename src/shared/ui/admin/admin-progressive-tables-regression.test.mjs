@@ -48,3 +48,31 @@ test("server progressive page scopes preserve original keys, do not append place
   assert.deepEqual(progressivePageKey(["fiscal-documents", "org-b", "issued", "nfe", 1, 30], 3, 4), ["fiscal-documents", "org-b", "issued", "nfe", 3, 30]);
   assert.ok((await transformWithEsbuild(source, file, { loader: "ts" })).code);
 });
+
+test("login and shared CRM tables fit the notebook viewport without discarding controls", () => {
+  const css = read("src/styles/crm-responsive-fit.css");
+  const login = read("src/features/auth/presentation/AdminLogin.tsx");
+  const orders = read("src/features/orders/presentation/OrdersTable.tsx");
+  const shell = read("src/app/Admin.tsx");
+  assert.ok(read("src/styles/index.css").includes("@import './crm-responsive-fit.css';"));
+  assert.ok(login.includes('data-login-mode={mode}'));
+  assert.ok(login.includes("admin-login-screen"));
+  assert.ok(login.includes("admin-login-panel"));
+  assert.ok(css.includes("height: 100dvh;"));
+  assert.ok(css.includes("align-items: safe center"));
+  assert.ok(css.includes("overflow-y: auto"));
+  assert.ok(css.includes('[data-login-mode="change-password"]'));
+  assert.ok(shell.includes('data-admin-content="true"'));
+  assert.ok(read("src/shared/ui/admin/AdminLayout.tsx").includes("admin-card-surface"));
+  assert.ok(css.includes("container: crm-table / inline-size"));
+  assert.ok(css.includes(".mobile-table-preserve, .admin-table-preserve"));
+  assert.ok(css.includes("overflow-x: auto"));
+  assert.ok(css.includes("thead th[colspan], > thead th[rowspan]"));
+  assert.ok(css.includes("@container crm-table (min-width: 54rem)"));
+  assert.ok(orders.includes('className="orders-responsive-table w-full"'));
+  assert.ok(!orders.includes("1120 * shownColumns.length"));
+  assert.ok(orders.includes('data-order-column="situation"'));
+  assert.ok(orders.includes('data-order-column="actions"'));
+  assert.ok(css.includes(".orders-row-actions { flex-wrap: wrap"));
+  assert.ok(orders.includes("<TopTableScrollbar />"));
+});

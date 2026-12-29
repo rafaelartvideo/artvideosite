@@ -172,7 +172,7 @@ function AdminAccessMessage({
   onSignOut: () => void | Promise<void>;
 }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f5f7fa] p-4">
+    <div className="flex min-h-dvh items-center justify-center bg-[#f5f7fa] p-4">
       <div className="w-full max-w-md rounded-2xl border border-[#d9e1ec] bg-white p-6 text-center shadow-lg shadow-[#0d1b2e]/5 sm:p-8">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e8eef8] text-2xl font-black text-[#0057e7]">!</div>
         <h1 className="mt-5 text-xl font-black text-[#0d1b2e]">{title}</h1>

@@ -614,7 +614,7 @@ export function AdminDashboard({
           onOpenConnections={() => navigate(adminPath("tools","union-whatsapp","configuracoes")+"?section=connections")}
         />
       )}
-      <div ref={contentRef} className={`relative flex-1 min-h-0 overflow-x-hidden p-4 sm:p-6 ${viewportWorkspace ? "flex flex-col overflow-hidden" : "overflow-y-auto [scrollbar-gutter:stable]"}${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
+      <div ref={contentRef} data-admin-content="true" className={`relative flex-1 min-h-0 overflow-x-hidden p-4 sm:p-6 ${viewportWorkspace ? "flex flex-col overflow-hidden" : "overflow-y-auto [scrollbar-gutter:stable]"}${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
           activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
             ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /></div>

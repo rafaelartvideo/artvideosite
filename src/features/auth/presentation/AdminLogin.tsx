@@ -229,7 +229,7 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
   const changingPassword = mode === "change-password";
 
   return (
-    <main className="admin-crm min-h-[100dvh] overflow-x-hidden bg-[#041426] text-white lg:grid lg:grid-cols-[42%_58%] lg:overflow-hidden xl:grid-cols-[40%_60%]">
+    <main data-login-mode={mode} className="admin-login-screen admin-crm min-h-[100dvh] overflow-x-hidden bg-[#041426] text-white lg:grid lg:grid-cols-[42%_58%] lg:overflow-hidden xl:grid-cols-[40%_60%]">
       {error && <Toast message={error} type="error" onClose={() => setError("")} />}
       {success && <Toast message={success} type="success" onClose={() => setSuccess("")} />}
 
@@ -249,20 +249,20 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
         }
       `}</style>
 
-      <section className="relative z-10 flex min-h-[100dvh] items-center justify-center overflow-x-hidden bg-[#05182b] px-5 py-8 sm:px-8 lg:overflow-hidden lg:px-10 xl:px-16">
+      <section className="admin-login-panel relative z-10 flex min-h-[100dvh] items-center justify-center overflow-x-hidden bg-[#05182b] px-5 py-8 sm:px-8 lg:overflow-hidden lg:px-10 xl:px-16">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_14%_18%,rgba(0,174,255,0.13),transparent_30%),radial-gradient(circle_at_82%_88%,rgba(0,91,196,0.15),transparent_30%),linear-gradient(150deg,#061c31_0%,#041527_50%,#031220_100%)]" />
         <div className="pointer-events-none absolute inset-y-0 right-0 hidden w-24 bg-gradient-to-r from-transparent to-[#03111f]/55 lg:block" />
 
-        <div className="relative w-full max-w-[430px]">
-          <div className="mb-8 text-center">
+        <div className="admin-login-content relative w-full max-w-[430px]">
+          <div className="admin-login-intro mb-8 text-center">
             <img
               src={LOGIN_LOGO}
               alt="Union World — Sistema de Gestão"
-              className="mx-auto h-auto w-full max-w-[250px] object-contain sm:max-w-[275px]"
+              className="admin-login-logo mx-auto h-auto w-full max-w-[250px] object-contain sm:max-w-[275px]"
               draggable={false}
             />
 
-            <div className="mt-7 text-left">
+            <div className="admin-login-heading mt-7 text-left">
               <h1 className="text-[28px] font-black tracking-tight text-white sm:text-[30px]">
                 {changingPassword ? "Alterar senha" : "Bem-vindo"}
               </h1>
@@ -274,7 +274,7 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
             </div>
           </div>
 
-          <form onSubmit={changingPassword ? handlePasswordChange : handleLogin} className="space-y-3.5">
+          <form onSubmit={changingPassword ? handlePasswordChange : handleLogin} className="admin-login-form space-y-3.5">
             <div>
               <label htmlFor="admin-login-username" className="sr-only">Usuário</label>
               <div className="relative">
@@ -371,7 +371,7 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
               type="submit"
               disabled={loading}
               aria-busy={loading}
-              className="mt-5 flex h-[54px] w-full items-center justify-center gap-2 rounded-lg bg-[linear-gradient(90deg,#088cff_0%,#159dff_100%)] px-6 text-[16px] font-black text-white shadow-[0_12px_34px_rgba(0,145,255,0.25)] transition-all hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-[#5ec7ff] focus:ring-offset-2 focus:ring-offset-[#041527] disabled:cursor-wait disabled:opacity-60"
+              className="admin-login-submit mt-5 flex h-[54px] w-full items-center justify-center gap-2 rounded-lg bg-[linear-gradient(90deg,#088cff_0%,#159dff_100%)] px-6 text-[16px] font-black text-white shadow-[0_12px_34px_rgba(0,145,255,0.25)] transition-all hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-[#5ec7ff] focus:ring-offset-2 focus:ring-offset-[#041527] disabled:cursor-wait disabled:opacity-60"
             >
               {loading ? <LoadingSpinner size="sm" /> : null}
               {loading
@@ -395,7 +395,7 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
         </div>
       </section>
 
-      <aside className="relative hidden min-h-[100dvh] overflow-hidden bg-[#061426] lg:block">
+      <aside className="admin-login-aside relative hidden min-h-[100dvh] overflow-hidden bg-[#061426] lg:block">
         <img
           src={LOGIN_BACKGROUND}
           alt=""
@@ -406,8 +406,8 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
         <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(3,17,31,0.88)_0%,rgba(3,17,31,0.58)_35%,rgba(3,17,31,0.18)_70%,rgba(3,17,31,0.12)_100%)]" />
         <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(2,13,25,0.14)_0%,rgba(2,13,25,0.04)_52%,rgba(2,13,25,0.30)_100%)]" />
 
-        <div className="relative z-10 flex h-full min-h-[100dvh] flex-col justify-center px-[9%] pb-[8%] pt-[6%] xl:px-[11%]">
-          <div className="max-w-[520px] -translate-y-[8%]">
+        <div className="admin-login-aside-content relative z-10 flex h-full min-h-[100dvh] flex-col justify-center px-[9%] pb-[8%] pt-[6%] xl:px-[11%]">
+          <div className="admin-login-pitch max-w-[520px] -translate-y-[8%]">
             <h2 className="text-[38px] font-black leading-[1.08] tracking-tight text-white xl:text-[48px]">
               Tudo em um
               <span className="block bg-[linear-gradient(90deg,#20c9ff_0%,#159dff_72%)] bg-clip-text text-transparent">
@@ -423,7 +423,7 @@ export function AdminLogin({ onLoginSuccess: _onLoginSuccess }: AdminLoginProps)
               vendas e muito mais.
             </p>
 
-            <div className="mt-12 grid max-w-[590px] grid-cols-4 gap-5 xl:mt-14 xl:gap-7">
+            <div className="admin-login-features mt-12 grid max-w-[590px] grid-cols-4 gap-5 xl:mt-14 xl:gap-7">
               <Feature icon={BarChart3}>Gestão completa</Feature>
               <Feature icon={UsersRound}>Relacionamento com clientes</Feature>
               <Feature icon={Settings2}>Processos otimizados</Feature>
