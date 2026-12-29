@@ -1,3 +1,4 @@
+-- Reversão: docs/logistics/rollback-20261230.sql
 -- Operações manuais de logística (sem OS): coleta, entrega ou outro serviço, na mesma fila e nas mesmas jornadas.
 -- Aditiva: colunas novas com valor padrão que mantém o comportamento atual. A única restrição substituída
 -- (logistics_preorder_fields) fica mais ampla; nenhuma linha existente deixa de ser válida.

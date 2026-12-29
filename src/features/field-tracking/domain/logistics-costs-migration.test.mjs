@@ -78,3 +78,11 @@ test("as funções substituídas partem da versão vigente: o nome do cliente co
   for (const sql of [manual, rollback]) assert.ok(extras(sql).includes("'customer_name', coalesce(nullif(btrim(j.pickup_contact), '')"));
   assert.ok(extras(manual).includes("'is_manual', j.is_manual, 'is_service', j.is_service"));
 });
+
+test("o valor aprovado não muda no Financeiro e um hodômetro digitado errado não zera a remuneração", () => {
+  const payable = costs.slice(costs.indexOf("function public.logistics_create_pay_payable_v1"), costs.indexOf("function public.logistics_pay_overview_v1"));
+  // Só lançamento manual pode ser editado ou reprevisto.
+  assert.ok(payable.includes("set origin_type = 'other', origin_reference = 'Remuneração de motorista'"));
+  assert.ok(costs.includes("between 0 and 5000"));
+  assert.ok(!costs.includes("p_shift for update;"), "travar a jornada sem conflitar com as chaves estrangeiras");
+});

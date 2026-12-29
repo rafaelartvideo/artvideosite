@@ -1,3 +1,4 @@
+-- Reversão: docs/logistics/rollback-20261230.sql
 -- Custos operacionais, combustíveis, simulações e remuneração do motorista.
 -- Aditiva: só cria permissões, tabelas, funções e um gatilho de fechamento de jornada que nunca bloqueia o
 -- fechamento. Pagamento usa o Financeiro existente (conta a pagar + baixas); não há segundo financeiro.
@@ -87,6 +88,14 @@ create trigger logistics_vehicle_costs_stamp before insert on public.logistics_v
 create trigger logistics_fuel_prices_stamp before insert on public.logistics_fuel_prices
   for each row execute function private.stamp_logistics_cost_version();
 
+-- Confirma a empresa da jornada sem depender das permissões de leitura de jornadas.
+create or replace function private.logistics_shift_in_org(p_shift uuid, p_org uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.logistics_shifts s where s.id = p_shift and s.organization_id = p_org)
+$$;
+revoke all on function private.logistics_shift_in_org(uuid, uuid) from public, anon, service_role;
+grant execute on function private.logistics_shift_in_org(uuid, uuid) to authenticated;
+
 alter table public.logistics_vehicle_costs enable row level security;
 alter table public.logistics_fuel_prices enable row level security;
 alter table public.logistics_cost_simulations enable row level security;
@@ -109,7 +118,7 @@ create policy simulations_read on public.logistics_cost_simulations for select t
 create policy simulations_insert on public.logistics_cost_simulations for insert to authenticated
   with check (private.logistics_can(organization_id, 'field_tracking.costs.view') and created_by = (select auth.uid())
     and (not includes_pay or private.logistics_can(organization_id, 'field_tracking.pay.view'))
-    and (shift_id is null or exists (select 1 from public.logistics_shifts s where s.id = shift_id and s.organization_id = logistics_cost_simulations.organization_id)));
+    and (shift_id is null or private.logistics_shift_in_org(shift_id, organization_id)));
 create policy simulations_delete on public.logistics_cost_simulations for delete to authenticated
   using (private.logistics_can(organization_id, 'field_tracking.costs.edit'));
 
@@ -282,16 +291,17 @@ returns integer language sql immutable set search_path = '' as $$
 $$;
 
 -- Quilometragem verificável: GPS completo; senão o hodômetro dos dois lados; senão nada.
+-- Acima de 5.000 km numa jornada é erro de digitação: não conta, e a gestão lança um ajuste se for o caso.
 create or replace function private.logistics_shift_km(p_shift public.logistics_shifts)
 returns table(km numeric, source text) language sql immutable set search_path = '' as $$
   select case
-      when p_shift.gps_quality = 'complete' and p_shift.gps_distance_km is not null then p_shift.gps_distance_km::numeric
-      when p_shift.initial_odometer_km is not null and p_shift.final_odometer_km >= p_shift.initial_odometer_km
+      when p_shift.gps_quality = 'complete' and p_shift.gps_distance_km <= 5000 then p_shift.gps_distance_km::numeric
+      when p_shift.initial_odometer_km is not null and p_shift.final_odometer_km - p_shift.initial_odometer_km between 0 and 5000
         then (p_shift.final_odometer_km - p_shift.initial_odometer_km)::numeric
     end,
     case
-      when p_shift.gps_quality = 'complete' and p_shift.gps_distance_km is not null then 'gps'
-      when p_shift.initial_odometer_km is not null and p_shift.final_odometer_km >= p_shift.initial_odometer_km then 'odometer'
+      when p_shift.gps_quality = 'complete' and p_shift.gps_distance_km <= 5000 then 'gps'
+      when p_shift.initial_odometer_km is not null and p_shift.final_odometer_km - p_shift.initial_odometer_km between 0 and 5000 then 'odometer'
       else 'none'
     end
 $$;
@@ -329,7 +339,7 @@ declare
   r public.logistics_driver_pay_rules%rowtype;
   v_km numeric; v_source text; v_minutes integer; v_added integer := 0; v_count integer;
 begin
-  select * into s from public.logistics_shifts where organization_id = p_org and id = p_shift for update;
+  select * into s from public.logistics_shifts where organization_id = p_org and id = p_shift for no key update;
   if not found or s.ended_at is null or s.cancel_reason is not null or s.start_pending then return 0; end if;
 
   -- Jornada já apurada mantém a mesma regra: alterações posteriores não são retroativas.
@@ -436,6 +446,24 @@ begin
     'depreciation', v_depreciation, 'other', v_other, 'fixed', v_fixed, 'consolidated', v_consolidated);
 end $$;
 
+-- Taxas de uma jornada: o consumo gravado no encerramento vale sobre o cadastro atual do veículo, e o preço
+-- daquele momento vale quando não havia preço cadastrado.
+create or replace function private.logistics_shift_rates(p_shift public.logistics_shifts)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare v jsonb;
+begin
+  v := private.logistics_vehicle_rates(p_shift.organization_id, p_shift.vehicle_id,
+    case when p_shift.start_pending then now() else p_shift.started_at end);
+  if p_shift.ended_at is not null and v->>'priceFuel' <> 'electric'
+     and (v->>'priceFuel' = 'gnv') = coalesce(p_shift.fuel_estimate_unit = 'm³', false) then
+    if p_shift.fuel_estimate_efficiency > 0 then v := v || jsonb_build_object('consumption', p_shift.fuel_estimate_efficiency); end if;
+    if p_shift.fuel_estimate_unit_price > 0 and v->>'priceSource' in ('receipt','none') then
+      v := v || jsonb_build_object('fuelPrice', round(p_shift.fuel_estimate_unit_price::numeric, 4), 'priceSource', 'receipt');
+    end if;
+  end if;
+  return v;
+end $$;
+
 -- Custo realizado (ou parcial, com a jornada aberta). Um comprovante de abastecimento nunca é somado junto
 -- com o consumo estimado: ele substitui o estimado apenas quando não há como estimar.
 create or replace function private.logistics_journey_cost(p_org uuid, p_shift uuid, p_include_pay boolean)
@@ -456,7 +484,7 @@ begin
 
   select rates into v_rates from public.logistics_journey_costs where shift_id = p_shift;
   if v_rates is null then
-    v_rates := private.logistics_vehicle_rates(p_org, s.vehicle_id, case when s.start_pending then now() else s.started_at end);
+    v_rates := private.logistics_shift_rates(s);
     v_rates_source := 'current';
   end if;
   select k.km, k.source into v_km, v_km_source from private.logistics_shift_km(s) k;
@@ -547,10 +575,10 @@ create or replace function private.logistics_process_shift_costs(p_org uuid, p_s
 returns integer language plpgsql security definer set search_path = '' as $$
 declare s public.logistics_shifts%rowtype; v_added integer;
 begin
-  select * into s from public.logistics_shifts where organization_id = p_org and id = p_shift for update;
+  select * into s from public.logistics_shifts where organization_id = p_org and id = p_shift for no key update;
   if not found or s.ended_at is null or s.cancel_reason is not null or s.start_pending then return 0; end if;
   insert into public.logistics_journey_costs(organization_id, shift_id, rates)
-  values (p_org, p_shift, private.logistics_vehicle_rates(p_org, s.vehicle_id, s.started_at))
+  values (p_org, p_shift, private.logistics_shift_rates(s))
   on conflict (shift_id) do update set rates = coalesce(public.logistics_journey_costs.rates, excluded.rates), updated_at = now();
   v_added := private.consolidate_journey_pay(p_org, p_shift);
   update public.logistics_cost_failures set resolved_at = now() where shift_id = p_shift and resolved_at is null;
@@ -601,7 +629,8 @@ $$;
 revoke all on function private.logistics_pay_rule_at(uuid, uuid, timestamptz, timestamptz), private.logistics_billable_minutes(numeric, text, integer),
   private.logistics_shift_km(public.logistics_shifts), private.logistics_pay_breakdown(public.logistics_driver_pay_rules, integer, integer, integer, integer, numeric, numeric),
   private.logistics_job_label(public.logistics_jobs), private.consolidate_journey_pay(uuid, uuid), private.logistics_fuel_price_at(uuid, uuid, text, timestamptz),
-  private.logistics_vehicle_rates(uuid, uuid, timestamptz), private.logistics_journey_cost(uuid, uuid, boolean), private.logistics_shift_closed_costs(),
+  private.logistics_vehicle_rates(uuid, uuid, timestamptz), private.logistics_shift_rates(public.logistics_shifts),
+  private.logistics_journey_cost(uuid, uuid, boolean), private.logistics_shift_closed_costs(),
   private.logistics_process_shift_costs(uuid, uuid), private.logistics_record_cost_failure(uuid, uuid, text),
   private.logistics_entry_active(uuid), private.logistics_entry_settled(uuid)
   from public, anon, authenticated, service_role;
@@ -731,6 +760,9 @@ begin
     'counterpart_name', coalesce(v_name, 'Motorista'), 'notes', 'Remuneração logística · ' || v_count || ' valor(es) apurado(s)',
     'installments', jsonb_build_array(jsonb_build_object('installment_number', 1, 'due_date', p_due, 'amount', v_total)),
     'allocations', jsonb_build_array(jsonb_build_object('category_id', p_category, 'mode', 'amount', 'amount', v_total))), null);
+  -- Deixa de ser lançamento manual: o valor aprovado não pode ser editado nem reprevisto no Financeiro.
+  update public.financial_entries set origin_type = 'other', origin_reference = 'Remuneração de motorista'
+   where organization_id = p_org and id = v_entry;
   update public.logistics_pay_items set financial_entry_id = v_entry where organization_id = p_org and id = any(p_items);
   return v_entry;
 end $$;
@@ -899,9 +931,8 @@ begin
     raise exception 'Sem permissão.' using errcode = '42501';
   end if;
   if jsonb_typeof(p_planned) is distinct from 'object' then raise exception 'Previsão inválida.' using errcode = '22023'; end if;
-  if not exists (select 1 from public.logistics_shifts where organization_id = p_org and id = p_shift and ended_at is null) then
-    raise exception 'A jornada já foi encerrada.' using errcode = '23514';
-  end if;
+  perform 1 from public.logistics_shifts where organization_id = p_org and id = p_shift and ended_at is null for share;
+  if not found then raise exception 'A jornada já foi encerrada.' using errcode = '23514'; end if;
   insert into public.logistics_journey_costs(organization_id, shift_id, planned, planned_at, planned_by)
   values (p_org, p_shift, p_planned, now(), auth.uid())
   on conflict (shift_id) do update set planned = excluded.planned, planned_at = excluded.planned_at, planned_by = excluded.planned_by, updated_at = now();
@@ -1044,7 +1075,7 @@ grant execute on function public.save_driver_pay_rule_v1(uuid, uuid, jsonb),
 
 -- 9) Jornadas encerradas antes desta migration ficam congeladas com o que existia na época (só inserção).
 insert into public.logistics_journey_costs(organization_id, shift_id, rates)
-select s.organization_id, s.id, private.logistics_vehicle_rates(s.organization_id, s.vehicle_id, s.started_at)
+select s.organization_id, s.id, private.logistics_shift_rates(s)
   from public.logistics_shifts s
  where s.ended_at is not null and s.cancel_reason is null and not s.start_pending
 on conflict (shift_id) do nothing;

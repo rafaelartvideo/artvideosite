@@ -167,6 +167,8 @@ commit;
 -- drop function if exists private.logistics_entry_active cascade;
 -- drop function if exists private.logistics_shift_closed_costs cascade;
 -- drop function if exists private.logistics_journey_cost cascade;
+-- drop function if exists private.logistics_shift_rates cascade;
+-- drop function if exists private.logistics_shift_in_org cascade;
 -- drop function if exists private.logistics_vehicle_rates cascade;
 -- drop function if exists private.logistics_fuel_price_at cascade;
 -- drop function if exists private.consolidate_journey_pay cascade;
