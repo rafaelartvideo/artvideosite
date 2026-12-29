@@ -8,23 +8,25 @@ Guia do que existe no código. Publicação: conferir o histórico de migrations
 |---|---|---|
 | Remuneração do motorista | Frota → motorista → "Remuneração" (também no cadastro) | — |
 | Custos do veículo | Veículo → "Custos operacionais" | — |
-| Combustíveis | Mapa de campo → Configurações → "Combustíveis e custos" | — |
+| Combustíveis | Mapa de campo → engrenagem ao lado do título → "Preços dos combustíveis" | — |
 | Calculadora | Mapa de campo → "Calcular custos" | — |
 | Previsto x realizado | Jornada ativa e jornada encerrada → "Custos" | — |
 | Relatórios e pagamento | Logística → Métricas → "Custos" e "Remuneração" | — |
-| Operação sem OS | "Operação manual" | aparece na jornada |
+| Operação sem OS | Descontinuada: não se cria mais | as antigas seguem no histórico |
 | Ganhos | — | Perfil → "Meus ganhos" e "Financeiro" da jornada |
 
 ## Banco
 
 - `20261230100000_logistics_manual_operations.sql`: operação manual em `logistics_jobs` e leitura do aplicativo.
 - `20261230110000_logistics_costs_and_driver_pay.sql`: permissões, 9 tabelas, funções e o gatilho de fechamento.
+- `20261230200000_logistics_company_fuel_and_no_manual.sql`: bloqueia novas operações manuais e usa só o preço de combustível da empresa. Reversão em `rollback-20261230200000.sql`.
 - `docs/logistics/rollback-20261230.sql`: a parte 1 desliga sem apagar; a parte 2 apaga dados e exige decisão.
 
 ## Regras
 
 - Fórmulas em `src/features/field-tracking/domain/cost-formulas.mjs`; o banco repete as mesmas. O aplicativo não calcula nada.
 - A regra de remuneração tem vigência e versões imutáveis. Vale a regra com vigência no início da jornada **e cadastrada até o encerramento**: uma regra salva com data passada durante a jornada aberta vale para ela, mas nunca para jornada já encerrada.
+- Combustível: vale somente o preço cadastrado pela empresa. Sem cadastro, o custo fica incompleto e, se houver, entra o valor dos comprovantes de abastecimento da jornada. Não há preço por veículo.
 - Preços de combustível e custos de veículo são versões imutáveis, com data e autor dados pelo servidor. Alteração posterior não muda jornada encerrada.
 - O consumo usado numa jornada encerrada é o gravado no encerramento, não o cadastro atual do veículo.
 - O "custo consolidado por km" **inclui o combustível**: o relatório mostra o combustível à parte e só o restante como "demais custos", sem contar duas vezes.
@@ -35,7 +37,7 @@ Guia do que existe no código. Publicação: conferir o histórico de migrations
 - Pagamento: gera conta a pagar no Financeiro, que não permite editar nem reprever o valor. Baixa parcial, comprovante, cancelamento e estorno são os do Financeiro.
 - O motorista vê só a própria remuneração. Custos calculados por este módulo não vão para o aplicativo.
 - Salvar simulação ou plano não cria movimento financeiro.
-- Operação manual não recebe vínculo de OS e não altera a situação de nenhuma OS.
+- Operações manuais antigas não recebem vínculo de OS e não alteram a situação de nenhuma OS. Novas são recusadas pelo banco.
 - A rota otimizada salva numa jornada guarda distância, tempo e valor de antes e depois, para comparar com o realizado. Só é guardada quando as duas rotas foram medidas pelas ruas.
 - Os relatórios de Métricas usam um filtro único "De/Até" (padrão: últimos 30 dias; máximo de um ano).
 - Jornadas encerradas antes das regras não são pagas automaticamente; usar ajuste.
