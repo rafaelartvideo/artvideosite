@@ -1,0 +1,23 @@
+/* Identidade própria das Comandas: os componentes compartilhados leem estas variáveis, inclusive nas janelas. */
+html[data-app="comandas"],
+html[data-app="comandas"][data-admin-theme],
+html[data-app="comandas"] .admin-crm {
+  --primary: #c2410c;
+  --primary-hover: #9a3412;
+  --primary-active: #7c2d12;
+  --primary-soft: #fff1e7;
+  --primary-soft-strong: #ffe2cc;
+  --primary-light: #ea580c;
+  --primary-foreground: #ffffff;
+  --ring: #c2410c;
+}
+
+html[data-app="comandas"][data-admin-theme="dark"],
+html[data-app="comandas"][data-admin-theme="dark"] .admin-crm {
+  --primary-hover: #ea580c;
+  --primary-active: #f97316;
+  --primary-soft: #3a1d0f;
+  --primary-soft-strong: #4a2410;
+  --primary-light: #fdba74;
+  --ring: #fdba74;
+}

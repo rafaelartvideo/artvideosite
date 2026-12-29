@@ -29,7 +29,7 @@ test("telas protegem o próximo cliente e não cobram duas vezes", () => {
   const screen = (name) => read("src/features/comandas/presentation/" + name + ".tsx");
   assert.ok(screen("ScaleScreen").includes('setMode("weight");'));
   assert.ok(screen("ScaleScreen").includes("<CardReader key={round} disabled={sending}"));
-  assert.ok(screen("WaiterScreen").includes('tabs disabled={sending}'));
+  assert.ok(screen("WaiterScreen").includes('<IconTabs<View> disabled={sending}'));
   assert.ok(screen("WaiterScreen").includes('if (!waiting) notifyAdmin("Pedido lançado'));
   // A confirmação fica na camada das janelas; o ConfirmDialog de exclusão abria atrás delas.
   for (const name of ["PixCharge", "ManagerCards", "ComandasApp"]) assert.equal(screen(name).includes("ConfirmDialog"), false, name);

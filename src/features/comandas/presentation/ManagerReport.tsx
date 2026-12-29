@@ -5,6 +5,7 @@ import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { errorText } from "../application/useComandas";
 import { formatCents } from "../domain/comanda-flow.mjs";
 import { useComandas } from "./context";
+import { Stat } from "./ui";
 
 const METHODS: Record<string, string> = { pix_key: "Pix (chave)", pix: "Pix automático", manual: "Por fora" };
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
@@ -36,13 +37,10 @@ export function ManagerReport() {
     {data && <>
       {data.needs_review.length > 0 && <Block title="Recebimentos para conferir" empty=""
         rows={data.needs_review.map((item) => ["Comanda " + item.card, new Date(item.confirmed_at).toLocaleString("pt-BR"), formatCents(item.cents)])} />}
-      <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {[["Recebido", formatCents(received)], ["Comandas encerradas", String(data.closed_tabs)],
-          ["Cancelamentos", String(data.cancelled.length)], ["Faltas no estoque", String(data.stock_shortfalls)]].map(([label, value]) =>
-          <div key={label} className="rounded-xl border border-border bg-card p-3">
-            <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
-            <dd className="text-2xl font-black tabular-nums">{value}</dd>
-          </div>)}
+      <dl className="grid grid-cols-3 gap-2">
+        <Stat label="Recebido" value={formatCents(received)} />
+        <Stat label="Encerradas" value={data.closed_tabs} />
+        <Stat label="Cancelados" value={data.cancelled.length} />
       </dl>
       <div className="grid gap-4 lg:grid-cols-2">
         <Block title="Por forma de recebimento" empty="Nada recebido no dia."

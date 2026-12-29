@@ -7,9 +7,11 @@ import { formatCents, pixTxid } from "../domain/comanda-flow.mjs";
 import { buildPixBrCode } from "../domain/pix-br-code.mjs";
 import { fetchPublicComanda } from "../infrastructure/comandas.repository";
 import { copyText } from "./copy-text";
+import { useComandasSkin } from "./ui";
 
 /** O cliente não tem cadastro nem aplicativo: abre esta página pelo QR do cartão. Só leitura. */
 export function PublicComandaPage() {
+  useComandasSkin();
   const { token = "" } = useParams();
   const query = useQuery({ queryKey: ["comandas", "public", token], queryFn: () => fetchPublicComanda(token), refetchInterval: 60_000, retry: false });
   const data = query.data;
@@ -27,7 +29,7 @@ export function PublicComandaPage() {
     </div>}
     {data === null && <p role="alert" className="py-12 text-center text-sm font-semibold">Comanda não encontrada. Chame um atendente.</p>}
     {data && <>
-      <header className="rounded-xl bg-[#0d1b2e] p-4 text-center text-white">
+      <header className="rounded-3xl bg-primary p-5 text-center text-primary-foreground">
         <p className="text-sm font-semibold">{data.restaurant_name || "Sua comanda"}</p>
         <p className="text-4xl font-black tabular-nums">{data.number}</p>
       </header>

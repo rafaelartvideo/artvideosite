@@ -49,10 +49,8 @@ export function ExitScreen() {
   const release = async () => {
     setReleasing(true);
     try {
-      const result = await repository.release(cardNumber!, needsNote ? note : null);
-      notifyAdmin(result.stock_shortfall
-        ? "Comanda " + cardNumber + " liberada. O estoque ficou menor que o vendido; o gerente verá no resumo."
-        : "Comanda " + cardNumber + " liberada.", result.stock_shortfall ? "warning" : "success");
+      await repository.release(cardNumber!, needsNote ? note : null);
+      notifyAdmin("Comanda " + cardNumber + " liberada.");
       next();
       void refresh();
     } catch (error) {

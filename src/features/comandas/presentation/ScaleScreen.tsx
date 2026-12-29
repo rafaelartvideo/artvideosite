@@ -1,14 +1,20 @@
 import { useState } from "react";
-import { Delete } from "lucide-react";
-import { AdminButton, AdminSegmentedControl } from "@/shared/ui/admin/AdminLayout";
+import { Baby, Delete, Scale, Utensils } from "lucide-react";
+import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { errorText } from "../application/useComandas";
 import { formatCents, tabTotals } from "../domain/comanda-flow.mjs";
 import { quotePlate } from "../domain/comanda-rules.mjs";
 import { useComandas } from "./context";
 import { CardReader } from "./CardReader";
+import { IconTabs } from "./ui";
 
 type Mode = "weight" | "buffet" | "child";
+const MODES = [
+  { value: "weight", label: "Por quilo", icon: Scale },
+  { value: "buffet", label: "Buffet livre", icon: Utensils },
+  { value: "child", label: "Infantil", icon: Baby },
+] as const;
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0"];
 const QUOTE_ERRORS: Record<string, string> = {
   fixed_already_charged: "Esta comanda já tem buffet livre.",
@@ -75,8 +81,7 @@ export function ScaleScreen() {
           Há lançamento desta comanda aguardando envio. Não lance de novo.
         </p>}
       </div>}
-      <AdminSegmentedControl<Mode> className="grid-cols-3" ariaLabel="Forma de cobrança" value={mode} onChange={setMode}
-        disabled={sending} options={[{ value: "weight", label: "Por quilo" }, { value: "buffet", label: "Buffet livre" }, { value: "child", label: "Infantil" }]} />
+      <IconTabs<Mode> label="Forma de cobrança" value={mode} onChange={setMode} disabled={sending} options={MODES} />
     </section>
     <section className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
       <div className="flex items-end justify-between gap-3">

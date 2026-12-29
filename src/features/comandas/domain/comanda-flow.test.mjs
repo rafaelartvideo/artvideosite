@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   LATE_AFTER_MS, QUEUE_EXPIRES_MS, centsToInput, findCard, isNetworkError, needsReview, nextToSend, parseCardCode,
-  parseMoneyToCents, parseQueue, pixTxid, queueAdd, queueBind, queueMark, queueRemove, tabTotals, tableState,
+  parseMoneyToCents, parseQueue, pixTxid, parseQuantity, stockState, queueAdd, queueBind, queueMark, queueRemove, tabTotals, tableState,
 } from "./comanda-flow.mjs";
 
 const TOKEN = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
@@ -78,4 +78,16 @@ test("fila: os próximos itens seguem o atendimento que o primeiro abriu, sem tr
 test("identificador do Pix cabe no limite do BR Code", () => {
   assert.equal(pixTxid([12]), "COMANDA12");
   assert.equal(pixTxid([1001, 1002, 1003, 1004, 1005, 1006]).length, 25);
+});
+
+test("estoque: quantidade inteira e aviso de esgotado ou acabando", () => {
+  assert.equal(parseQuantity("12"), 12);
+  assert.equal(parseQuantity("0"), 0);
+  assert.equal(parseQuantity(""), null);
+  assert.equal(parseQuantity("1,5"), null);
+  assert.equal(parseQuantity("100001"), null);
+  assert.equal(stockState({ quantity: 0, min_quantity: 0 }), "out");
+  assert.equal(stockState({ quantity: 3, min_quantity: 3 }), "low");
+  assert.equal(stockState({ quantity: 4, min_quantity: 3 }), "ok");
+  assert.equal(stockState({ quantity: 1, min_quantity: 0 }), "ok");
 });

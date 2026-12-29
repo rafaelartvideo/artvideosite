@@ -23,7 +23,7 @@ export function useComandaBoard(organizationId: string) {
       timer = setTimeout(() => { timer = undefined; void refresh(); }, 250);
     };
     let channel = supabase.channel("comandas-" + organizationId);
-    for (const table of ["comanda_tabs", "comanda_items", "comanda_payments", "comanda_cards"]) {
+    for (const table of ["comanda_tabs", "comanda_items", "comanda_payments", "comanda_cards", "comanda_stock_items"]) {
       channel = channel.on("postgres_changes" as never, { event: "*", schema: "public", table, filter: "organization_id=eq." + organizationId }, schedule);
     }
     channel.subscribe();
