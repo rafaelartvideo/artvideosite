@@ -102,6 +102,8 @@ static class Program
         SessionSwitchEventHandler onSession = (_, e) => { if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect) screen.Release(); if (e.Reason is SessionSwitchReason.SessionLogoff or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.ConsoleDisconnect) live.Stop("session_switch"); };
         SystemEvents.PowerModeChanged += onPower; SystemEvents.SessionSwitch += onSession;
 
+        var printWorker = new UnifiedPrintWorker(new SupabaseDeviceApi(http, credentials, clock), paths, log);
+        var printTask = Task.Run(() => printWorker.RunAsync(cts.Token));
         var work = Task.Run(async () =>
         {
             try
@@ -116,7 +118,7 @@ static class Program
         Application.Run(tray);
         SystemEvents.PowerModeChanged -= onPower; SystemEvents.SessionSwitch -= onSession;
         updates.Shutdown();
-        try { work.Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
+        try { Task.WhenAll(work, printTask).Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
         if (runtime.Revoked)
         {
             secrets.Delete(); // computador desvinculado: descarta a identidade local
@@ -275,3 +277,4 @@ static class Program
         }
     }
 }
+

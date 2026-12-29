@@ -1,20 +1,9 @@
 import React, {useState} from "react";
 import {AdminSelect,FInput} from "@/shared/ui/admin/AdminFormControls";
-import {AdminCard,BtnPrimary,BtnSecondary} from "@/shared/ui/admin/AdminLayout";
+import {BtnPrimary,BtnSecondary} from "@/shared/ui/admin/AdminLayout";
 import {notifyAdmin} from "@/shared/ui/admin/AdminFeedback";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {DEFAULT_LABEL_LAYOUT,isValidOrderLabelLayout,readOrderLabelLayout,saveOrderLabelLayout,type OrderLabelLayout} from "@/features/orders/domain/order-label-print";
-
-function DocumentsAreaHeader({ title, description, action }: { title: string; description?: string; action?: React.ReactNode }) {
-  return <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-    <div className="min-w-0">
-      <h2 className="break-words text-lg font-black text-foreground">{title}</h2>
-      {description && <p className="mt-1 max-w-3xl break-words text-xs leading-relaxed text-muted-foreground">{description}</p>}
-    </div>
-    {action && <div className="shrink-0">{action}</div>}
-  </div>;
-}
-
 
 export function OrderLabelPrintSettings({ canEdit }: { canEdit: boolean }) {
   const [layout, setLayout] = useState<OrderLabelLayout>(() => readOrderLabelLayout());
@@ -35,8 +24,8 @@ export function OrderLabelPrintSettings({ canEdit }: { canEdit: boolean }) {
     }
   };
 
-  return <AdminCard className="p-4 sm:p-5">
-    <DocumentsAreaHeader title="Etiquetas de OS" description="Medidas e quantidade padrão das etiquetas de OS neste navegador. A calibração de cada servidor tem prioridade sobre a posição vertical abaixo." />
+  return <div className="space-y-3">
+    <p className="text-xs text-muted-foreground">Medidas padrão usadas neste navegador. A calibração da impressora tem prioridade.</p>
     <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
       <FInput label="Largura da etiqueta (mm)" type="number" min="15" max="34" step=".5" disabled={!canEdit} value={layout.width} onChange={(event: React.ChangeEvent<HTMLInputElement>) => change("width", event.target.value)} />
       <FInput label="Altura da etiqueta (mm)" type="number" min="15" max="80" step=".5" disabled={!canEdit} value={layout.height} onChange={(event: React.ChangeEvent<HTMLInputElement>) => change("height", event.target.value)} />
@@ -66,6 +55,7 @@ export function OrderLabelPrintSettings({ canEdit }: { canEdit: boolean }) {
       <BtnPrimary onClick={saveSettings} disabled={!valid}>Salvar</BtnPrimary>
     </div>}
     <p className="mt-2 text-[11px] text-muted-foreground">As alterações são salvas apenas ao clicar em Salvar e se aplicam neste navegador.</p>
-  </AdminCard>;
+  </div>;
 }
+
 

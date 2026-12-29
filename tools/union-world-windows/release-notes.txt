@@ -1,3 +1,4 @@
+- Impressão integrada ao vínculo da estação, com registro automático das impressoras físicas e menu Impressão.
 - Transmissão de tela muito mais fluida: até 60 quadros por segundo em resolução nativa, conforme a capacidade do computador e da rede.
 - Vídeo em H.264 (hardware quando disponível, senão software) com VP8 como reserva.
 - Opções de resolução e qualidade sem a antiga limitação de largura, com suporte a monitores verticais e ultralargos.
@@ -5,3 +6,4 @@
 - A pessoa no computador pode encerrar a transmissão a qualquer momento, pelo aviso na tela, pelo ícone na bandeja ou pelo aplicativo.
 - Aviso de transmissão configurável pela empresa (completo, discreto ou desativado). Sessões de suporte remoto sempre mostram o aviso.
 - Novo pedido de transmissão feito enquanto a anterior ainda encerrava não é mais perdido.
+

@@ -323,3 +323,23 @@ test("impressão rápida ajusta a altura ao editor e mantém o label junto ao ca
  assert.match(modal,/fitContent\?"!p-4 sm:!p-5 !flex-auto"/);
  for(const [name,source] of [["PrintCenterPage.tsx",page],["AdminSectionDialog.tsx",modal]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
 });
+
+
+test("impressão unificada usa o vínculo da estação e mantém modo legado separado",async()=>{
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
+ const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ const worker=readFileSync("tools/union-world-windows/src/UnionWorld.Agent/UnifiedPrintWorker.cs","utf8");
+ const sql=readFileSync("supabase/migrations/20261229030000_workstation_unified_print.sql","utf8");
+ assert.match(page,/DropdownMenuTrigger asChild/);
+ assert.match(panel,/!s.workstation_id&&legacy/);
+ assert.match(panel,/O Union World Agent não aceita estes códigos/);
+ assert.match(worker,/IPAddress.Loopback, 17631/);
+ assert.match(worker,/context.Request.Headers.Origin.ToString\(\) != Origin/);
+ assert.match(worker,/workstation_print_poll_v1/);
+ assert.match(worker,/workstation_print_complete_v1/);
+ assert.doesNotMatch(worker,/MapPost/);
+ assert.match(sql,/x.device_user_id=auth.uid\(\)/);
+ assert.match(sql,/to workstation_device/);
+ assert.match(sql,/for update skip locked/);
+ for(const [name,source] of [["PrintCenterPage.tsx",page],["PrintServersPanel.tsx",panel]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
+});
