@@ -71,18 +71,21 @@ const garcom = await user("garcom", ["comandas.view", "comandas.serve"]);
 const saida = await user("saida", ["comandas.view", "comandas.exit"]);
 const forasteiro = await user("forasteiro", KEYS, B);
 
-await db.query("select set_config('request.jwt.claim.sub', $1, false)", [gestor]);
-const suco = await value("insert into public.inventory_items(organization_id,name,quantity) values($1,'Suco',2) returning id", [A]);
-await db.query("select set_config('request.jwt.claim.sub', '', false)");
-
 const save = (who, settings, org = A) => as(who, "select comanda_save_settings_v1($1,$2)", [org, JSON.stringify(settings)]);
 await save(gestor, { price_per_kg_cents: 6000, buffet_price_cents: 3500, child_price_cents: 2000, restaurant_name: "Casa Teste" });
-await as(gestor, "select comanda_setup_v1($1,6,3)", [A]);
-await as(gestor, "select comanda_save_product_v1($1,$2,900,'drink',true)", [A, suco]);
+await as(gestor, "select comanda_setup_v1($1,7,3)", [A]);
+const saveItem = (who, productId, name, initial, org = A) =>
+  call(who, "select comanda_save_stock_item_v1($1,$2,$3,'drink',900,1,true,$4)", [org, productId, name, initial]);
+const suco = await saveItem(gestor, null, "Suco", 2);
+await assert.rejects(saveItem(gestor, null, " suco ", 0), /Já existe um produto/);
+await assert.rejects(saveItem(garcom, null, "Água", 1), /Sem permissão/);
+await assert.rejects(saveItem(forasteiro, suco, "Outro nome", 0), /Sem permissão/);
+await assert.rejects(saveItem(forasteiro, suco, "Outro nome", 0, B), /Produto não encontrado/);
+const quantity = async () => Number(await value("select quantity from comanda_stock_items where id=$1", [suco]));
 
 const plate = (who, card, mode, grams, request, org = A) =>
   call(who, "select comanda_launch_plate_v1($1,$2,$3,$4,$5)", [org, card, mode, grams, request]);
-const add = (who, card, qty, request) => call(who, "select comanda_add_product_v1($1,$2,$3,$4,$5)", [A, card, suco, qty, request]);
+const add = (who, card, qty, request, product = suco, org = A) => call(who, "select comanda_add_item_v1($1,$2,$3,$4,$5)", [org, card, product, qty, request]);
 const exit = (card) => call(saida, "select comanda_exit_status_v1($1,$2)", [A, card]);
 
 // preço calculado no servidor, reenvio idempotente, teto e buffet
@@ -95,7 +98,19 @@ await assert.rejects(plate(balanca, 2, "weight", 300, id(904)), /já tem buffet 
 
 // estoque: não vende além do disponível
 assert.equal((await add(garcom, 3, 2, id(905))).total_cents, 1800);
-await assert.rejects(add(garcom, 4, 1, id(906)), /Estoque insuficiente/);
+assert.equal(await quantity(), 0);
+assert.equal((await add(garcom, 3, 2, id(905))).total_cents, 1800);
+assert.equal(await quantity(), 0);
+await assert.rejects(add(garcom, 4, 1, id(906)), /Estoque insuficiente: disponível 0/);
+await assert.rejects(add(garcom, 3, 1, id(905)), /Identificador já usado/);
+// o Estoque do CRM deixou de ser usado
+await denied(gestor, "select comanda_add_product_v1($1,1,$2,1,$2)", [A, suco], /permission denied/);
+await denied(gestor, "select comanda_save_product_v1($1,$2,900,'drink',true)", [A, suco], /permission denied/);
+await denied(gestor, "select comanda_inventory_options_v1($1,'')", [A], /permission denied/);
+await denied(gestor, "update comanda_stock_items set quantity=99", [], /permission denied/);
+assert.equal((await as(forasteiro, "select * from comanda_stock_items")).length, 0);
+assert.equal((await as(forasteiro, "select * from comanda_stock_movements")).length, 0);
+assert.equal((await as(garcom, "select * from comanda_stock_movements")).length, 0);
 
 // cada papel só faz o seu; outra empresa não vê nem grava; gravação direta é negada
 await assert.rejects(add(balanca, 3, 1, id(907)), /Sem permissão/);
@@ -103,7 +118,7 @@ await assert.rejects(plate(garcom, 3, "weight", 300, id(908)), /Sem permissão/)
 await assert.rejects(plate(forasteiro, 1, "weight", 300, id(909)), /Sem permissão/);
 assert.equal((await as(forasteiro, "select * from comanda_items")).length, 0);
 assert.equal((await as(forasteiro, "select * from comanda_cards")).length, 0);
-assert.ok((await as(saida, "select * from comanda_cards")).length === 6);
+assert.ok((await as(saida, "select * from comanda_cards")).length === 7);
 await denied(gestor, "insert into comanda_cards(organization_id,number) values($1,99)", [A], /permission denied/);
 await denied(gestor, "update comanda_items set total_cents=0", [], /permission denied/);
 await denied(gestor, "select comanda_confirm_pix_v1($1,'x')", [A], /permission denied/);
@@ -125,7 +140,7 @@ assert.equal((await exit(1)).status, "ok");
 assert.equal((await call(saida, "select comanda_release_v1($1,1)", [A])).status, "released");
 assert.equal((await exit(1)).status, "empty");
 
-// sem prato: exige conferência; a saída baixa o estoque com origem própria
+// sem prato: exige conferência; a saída não mexe no estoque
 await save(gestor, { manual_receipt_enabled: true, pix_key: "chave@exemplo.com", pix_merchant_name: "Casa Teste", pix_city: "Cidade" });
 await assert.rejects(receive(gestor, [3], "pix_key", 100), /consumo mudou/);
 assert.equal(await value("select count(*)::int from comanda_payments where method='pix_key'"), 0);
@@ -133,8 +148,30 @@ assert.equal((await receive(gestor, [3], "pix_key", 1800)).received_cents, 1800)
 assert.equal((await exit(3)).status, "check");
 await assert.rejects(call(saida, "select comanda_release_v1($1,3)", [A]), /Anote a conferência/);
 await call(saida, "select comanda_release_v1($1,3,'Só bebida')", [A]);
-assert.equal(Number(await value("select quantity from inventory_items where id=$1", [suco])), 0);
-assert.equal(await value("select count(*)::int from inventory_movements where movement_origin='comanda_sale'"), 1);
+assert.equal(await quantity(), 0);
+assert.equal(await value("select count(*)::int from inventory_movements where movement_origin='comanda_sale'"), 0);
+
+// entrada e contagem: repetir o mesmo envio não soma duas vezes; cancelar devolve a unidade
+const move = (who, kind, qty, request, org = A, product = suco) =>
+  call(who, "select comanda_stock_move_v1($1,$2,$3,$4,$5,'conferência')", [org, product, kind, qty, request]);
+assert.equal(await move(gestor, "in", 5, id(950)), 5);
+assert.equal(await move(gestor, "in", 5, id(950)), 5);
+await assert.rejects(move(gestor, "in", 8, id(950)), /já foi gravado/);
+await assert.rejects(call(gestor, "select comanda_stock_move_v1($1,$2,'adjust',3,$3,null,4)", [A, suco, id(957)]), /saldo mudou/);
+assert.equal(await call(gestor, "select comanda_stock_move_v1($1,$2,'adjust',3,$3,null,5)", [A, suco, id(951)]), 3);
+await assert.rejects(move(gestor, "in", 0, id(952)), /Quantidade inválida/);
+await assert.rejects(move(gestor, "sale", 1, id(953)), /Tipo de movimento/);
+await assert.rejects(move(garcom, "in", 1, id(954)), /Sem permissão/);
+await assert.rejects(move(forasteiro, "in", 1, id(955), B), /Produto não encontrado/);
+await add(garcom, 7, 2, id(956));
+assert.equal(await quantity(), 1);
+await as(gestor, "select comanda_cancel_item_v1($1,$2,'pedido errado')", [A, await value("select id from comanda_items where request_id=$1", [id(956)])]);
+assert.equal(await quantity(), 3);
+const stock = await call(gestor, "select comanda_stock_v1($1)", [A]);
+assert.equal(stock.items[0].quantity, 3);
+assert.deepEqual(stock.movements.map((m) => m.kind), ["cancel", "sale", "adjust", "in", "sale", "in"]);
+await denied(garcom, "select comanda_stock_v1($1)", [A], /Sem permissão/);
+await denied("", "select comanda_stock_v1($1)", [A], /permission denied/, "anon");
 
 // mesa, cancelamento e cartão perdido
 await as(garcom, "select comanda_set_table_v1($1,2,1)", [A]);
@@ -173,17 +210,16 @@ await as(gestor, "select comanda_unblock_card_v1($1,2)", [A]);
 assert.equal((await exit(2)).status, "empty");
 assert.ok((await value("select count(*)::int from organization_audit_logs where organization_id=$1", [A])) > 0);
 
-// painel, relatório, opções de estoque e página pública
+// painel, relatório e página pública
 const board = await call(saida, "select comanda_board_v1($1)", [A]);
-assert.equal(board.cards.length, 6);
-assert.equal(board.products[0].available, 0);
+assert.equal(board.cards.length, 7);
+assert.equal(board.products[0].available, 3);
 assert.equal(board.cards.find((c) => c.number === 5).tab.items.length, 1);
 await denied(forasteiro, "select comanda_board_v1($1)", [A], /Sem permissão/);
 const report = await call(gestor, "select comanda_report_v1($1,(now() at time zone 'America/Sao_Paulo')::date)", [A]);
 assert.ok(report.received.some((r) => r.method === "pix_key" && Number(r.cents) === 1800));
 assert.ok(report.cancelled.length >= 2 && report.items.length > 0 && report.staff.length > 0);
 await denied(saida, "select comanda_report_v1($1,current_date)", [A], /Sem permissão/);
-assert.equal((await call(gestor, "select comanda_inventory_options_v1($1,'su')", [A]))[0].name, "Suco");
 const token = await value("select qr_token from comanda_cards where organization_id=$1 and number=5", [A]);
 await denied(gestor, "select comanda_public_v1($1)", [token], /permission denied/);
 await denied("", "select comanda_public_v1($1)", [token], /permission denied/, "anon");

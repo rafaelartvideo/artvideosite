@@ -139,7 +139,7 @@ Deno.serve(async (request:Request)=>{
     }catch(error){
       const status=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
       console.warn(JSON.stringify({event:"fiscal_company_inventory_failure",action:body.action,providerStatus:status,elapsedMs:Date.now()-inventoryStarted}));
-      return reply(status===401||status===403?424:status===429?429:503,{error:"FISCAL_PROVIDER_INVENTORY_UNAVAILABLE",...(status?{providerStatus:status}:{})});
+      return reply(status===401||status===403?424:status===429?429:status===402?402:503,{error:status===402?"FISCAL_PROVIDER_BILLING_REQUIRED":"FISCAL_PROVIDER_INVENTORY_UNAVAILABLE",...(status?{providerStatus:status}:{})});
     }
     if(!Array.isArray(response.empresas))return reply(502,{error:"INVALID_PROVIDER_RESPONSE"});
     const companies=response.empresas.map((c:Record<string,unknown>)=>({name:typeof c.nome==="string"?c.nome.slice(0,200):"",cnpj:typeof c.cnpj==="string"?c.cnpj.replace(/\D/g,""):""}));
@@ -157,7 +157,7 @@ Deno.serve(async (request:Request)=>{
         return reply(200,{data:probe});
       }
       const slotScope={p_binding:b.id,p_environment:environment,p_revision:account.data.session_revision};
-      const listGrants=async()=>projectPartnerGrants(await partner.emission({operation:"partner_grants",company,environment}));
+      const listGrants=async()=>projectPartnerGrants(await partner.emission({operation:"partner_grants",company,environment}),environment);
       if(body.action==="partner_grants"){
         try{
           const grants=await listGrants();const local=await admin.rpc("fiscal_partner_current_grant",slotScope);
@@ -212,12 +212,14 @@ Deno.serve(async (request:Request)=>{
         const result=await handleNfeAdmin({admin,provider:saving?createFiscontroleProvider({token,timeoutMs:45000,allowHomologationWrites:true}):provider,account:account.data,companies,body,actorId:auth.data.user.id});
         return reply(200,{data:result});
       }catch(error){
-        const known=new Set(["INVALID_ORGANIZATION","FISCAL_BINDING_REQUIRED","ACCOUNT_NOT_VERIFIED","CNPJ_NOT_AUTHORIZED_BY_PROVIDER","EMITTER_ID_MISMATCH","EMITTER_IDENTITY_UNVERIFIED","EMITTER_BINDING_REQUIRED","FISCAL_BOOTSTRAP_SCHEMA_UNRECOGNIZED","NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED","NFSE_PREPARATION_CONFIRMATION_REQUIRED","NFSE_PREPARATION_VERSION_CHANGED","NFSE_PREPARATION_INVALID_FIELDS","NFSE_PREPARATION_SCHEMA_UNRECOGNIZED","NFSE_PREPARATION_NUMBERING_LOCKED","NFSE_PREPARATION_RESULT_UNCERTAIN","GOODS_PREPARATION_INVALID_MODEL","GOODS_PREPARATION_CONTEXT_UNVERIFIED","GOODS_PREPARATION_NOT_CONFIRMED","GOODS_PREPARATION_VERSION_CHANGED","GOODS_PREPARATION_INVALID_FIELDS","GOODS_PREPARATION_LOCKED_FIELD","GOODS_PREPARATION_RESULT_UNCERTAIN"]);
+        const known=new Set(["INVALID_ORGANIZATION","FISCAL_BINDING_REQUIRED","ACCOUNT_NOT_VERIFIED","CNPJ_NOT_AUTHORIZED_BY_PROVIDER","EMITTER_ID_MISMATCH","EMITTER_IDENTITY_UNVERIFIED","EMITTER_BINDING_REQUIRED","FISCAL_BOOTSTRAP_SCHEMA_UNRECOGNIZED","NFSE_PREPARATION_ENVIRONMENT_UNVERIFIED","NFSE_PREPARATION_CONFIRMATION_REQUIRED","NFSE_PREPARATION_VERSION_CHANGED","NFSE_PREPARATION_INVALID_FIELDS","NFSE_PREPARATION_SCHEMA_UNRECOGNIZED","NFSE_PREPARATION_NUMBERING_LOCKED","NFSE_PREPARATION_RESULT_UNCERTAIN","GOODS_PREPARATION_INVALID_MODEL","GOODS_PREPARATION_CONTEXT_UNVERIFIED","GOODS_PREPARATION_NOT_CONFIRMED","GOODS_PREPARATION_VERSION_CHANGED","GOODS_PREPARATION_INVALID_FIELDS","GOODS_PREPARATION_LOCKED_FIELD","GOODS_PREPARATION_RESULT_UNCERTAIN","GOODS_PREPARATION_NUMBERING_BACKWARDS","GOODS_PREPARATION_NUMBER_ALREADY_USED","GOODS_PREPARATION_NUMBERING_UNVERIFIED","NFSE_PREPARATION_NUMBERING_BACKWARDS"]);
         const code=error instanceof Error&&known.has(error.message)?error.message:saving?"FISCAL_PREPARATION_RESULT_UNCERTAIN":"FISCAL_PREPARATION_UNAVAILABLE";
         const providerStatus=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
         const providerCode=error instanceof Error&&error.name==="FiscalProviderError"?(error as {providerCode?:string|null}).providerCode??null:null;
         console.warn(JSON.stringify({event:"nfse_preparation_failure",action:body.action,code,providerStatus,providerCode}));
-        return reply(providerStatus===422?422:409,{error:code,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{})});
+        const fieldMessages=error instanceof Error&&error.name==="FiscalProviderError"?(error as {fieldMessages?:Record<string,string>|null}).fieldMessages??null:null;
+        if(providerStatus===402)return reply(402,{error:"FISCAL_PROVIDER_BILLING_REQUIRED",providerStatus});
+        return reply(providerStatus===422?422:409,{error:code,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{}),...(fieldMessages?{fieldMessages}:{})});
       }
     }
     if(body.action.startsWith("nfe_")){
@@ -251,7 +253,12 @@ Deno.serve(async (request:Request)=>{
       const configured=binding.data.external_company_id;
       const requested=body.emitterId;
       if(requested!==undefined&&(!Number.isSafeInteger(requested)||requested<1))return reply(400,{error:"INVALID_EMITTER_ID"});
-      const companyId=requested??configured??listed;
+      // Empresa já confirmada anteriormente para este vínculo: não pedir o ID de novo.
+      let companyId=requested??configured??listed;
+      if(!companyId){
+        const verified=await admin.from("fiscal_homologation_issuers").select("external_company_id,cnpj").eq("organization_id",body.organizationId).eq("account_id",account.data.id).maybeSingle();
+        if(!verified.error&&verified.data?.cnpj===binding.data.cnpj)companyId=Number(verified.data.external_company_id)||null;
+      }
       if(!companyId)return reply(409,{error:"EMITTER_ID_REQUIRED"});
       if((configured&&configured!==companyId)||(listed&&listed!==companyId))return reply(409,{error:"EMITTER_ID_MISMATCH"});
       // Read-only bootstrap, fixed homologation environment; no writes, no

@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {projectNfseReview} from "./nfe-admin-service.mjs";
+import {guidedRaw} from "./preparation-forms.fixtures.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 test("production review respects fiscal administrator authorization and isolates environments",()=>{
- const raw={environment:1,fiscal_admin:true,expected_version:3,fields:{series:"53",next_number:"10",service_code:"140201"}};
+ const raw=guidedRaw({environment:1,expected_version:3,fields:{series:"53",next_number:"10",service_code:"140201"}});
  assert.equal(projectNfseReview(raw),null);
  const review=projectNfseReview(raw,1);
  assert.equal(review.canPrepare,true);

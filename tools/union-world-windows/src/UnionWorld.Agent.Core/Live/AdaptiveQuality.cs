@@ -12,6 +12,7 @@ public sealed record LiveLimits(int MaxFps, int MaxWidth, int Quality, int MaxKb
     public bool HardwareAcceleration { get; init; } = true;
     public bool Adaptive { get; init; } = true;
     public NoticeMode Notice { get; init; } = NoticeMode.Full;
+    public string Capture { get; init; } = CaptureMechanisms.Auto;  // auto | wgc | dxgi | gdi
 
     public static NoticeMode ParseNotice(string? value) => value switch { "discreet" => NoticeMode.Discreet, "off" => NoticeMode.Off, _ => NoticeMode.Full };
 }

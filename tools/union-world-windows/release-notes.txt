@@ -1,9 +1,6 @@
-- Impressão integrada ao vínculo da estação, com registro automático das impressoras físicas e menu Impressão.
-- Transmissão de tela muito mais fluida: até 60 quadros por segundo em resolução nativa, conforme a capacidade do computador e da rede.
-- Vídeo em H.264 (hardware quando disponível, senão software) com VP8 como reserva.
-- Opções de resolução e qualidade sem a antiga limitação de largura, com suporte a monitores verticais e ultralargos.
-- Suporte remoto autorizado: controle de mouse e teclado, área de transferência e envio de arquivos, somente depois de a pessoa no computador tocar em "Permitir".
-- A pessoa no computador pode encerrar a transmissão a qualquer momento, pelo aviso na tela, pelo ícone na bandeja ou pelo aplicativo.
-- Aviso de transmissão configurável pela empresa (completo, discreto ou desativado). Sessões de suporte remoto sempre mostram o aviso.
-- Novo pedido de transmissão feito enquanto a anterior ainda encerrava não é mais perdido.
-
+- Novo mecanismo de captura DXGI Desktop Duplication, além do Windows Graphics Capture e do GDI, com troca automática quando um deles falha.
+- No Windows 11, a captura deixa de mostrar a borda amarela quando o Windows autoriza; no Windows 10, o modo automático usa o DXGI, que não desenha borda.
+- O ícone na bandeja ganha um ponto vermelho enquanto houver transmissão ou suporte remoto.
+- A imagem não fica mais atrasada depois que a tela para de mudar.
+- Menos processamento com a tela parada, e o modo GDI passa a mostrar o cursor.
+- As estatísticas da transmissão informam o mecanismo realmente utilizado.

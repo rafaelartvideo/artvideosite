@@ -165,12 +165,15 @@ Deno.serve(async (request: Request) => {
           }});
         return reply(200,{data:value});
       }catch(error){
-        const known=error instanceof Error&&/^(FISCAL_[A-Z_]+|GOODS_PREPARATION_[A-Z_]+|EMITTER_[A-Z_]+|ACCOUNT_NOT_VERIFIED|CNPJ_NOT_AUTHORIZED_BY_PROVIDER|MODEL_NOT_READY|PROFILE_OR_SERIES_UNVERIFIED|NFE_HOMOLOGATION_DISABLED|INVALID_[A-Z_]+|OPERATION_[A-Z_]+|RECOVERY_[A-Z_]+|DOCUMENT_NOT_AUTHORIZED|CONFIRMATION_REQUIRED|PILOT_ONLY_INTRASTATE_SE|FILE_[A-Z_]+)$/.test(error.message)?error.message:"FISCAL_WORKSPACE_UNCERTAIN";
+        const known=error instanceof Error&&/^(FISCAL_[A-Z_]+|GOODS_PREPARATION_[A-Z_]+|NFSE_PREPARATION_[A-Z_]+|EMITTER_[A-Z_]+|ACCOUNT_NOT_VERIFIED|CNPJ_NOT_AUTHORIZED_BY_PROVIDER|MODEL_NOT_READY|PROFILE_OR_SERIES_UNVERIFIED|NFE_HOMOLOGATION_DISABLED|INVALID_[A-Z_]+|OPERATION_[A-Z_]+|RECOVERY_[A-Z_]+|DOCUMENT_NOT_AUTHORIZED|CONFIRMATION_REQUIRED|PILOT_ONLY_INTRASTATE_SE|FILE_[A-Z_]+)$/.test(error.message)?error.message:"FISCAL_WORKSPACE_UNCERTAIN";
         const providerStatus=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
         const partnerError=typeof body.action==="string"&&body.action.startsWith("partner_");
         const providerCode=partnerError&&error instanceof Error&&error.name==="FiscalProviderError"&&typeof (error as {providerCode?:unknown}).providerCode==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(String((error as {providerCode?:unknown}).providerCode))?String((error as {providerCode?:unknown}).providerCode):null;
         console.warn(JSON.stringify({event:"fiscal_workspace_failure",action:body.action,code:known,providerStatus,...(providerCode?{providerCode}:{})}));
-        return reply(known==="FISCAL_ACCESS_DENIED"?403:providerStatus===422?422:known==="FISCAL_WORKSPACE_UNCERTAIN"?503:409,{error:providerStatus===422?"FISCAL_PROVIDER_VALIDATION_REJECTED":known,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{})});
+        // 402: a assinatura do provedor está inativa ou com pagamento pendente.
+        if(providerStatus===402)return reply(402,{error:"FISCAL_PROVIDER_BILLING_REQUIRED",providerStatus});
+        const fieldMessages=error instanceof Error&&error.name==="FiscalProviderError"?(error as {fieldMessages?:Record<string,string>|null}).fieldMessages??null:null;
+        return reply(known==="FISCAL_ACCESS_DENIED"?403:providerStatus===422?422:known==="FISCAL_WORKSPACE_UNCERTAIN"?503:409,{error:providerStatus===422?"FISCAL_PROVIDER_VALIDATION_REJECTED":known,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{}),...(fieldMessages?{fieldMessages}:{})});
       }
     }
     if(body.action==="sync"){
@@ -211,7 +214,7 @@ Deno.serve(async (request: Request) => {
         const code=known?(remoteStatus?"FISCAL_PROVIDER_HTTP":"FISCAL_PROVIDER_COMMUNICATION"):
           error instanceof Error && allowedCodes.has(error.message)?error.message:"FISCAL_SYNC_FAILED";
         console.warn(JSON.stringify({event:"fiscal_sync_failure",type:body.type,code,remoteStatus,elapsedMs:Date.now()-started}));
-        return reply(remoteStatus===401||remoteStatus===403?424:remoteStatus===429?429:503,{error:code,...(remoteStatus?{providerStatus:remoteStatus}:{})});
+        return reply(remoteStatus===401||remoteStatus===403?424:remoteStatus===429?429:remoteStatus===402?402:503,{error:remoteStatus===402?"FISCAL_PROVIDER_BILLING_REQUIRED":code,...(remoteStatus?{providerStatus:remoteStatus}:{})});
       } finally {await admin.rpc("fiscal_capture_release",{p_binding:bindingId,p_token:leaseToken});}
     }
     if(body.action==="download"){

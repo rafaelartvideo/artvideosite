@@ -11,7 +11,7 @@ public sealed record ScreenFrame(byte[] Jpeg, int Width, int Height, bool Change
 /// <summary>Quadro sem compressão (BGRA, 4 bytes por pixel) já reduzido, entregue ao codificador de vídeo.</summary>
 public sealed record RawFrame(byte[] Bgra, int Width, int Height, bool Changed);
 
-/// <summary>Captura de tela (Windows: Graphics Capture ou GDI). Retorna null quando a tela não está disponível (sessão bloqueada, área protegida).</summary>
+/// <summary>Captura de tela (Windows: Graphics Capture, DXGI Desktop Duplication ou GDI). Retorna null quando a tela não está disponível (sessão bloqueada, área protegida).</summary>
 public interface IScreenCapture
 {
     IReadOnlyList<MonitorInfo> Monitors();
@@ -25,8 +25,12 @@ public interface IScreenCapture
     bool CaptureInto(int monitorIndex, int maxWidth, VideoFrame target, out bool changed);
     /// <summary>Libera sessões de captura mantidas abertas (chamado quando não há visualizador nem captura agendada).</summary>
     void Release();
-    /// <summary>Nome do mecanismo em uso (wgc ou gdi), para o diagnóstico.</summary>
+    /// <summary>Mecanismo que produziu o último quadro (wgc, dxgi ou gdi), para o diagnóstico e as estatísticas.</summary>
     string Backend { get; }
+    /// <summary>Mecanismo pedido pela política da empresa (auto, wgc, dxgi ou gdi).</summary>
+    void Prefer(string mechanism) { }
+    /// <summary>Se o Windows desenha a borda de captura com o mecanismo em uso; null quando não se sabe.</summary>
+    bool? SystemBorder => null;
 }
 
 /// <summary>Como a transmissão é indicada no computador. Em todos os modos o aplicativo e a bandeja mostram a sessão ativa.</summary>

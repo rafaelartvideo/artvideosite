@@ -21,7 +21,7 @@ public static class LiveLimitsParser
             width <= 0 ? 0 : Math.Clamp(width, 320, 7680),
             Math.Clamp(I(live, "quality") ?? fallback.Quality, 25, 90),
             Math.Clamp(I(next, "kbps") ?? I(live, "max_kbps") ?? fallback.MaxKbps, 100, 50_000));
-        if (next is null) return limits with { Codec = fallback.Codec, Preset = fallback.Preset, HardwareAcceleration = fallback.HardwareAcceleration, Adaptive = fallback.Adaptive, Notice = fallback.Notice };
+        if (next is null) return limits with { Codec = fallback.Codec, Preset = fallback.Preset, HardwareAcceleration = fallback.HardwareAcceleration, Adaptive = fallback.Adaptive, Notice = fallback.Notice, Capture = fallback.Capture };
         return limits with
         {
             Codec = T(next, "codec") is "h264" or "vp8" or "auto" ? T(next, "codec")! : "auto",
@@ -29,6 +29,7 @@ public static class LiveLimitsParser
             HardwareAcceleration = B(next, "hw") ?? true,
             Adaptive = B(next, "adaptive") ?? true,
             Notice = LiveLimits.ParseNotice(T(next, "notice_mode")),
+            Capture = CaptureMechanisms.Normalize(T(next, "capture")),
         };
     }
 }

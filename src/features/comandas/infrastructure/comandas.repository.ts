@@ -9,13 +9,16 @@ export type ComandaItem = {
 };
 export type ComandaTab = { id: string; table: number | null; opened_at: string; bill_requested_at: string | null; paid_cents: number; items: ComandaItem[] };
 export type ComandaCard = { number: number; token: string; blocked: boolean; tab: ComandaTab | null };
-export type ComandaProduct = { id: string; name: string; price_cents: number; category: "drink" | "dessert" | "other"; available: number };
+export type ComandaProduct = { id: string; name: string; price_cents: number; category: "drink" | "beer" | "dessert" | "snack" | "other"; available: number; min_quantity: number };
 export type ComandaSettings = {
   price_per_kg_cents?: number; buffet_price_cents?: number; child_price_cents?: number; tare_grams?: number; cap_at_buffet?: boolean;
   manual_receipt_enabled?: boolean; restaurant_name?: string; pix_key?: string; pix_merchant_name?: string; pix_city?: string;
 };
 export type ComandaBoard = { settings: ComandaSettings; tables: { number: number; seats: number }[]; cards: ComandaCard[]; products: ComandaProduct[] };
-export type InventoryOption = { id: string; name: string; quantity: number; sale_price: number | null; price_cents: number | null; category: ComandaProduct["category"] | null; active: boolean; configured: boolean };
+export type StockItem = { id: string; name: string; category: ComandaProduct["category"]; price_cents: number; quantity: number; min_quantity: number; is_active: boolean };
+export type StockMovement = { id: string; name: string; kind: "in" | "adjust" | "sale" | "cancel"; delta: number; resulting: number; note: string | null; created_at: string; by: string };
+export type Stock = { items: StockItem[]; movements: StockMovement[] };
+export type StockItemInput = Omit<StockItem, "id" | "quantity"> & { id: string | null; initial_quantity: number };
 export type ComandaReport = {
   received: { method: string; count: number; cents: number }[];
   closed_tabs: number;
@@ -23,7 +26,6 @@ export type ComandaReport = {
   items: { name: string; quantity: number; cents: number; grams: number | null }[];
   staff: { name: string; launches: number; cents: number }[];
   cancelled: { description: string; cents: number; reason: string; by: string; cancelled_at: string }[];
-  stock_shortfalls: number;
 };
 export type ExitStatus = { status: "blocked" | "empty" | "owes" | "refund" | "check" | "ok"; total_cents?: number; paid_cents?: number; has_plate?: boolean };
 export type PublicComanda = {
@@ -49,13 +51,19 @@ export const comandasRepository = (organizationId: string) => {
     board: () => rpc<ComandaBoard>("comanda_board_v1", org),
     saveSettings: (settings: ComandaSettings) => rpc<void>("comanda_save_settings_v1", { ...org, p_settings: settings }),
     setup: (cards: number, tables: number) => rpc<void>("comanda_setup_v1", { ...org, p_cards: cards, p_tables: tables }),
-    saveProduct: (itemId: string, priceCents: number, category: string, active: boolean) =>
-      rpc<void>("comanda_save_product_v1", { ...org, p_inventory_item_id: itemId, p_price_cents: priceCents, p_category: category, p_is_active: active }),
-    inventoryOptions: (search: string) => rpc<InventoryOption[]>("comanda_inventory_options_v1", { ...org, p_search: search }),
+    stock: () => rpc<Stock>("comanda_stock_v1", org),
+    saveStockItem: (item: StockItemInput) => rpc<string>("comanda_save_stock_item_v1", {
+      ...org, p_product_id: item.id, p_name: item.name, p_category: item.category, p_price_cents: item.price_cents,
+      p_min_quantity: item.min_quantity, p_is_active: item.is_active, p_initial_quantity: item.initial_quantity,
+    }),
+    stockMove: (productId: string, kind: "in" | "adjust", quantity: number, requestId: string, note: string | null, expectedQuantity: number) =>
+      rpc<number>("comanda_stock_move_v1", {
+        ...org, p_product_id: productId, p_kind: kind, p_quantity: quantity, p_request_id: requestId, p_note: note, p_expected_quantity: expectedQuantity,
+      }),
     launchPlate: (card: number, mode: string, grams: number | null, requestId: string, resend?: Resend) =>
       rpc<Launched>("comanda_launch_plate_v1", { ...org, p_card_number: card, p_mode: mode, p_grams: grams, p_request_id: requestId, ...resendArgs(resend) }),
     addProduct: (card: number, itemId: string, quantity: number, requestId: string, resend?: Resend) =>
-      rpc<Launched>("comanda_add_product_v1", { ...org, p_card_number: card, p_inventory_item_id: itemId, p_quantity: quantity, p_request_id: requestId, ...resendArgs(resend) }),
+      rpc<Launched>("comanda_add_item_v1", { ...org, p_card_number: card, p_product_id: itemId, p_quantity: quantity, p_request_id: requestId, ...resendArgs(resend) }),
     setTable: (card: number, table: number | null) => rpc<void>("comanda_set_table_v1", { ...org, p_card_number: card, p_table_number: table }),
     requestBill: (table: number) => rpc<number>("comanda_request_bill_v1", { ...org, p_table_number: table }),
     cancelItem: (itemId: string, reason: string) => rpc<void>("comanda_cancel_item_v1", { ...org, p_item_id: itemId, p_reason: reason }),
@@ -63,7 +71,7 @@ export const comandasRepository = (organizationId: string) => {
       rpc<{ received_cents: number }>("comanda_register_payment_v1", { ...org, p_card_numbers: cards, p_method: method, p_expected_cents: expectedCents }),
     exitStatus: (card: number) => rpc<ExitStatus>("comanda_exit_status_v1", { ...org, p_card_number: card }),
     release: (card: number, note: string | null) =>
-      rpc<{ status: string; stock_shortfall?: number }>("comanda_release_v1", { ...org, p_card_number: card, p_note: note }),
+      rpc<{ status: string }>("comanda_release_v1", { ...org, p_card_number: card, p_note: note }),
     blockCard: (card: number, transferTo: number | null) => rpc<void>("comanda_block_card_v1", { ...org, p_card_number: card, p_transfer_to: transferTo }),
     unblockCard: (card: number) => rpc<void>("comanda_unblock_card_v1", { ...org, p_card_number: card }),
     report: (day: string) => rpc<ComandaReport>("comanda_report_v1", { ...org, p_day: day }),

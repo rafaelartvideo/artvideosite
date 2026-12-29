@@ -9,4 +9,7 @@ export function nfseRecoveryFilters(now=Date.now()){
  return {ator:"PREST",data_ini:start,data_fim:end};
 }
 const codes=new Set(["FISCAL_CURSOR_INVALID","FISCAL_PAGE_INVALID","FISCAL_PAGE_ITEM_INVALID","FISCAL_CURSOR_INCONSISTENT","FISCAL_XML_INVALID","FISCAL_XML_TOO_LARGE","FISCAL_XML_CHECKSUM_MISMATCH","FISCAL_SCOPE_CHANGED","FISCAL_CURSOR_CONFLICT","FISCAL_STORAGE_UNAVAILABLE","FISCAL_STORAGE_CONFLICT","FISCAL_PERSISTENCE_UNAVAILABLE","FISCAL_SCOPE_UNAVAILABLE","FISCAL_SECRET_UNAVAILABLE","FISCAL_SYNC_DISABLED"]);
-export function captureErrorCode(error){return error instanceof Error&&codes.has(error.message)?error.message:"FISCAL_PROVIDER_UNAVAILABLE";}
+export function captureErrorCode(error){
+ if(error instanceof Error&&error.name==="FiscalProviderError"&&error.status===402)return "FISCAL_PROVIDER_BILLING_REQUIRED";
+ return error instanceof Error&&codes.has(error.message)?error.message:"FISCAL_PROVIDER_UNAVAILABLE";
+}
