@@ -6,10 +6,12 @@ import {preparePrinterLabel} from "../domain/adaptive-label";
 import {serverOnline,type SharedPrinterServer} from "../domain/printer-preference";
 const db=supabase as any;
 export async function fetchSharedPrinters(org:string):Promise<SharedPrinterServer[]>{
- const fields="id,name,enabled,last_seen_at,printers,printer_offsets,printer_media";
+ const legacyFields="id,name,enabled,last_seen_at,printers,printer_offsets,printer_media";
+ const fields=legacyFields+",workstation_id";
  let {data,error}=await db.from("union_print_servers").select(fields).eq("organization_id",org).eq("archived",false).order("name").limit(100);
  // Compatibility during the migration rollout, without masking unrelated failures.
- if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(fields).eq("organization_id",org).order("name").limit(100));}
+ if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(legacyFields).eq("organization_id",org).eq("archived",false).order("name").limit(100));}
+ if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(legacyFields).eq("organization_id",org).order("name").limit(100));}
  if(error)throw error;return (data||[]) as SharedPrinterServer[];
 }
 export async function dispatchSharedLabel({org,destination,design,quantity,start,name,values,inventory=false}:{org:string;destination:string;servers:SharedPrinterServer[];design:LabelDesign;quantity:number;start:number;name:string;values:Record<string,string>;inventory?:boolean}){
@@ -32,3 +34,4 @@ export async function recordBrowserLabel({org,design,quantity,start,name,values}
  const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:name.slice(0,100),printer_name:"Navegador",quantity,start_position:start,design,variables:values,batch:[],dispatch_id:null});
  if(error)throw error;
 }
+

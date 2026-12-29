@@ -12,6 +12,7 @@ public sealed class ControlChannel
 
     public event Action<Guid>? LiveRequested;
     public event Action<Guid>? LiveEnded;
+    public event Action? PrintRequested;
 
     public ControlChannel(IRealtimeConnection realtime, string workstationId, Action<string>? log = null)
     {
@@ -28,6 +29,7 @@ public sealed class ControlChannel
                 await using var channel = await realtime.JoinAsync("wsdev:" + workstationId, ct).ConfigureAwait(false);
                 channel.Broadcast += (name, payload) =>
                 {
+                    if (name == "print_wake") { PrintRequested?.Invoke(); return; }
                     if (!Guid.TryParse(payload.Str("session"), out var id)) return;
                     if (name == "live_request") LiveRequested?.Invoke(id);
                     else if (name == "live_end") LiveEnded?.Invoke(id);
@@ -45,3 +47,4 @@ public sealed class ControlChannel
         }
     }
 }
+
