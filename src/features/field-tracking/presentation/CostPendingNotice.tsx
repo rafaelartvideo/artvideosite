@@ -34,7 +34,7 @@ export function CostPendingNotice({ org }: { org: string }) {
   };
   return <Section title={`Cálculo pendente (${rows.length})`} description="O cálculo automático não terminou nestas jornadas. A jornada foi encerrada normalmente; reprocessar não duplica valores.">
     <ul className="divide-y divide-border text-sm">{rows.map(row => <li key={row.shift_id} className="flex flex-wrap items-center gap-2 py-2">
-      <span className="min-w-0 flex-1">{row.driver ?? "Motorista"}{row.plate ? " · " + row.plate : ""}
+      <span className="min-w-0 flex-1 basis-full sm:basis-0">{row.driver ?? "Motorista"}{row.plate ? " · " + row.plate : ""}
         <span className="block break-words text-xs text-muted-foreground">{dateTime(row.ended_at)}{row.attempts ? ` · ${row.attempts} tentativa(s)` : ""}{row.error ? " · " + row.error : ""}</span>
       </span>
       {canReprocess && <AdminButton size="sm" variant="secondary" loading={busy === row.shift_id} disabled={Boolean(busy)} onClick={() => void reprocess(row.shift_id)}>Reprocessar</AdminButton>}

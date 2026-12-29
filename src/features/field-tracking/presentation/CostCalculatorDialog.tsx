@@ -1,3 +1,4 @@
+import { Save } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -88,7 +89,7 @@ function JourneyMode({ org }: { org: string }) {
         </Section>
         <CostResult org={org} result={result} title={"Jornada de " + driverName(shift.driver_id)} mode="journey" shiftId={shift.id} driverId={shift.driver_id} vehicleId={shift.vehicle_id}
           inputs={{ assumptions, km: plannedKm, minutes: plannedMinutes }}
-          actions={hasPermission("field_tracking.manage") && <AdminButton loading={busy} disabled={busy || plannedKm === null} onClick={() => void savePlan()}>Salvar como previsto</AdminButton>} />
+          actions={hasPermission("field_tracking.manage") && <AdminButton loading={busy} disabled={busy || plannedKm === null} onClick={() => void savePlan()}><Save size={15} aria-hidden="true" />Salvar como previsto</AdminButton>} />
       </div>}
     </div>}
   </div>;

@@ -1,3 +1,4 @@
+import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -93,7 +94,7 @@ export function DriverPaySection({ org, driverId }: { org: string; driverId: str
       setBusy(false);
     }
   };
-  return <Section title="Remuneração" actions={canEdit && !draft && !query.isPending && <AdminButton variant="secondary" size="sm" onClick={() => setDraft(draftFrom(current))}>{current ? "Alterar" : "Configurar"}</AdminButton>}>
+  return <Section title="Remuneração" actions={canEdit && !draft && !query.isPending && <AdminButton variant="secondary" size="sm" onClick={() => setDraft(draftFrom(current))}><Pencil size={15} aria-hidden="true" />{current ? "Alterar" : "Configurar"}</AdminButton>}>
     {query.isPending ? <LoadingState text="Consultando remuneração..." delayMs={500} />
       : query.isError ? <div className="space-y-2"><p role="alert" className="text-sm">Não foi possível consultar a remuneração.</p><AdminButton variant="secondary" size="sm" onClick={() => void query.refetch()}>Tentar novamente</AdminButton></div>
       : draft ? <div className="space-y-3">

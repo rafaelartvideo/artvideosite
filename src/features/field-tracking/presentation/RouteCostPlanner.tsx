@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, MapPin, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, MapPin, Trash2, Plus } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminIconButton, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
@@ -229,7 +229,7 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
       </Section>}
       <CostResult org={org} result={result} title="Rota planejada" mode="route" driverId={driverId} vehicleId={vehicleId}
         inputs={{ assumptions, departure, origin, back, destination, serviceMinutes, roadDistance: Boolean(roadData), stops: stops.map(({ manual, ...stop }) => stop), optimization: compared }}
-        actions={onCreateJourney && canManage && <AdminButton disabled={!linked.length || !driverId || !vehicleId} onClick={createJourney}>Criar jornada com este plano</AdminButton>} />
+        actions={onCreateJourney && canManage && <AdminButton disabled={!linked.length || !driverId || !vehicleId} onClick={createJourney}><Plus size={15} aria-hidden="true" />Criar jornada com este plano</AdminButton>} />
       {onCreateJourney && canManage && <p className="text-xs text-muted-foreground">{!linked.length || !driverId || !vehicleId ? "Para criar a jornada, escolha motorista, veículo e ao menos uma operação registrada." : stops.length > linked.length ? `${stops.length - linked.length} parada(s) sem operação registrada ficam fora da jornada.` : ""}</p>}
     </div>
     {manualJob && <ManualJobDialog org={org} preset={{ address: manualJob.address, operation: manualJob.operation }} onClose={() => setManualJob(null)} onCreated={(id, job) => {

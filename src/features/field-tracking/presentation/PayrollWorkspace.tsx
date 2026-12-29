@@ -160,9 +160,9 @@ export function PayrollWorkspace({ org, range }: { org: string; range: { from: s
                 </div>
                 <ul className="mt-2 divide-y divide-border text-sm">{list.map(item => <li key={item.id} className="flex flex-wrap items-center gap-2 py-1.5">
                   <input type="checkbox" className="size-4 accent-primary" aria-label={"Selecionar " + item.description} disabled={!canApprove || item.status === "cancelled" || Boolean(item.financial_entry_id)} checked={selected.includes(item.id)} onChange={() => toggle(item.id)} />
-                  <span className={"min-w-0 flex-1 " + (item.status === "cancelled" ? "text-muted-foreground line-through" : "")}>{item.description}<span className="block text-[11px] text-muted-foreground">{decimal(item.quantity, 3)} × {money(item.unit_amount)}{item.reason ? " · " + item.reason : ""}</span></span>
+                  <span className={"min-w-0 flex-1 basis-[calc(100%-2rem)] break-words sm:basis-0 " + (item.status === "cancelled" ? "text-muted-foreground line-through" : "")}>{item.description}<span className="block text-[11px] text-muted-foreground">{item.kind === "adjustment" ? item.reason : `${decimal(item.quantity, 3)} × ${money(item.unit_amount)}${item.reason ? " · " + item.reason : ""}`}</span></span>
                   <span className={"text-xs " + (item.status === "computed" ? "text-amber-700 dark:text-amber-300" : item.status === "approved" ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>{item.financial_entry_id ? "No Financeiro" : PAY_STATUS_LABELS[item.status]}</span>
-                  <span className="w-24 shrink-0 text-right tabular-nums">{money(item.amount)}</span>
+                  <span className="ml-auto w-24 shrink-0 text-right tabular-nums sm:ml-0">{money(item.amount)}</span>
                   {canApprove && item.status !== "cancelled" && !item.financial_entry_id && <AdminButton size="sm" variant="secondary" disabled={busy} onClick={() => openAsk({ kind: "cancel", item })}>Cancelar</AdminButton>}
                 </li>)}</ul>
                 {canApprove && <div className="mt-2 flex justify-end"><AdminButton size="sm" variant="secondary" disabled={busy} onClick={() => openAsk({ kind: "adjust", shiftId, id: crypto.randomUUID() })}>Ajuste manual</AdminButton></div>}
@@ -173,7 +173,7 @@ export function PayrollWorkspace({ org, range }: { org: string; range: { from: s
         <Section title={`Pagamentos (${entries.length})`} description="Contas a pagar geradas. Estorno e cancelamento são feitos no Financeiro, com justificativa.">
           {entries.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma conta a pagar no período.</p>
             : <ul className="divide-y divide-border text-sm">{entries.map(entry => <li key={entry.id} className="flex flex-wrap items-center gap-2 py-2">
-              <span className="min-w-0 flex-1">{entry.description}<span className="block text-xs text-muted-foreground">{dateTime(entry.created_at)} · {entryState(entry)} · pago {money(entry.settled)} de {money(entry.amount)}</span></span>
+              <span className="min-w-0 flex-1 basis-full break-words sm:basis-0">{entry.description}<span className="block text-xs text-muted-foreground">{dateTime(entry.created_at)} · {entryState(entry)} · pago {money(entry.settled)} de {money(entry.amount)}</span></span>
               {canSettle && entry.settled < entry.amount && !["cancelled", "reversed"].includes(entry.status) && <AdminButton size="sm" onClick={() => setSettling(entry.id)}>Registrar pagamento</AdminButton>}
               {canAttach && <AdminButton size="sm" variant="secondary" disabled={busy} onClick={() => { attachTo.current = entry.id; fileInput.current?.click(); }}>Anexar comprovante</AdminButton>}
               {finance && <AdminButton size="sm" variant="secondary" onClick={() => window.location.assign("/admin/finance")}>Abrir Financeiro</AdminButton>}

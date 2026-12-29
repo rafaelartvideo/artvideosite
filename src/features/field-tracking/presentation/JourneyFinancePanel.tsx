@@ -24,13 +24,13 @@ function Comparison({ finance }: { finance: JourneyFinance }) {
   ];
   const signed = (value: number, format: (value: any) => string) => (value > 0 ? "+" : value < 0 ? "−" : "") + format(Math.abs(value));
   return <div className="overflow-x-auto">
-    <table className="w-full min-w-[420px] text-sm">
+    <table className="mobile-table-preserve w-full text-sm max-sm:[&_td]:!px-1 max-sm:[&_td]:!text-[11px] max-sm:[&_th]:!px-1 max-sm:[&_th]:!text-[10px] max-sm:[&_th]:!tracking-normal">
       <thead><tr className="text-left text-[10px] font-bold uppercase text-muted-foreground"><th className="py-1.5">Item</th><th className="py-1.5 text-right">Previsto</th><th className="py-1.5 text-right">Realizado</th><th className="py-1.5 text-right">Diferença</th></tr></thead>
       <tbody className="divide-y divide-border">
         {rows.map(([label, before, after, format, hint]) => {
           const change = variance(before, after) as { difference: number | null; percent: number | null };
           return <tr key={label}>
-            <th scope="row" className="py-1.5 pr-2 text-left font-medium">{label}{hint && <span className="block text-[11px] font-normal text-muted-foreground">{hint}</span>}</th>
+            <th scope="row" className="py-1.5 pr-2 text-left font-medium">{label}{hint && <span className="hidden text-[11px] font-normal text-muted-foreground sm:block">{hint}</span>}</th>
             <td className="py-1.5 text-right tabular-nums">{format(before)}</td>
             <td className="py-1.5 text-right tabular-nums">{format(after)}</td>
             <td className="py-1.5 text-right tabular-nums">{change.difference === null ? "—" : <>{signed(change.difference, format)}{change.percent !== null && <span className="block text-[11px] text-muted-foreground">{signed(change.percent, value => decimal(value) + "%")}</span>}</>}</td>
@@ -46,7 +46,7 @@ function OptimizationComparison({ finance }: { finance: JourneyFinance }) {
   const km = (value: number | null) => value == null ? "—" : decimal(value) + " km";
   return <Section title="Rota otimizada" description="Distância e tempo pelas ruas antes e depois de otimizar, comparados com o que foi percorrido.">
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[420px] text-sm">
+      <table className="mobile-table-preserve w-full text-sm max-sm:[&_td]:!px-0.5 max-sm:[&_td]:!text-[11px] max-sm:[&_th]:!px-0.5 max-sm:[&_th]:!text-[10px] max-sm:[&_th]:!tracking-normal">
         <thead><tr className="text-left text-[10px] font-bold uppercase text-muted-foreground"><th className="py-1.5">Item</th><th className="py-1.5 text-right">Original</th><th className="py-1.5 text-right">Otimizada</th><th className="py-1.5 text-right">Economia</th><th className="py-1.5 text-right">Realizado</th></tr></thead>
         <tbody className="divide-y divide-border tabular-nums">
           <tr><th scope="row" className="py-1.5 text-left font-medium">Distância</th><td className="py-1.5 text-right">{km(data.originalKm)}</td><td className="py-1.5 text-right">{km(data.optimizedKm)}</td><td className="py-1.5 text-right">{km(data.savedKm)}</td><td className="py-1.5 text-right">{km(actual.km)}</td></tr>
