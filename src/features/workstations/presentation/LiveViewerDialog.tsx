@@ -260,8 +260,9 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
     "data-remote-surface": true, onPointerMove, onPointerDown: onPointerButton("md"), onPointerUp: onPointerButton("mu"),
     onContextMenu: (event: { preventDefault(): void }) => { if (controlling) event.preventDefault(); }, style: surfaceStyle,
   };
-  const showCanvas = live && (status.encoder === "jpeg" || (!videoReady && hasSnapshot));
-  const showVideo = live && status.encoder !== "jpeg" && (videoReady || !hasSnapshot);
+  const showingSnapshot = live && status.encoder !== "jpeg" && !videoReady && hasSnapshot;
+  const showCanvas = live && (status.encoder === "jpeg" || showingSnapshot);
+  const showVideo = live && status.encoder !== "jpeg";
 
   const closeDialog = () => { if (preview && mode === "view") preview.onCollapse(); else onClose(); };
   const title = <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 break-words">{titleText}</span><LiveStateBadge state={viewerLiveState(status.state)} /></span>;
@@ -296,7 +297,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
         <div ref={stageRef} data-remote-stage tabIndex={controlling ? 0 : -1} onBlur={() => viewerRef.current?.releaseInput()}
           aria-label={controlling ? `Controle de ${station.name}: o que você digitar aqui é enviado ao computador` : `Tela de ${station.name}`}
           className={`relative flex min-h-0 flex-1 items-center justify-center bg-black outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${zoom === "fit" ? "overflow-hidden" : "overflow-auto"}`}>
-          <canvas ref={bindCanvas} {...surfaceProps} className={`${surfaceClass} ${showCanvas ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name}`} />
+          <canvas ref={bindCanvas} {...surfaceProps} className={`${surfaceClass} ${showingSnapshot ? "absolute inset-0 z-10 pointer-events-none" : showCanvas ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name}`} />
           <video ref={bindVideo} autoPlay muted playsInline onPlaying={() => setVideoReady(true)} {...surfaceProps} onResize={event => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
             className={`${surfaceClass} ${showVideo ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name} (vídeo)`} />
           {!live && <p role="status" className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white/80">{status.message ?? (status.state === "ended" ? "Transmissão encerrada." : "Conectando…")}</p>}
@@ -326,7 +327,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
       </PortalContainerProvider>
     </div>;
   if (compact) return <div className="relative h-full w-full overflow-hidden bg-black">
-    <canvas ref={bindCanvas} className={`h-full w-full object-contain ${showCanvas ? "" : "invisible absolute inset-0"}`} aria-label={`Tela de ${station.name}`} />
+    <canvas ref={bindCanvas} className={`h-full w-full object-contain ${showingSnapshot ? "absolute inset-0 z-10 pointer-events-none" : showCanvas ? "" : "invisible absolute inset-0"}`} aria-label={`Tela de ${station.name}`} />
     <video ref={bindVideo} autoPlay muted playsInline onPlaying={() => setVideoReady(true)} className={`h-full w-full object-contain ${showVideo ? "" : "invisible absolute inset-0"}`} aria-label={`Vídeo de ${station.name}`} />
     <LiveStateBadge state={viewerLiveState(status.state)} className="absolute left-2 top-2" />
     {!live && <p role="status" className="absolute inset-0 grid place-items-center p-8 text-center text-xs text-white/80 pointer-events-none">{status.message ?? "Conectando…"}</p>}
