@@ -182,6 +182,16 @@ export async function uploadRequestImage(organizationId: string, requestId: stri
     const result = await bucket.list(folder, { search: name });
     if (result.error || !result.data?.some(item => item.name === name)) throw error;
   }
+  return `${folder}/${name}`;
+}
+
+export async function deleteRequestImage(organizationId: string, requestId: string, path: string) {
+  const folder = `${organizationId}/${requestId}/`;
+  if (!path.startsWith(folder) || !/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(path.slice(folder.length)))
+    throw new Error("Imagem inválida para este pedido.");
+  const { data, error } = await supabase.storage.from(IMAGE_BUCKET).remove([path]);
+  if (error) throw error;
+  if (!data?.length) throw new Error("Imagem não encontrada ou remoção não autorizada.");
 }
 
 export async function listRequestImages(organizationId: string, requestId: string): Promise<RequestImage[]> {

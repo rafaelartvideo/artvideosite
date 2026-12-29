@@ -502,19 +502,21 @@ export function TabCustomerRequests() {
             <DetailValue title="Tipo">{kindLabel(detail.request_kind)}</DetailValue>
             <DetailValue title="Registrado em">{dateLabel(detail.created_at)}</DetailValue>
             <DetailValue title="Atendente">{detail.creatorName}</DetailValue>
-            <div className="sm:col-span-2 lg:col-span-3">
+          </div>
+          <div className="mt-5 grid grid-cols-1 items-start gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="min-w-0 lg:col-span-2">
               <DetailValue title="Descrição"><p className="whitespace-pre-wrap font-normal">{detail.description}</p></DetailValue>
             </div>
-            <div className="sm:col-span-2 lg:col-span-3">
+            <div className="min-w-0">
               <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Situação</label>
-              {canUpdate ? <div className="max-w-xs">
+              {canUpdate ? <div className="w-full">
                 <AdminSelect value={detail.status} onValueChange={value => void handleChangeStatus(detail, value as RequestStatus)}
                   options={statusOptions} disabled={updating} ariaLabel="Alterar situação do pedido" />
               </div> : <StatusTag value={detail.status} />}
             </div>
           </div>
         </Section>
-        {activeOrganizationId === detail.organization_id && <Section title="Imagens"><RequestSavedImages key={detail.id} organizationId={detail.organization_id} requestId={detail.id} canUpload={canUpdate}/></Section>}
+        {activeOrganizationId === detail.organization_id && <RequestSavedImages key={`${detail.organization_id}:${detail.id}`} organizationId={detail.organization_id} requestId={detail.id} canUpload={canUpdate}/>}
       </div>}
     </AdminDialog>
   </div>;
