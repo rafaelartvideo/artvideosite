@@ -11,7 +11,7 @@ import {
 } from "../domain/screens-format";
 import { getIceConfig, getRemotePolicy, getScreenConfig, saveRemotePolicy, saveScreenPolicy, saveStreamSettings } from "../infrastructure/screens.gateway";
 import { listWorkstations, saveWorkstationPolicy } from "../infrastructure/workstations.gateway";
-import { Loading, SaveRow, failSave, useDraft, useReportDirty, type SettingsProps } from "./settings-draft";
+import { Loading, SaveRow, HeaderToggle, failSave, useDraft, useReportDirty, type SettingsProps } from "./settings-draft";
 import { turnReason } from "./turn-reason";
 
 export function useScreenConfig(organizationId: string) {
@@ -29,12 +29,12 @@ function useSaveScreen(organizationId: string, policy: ScreenPolicy | undefined)
   const queryClient = useQueryClient();
   return async (patch: Partial<ScreenPolicy>) => {
     const invalid = policy ? validateScreenPolicy({ ...policy, ...patch }) : "Aguarde o carregamento da política.";
-    if (invalid) { notifyAdmin(invalid, "error"); return; }
+    if (invalid) { notifyAdmin(invalid, "error"); throw new Error(invalid); }
     try {
       await saveScreenPolicy(organizationId, patch);
       await queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] });
       notifyAdmin("Configuração salva.");
-    } catch (error) { failSave(error); }
+    } catch (error) { failSave(error); throw error; }
   };
 }
 
@@ -55,11 +55,11 @@ export function MonitoringSettings({ organizationId, onDirtyChange }: SettingsPr
       await saveWorkstationPolicy(organizationId, { ...draft, ...numbers } as Partial<WorkstationPolicy>);
       await queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] });
       notifyAdmin("Política de monitoramento salva.");
-    } catch (e) { failSave(e); }
+    } catch (e) { failSave(e); throw e; }
   };
-  return <Section title="Política de monitoramento" description="Aplica-se a todos os computadores da empresa. Desligado por padrão.">
+  return <>
     <div className="space-y-3">
-      <FToggle label="Ativar monitoramento" description="Necessário para presença, inventário, visualização ao vivo, capturas e suporte remoto." checked={draft.monitoring_enabled} onChange={v => set({ monitoring_enabled: v })} />
+      <HeaderToggle label="Ativar monitoramento" checked={draft.monitoring_enabled} onChange={v => set({ monitoring_enabled: v })} />
       <FToggle label="Presença" description="Tempo online, ativo, ocioso e bloqueado por dia, medido pelo Windows. Não registra teclas nem o que é digitado." checked={draft.presence_enabled} disabled={!draft.monitoring_enabled} onChange={v => set({ presence_enabled: v })} />
       <FToggle label="Aplicativo em primeiro plano" description="Tempo agregado por nome de programa. Nunca o título da janela." checked={draft.foreground_app_enabled} disabled={!draft.monitoring_enabled || !draft.presence_enabled} onChange={v => set({ foreground_app_enabled: v })} />
       <FToggle label="Inventário" description="Sistema, memória, processador e disco; enviado apenas quando muda." checked={draft.inventory_enabled} disabled={!draft.monitoring_enabled} onChange={v => set({ inventory_enabled: v })} />
@@ -69,7 +69,7 @@ export function MonitoringSettings({ organizationId, onDirtyChange }: SettingsPr
       </div>
       <SaveRow dirty={dirty} error={error} onSave={save} />
     </div>
-  </Section>;
+  </>;
 }
 
 export function StreamingSettings({ organizationId, onDirtyChange }: SettingsProps) {
@@ -101,9 +101,10 @@ function LiveSection({ organizationId, policy, onDirtyChange }: { organizationId
   // Valores antigos fora das opções continuam visíveis, para não serem trocados sem querer.
   const fpsOptions = [...new Set([...FPS_OPTIONS, Number(draft.live_max_fps)])].sort((a, b) => a - b).map(fps => ({ value: String(fps), label: `${fps} FPS` }));
   const widthOptions = [...new Set([...RESOLUTION_OPTIONS.map(o => o.width as number), Number(draft.live_max_width)])].map(width => ({ value: String(width), label: resolutionLabel(width) }));
-  return <Section title="Visualização ao vivo" description="Sob sessão autorizada e auditada. O vídeo só é enviado enquanto alguém assiste.">
+  return <>
     <div className="space-y-3">
-      <FToggle label="Visualização ao vivo" description="Permite que quem tem permissão assista à tela em tempo real." checked={draft.live_enabled} onChange={v => set({ live_enabled: v })} />
+      <HeaderToggle label="Visualização ao vivo" checked={draft.live_enabled} onChange={v => set({ live_enabled: v })} />
+      <p className="text-xs text-muted-foreground">O vídeo só é enviado durante uma sessão autorizada e auditada.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <FSelect label="Computadores abrangidos" value={draft.scope} options={SCOPE_OPTIONS} onChange={(e: Select) => set({ scope: e.target.value as ScreenPolicy["scope"] })} />
         <FSelect label="Codec" value={draft.live_codec} options={CODEC_OPTIONS} onChange={(e: Select) => set({ live_codec: e.target.value as ScreenPolicy["live_codec"] })} />
@@ -117,9 +118,9 @@ function LiveSection({ organizationId, policy, onDirtyChange }: { organizationId
       <FToggle label="Qualidade adaptativa" description="Reduz taxa, quadros ou resolução quando a rede ou o computador não acompanham. Desligada, mantém o configurado e avisa quando não for possível." checked={draft.live_adaptive} onChange={v => set({ live_adaptive: v })} />
       <button type="button" className="text-xs font-semibold text-primary underline" aria-expanded={advanced} onClick={() => setAdvanced(v => !v)}>{advanced ? "Ocultar controles avançados" : "Controles avançados de taxa"}</button>
       {advanced && <div className="max-w-xs"><FInput label="Taxa máxima (kbps)" hint="200 a 50000. É um teto: telas paradas usam muito menos." type="number" min={200} max={50000} value={draft.live_max_kbps} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ live_max_kbps: text(e) })} /></div>}
-      <SaveRow dirty={dirty} onSave={() => save(patch)} />
+      <SaveRow dirty={dirty} error={validateScreenPolicy({ ...policy, ...patch })} onSave={() => save(patch)} />
     </div>
-  </Section>;
+  </>;
 }
 
 const listToText = (value: string[] | null) => (value ?? []).join("\n");
@@ -135,7 +136,7 @@ function IceSection({ organizationId, config, onDirtyChange }: { organizationId:
   useReportDirty(dirty, onDirtyChange);
   const save = useMutation({
     mutationFn: () => saveStreamSettings(organizationId, { stun_urls: textToList(draft!.stun), turn_urls: textToList(draft!.turn), turn_enabled: draft!.turn_enabled, ice_policy: draft!.ice_policy }),
-    onSuccess: () => { notifyAdmin("Configuração de transmissão salva."); void queryClient.invalidateQueries({ queryKey: ["workstations", organizationId, "screen-config"] }); },
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ["workstations", organizationId, "screen-config"] }); notifyAdmin("Configuração de transmissão salva."); },
     onError: failSave,
   });
   if (!draft) return null;
@@ -165,7 +166,7 @@ function IceSection({ organizationId, config, onDirtyChange }: { organizationId:
     finally { setTesting(false); }
   };
 
-  return <Section title="STUN e TURN" description="A conexão direta é preferida. Em redes diferentes, o TURN garante a conexão quando a direta falha.">
+  return <Section title="STUN e TURN">
     <div className="space-y-3">
       <FTextarea label="Servidores STUN (um por linha)" value={draft.stun} disabled={!can} placeholder="Vazio usa o padrão da plataforma" onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => set({ stun: text(e) })} />
       <FTextarea label="Servidores TURN (um por linha)" value={draft.turn} disabled={!can} placeholder="Vazio usa o TURN da plataforma" onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => set({ turn: text(e) })} />
@@ -180,7 +181,7 @@ function IceSection({ organizationId, config, onDirtyChange }: { organizationId:
       </div></AdminCard>}
       <div className="flex flex-wrap justify-end gap-2">
         <AdminButton variant="secondary" loading={testing} onClick={() => { void test(); }}>Testar conectividade</AdminButton>
-        {can && <AdminButton disabled={!dirty} onClick={() => save.mutateAsync()}>Salvar</AdminButton>}
+        {can && <SaveRow dirty={dirty} onSave={() => save.mutateAsync()} />}
       </div>
     </div>
   </Section>;
@@ -208,9 +209,9 @@ function CaptureForm({ organizationId, policy, onDirtyChange }: SettingsProps & 
   };
   const field = (key: "capture_interval_seconds" | "capture_max_width" | "capture_quality" | "capture_retention_days" | "capture_storage_limit_mb", label: string, hint: string) =>
     <FInput label={label} hint={hint} type="number" value={draft[key]} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ [key]: text(e) })} />;
-  return <Section title="Capturas periódicas" description="Imagens da tela em armazenamento privado, sempre com indicação no computador conforme a opção de Avisos.">
+  return <>
     <div className="space-y-3">
-      <FToggle label="Capturas periódicas" checked={draft.capture_enabled} onChange={v => set({ capture_enabled: v })} />
+      <HeaderToggle label="Capturas periódicas" checked={draft.capture_enabled} onChange={v => set({ capture_enabled: v })} />
       <div className="grid gap-3 sm:grid-cols-2">
         {field("capture_interval_seconds", "Intervalo (s)", "60 a 3600")}{field("capture_max_width", "Resolução (largura máx. em px)", "640 a 1920")}
         {field("capture_quality", "Qualidade JPEG", "30 a 90")}{field("capture_retention_days", "Retenção (dias)", "1 a 90")}
@@ -226,10 +227,10 @@ function CaptureForm({ organizationId, policy, onDirtyChange }: SettingsProps & 
           <FInput label="Às" type="time" value={draft.to} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ to: text(e) })} />
         </div>
       </div>}
-      <p className="text-xs text-muted-foreground">Capturas vencidas ou acima do limite são apagadas quando há nova captura ou consulta da galeria.</p>
-      <SaveRow dirty={dirty} onSave={() => save(patch)} />
+      <p className="text-xs text-muted-foreground">As imagens ficam em armazenamento privado. Capturas vencidas ou acima do limite são apagadas quando há nova captura ou consulta da galeria.</p>
+      <SaveRow dirty={dirty} error={validateScreenPolicy({ ...policy, ...patch })} onSave={() => save(patch)} />
     </div>
-  </Section>;
+  </>;
 }
 
 export function RemoteSettings({ organizationId, onDirtyChange }: SettingsProps) {
@@ -251,22 +252,22 @@ function RemoteForm({ organizationId, policy, onDirtyChange }: SettingsProps & {
       await saveRemotePolicy(organizationId, { ...draft, max_minutes: minutes });
       await queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] });
       notifyAdmin("Política de controle remoto salva.");
-    } catch (e) { failSave(e); }
+    } catch (e) { failSave(e); throw e; }
   };
   const off = !draft.enabled;
-  return <Section title="Controle remoto autorizado" description="Separado da visualização. Cada sessão precisa ser aceita pela pessoa no computador, que pode encerrar a qualquer momento.">
+  return <>
     <div className="space-y-3">
-      <FToggle label="Permitir suporte remoto" description="Desligado por padrão. Cada operador também precisa das permissões correspondentes." checked={draft.enabled} onChange={v => set({ enabled: v })} />
+      <HeaderToggle label="Permitir suporte remoto" checked={draft.enabled} onChange={v => set({ enabled: v })} />
       <FSelect label="Computadores abrangidos" value={draft.scope} disabled={off} options={SCOPE_OPTIONS} onChange={(e: Select) => set({ scope: e.target.value as RemotePolicy["scope"] })} />
       <FToggle label="Mouse e teclado" description="Envio dos comandos do operador. Não registra o que a pessoa digita no computador." checked={draft.allow_input} disabled={off} onChange={v => set({ allow_input: v })} />
       <FToggle label="Área de transferência" description="Texto enviado ou pedido por um botão; nunca é lida em segundo plano." checked={draft.allow_clipboard} disabled={off} onChange={v => set({ allow_clipboard: v })} />
       <FToggle label="Enviar arquivos ao computador" description="Gravados em Downloads\Union World, sem execução automática." checked={draft.allow_files_send} disabled={off} onChange={v => set({ allow_files_send: v })} />
       <FToggle label="Receber arquivos do computador" description="Só o arquivo que a pessoa no computador escolher." checked={draft.allow_files_receive} disabled={off} onChange={v => set({ allow_files_receive: v })} />
       <div className="max-w-xs"><FInput label="Duração máxima (min)" type="number" min={5} max={240} value={draft.max_minutes} disabled={off} onChange={(e: React.ChangeEvent<HTMLInputElement>) => set({ max_minutes: text(e) })} /></div>
-      <p className="text-xs text-muted-foreground">A sessão termina sozinha por tempo, perda de permissão ou mudança desta política. Telas protegidas do Windows (UAC, bloqueio) não são controladas.</p>
+      <p className="text-xs text-muted-foreground">Cada sessão precisa ser aceita pela pessoa no computador, que pode encerrar a qualquer momento. A sessão termina sozinha por tempo, perda de permissão ou mudança desta política. Telas protegidas do Windows (UAC, bloqueio) não são controladas.</p>
       <SaveRow dirty={dirty} error={error} onSave={save} />
     </div>
-  </Section>;
+  </>;
 }
 
 const NOTICE_OPTIONS: { value: NoticeMode; label: string; help: string }[] = [
@@ -288,15 +289,16 @@ function NoticeForm({ organizationId, policy, onDirtyChange }: SettingsProps & {
   if (!draft) return null;
   const length = draft.notice_text.trim().length;
   const error = length >= 10 && length <= 200 ? null : "A mensagem deve ter entre 10 e 200 caracteres.";
-  return <Section title="Avisos no computador" description="Vale para toda a empresa e chega aos computadores sem reinstalar o aplicativo.">
+  return <>
     <div className="space-y-3">
+      <HeaderToggle label="Avisos no computador" checked={draft.notice_mode !== "off"} onChange={enabled => set({ notice_mode: enabled ? (policy.notice_mode === "off" ? "full" : policy.notice_mode) : "off" })} />
       <FSelect label="Apresentação" value={draft.notice_mode} options={NOTICE_OPTIONS.map(({ value, label }) => ({ value, label }))} onChange={(e: Select) => set({ notice_mode: e.target.value as NoticeMode })} />
       <p className="text-xs text-muted-foreground">{NOTICE_OPTIONS.find(option => option.value === draft.notice_mode)?.help}</p>
       {draft.notice_mode === "off" && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">Sem o aviso na tela, informe a equipe por outro meio de que os computadores podem ser visualizados.</p>}
-      <FTextarea label="Mensagem personalizada" maxLength={200} value={draft.notice_text} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => set({ notice_text: text(e) })} />
+      <FTextarea label="Mensagem personalizada" disabled={draft.notice_mode !== "full"} maxLength={200} value={draft.notice_text} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => set({ notice_text: text(e) })} />
       <SaveRow dirty={dirty} error={error} onSave={() => save({ notice_mode: draft.notice_mode, notice_text: draft.notice_text.trim() })} />
     </div>
-  </Section>;
+  </>;
 }
 
 export function RetentionSettings({ organizationId, onDirtyChange }: SettingsProps) {
@@ -313,7 +315,7 @@ export function RetentionSettings({ organizationId, onDirtyChange }: SettingsPro
       await saveWorkstationPolicy(organizationId, { retention_days: days });
       await queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] });
       notifyAdmin("Retenção salva.");
-    } catch (e) { failSave(e); }
+    } catch (e) { failSave(e); throw e; }
   };
   return <Section title="Retenção" description="Presença e atividade. A retenção das imagens fica em Capturas.">
     <div className="space-y-3">

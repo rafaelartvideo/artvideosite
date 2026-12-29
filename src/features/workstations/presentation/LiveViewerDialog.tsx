@@ -283,7 +283,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
             </div>
           </div>}
           {status.legacy && live && <p className="text-xs text-muted-foreground">Este computador usa uma versão anterior do Union World: só há qualidade Normal e Alta. Atualize o agente para escolher resolução e quadros por segundo.</p>}
-          {status.notice && live && <p className="break-words text-xs text-muted-foreground">Aviso configurado para o computador: “{status.notice}”</p>}
+          {policy?.notice_mode === "full" && status.notice && live && <p className="break-words text-xs text-muted-foreground">Aviso configurado para o computador: “{status.notice}”</p>}
           {status.state === "failed" && <p role="alert" className="break-words text-xs font-semibold text-red-600 dark:text-red-400">{status.message}{status.iceState ? ` (estado ICE: ${status.iceState})` : ""}</p>}
           {mode === "support" && <p className="text-xs text-muted-foreground">Nada é executado sem a autorização da pessoa no computador, que pode encerrar a qualquer momento. Telas protegidas do Windows (UAC, bloqueio) não são controladas.</p>}
         </div>}

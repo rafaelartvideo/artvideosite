@@ -122,3 +122,20 @@ test("barras ocupam espaço próprio e escondem juntas em tela cheia", () => {
   assert.ok(dialog.includes('mode === "support" && <div className="flex w-full'));
   assert.ok(dialog.includes("e.clientY < 48"));
 });
+
+test("configurações registram os salvamentos no rodapé único e preservam permissões", () => {
+  const draft = read("presentation/settings-draft.tsx");
+  const updates = read("presentation/UpdatesTab.tsx");
+  assert.ok(settingsDialog.includes("headerActions=") && settingsDialog.includes("footer="));
+  assert.ok(settingsDialog.includes("for (const action of pending) await action.save()"));
+  assert.ok(draft.includes("createPortal(") && draft.includes("register?.(id"));
+  assert.equal((settings.match(/<HeaderToggle/g) || []).length, 5);
+  assert.ok(!settings.includes(">Salvar</AdminButton>"));
+  assert.ok(updates.includes("{canManage && <SaveRow"));
+  assert.ok(settings.includes("{can && <SaveRow"));
+});
+
+test("mensagem personalizada só é anunciada no visualizador quando o aviso completo está habilitado", () => {
+  assert.ok(dialog.includes('policy?.notice_mode === "full" && status.notice && live'));
+  assert.ok(settings.includes('disabled={draft.notice_mode !== "full"}'));
+});
