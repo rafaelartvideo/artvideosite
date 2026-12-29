@@ -1,3 +1,4 @@
+import "./attendance-responsive.css";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { useQuery,useQueryClient } from "@tanstack/react-query";
@@ -3065,7 +3066,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                 </div>}
                 {mediaEnabled && attachment && <WhatsAppAttachmentPreview file={attachment} url={mediaPreview} disabled={busy}
                   onRemove={()=>{setAttachment(null);if(mediaPreview)previewUrls.release(mediaPreview);setMediaPreview(null);if(mediaInputRef.current)mediaInputRef.current.value="";}}/>}
-                <form ref={actionPanelRef} className={`relative flex min-w-0 flex-wrap items-end rounded-xl border border-border bg-muted/55 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 xl:flex-nowrap ${detachedWindow ? "md:flex-nowrap" : ""}`}
+                <form ref={actionPanelRef} className={`attendance-composer relative flex min-w-0 flex-wrap items-end rounded-xl border border-border bg-muted/55 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 xl:flex-nowrap ${detachedWindow ? "md:flex-nowrap" : ""}`}
                   onSubmit={event => { event.preventDefault(); submit(); }}>
                   <input ref={stickerFileInputRef} type="file" className="hidden"
                     accept="image/webp,.webp" aria-label="Enviar figurinha WebP"
@@ -3079,10 +3080,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                   <button type="button" disabled={!mediaEnabled || busy || restricted || Boolean(replyTarget)} aria-label="Anexar imagem, áudio, vídeo ou arquivo"
                     title="Anexar (figurinhas WebP até 1 MB; imagens 10 MB; áudio 16 MB; vídeo/documentos 25 MB)"
                     onClick={() => mediaInputRef.current?.click()}
-                    className={`order-1 flex h-10 w-11 shrink-0 items-center justify-center border-r border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 xl:order-none xl:h-12 xl:w-12 xl:rounded-l-[11px] ${detachedWindow ? "md:order-none md:h-12 md:w-12 md:rounded-l-[11px]" : ""}`}>
+                    className={`attendance-composer-tools order-1 flex h-10 w-11 shrink-0 items-center justify-center border-r border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 xl:order-none xl:h-12 xl:w-12 xl:rounded-l-[11px] ${detachedWindow ? "md:order-none md:h-12 md:w-12 md:rounded-l-[11px]" : ""}`}>
                     <Paperclip size={22}/>
                   </button>
-                  <div className={`relative order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
+                  <div className={`attendance-composer-tools relative order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
                     <button type="button" disabled={first || restricted || Boolean(replyTarget)} aria-label="Selecionar figurinha" aria-expanded={stickerOpen}
                       title="Figurinhas da empresa" onClick={()=>{setEmojiOpen(false);setStickerOpen(open=>!open);}}
                       className={`flex h-10 w-11 items-center justify-center border-r border-border text-foreground hover:bg-muted xl:h-12 ${detachedWindow ? "md:h-12" : ""} ${stickerOpen?"bg-primary-soft text-primary":""}`}>
@@ -3102,7 +3103,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                     </button>
                     {emojiOpen && <EmojiPicker recentEmojis={[]} onSelect={emoji => { setValue(value+emoji); inputRef.current?.focus(); setEmojiOpen(false); }}/>}
                   </div>
-                  <div className={`order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
+                  <div className={`attendance-composer-tools order-1 flex h-10 shrink-0 xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""}`}>
                     <button type="button" aria-label="Mais opções da conversa" title="Mais opções da conversa"
                       disabled={busy} aria-expanded={Boolean(actionPanel)} aria-haspopup="menu"
                       onClick={()=>{setEmojiOpen(false);setStickerOpen(false);setActionPanel(current=>current ? null : "actions");}}
@@ -3180,7 +3181,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                       </div>}
                     </div>}
                   </div>
-                  <span aria-hidden="true" className={`order-1 block h-0 basis-full xl:hidden ${detachedWindow ? "md:hidden" : ""}`}/>
+                  <span aria-hidden="true" className={`attendance-composer-break order-1 block h-0 basis-full xl:hidden ${detachedWindow ? "md:hidden" : ""}`}/>
                   {restricted && <span title="Envio de mensagens bloqueado até o orçamento. Você pode enviar documentos e mídias desta OS." className="order-2 flex h-12 shrink-0 items-center pl-3 text-muted-foreground xl:order-none"><LockKeyhole size={17}/></span>}
                   <textarea ref={inputRef} rows={1} aria-label="Mensagem" value={restricted?"":value} maxLength={first?3900:4000} disabled={busy || restricted}
                     lang="pt-BR" spellCheck={true} autoCapitalize="sentences"
@@ -3209,13 +3210,13 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
 
   if (!canView) return <div className="p-5 text-sm text-muted-foreground">Você não possui permissão para visualizar atendimentos WhatsApp nesta empresa.</div>;
 
-  return <div className={embedded ? "flex h-full min-h-0 flex-col" : "flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3"}>
-    {!embedded && <header data-attendance-notes-header="true" className="flex min-w-0 shrink-0 flex-col gap-2 border-b border-border pb-2 md:flex-row md:items-center md:justify-between md:pb-3">
-      <div className="flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:flex-1 md:flex-nowrap md:gap-3">
+  return <div className={embedded ? "flex h-full min-h-0 flex-col" : "attendance-inbox flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3"}>
+    {!embedded && <header data-attendance-notes-header="true" className="attendance-page-header flex min-w-0 shrink-0 flex-col gap-2 border-b border-border pb-2 md:flex-row md:items-center md:justify-between md:pb-3">
+      <div className="attendance-page-heading flex w-full min-w-0 flex-wrap items-center gap-2 md:w-auto md:flex-1 md:flex-nowrap md:gap-3">
         <AdminIconButton ariaLabel="Voltar" onClick={onBack} className="!size-9 !shrink-0"><ChevronLeft size={20}/></AdminIconButton>
         <h1 className="shrink-0 whitespace-nowrap text-lg font-black leading-tight text-foreground sm:text-2xl">Atendimentos</h1>
         <span aria-hidden="true" className="hidden h-8 w-px shrink-0 bg-border md:block"/>
-        <nav aria-label="Canais de atendimento" className="flex max-w-full min-w-0 items-center gap-2 overflow-x-auto whitespace-nowrap">
+        <nav aria-label="Canais de atendimento" className="attendance-channels flex max-w-full min-w-0 items-center gap-2 whitespace-nowrap">
 
       <button type="button" aria-current="page" aria-label="WhatsApp, canal selecionado"
         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-2.5 py-1.5 text-xs font-bold text-primary md:min-h-10 md:gap-2 md:px-3.5 md:py-2 md:text-sm">
@@ -3223,15 +3224,15 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
       </button>
       <button type="button" disabled aria-label="Instagram, em breve" title="Instagram · Em breve"
         className="hidden min-h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-border px-3.5 py-2 text-sm font-semibold text-muted-foreground opacity-65 md:inline-flex">
-        <Instagram size={19}/> Instagram
+        <Instagram size={19}/><span className="attendance-channel-label">Instagram</span>
       </button>
       <button type="button" disabled aria-label="Facebook, em breve" title="Facebook · Em breve"
         className="hidden min-h-10 cursor-not-allowed items-center gap-2 rounded-lg border border-border px-3.5 py-2 text-sm font-semibold text-muted-foreground opacity-65 md:inline-flex">
-        <Facebook size={19}/> Facebook
+        <Facebook size={19}/><span className="attendance-channel-label">Facebook</span>
       </button>
     </nav>
       </div>
-      <div className="flex w-full min-w-0 items-center justify-end gap-2 md:w-auto md:shrink-0">
+      <div className="attendance-page-actions flex w-full min-w-0 flex-wrap items-center justify-end gap-2 md:w-auto md:shrink-0">
         {activeOrganizationId&&<AttendanceDailyNotes key={activeOrganizationId+":"+user?.id} organizationId={activeOrganizationId}/>}
         {!embedded&&activeOrganizationId&&hasPermission("orders.create")&&hasPermission("orders.view")&&<AdminButton variant="tertiary" onClick={()=>setIntakeContext({org:activeOrganizationId})} className="shrink-0"><ClipboardList size={16}/> Pré-OS{Boolean(activeIntakeCount.data?.active)&&<span aria-label={activeIntakeCount.data?.active+" solicitações em andamento"} className="rounded-full border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-300">{activeIntakeCount.data?.active}</span>}</AdminButton>}
         <Popover open={attendanceMenuOpen} onOpenChange={open=>{setAttendanceMenuOpen(open);if(!open)setAttendanceViewExpanded(false);}}>
@@ -3334,7 +3335,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
       {!bootLoading&&!embedded&&groupConversationsOpen&&canAction("manage_groups")&&activeOrganizationId&&activeChannelPhone
         ? <UnionWhatsAppGroupsInbox organizationId={activeOrganizationId} accountPhone={activeChannelPhone}
           canManage={canAction("manage_groups")} canSend={canSend} onBack={()=>setGroupConversationsOpen(false)}/>
-        : <div className={embedded ? "grid h-full min-h-0 grid-cols-1 grid-rows-1" : "grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[340px_minmax(0,1fr)] lg:grid-rows-1"}>
+        : <div className={embedded ? "grid h-full min-h-0 grid-cols-1 grid-rows-1" : "grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[clamp(16rem,30%,21.25rem)_minmax(0,1fr)] lg:grid-rows-1"}>
         <aside className={`${embedded ? "hidden" : (selectedId || newConversationDraft) ? "hidden lg:flex" : "flex"} h-full min-h-0 min-w-0 flex-col overflow-hidden border-b border-border bg-card lg:border-b-0 lg:border-r`}>
           <div className="shrink-0 border-b border-border bg-muted/35 px-3 py-2">
             <div className="flex items-center justify-between gap-2">
@@ -3362,7 +3363,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
               {filters.slice(0,2).map(item => <button key={item.value} type="button" onClick={() => {setConversationPage(0);setFilter(item.value);}}
                 aria-pressed={filter === item.value}
                 className={`flex min-h-9 shrink-0 items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold transition-colors md:min-w-0 md:shrink md:gap-1.5 md:px-2 md:text-[10px] ${filter === item.value ? "border-primary bg-primary-soft text-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted"}`}>
-                <span className="truncate">{item.label}</span>
+                <span className="min-w-0 break-words leading-tight">{item.label}</span>
                 <span className={`inline-flex min-w-6 items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-black ${item.tone}`}>{counts[item.value]}</span>
               </button>)}
               <Popover open={conversationStatusMenuOpen} onOpenChange={setConversationStatusMenuOpen}>
@@ -3501,7 +3502,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
           {(conversationFade||conversationHasMore) && <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-card via-card/60 to-transparent"/>}
           </div>
         </aside>
-        <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : (selectedId || newConversationDraft) ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
+        <section className={`${embedded ? "relative flex h-full w-full overflow-hidden" : (selectedId || newConversationDraft) ? "fixed inset-x-0 bottom-0 top-[var(--admin-shell-header-height,4rem)] z-[45] flex w-full overflow-hidden overscroll-contain lg:relative lg:inset-auto lg:h-auto lg:w-auto" : "hidden lg:relative lg:flex"} attendance-chat min-h-0 min-w-0 flex-col overflow-hidden bg-card`}>
           {embedded && embeddedDraft ? <>
             <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 py-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
               <WhatsAppContactAvatar name={embeddedDraft.name||embeddedDraft.phone} size="header" src={resolvedEmbeddedAvatar?.url} identity={resolvedEmbeddedAvatar?.url ? null : embeddedDraft.avatarIdentity || (activeOrganizationId && activeChannelPhone && embeddedDraft.phone.replace(/\D/g,"").length>=12 ? {organizationId:activeOrganizationId,accountPhone:activeChannelPhone,chatJid:embeddedDraft.phone.replace(/\D/g,"")+"@s.whatsapp.net",conversationId:null} : null)}/>
@@ -3538,7 +3539,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                 }}>Tentar novamente</AdminButton>}
             </> : <SelectConversationPlaceholder/>}
           </div> : <>
-            <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 pt-2 lg:min-h-16 lg:flex-nowrap lg:gap-3 lg:px-4 lg:py-0">
+            <header className="attendance-contact-header flex shrink-0 flex-wrap items-center gap-x-2 gap-y-0 border-b border-border bg-muted/30 px-2 pt-2 lg:min-h-16 lg:gap-3 lg:px-4 lg:py-2">
               <button type="button" onClick={()=>{
                   if (embedded) { onBack(); return; }
                   if(newStartGate.current)return;closeNewConversationDraft();setSelectedId(null);setProtocolFilter(null);setEmojiOpen(false);
@@ -3551,7 +3552,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                     chatJid:selected.chat_jid,conversationId:selected.id}}
                   gender={linkedCustomers[selected.id]?.customer?.gender}/>
               </button>
-              <div className="min-w-0 flex-1">
+              <div className="attendance-contact-identity min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-2">
                   <button type="button" onClick={()=>setContactDetailsOpen(true)}
                     title="Ver detalhes do contato" className="min-w-0 flex-1 truncate text-left text-sm font-black text-foreground hover:text-primary focus-visible:outline-none focus-visible:underline">
@@ -3592,26 +3593,26 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
 
               </div>
               {!conversationOpening && (!embedded || embeddedFullControls || (!protocolFilter && selected.status==="in_att" && canAction("collaborate") &&
-                  (canOperateSelected || isActiveCollaborator))) && <div className="flex w-full shrink-0 items-center gap-1.5 overflow-x-auto border-t border-border/60 py-2 lg:w-auto lg:flex-wrap lg:justify-end lg:overflow-visible lg:border-t-0 lg:py-0 whitespace-nowrap [&>button]:shrink-0">
+                  (canOperateSelected || isActiveCollaborator))) && <div className="attendance-contact-actions flex w-full min-w-0 flex-wrap items-center gap-1.5 border-t border-border/60 py-2 lg:w-auto lg:justify-end lg:border-t-0 lg:py-0 whitespace-nowrap">
                 {embedded && onChangeRecipient && <AdminButton variant="secondary" size="sm"
                   title="Escolher outro número desta OS" aria-label="Trocar número"
                   onClick={onChangeRecipient} className="!h-8 !px-2.5">Trocar número</AdminButton>}
                 {!compactSignatureControls && (!embedded || embeddedFullControls) && canSend && !protocolFilter &&
-                  <AdminButton variant="secondary" size="sm" title="Registrar oportunidade futura"
+                  <AdminButton variant="secondary" size="sm" title="Registrar oportunidade futura" aria-label="Registrar oportunidade futura"
                     onClick={()=>setOpportunityCreateOpen(true)} className="!h-8 !gap-1.5 !px-2">
-                    <BookmarkPlus size={15}/><span className="hidden xl:inline">Oportunidade</span>
+                    <BookmarkPlus size={15}/><span className="attendance-action-label hidden xl:inline">Oportunidade</span>
                   </AdminButton>}
-                {!compactSignatureControls && (!embedded || embeddedFullControls) && canAction("view_history") && <AdminButton variant="secondary" size="sm" title="Histórico de atendimentos" onClick={()=>void viewProtocols()} className="!h-8 !gap-1.5 !px-2"><History size={15}/><span className="hidden xl:inline">Protocolos</span></AdminButton>}
+                {!compactSignatureControls && (!embedded || embeddedFullControls) && canAction("view_history") && <AdminButton variant="secondary" size="sm" title="Histórico de atendimentos" aria-label="Histórico de atendimentos" onClick={()=>void viewProtocols()} className="!h-8 !gap-1.5 !px-2"><History size={15}/><span className="attendance-action-label hidden xl:inline">Protocolos</span></AdminButton>}
                 {!embedded && !compactSignatureControls && canAction("manage_contacts") && <AdminButton
                   variant="tertiary" size="sm" title="Editar contato" aria-label="Editar contato"
                   onClick={()=>{setContactsOpen(false);setEditContactId(selected.id);}}
                   className="!h-8 !gap-1.5 !px-2">
-                  <Pencil size={15}/><span className="hidden xl:inline">Editar</span>
+                  <Pencil size={15}/><span className="attendance-action-label hidden xl:inline">Editar</span>
                 </AdminButton>}
                 {!protocolFilter && selected.status==="in_att" && canAction("collaborate") &&
                   (canOperateSelected || isActiveCollaborator) &&
-                  <AdminButton variant="secondary" size="sm" onClick={()=>void openParticipants()}>
-                    <Users size={15}/> <span className="hidden sm:inline">Participantes</span>
+                  <AdminButton variant="secondary" size="sm" title="Participantes" aria-label="Participantes" onClick={()=>void openParticipants()}>
+                    <Users size={15}/> <span className="attendance-action-label hidden sm:inline">Participantes</span>
                     {participants.filter(item=>item.status==="requested").length>0 && canOperateSelected &&
                       <span className="rounded-full bg-amber-100 px-1.5 text-[10px] text-amber-900">
                         {participants.filter(item=>item.status==="requested").length}
@@ -3621,15 +3622,15 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                   <AdminButton size="sm" disabled={Boolean(runningAction)} onClick={() => void operate("assume")}><UserCheck size={15}/> Assumir</AdminButton>}
                 {(!embedded || embeddedFullControls) && !protocolFilter && selected.status === "in_att" && canOperateSelected && <>
                   {!compactSignatureControls && onOpenOrder && hasPermission("orders.details.view") && canAction("link_orders") && <AdminButton
-                    variant="secondary" size="sm" title="Vincular OS deste cliente"
+                    variant="secondary" size="sm" title="Vincular OS deste cliente" aria-label="Vincular OS deste cliente"
                     onClick={()=>void showOrders()} disabled={savingOrder}>
-                    Vincular OS
+                    <ClipboardList size={15}/> <span className="attendance-action-label">Vincular OS</span>
                   </AdminButton>}
                   
-                  {canAction("transfer") && <AdminButton variant="tertiary" size="sm" disabled={Boolean(runningAction)} onClick={() => void showRouting()}>
-                    <ArrowRightLeft size={15}/> <span className="hidden sm:inline">Encaminhar</span>
+                  {canAction("transfer") && <AdminButton variant="tertiary" size="sm" title="Encaminhar atendimento" aria-label="Encaminhar atendimento" disabled={Boolean(runningAction)} onClick={() => void showRouting()}>
+                    <ArrowRightLeft size={15}/> <span className="attendance-action-label hidden sm:inline">Encaminhar</span>
                   </AdminButton>}
-                  {!compactSignatureControls && canAction("return_queue") && <AdminButton variant="warning" size="sm" disabled={Boolean(runningAction)} onClick={() => void operate("return_queue")}><RotateCcw size={15}/> <span className="hidden sm:inline">Devolver</span></AdminButton>}
+                  {!compactSignatureControls && canAction("return_queue") && <AdminButton variant="warning" size="sm" title="Devolver à fila" aria-label="Devolver à fila" disabled={Boolean(runningAction)} onClick={() => void operate("return_queue")}><RotateCcw size={15}/> <span className="attendance-action-label hidden sm:inline">Devolver</span></AdminButton>}
                   {canAction("finish") && <AdminButton size="sm" disabled={Boolean(runningAction)} onClick={() => void operate("finish")}>
                      {runningAction==="finish" ? <LoaderCircle size={15} className="animate-spin"/> : <CheckCircle2 size={15}/>}
                      {runningAction==="finish" ? "Finalizando..." : "Finalizar"}

@@ -27,12 +27,12 @@ export function WhatsAppInboxLoading(){
  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden md:gap-3">
   <header className="flex shrink-0 items-center gap-3 border-b border-border pb-2 md:pb-3"><h1 className="text-lg font-black text-foreground sm:text-2xl">Atendimentos</h1><span className="rounded-lg border border-primary/35 bg-primary/10 px-3 py-2 text-xs font-bold text-primary">WhatsApp</span></header>
   <div className="min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-   <div className="grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[340px_minmax(0,1fr)]">
+   <div className="grid h-full min-h-0 grid-cols-1 grid-rows-1 lg:grid-cols-[clamp(16rem,30%,21.25rem)_minmax(0,1fr)]">
     <aside className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-border bg-card lg:border-r">
      <div className="shrink-0 border-b border-border bg-muted/35 px-3 py-2">
       <div className="flex h-8 items-center justify-between"><p className="text-sm font-black text-foreground sm:text-base">Conversas</p></div>
       <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5">
-       {["Aguardando","Em atendimento"].map((label,index)=><button key={label} type="button" disabled className={`flex min-h-9 items-center justify-between gap-1.5 rounded-lg border px-2 py-2 text-[11px] font-bold ${index===0?"border-primary bg-primary-soft text-foreground":"border-border bg-card text-muted-foreground"}`}>{label}<span className="min-w-6 rounded-full bg-muted px-1.5 text-center text-[10px]">—</span></button>)}
+       {["Aguardando","Em atendimento"].map((label,index)=><button key={label} type="button" disabled className={`flex min-h-9 items-center justify-between gap-1.5 min-w-0 rounded-lg border px-2 py-2 text-[11px] font-bold ${index===0?"border-primary bg-primary-soft text-foreground":"border-border bg-card text-muted-foreground"}`}><span className="min-w-0 break-words leading-tight">{label}</span><span className="min-w-6 rounded-full bg-muted px-1.5 text-center text-[10px]">—</span></button>)}
        <button disabled type="button" aria-label="Mais situações" className="flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground"><ChevronDown size={16}/></button>
       </div>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5">

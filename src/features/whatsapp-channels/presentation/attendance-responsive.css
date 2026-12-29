@@ -1,0 +1,107 @@
+/* The available workspace, not the browser width, determines the inbox layout.
+   The CRM sidebar can significantly reduce the chat width on a notebook. */
+.attendance-inbox {
+  container: attendance-workspace / inline-size;
+}
+.attendance-chat {
+  container: attendance-chat / inline-size;
+}
+.attendance-page-header {
+  flex-wrap: wrap;
+}
+.attendance-page-heading {
+  flex-wrap: wrap;
+}
+.attendance-channels {
+  flex-wrap: wrap;
+}
+.attendance-contact-identity {
+  flex: 1 1 10rem;
+}
+.attendance-contact-actions {
+  max-width: 100%;
+  flex-shrink: 1;
+}
+.attendance-contact-actions > button {
+  flex-shrink: 0;
+}
+.attendance-crm-trigger {
+  flex: 1 1 12rem;
+}
+.attendance-crm-panel {
+  box-sizing: border-box;
+}
+
+/* Preserve visible channel and action icons while making room for the title. */
+@container attendance-workspace (max-width: 1120px) {
+  .attendance-channel-label { display: none; }
+  .attendance-channels > button { padding-inline: .6rem; }
+  .attendance-page-heading { flex: 1 1 auto; }
+  .attendance-page-heading > h1 { font-size: 1.25rem; }
+  .attendance-page-actions { gap: .375rem; }
+}
+
+/* Apply desktop adjustments to the real chat area, including collapsed sidebar. */
+@media (min-width: 1024px) {
+  @container attendance-chat (max-width: 1100px) {
+    .attendance-contact-header {
+      padding: .5rem .75rem;
+      column-gap: .5rem;
+      row-gap: .375rem;
+    }
+    .attendance-contact-actions {
+      flex: 0 1 auto;
+      justify-content: flex-end;
+    }
+  }
+  @container attendance-chat (max-width: 850px) {
+    .attendance-contact-actions {
+      flex: 0 0 100%;
+      justify-content: flex-start;
+      gap: .375rem;
+    }
+    .attendance-contact-actions > button {
+      min-height: 2rem;
+      padding-inline: .5rem;
+    }
+    .attendance-contact-actions .attendance-action-label { display: none; }
+  }
+}
+
+/* Composer follows the panel width, not xl viewport breakpoints. All controls
+   remain reachable, and the textarea never gets squeezed to zero width. */
+@container attendance-chat (min-width: 480px) {
+  .attendance-inbox .attendance-composer { flex-wrap: nowrap; }
+  .attendance-inbox .attendance-composer > * { order: 0; }
+  .attendance-inbox .attendance-composer > .attendance-composer-break { display: none; }
+}
+@container attendance-chat (max-width: 479px) {
+  .attendance-inbox .attendance-composer { flex-wrap: wrap; }
+  .attendance-inbox .attendance-composer > .attendance-composer-break {
+    display: block;
+    flex-basis: 100%;
+  }
+  .attendance-inbox .attendance-composer > .attendance-composer-break,
+  .attendance-inbox .attendance-composer > .attendance-composer-tools { order: 1; }
+  .attendance-inbox .attendance-composer > textarea,
+  .attendance-inbox .attendance-composer > .attendance-composer-break ~ :is(button, div, span) { order: 2; }
+}
+@container attendance-chat (max-width: 900px) {
+  .attendance-crm-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container attendance-chat (max-width: 420px) {
+  .attendance-crm-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* On low-height screens expand inside the chat instead of overflowing behind
+   the message composer or clipping at the bottom of the chat container. */
+@media (max-height: 800px) {
+  .attendance-crm-section .attendance-crm-panel {
+    position: static;
+    margin-top: .5rem;
+    max-height: min(30dvh, 240px);
+  }
+  .attendance-inbox .attendance-page-header {
+    padding-bottom: .375rem;
+  }
+}
