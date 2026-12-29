@@ -42,6 +42,13 @@ AGENT_DIR = Path("/opt/union-pbx-agent")
 AGENT_SCRIPT = AGENT_DIR / "agent.py"
 UNIT_TEMPLATE = Path("/etc/systemd/system/union-pbx-agent@.service")
 TENANT_ROOT = Path("/etc/union-pbx-agent/tenants")
+AGENT_STATE_ROOT = Path("/var/lib/union-pbx-agent/tenants")
+# Telefonia universal: so existe depois do instalador da VPS (pasta das politicas e permissao das unidades).
+UNIVERSAL_DIR = Path("/etc/union-pbx-agent/universal")
+UNIVERSAL_DROPIN = Path("/etc/systemd/system/union-pbx-agent@.service.d/90-union-universal.conf")
+CALL_MODES_SNAPSHOT = "call-modes-initial.json"
+PREPARE_RETRY_SECONDS = 600
+PREPARE_MAX_ATTEMPTS = 3
 CONFIG_DIR = Path("/etc/union-pbx-agent/provisioner")
 STATE_DIR = Path("/var/lib/union-pbx-agent/provisioner")
 ASTERISK_FILES = (Path("/etc/asterisk/pjsip.conf"), Path("/etc/asterisk/extensions.conf"), Path("/etc/asterisk/queues.conf"))
@@ -121,7 +128,7 @@ _UNIT_RE = re.compile(r"^union-pbx-agent@[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3
 _SYSTEMCTL_SINGLE = {"enable", "disable", "start", "stop", "restart", "is-active", "is-enabled"}
 _ASTERISK_FIXED = {"core show version", "core show channels count"}
 _ASTERISK_CONTEXT = re.compile(r"^dialplan show uwi-[0-9a-f]{32}$")
-_AGENT_ACTIONS = {"init", "configure", "internal-routes"}
+_AGENT_ACTIONS = {"init", "configure", "internal-routes", "call-modes-init", "universal-telephony-init"}
 
 
 def validate_argv(argv: list[str]) -> list[str]:
@@ -161,6 +168,10 @@ def validate_argv(argv: list[str]) -> list[str]:
                     raise ProvisionerError("Comando do agente invalido.")
                 canonical_org(argv[5]); canonical_org(argv[6])
                 if argv[6] != argv[3]:
+                    raise ProvisionerError("Comando do agente invalido.")
+            elif argv[4] == "call-modes-init":
+                # Somente o catalogo inicial da propria empresa, no estado privado dela.
+                if argv[5:] != ["--snapshot-file", str(AGENT_STATE_ROOT / argv[3] / CALL_MODES_SNAPSHOT)]:
                     raise ProvisionerError("Comando do agente invalido.")
             elif len(argv) != 5:
                 raise ProvisionerError("Comando do agente invalido.")
@@ -427,8 +438,11 @@ class Api:
 class Provisioner:
     def __init__(self, api, runner, sampler, *, tenant_root: Path = TENANT_ROOT, state_dir: Path = STATE_DIR,
                  asterisk_files=ASTERISK_FILES, agent_script: Path = AGENT_SCRIPT, unit_template: Path = UNIT_TEMPLATE,
-                 sleep=time.sleep, monotonic=time.monotonic):
+                 sleep=time.sleep, monotonic=time.monotonic, agent_state_root: Path = AGENT_STATE_ROOT,
+                 universal_dir: Path = UNIVERSAL_DIR, universal_dropin: Path = UNIVERSAL_DROPIN):
         self.api, self.runner, self.sampler = api, runner, sampler
+        self.agent_state_root, self.universal_dir, self.universal_dropin = agent_state_root, universal_dir, universal_dropin
+        self.prepare_attempts: dict[str, tuple[float, int]] = {}
         self.tenant_root, self.state_dir, self.asterisk_files = tenant_root, state_dir, tuple(asterisk_files)
         self.agent_script, self.unit_template, self.sleep, self.monotonic = agent_script, unit_template, sleep, monotonic
         self.state_file = state_dir / "state.json"
@@ -478,6 +492,7 @@ class Provisioner:
             self.execute(job)
             return 2
         self.reconcile(observed)
+        self.prepare_telephony(observed)
         wait = reply.get("next_poll_seconds")
         return int(wait) if isinstance(wait, int) and 2 <= wait <= 120 else 30
 
@@ -505,6 +520,71 @@ class Provisioner:
                     log("Reconciliacao: central suspensa parada (" + org[:8] + ")")
             except ProvisionerError as error:
                 self.rate_limited_log("Reconciliacao adiada: " + str(error))
+
+    # -- preparacao da telefonia universal ---------------------------------
+    def pending_telephony(self, org: str) -> list[str]:
+        state = self.agent_state_root / canonical_org(org)
+        return [action for action, name in (("call-modes-init", "call-modes.json"),
+                                            ("universal-telephony-init", "universal-telephony.json"))
+                if not (state / name).exists()]
+
+    def prepare_telephony(self, observed: list[dict]) -> None:
+        """Completa centrais ativas criadas so com o basico, uma por ciclo e nunca com chamada em andamento."""
+        if not (self.universal_dir.is_dir() and self.universal_dropin.is_file()):
+            return
+        state = {item["organization_id"]: item["service"] for item in observed}
+        now = self.monotonic()
+        for item in self.desired:
+            org = item.get("organization_id")
+            if item.get("state") != "active" or not isinstance(org, str) or not UUID_RE.match(org):
+                continue
+            if state.get(org) != "active" or not (tenant_dir(org, self.tenant_root) / "agent.json").is_file():
+                continue
+            actions = self.pending_telephony(org)
+            last, count = self.prepare_attempts.get(org, (None, 0))
+            if not actions or count >= PREPARE_MAX_ATTEMPTS or (last is not None and now - last < PREPARE_RETRY_SECONDS):
+                continue
+            try:
+                if self.active_calls():
+                    return
+                self.prepare_attempts[org] = (now, count + 1)
+                self.prepare_center(org, actions)
+            except (ProvisionerError, OSError, ValueError, KeyError, TypeError) as error:
+                self.rate_limited_log("Preparacao da telefonia adiada (" + org[:8] + "): " + str(error))
+            return
+
+    def prepare_center(self, org: str, actions: list[str]) -> None:
+        self.backup_asterisk(org)
+        self.runner.run(["systemctl", "stop", unit_name(org)])
+        try:
+            for action in actions:
+                if action != "call-modes-init":
+                    self.agent_cmd(org, action)
+                    continue
+                snapshot = self.write_initial_call_modes(org)
+                try:
+                    self.agent_cmd(org, action, "--snapshot-file", str(snapshot))
+                finally:
+                    snapshot.unlink(missing_ok=True)
+            log("Central preparada para a telefonia universal (" + org[:8] + ")")
+        finally:
+            self.runner.run(["systemctl", "start", unit_name(org)], check=False)
+
+    def write_initial_call_modes(self, org: str) -> Path:
+        """Ramais ja aplicados, liberados para ligar e receber, no mesmo formato e ordem que o CRM envia."""
+        state = self.agent_state_root / canonical_org(org)
+        rows = []
+        for path in (state / "extensions").glob("*.json"):
+            row = json.loads(path.read_text())
+            if row.get("organization_id") != org:
+                raise ProvisionerError("Ramal local de outra empresa.")
+            rows.append({"id": row["id"], "endpoint_name": row["endpoint"], "number": row["number"],
+                         "internal_mode": "both", "external_mode": "both", "mode": "both",
+                         "enabled": row["enabled"], "is_managed": True})
+        rows.sort(key=lambda row: (row["number"], row["id"]))
+        target = state / CALL_MODES_SNAPSHOT
+        write_atomic(target, json.dumps({"organization_id": org, "revision": 1, "extensions": rows}).encode())
+        return target
 
     # -- relatorio de etapas -----------------------------------------------
     def report(self, job_id: str, step: str, status: str, detail: str | None = None) -> None:

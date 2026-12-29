@@ -30,6 +30,10 @@ class FakeVps:
     def __init__(self, root: Path):
         self.root = root
         self.tenants = root / "tenants"
+        self.agent_state = root / "agent-state"
+        self.universal = root / "universal"
+        self.dropin = root / "90-union-universal.conf"
+        self.snapshots = []
         self.state = root / "state"
         self.pjsip = root / "pjsip.conf"
         self.extensions = root / "extensions.conf"
@@ -52,6 +56,9 @@ class FakeVps:
     # -- comandos ---------------------------------------------------------
     def check_allowlist(self, argv):
         shown = [str(P.AGENT_SCRIPT) if item == str(self.agent) else item for item in argv]
+        # O diretorio temporario de estado representa o diretorio real da VPS na allowlist.
+        shown = [str(P.AGENT_STATE_ROOT / Path(item).relative_to(self.agent_state)) if item.startswith(str(self.agent_state)) else item
+                 for item in shown]
         P.validate_argv(shown)
 
     def run(self, argv, timeout=60, input_data=None, check=True):
@@ -123,6 +130,19 @@ class FakeVps:
             (base / "agent.json").write_text(json.dumps({"agent_id": argv[5], "organization_id": argv[6]}))
         elif action == "internal-routes":
             self.loaded.add(ctx(org))
+        elif action in ("call-modes-init", "universal-telephony-init"):
+            # O agente real exige o lock exclusivo do perfil: a unidade precisa estar parada.
+            if self.units.get(P.unit_name(org), {}).get("active"):
+                raise P.ProvisionerError("instance.lock ocupado")
+            state = self.agent_state / org
+            state.mkdir(parents=True, exist_ok=True)
+            if action == "call-modes-init":
+                self.snapshots.append(json.loads(Path(argv[6]).read_text()))
+                (state / "call-modes.json").write_text("{}")
+            elif not (state / "call-modes.json").exists():
+                raise P.ProvisionerError("modos de chamada ausentes")
+            else:
+                (state / "universal-telephony.json").write_text("{}")
         return 0, ""
 
 
@@ -171,7 +191,9 @@ class Base(unittest.TestCase):
         sampler = P.Sampler(self.vps, tenant_root=self.vps.tenants, proc_root=Path(self.directory.name) / "proc", interval=60)
         self.prov = P.Provisioner(self.api, self.vps, sampler, tenant_root=self.vps.tenants, state_dir=self.vps.state,
                                   asterisk_files=(self.vps.pjsip, self.vps.extensions), agent_script=self.vps.agent,
-                                  unit_template=self.vps.unit_template, sleep=self.clock.sleep, monotonic=self.clock.monotonic)
+                                  unit_template=self.vps.unit_template, sleep=self.clock.sleep, monotonic=self.clock.monotonic,
+                                  agent_state_root=self.vps.agent_state, universal_dir=self.vps.universal,
+                                  universal_dropin=self.vps.dropin)
 
     def job(self, kind="provision", org=ORG_A, **extra):
         data = {"id": JOB, "kind": kind, "organization_id": org, "attempt": 1, "params": {}, "agent_id": None, "is_platform": False}
@@ -577,6 +599,87 @@ class ReconcileTests(Base):
         self.assertIn({"organization_id": ORG_ART, "service": "active"}, poll["observed"])
         self.assertNotIn(PRIVATE_MARK, json.dumps(self.api.calls))
         self.assertTrue(self.api.of("finish"))
+
+
+class TelephonyPreparationTests(Base):
+    """Centrais criadas so com o basico recebem modos de chamada e telefonia universal quando a VPS esta ociosa."""
+
+    def setUp(self):
+        super().setUp()
+        self.vps.universal.mkdir()
+        self.vps.dropin.write_text("[Service]\n")
+        base = self.vps.tenants / ORG_A
+        base.mkdir()
+        (base / "agent.json").write_text("{}")
+        self.extensions = self.vps.agent_state / ORG_A / "extensions"
+        self.extensions.mkdir(parents=True)
+        for index, number in ((2, 302), (1, 301)):
+            identity = "%08d-1111-4111-8111-111111111111" % index
+            (self.extensions / (identity + ".json")).write_text(json.dumps(
+                {"id": identity, "endpoint": "uw-" + "a" * 31 + str(index), "number": number, "enabled": True, "organization_id": ORG_A}))
+        self.unit = P.unit_name(ORG_A)
+        self.vps.units[self.unit] = {"enabled": True, "active": True}
+        self.prov.desired = [{"organization_id": ORG_A, "state": "active"}]
+        self.observed = [{"organization_id": ORG_A, "service": "active"}]
+
+    def agent_actions(self):
+        return [argv[4] for argv in self.vps.calls if argv[0] == "python3"]
+
+    def test_prepares_an_active_center_and_restarts_it(self):
+        self.prov.prepare_telephony(self.observed)
+        self.assertEqual(self.agent_actions(), ["call-modes-init", "universal-telephony-init"])
+        self.assertTrue(self.vps.units[self.unit]["active"])
+        snapshot = self.vps.snapshots[0]
+        self.assertEqual((snapshot["organization_id"], snapshot["revision"]), (ORG_A, 1))
+        self.assertEqual([row["number"] for row in snapshot["extensions"]], [301, 302])
+        self.assertEqual(set(snapshot["extensions"][0]),
+                         {"id", "endpoint_name", "number", "internal_mode", "external_mode", "mode", "enabled", "is_managed"})
+        self.assertFalse((self.vps.agent_state / ORG_A / P.CALL_MODES_SNAPSHOT).exists())
+        self.vps.calls.clear()
+        self.clock.sleep(P.PREPARE_RETRY_SECONDS + 1)
+        self.prov.prepare_telephony(self.observed)
+        self.assertEqual(self.vps.calls, [])
+
+    def test_never_touches_a_center_with_a_call_in_progress(self):
+        self.vps.channels = 2
+        self.prov.prepare_telephony(self.observed)
+        self.assertEqual([argv for argv in self.vps.calls if argv[0] != "asterisk"], [])
+        self.vps.channels = 0
+        self.prov.prepare_telephony(self.observed)
+        self.assertIn("universal-telephony-init", self.agent_actions())
+
+    def test_failure_restarts_the_center_and_retries_a_limited_number_of_times(self):
+        self.vps.fail_on = lambda argv: argv[0] == "python3"
+        for _ in range(P.PREPARE_MAX_ATTEMPTS + 2):
+            self.prov.prepare_telephony(self.observed)
+            self.prov.prepare_telephony(self.observed)
+            self.assertTrue(self.vps.units[self.unit]["active"])
+            self.clock.sleep(P.PREPARE_RETRY_SECONDS + 1)
+        self.assertEqual(len(self.agent_actions()), P.PREPARE_MAX_ATTEMPTS)
+
+    def test_skips_without_the_universal_installation_or_outside_the_desired_list(self):
+        self.vps.dropin.unlink()
+        self.prov.prepare_telephony(self.observed)
+        self.vps.dropin.write_text("[Service]\n")
+        self.prov.desired = [{"organization_id": ORG_A, "state": "suspended"}]
+        self.prov.prepare_telephony(self.observed)
+        self.prov.desired = []
+        self.prov.prepare_telephony(self.observed)
+        self.assertEqual(self.vps.calls, [])
+
+    def test_foreign_extension_record_blocks_the_preparation(self):
+        identity = "00000009-1111-4111-8111-111111111111"
+        (self.extensions / (identity + ".json")).write_text(json.dumps(
+            {"id": identity, "endpoint": "uw-" + "b" * 32, "number": 303, "enabled": True, "organization_id": ORG_ART}))
+        self.prov.prepare_telephony(self.observed)
+        self.assertEqual(self.agent_actions(), [])
+        self.assertTrue(self.vps.units[self.unit]["active"])
+
+    def test_snapshot_path_outside_the_company_state_is_refused(self):
+        script = str(P.AGENT_SCRIPT)
+        for path in ("/etc/shadow", str(P.AGENT_STATE_ROOT / ORG_ART / P.CALL_MODES_SNAPSHOT)):
+            with self.assertRaises(P.ProvisionerError):
+                P.validate_argv(["python3", script, "--profile", ORG_A, "call-modes-init", "--snapshot-file", path])
 
 
 class MetricsAndClientTests(unittest.TestCase):

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Shared SIP signaling guard and registration diagnostics for the universal agent.
+"""SIP operators on the VPS: signaling guard, registration diagnostics and new-center preparation.
 
-    python3 install-connection-guard.py --check             # read-only preflight
-    python3 install-connection-guard.py                     # install with automatic rollback
-    python3 install-connection-guard.py --rollback <dir>    # restore a backup
+    python3 install-sip-operators.py --check             # read-only preflight and center status
+    python3 install-sip-operators.py                     # install with automatic rollback
+    python3 install-sip-operators.py --rollback <dir>    # restore a backup
 
-Asterisk is never restarted or reloaded. Only the agent services stop, with no
-active channel, while two Python files are replaced.
+Asterisk is never restarted or reloaded by this script. Only the agent, observer
+and provisioner services stop, with no active channel, while three Python files are
+replaced. Afterwards the provisioner prepares CRM-provisioned centers that only have
+the basic setup, one at a time and only while no call is in progress.
 """
 import hashlib
 import importlib
@@ -33,9 +35,18 @@ FILES = {
     'universal_telephony_runtime.py': (('de1d748dced26ba37e419823cd295f5f6b895bb2',
                                         '75ef49d6f8f1658cf94176c9787f6ff021838daf'),
                                        '45dc014958b33f0c9c79f079ec126bc05c9b2b1f'),
+    'provisioner.py': (('ae2c0eec0622d673a2d9f346f237261aec96cca6', '4bf9f09d5f68d716fc0295baea6c7126614fff4a'),
+                       '402444d26dce9256cf45527a1e6c1707615ba33c'),
 }
 OBSERVER = 'union-pbx-universal-observer.service'
-PREFIX = 'pbx-connection-guard-backup-'
+PROVISIONER = 'union-pbx-provisioner.service'
+PREFIX = 'pbx-sip-operators-backup-'
+CONFIG = Path('/etc/union-pbx-agent')
+STATE = Path('/var/lib/union-pbx-agent')
+# Same permission the universal installer gave to the units that existed back then, now for every tenant unit.
+DROPIN = Path('/etc/systemd/system/union-pbx-agent@.service.d/90-union-universal.conf')
+DROPIN_TEXT = (b'[Unit]\nWants=union-pbx-universal-observer.service\nAfter=union-pbx-universal-observer.service\n'
+               b'[Service]\nReadWritePaths=/etc/union-pbx-agent/universal /var/lib/union-pbx-agent/universal-engine\n')
 
 
 def run(*args):
@@ -43,6 +54,8 @@ def run(*args):
 
 
 def digest(raw):
+    # Git blob identity of the LF form: a file copied from Windows is the same code.
+    raw = raw.replace(b'\r\n', b'\n')
     return hashlib.sha1(('blob %d\0' % len(raw)).encode() + raw).hexdigest()
 
 
@@ -79,6 +92,28 @@ def services():
     if not active or OBSERVER not in output:
         raise RuntimeError('Agentes universais não confirmados.')
     return sorted(set(active)) + [OBSERVER]
+
+
+def dropin_state():
+    for folder in (CONFIG / 'universal', STATE / 'universal-engine'):
+        if not folder.is_dir():
+            raise RuntimeError('Telefonia universal não instalada nesta VPS: ' + str(folder))
+    if not DROPIN.exists() and not DROPIN.is_symlink():
+        return False
+    trusted(DROPIN)
+    if DROPIN.read_bytes() != DROPIN_TEXT:
+        raise RuntimeError('Permissão das unidades diferente da esperada: ' + str(DROPIN))
+    return True
+
+
+def centers():
+    """Which tenant centers still lack call modes or universal telephony. Identifiers only."""
+    for config in sorted((CONFIG / 'tenants').glob('*/agent.json')):
+        state = STATE / 'tenants' / config.parent.name
+        missing = [label for name, label in (('call-modes.json', 'modos de chamada'),
+                                             ('universal-telephony.json', 'telefonia universal'))
+                   if not (state / name).exists()]
+        print('Central %s: %s' % (config.parent.name[:8], 'falta ' + ' e '.join(missing) if missing else 'preparada'))
 
 
 def atomic(path, raw, info):
@@ -157,17 +192,23 @@ def native_report(bundle):
 
 
 def swap(contents, before):
-    """Replaces the files with every agent stopped; restores `before` on any failure."""
+    """Replaces the files with every service stopped; restores `before` on any failure."""
     import agent
     with agent.operation_lock():
         idle()
-        units = services()
         for name, (raw, _) in before.items():
             trusted(ROOT / name)
             if (ROOT / name).read_bytes() != raw:
                 raise RuntimeError('Arquivo modificado durante a preparação.')
-        touched = []
+        had_dropin = dropin_state()
+        # The provisioner restarts stopped agents, so it stops first and starts last.
+        provisioning = subprocess.run(['systemctl', 'is-active', '--quiet', PROVISIONER],
+                                      check=False, timeout=40).returncode == 0
+        units, touched = [], []
         try:
+            if provisioning:
+                run('systemctl', 'stop', PROVISIONER)
+            units = services()
             for unit in units:
                 run('systemctl', 'stop', unit)
             idle()
@@ -176,20 +217,34 @@ def swap(contents, before):
                 atomic(ROOT / name, raw, before[name][1])
                 if (ROOT / name).read_bytes() != raw:
                     raise RuntimeError('Gravação não confirmada.')
+            if not had_dropin:
+                DROPIN.parent.mkdir(mode=0o755, exist_ok=True)
+                os.chmod(DROPIN.parent, 0o755)
+                DROPIN.write_bytes(DROPIN_TEXT)
+                os.chmod(DROPIN, 0o644)
+                run('systemctl', 'daemon-reload')
             run(sys.executable, '-B', '-c',
                 "import sys;sys.path.insert(0,'/opt/union-pbx-agent');"
-                "import universal_runtime_adapter,universal_telephony_runtime,agent")
+                "import universal_runtime_adapter,universal_telephony_runtime,provisioner,agent")
             for unit in reversed(units):
                 run('systemctl', 'start', unit)
                 run('systemctl', 'is-active', '--quiet', unit)
+            if provisioning:
+                run('systemctl', 'start', PROVISIONER)
+                run('systemctl', 'is-active', '--quiet', PROVISIONER)
             run('systemctl', 'is-active', '--quiet', 'asterisk')
         except BaseException:
             for unit in units:
                 subprocess.run(['systemctl', 'stop', unit], check=False, timeout=40)
             for name in reversed(touched):
                 atomic(ROOT / name, *before[name])
+            if not had_dropin and DROPIN.exists():
+                DROPIN.unlink()
+                run('systemctl', 'daemon-reload')
             for unit in reversed(units):
                 run('systemctl', 'start', unit)
+            if provisioning:
+                run('systemctl', 'start', PROVISIONER)
             print('Alteração revertida automaticamente.', flush=True)
             raise
 
@@ -211,6 +266,8 @@ def rollback(backup):
         before[name] = (raw, (ROOT / name).stat())
     sys.path.insert(0, str(ROOT))
     swap(contents, before)
+    # The unit permission stays: a center prepared meanwhile still needs it, and it only covers
+    # the two universal folders that the other centers already write.
     print('===== VERSÃO ANTERIOR RESTAURADA =====')
 
 
@@ -222,17 +279,19 @@ def main(arguments):
     if len(arguments) == 2 and arguments[0] == '--rollback':
         return rollback(arguments[1])
     if arguments not in ([], ['--check']):
-        raise RuntimeError('Uso: install-connection-guard.py [--check | --rollback <diretorio>]')
+        raise RuntimeError('Uso: install-sip-operators.py [--check | --rollback <diretorio>]')
     before = installed()
     bundle = download()
     print('Código idêntico ao GitHub: OK', flush=True)
     native_report(bundle)
+    print('Permissão das unidades: ' + ('presente' if dropin_state() else 'será criada'))
+    centers()
     if arguments == ['--check']:
         print('===== SOMENTE VERIFICAÇÃO: NADA FOI ALTERADO =====')
         return
     # native_report imported the new modules from a temporary folder.
     for name in list(sys.modules):
-        if name == 'agent' or name.startswith('universal_'):
+        if name in ('agent', 'provisioner') or name.startswith('universal_'):
             del sys.modules[name]
     sys.path.insert(0, str(ROOT))
     idle()
@@ -242,8 +301,9 @@ def main(arguments):
     print('Backup: ' + str(backup), flush=True)
     swap(bundle, before)
     print('ASTERISK, ROTAS SIP E CREDENCIAIS PRESERVADOS')
-    print('Para voltar: python3 install-connection-guard.py --rollback ' + str(backup))
-    print('===== PROTEÇÃO DE CONEXÕES INSTALADA =====')
+    print('Para voltar: python3 install-sip-operators.py --rollback ' + str(backup))
+    print('As centrais pendentes são preparadas sozinhas, sem chamada em andamento. Confira com --check.')
+    print('===== OPERADORAS SIP INSTALADAS =====')
 
 
 if __name__ == '__main__':
