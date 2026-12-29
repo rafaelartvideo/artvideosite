@@ -50,7 +50,12 @@ def capability(agent,org):
         own(agent,org)
         if load(agent)['organization_id']!=org:return []
     except Exception:return []
-    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_optional_inbound_v1'] if getattr(Ledger,'supports_optional_inbound',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_hot_inbound_v1'] if supports_hot_inbound(agent) else [])
+    return ['universal_telephony_v1']+(['universal_hot_groups_v1'] if callable(getattr(agent,'universal_observe_operational',None)) else [])+(['universal_hot_capacity_v1'] if getattr(Ledger,'supports_live_capacity',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_optional_inbound_v1'] if getattr(Ledger,'supports_optional_inbound',False) and callable(getattr(agent,'universal_observe_capacity',None)) else [])+(['universal_hot_inbound_v1'] if supports_hot_inbound(agent) else [])+(['universal_shared_signaling_v1'] if supports_shared_signaling(agent,org) else [])
+def supports_shared_signaling(agent,org):
+    try:
+        from universal_runtime_adapter import shared_signaling_ready
+        return shared_signaling_ready(agent,org) is True
+    except Exception:return False
 def supports_hot_inbound(agent):
     if not callable(getattr(agent,'universal_observe_operational',None)):return False
     try:
