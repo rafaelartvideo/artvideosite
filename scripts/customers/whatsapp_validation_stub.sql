@@ -22,3 +22,5 @@ create function private.can_read_company_settings(p_organization_id uuid) return
 create function public.customer_whatsapp_canonical_v1(p_number text) returns text language sql immutable set search_path to '' as $$
   with digits as (select regexp_replace(coalesce(p_number,''),'[^0-9]','','g') as n)
   select case when n ~ '^55[1-9][0-9]{9,10}$' then n when n ~ '^[1-9][0-9]{9,10}$' then '55'||n else null end from digits $$;
+
+create table public.service_orders(id uuid primary key, organization_id uuid not null references public.organizations(id), customer_id uuid references public.customers(id));

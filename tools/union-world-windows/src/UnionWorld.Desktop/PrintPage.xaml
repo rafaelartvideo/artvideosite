@@ -1,0 +1,19 @@
+<Page x:Class="UnionWorld.Desktop.PrintPage"
+      xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ScrollViewer>
+    <StackPanel Padding="28" Spacing="16" MaxWidth="760" HorizontalAlignment="Left">
+      <TextBlock Text="Impressão" Style="{StaticResource TitleTextBlockStyle}"/>
+      <TextBlock x:Name="StatusText" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+      <TextBlock Text="Impressoras locais" Style="{StaticResource SubtitleTextBlockStyle}"/>
+      <ItemsControl x:Name="Printers"/>
+      <Button Click="Refresh_Click">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <SymbolIcon Symbol="Refresh"/><TextBlock Text="Atualizar"/>
+        </StackPanel>
+      </Button>
+      <TextBlock Text="As impressoras são registradas pelo vínculo deste computador. Configure papel, calibração e teste na Central de impressão do CRM." TextWrapping="Wrap" Opacity=".75"/>
+      <HyperlinkButton Content="Abrir Union World CRM" NavigateUri="https://unionworld.com.br"/>
+    </StackPanel>
+  </ScrollViewer>
+</Page>

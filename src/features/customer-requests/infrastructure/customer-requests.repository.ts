@@ -1,3 +1,4 @@
+import { prepareImageForUpload } from "@/shared/application/upload-file-optimizer";
 import { supabase } from "@/lib/supabase";
 
 export type RequestKind = "product" | "service";
@@ -133,14 +134,15 @@ export async function createCustomerRequest(input: {
   kind: RequestKind;
   description: string;
 }) {
-  const { error } = await supabase.from("customer_requests").insert({
+  const { data, error } = await supabase.from("customer_requests").insert({
     organization_id: input.organizationId,
     customer_id: input.customerId,
     customer_name: input.customerId ? null : input.customerName?.trim() || null,
     request_kind: input.kind,
     description: input.description.trim(),
-  });
+  }).select("id").single();
   if (error) throw error;
+  return data.id as string;
 }
 
 export async function updateCustomerRequestStatus(organizationId: string, id: string, status: RequestStatus) {
@@ -152,4 +154,59 @@ export async function updateCustomerRequestStatus(organizationId: string, id: st
     .single();
   if (error) throw error;
   if (!data) throw new Error("Pedido não encontrado ou não autorizado.");
+}
+
+
+
+const IMAGE_BUCKET = "customer-request-images";
+export const REQUEST_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
+export type RequestImageDraft = { id: string; file: File };
+export type RequestImage = { path: string; url: string; name: string };
+
+export function validateRequestImage(file: File) {
+  if (!REQUEST_IMAGE_ACCEPT.split(",").includes(file.type) || file.size <= 0 || file.size > 25 * 1024 * 1024)
+    throw new Error("Selecione uma imagem JPG, PNG ou WebP de até 25 MB.");
+}
+
+export async function uploadRequestImage(organizationId: string, requestId: string, draft: RequestImageDraft) {
+  validateRequestImage(draft.file);
+  const file = await prepareImageForUpload(draft.file, "service-photo", 10 * 1024 * 1024);
+  const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+  const folder = `${organizationId}/${requestId}`;
+  const name = `${draft.id}.${ext}`;
+  const bucket = supabase.storage.from(IMAGE_BUCKET);
+  const { error } = await bucket.upload(`${folder}/${name}`, file, { contentType: file.type, upsert: false });
+  if (error) {
+    // An interrupted HTTP response may have stored the file. Retry the same UUID,
+    // never overwrite an existing object or create a second copy.
+    const result = await bucket.list(folder, { search: name });
+    if (result.error || !result.data?.some(item => item.name === name)) throw error;
+  }
+  return `${folder}/${name}`;
+}
+
+export async function deleteRequestImage(organizationId: string, requestId: string, path: string) {
+  const folder = `${organizationId}/${requestId}/`;
+  if (!path.startsWith(folder) || !/^[0-9a-f-]{36}\.(jpg|png|webp)$/.test(path.slice(folder.length)))
+    throw new Error("Imagem inválida para este pedido.");
+  const { data, error } = await supabase.storage.from(IMAGE_BUCKET).remove([path]);
+  if (error) throw error;
+  if (!data?.length) throw new Error("Imagem não encontrada ou remoção não autorizada.");
+}
+
+export async function listRequestImages(organizationId: string, requestId: string): Promise<RequestImage[]> {
+  const folder = `${organizationId}/${requestId}`;
+  const bucket = supabase.storage.from(IMAGE_BUCKET);
+  const files: string[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const { data, error } = await bucket.list(folder, { limit: 100, offset, sortBy: { column: "created_at", order: "asc" } });
+    if (error) throw error;
+    files.push(...(data || []).filter(file => file.id).map(file => `${folder}/${file.name}`));
+    if (!data || data.length < 100) break;
+  }
+  if (!files.length) return [];
+  const { data, error } = await bucket.createSignedUrls(files, 600);
+  if (error) throw error;
+  if (!data || data.some(item => !item.signedUrl)) throw new Error("Não foi possível acessar todas as imagens.");
+  return data.map((item, index) => ({ path: files[index], url: item.signedUrl!, name: `Foto ${index + 1}` }));
 }

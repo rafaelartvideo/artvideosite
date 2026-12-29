@@ -6,6 +6,7 @@ import { cn } from "@/shared/domain/formatters";
 import { useAuth } from "@/lib/auth";
 import { operateUnionWhatsAppInbox } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
 import { useCustomerWhatsAppValidation } from "@/features/customers/application/useCustomerWhatsAppValidation";
+import { WhatsAppJustificationMark, useWhatsAppJustification } from "@/features/customers/presentation/WhatsAppJustificationMark";
 import { rememberUnregisteredWhatsApp } from "@/features/customers/domain/whatsapp-validation.mjs";
 import {
   WhatsAppCodeInput, WhatsAppSendCodeButton, WhatsAppValidatedTag, WhatsAppValidationMessage,
@@ -63,7 +64,7 @@ export function VerifiedWhatsAppPhoneInput({
   /** Optional suggestion for new contact forms; uses the existing verification result, including cache hits. */
   onVerifiedName?: (name: string) => void;
   /** Customer records only. `customerRef` is the customer (or registration) id once it exists. */
-  customerValidation?: { customerRef?: string | null };
+  customerValidation?: { customerRef?: string | null; orderId?: string | null };
   [key: string]: any;
 }) {
   const phone = String(value ?? "");
@@ -82,6 +83,8 @@ export function VerifiedWhatsAppPhoneInput({
     customerRef: customerValidation?.customerRef || null,
     phone: normalized,
   });
+
+  const justification=useWhatsAppJustification(activeOrganizationId,customerValidation?.customerRef,normalized,customerValidation?.orderId||null,Boolean(customerValidation)&&!validation.validated);
 
   const checkAtProvider = useCallback(async (organizationId: string, number: string, requestKey: string, version: number) => {
     let next: LookupResult;
@@ -185,7 +188,7 @@ export function VerifiedWhatsAppPhoneInput({
     && result?.kind !== "unregistered"
     && (verificationMode === "edit" || !canVerify || (result?.kind !== "checking"
       && (!validation.connected || result?.kind === "registered" || result?.kind === "unavailable")));
-  const inlineStatus = validation.validated ? <WhatsAppValidatedTag compact validatedAt={validation.status?.validated_at} /> : result ? (
+  const inlineStatus = validation.validated ? <WhatsAppValidatedTag compact validatedAt={validation.status?.validated_at} /> : justification ? <WhatsAppJustificationMark justification={justification}/> : result ? (
     result.kind === "checking" ? (
       <span role="status" aria-label={verificationMode === "edit" ? "Consultando confirmação salva" : "Verificando WhatsApp"}
         className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[10px] font-semibold text-muted-foreground">
@@ -237,7 +240,7 @@ export function VerifiedWhatsAppPhoneInput({
   const disconnected = offerCode && !validation.connected;
   // Com o botão acoplado, o número precisa continuar legível: sai o atalho de cópia e a reserva
   // lateral passa a ser a da situação exibida (só o ícone em colunas estreitas).
-  const statusPadding = result?.kind === "registered" ? "!pr-11 @[25rem]:!pr-[104px]"
+  const statusPadding = justification ? "!pr-10" : result?.kind === "registered" ? "!pr-11 @[25rem]:!pr-[104px]"
     : result?.kind === "unverified" ? "!pr-3 @[17rem]:!pr-11 @[25rem]:!pr-[104px]"
     : result?.kind === "unavailable" ? "!pr-[128px]" : result?.kind === "checking" ? "!pr-11" : "!pr-3";
   const attachedProps = offerCode ? {
@@ -246,7 +249,7 @@ export function VerifiedWhatsAppPhoneInput({
     onCopyPhone: undefined,
   } : validation.validated ? {
     className: cn(inputProps.className, "!pr-[76px] @[19rem]:!pr-[136px]"),
-  } : {};
+  } : justification ? {className:cn(inputProps.className,"!pr-20")} : {};
 
   if (validation.awaitingCode) {
     return <WhatsAppCodeInput flow={validation} label={inputProps.label} id={inputProps.id} disabled={inputProps.disabled} />;
@@ -285,3 +288,4 @@ export function VerifiedWhatsAppPhoneInput({
     </div>
   );
 }
+

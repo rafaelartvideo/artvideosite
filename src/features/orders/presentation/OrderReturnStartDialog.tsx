@@ -66,6 +66,7 @@ export function OrderReturnStartDialog({
     organizationId: activeOrganizationId,
     customerRef: customer.data?.id || null,
     phone: customer.data?.whatsapp,
+    scope: "order",
     onGoToNumber: () => setShowNumber(true),
   });
 
@@ -250,3 +251,4 @@ export function OrderReturnStartDialog({
     </p>}
   </AdminDialog>;
 }
+

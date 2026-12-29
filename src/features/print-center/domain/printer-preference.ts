@@ -1,4 +1,4 @@
-export type SharedPrinterServer={id:string;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
+export type SharedPrinterServer={id:string;workstation_id?:string|null;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
 export const serverOnline=(s:SharedPrinterServer)=>s.enabled&&!!s.last_seen_at&&Date.now()-new Date(s.last_seen_at).getTime()<7*60*1000;
 const key=(org:string,uid:string)=>"union-print-destination:"+org+":"+uid;
 export function readPreferredPrinter(org:string,uid:string):string{
@@ -68,8 +68,8 @@ export async function detectLocalPrintStation(interactive=true):Promise<LocalPri
 export function localPrintProbeMessage(reason:LocalStationProbe["reason"]):string{
  switch(reason){
   case "permission":return "Permita o acesso à rede de loopback/local nas configurações deste site e tente identificar o agente novamente.";
-  case "timeout":return "O agente local não respondeu a tempo. Confira a permissão de rede local e se o Union Print Agent está aberto.";
-  case "unpaired":return "Agente local encontrado, mas sem servidor CRM configurado.";
+  case "timeout":return "O agente local não respondeu a tempo. Confira a permissão de rede local e se o Union World Agent está aberto.";
+  case "unpaired":return "Agente encontrado, mas a impressão ainda não está conectada. Confira o módulo de impressão no Union World Agent.";
   case "invalid":return "O agente local não informou uma estação válida. Verifique a versão e configuração.";
   case "unavailable":return "Agente local não identificado. Confira se o agente está aberto e atualizado.";
   default:return "";
@@ -114,3 +114,4 @@ export function canRememberStationPrinter(destination:string,local:LocalPrintSta
  if(destination==="none"||destination==="browser")return false;
  try{const pair=JSON.parse(destination);return Array.isArray(pair)&&pair.length===2&&typeof pair[0]==="string"&&typeof pair[1]==="string"&&(mobile||!!local&&pair[0]===local.serverId);}catch{return false;}
 }
+

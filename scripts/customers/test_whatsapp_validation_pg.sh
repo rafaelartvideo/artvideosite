@@ -14,6 +14,8 @@ run -f supabase/migrations/20261226120000_customer_whatsapp_validated_numbers.sq
 run -f supabase/migrations/20261224150000_customer_whatsapp_validation.sql
 run -f supabase/migrations/20261226120000_customer_whatsapp_validated_numbers.sql
 run -f scripts/customers/whatsapp_validation_test.sql
+run -f supabase/migrations/20261229040000_customer_whatsapp_justifications.sql
+run -f scripts/customers/whatsapp_justifications_test.sql
 
 # Concorrência real: duas sessões ao mesmo tempo.
 org='00000000-0000-4000-8000-00000000000a'
@@ -42,3 +44,4 @@ parallel "$(verify one)" "$(verify two)"
 grep -qx verified "$tmp/a" && grep -qx not_found "$tmp/b" || { echo 'FALHOU: validações simultâneas' >&2; cat "$tmp/a" "$tmp/b" >&2; exit 1; }
 
 echo 'customer_whatsapp_validation: ok'
+

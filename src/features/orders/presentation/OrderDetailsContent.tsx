@@ -177,7 +177,7 @@ export function OrderCustomerDetailsSection({
               <InfoRow label="CNPJ" value={formatCnpj((detail.customer as any)?.cnpj || "")} />
               <InfoRow label="Razão social" value={(detail.customer as any)?.legal_name} />
             </> : <InfoRow label="CPF" value={(detail.customer as any)?.document ? formatCpf((detail.customer as any).document) : null} />}
-            <InfoRow label="WhatsApp" value={formatPhone((detail.customer as any)?.whatsapp)} extra={<WhatsAppValidatedMark customerRef={detail.customer_id} whatsapp={(detail.customer as any)?.whatsapp} organizationId={detail.organization_id} />} />
+            <InfoRow label="WhatsApp" value={formatPhone((detail.customer as any)?.whatsapp)} extra={<WhatsAppValidatedMark customerRef={detail.customer_id} showJustification orderId={detail.id} whatsapp={(detail.customer as any)?.whatsapp} organizationId={detail.organization_id} />} />
             <InfoRow label="Telefone" value={formatPhone((detail.customer as any)?.phone)} />
             <InfoRow label="E-mail" value={(detail.customer as any)?.email} />
           </div>
@@ -316,3 +316,4 @@ export function OrderDetailsContent({
     </>
   );
 }
+
