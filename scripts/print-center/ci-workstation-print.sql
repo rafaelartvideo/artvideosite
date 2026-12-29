@@ -8,6 +8,9 @@ reset role;
 insert into private.union_print_dispatch(id,organization_id,server_id,user_id,printer,width_mm,height_mm,pages)
 select '40000000-0000-0000-0000-000000000081',organization_id,id,'20000000-0000-0000-0000-000000000001','L42',104,23,'["AAAA"]'
 from public.union_print_servers where workstation_id='50000000-0000-0000-0000-000000000001';
+do $$begin
+ if not exists(select 1 from realtime.messages where topic='wsdev:50000000-0000-0000-0000-000000000001' and event='print_wake' and payload='{}') then raise exception 'Wake missing';end if;
+end$$;
 set role workstation_device;
 select set_config('request.jwt.claim.sub','20000000-0000-0000-0000-000000000082',false);
 do $$begin

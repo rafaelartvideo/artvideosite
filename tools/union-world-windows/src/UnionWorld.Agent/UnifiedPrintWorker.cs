@@ -18,6 +18,8 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
     const string Origin = "https://unionworld.com.br";
     sealed record Station(string ServerId, string? Printer);
     Station? station;
+    readonly SemaphoreSlim wake = new(0, 1);
+    public void Wake() { try { wake.Release(); } catch (SemaphoreFullException) { } }
     string[] printers = [];
     string StatusPath => Path.Combine(paths.Root, "print-status.json");
     static bool IsPhysical(string name) => !new[] { "Microsoft Print to PDF", "Microsoft XPS Document Writer", "Fax", "OneNote", "PDF" }.Any(x => name.Contains(x, StringComparison.OrdinalIgnoreCase));
@@ -95,7 +97,7 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
                         await api.RpcAsync("workstation_print_complete_v1", new JsonObject { ["p_job_id"] = job["job_id"]!.DeepClone(), ["p_success"] = success }, ct);
                         continue;
                     }
-                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                    await wake.WaitAsync(TimeSpan.FromSeconds(45), ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
                 catch (Exception e)

@@ -92,9 +92,11 @@ static class Program
         };
         var runtime = new AgentRuntime(api, new WindowsHostProbe(), store, clock, version, status => { publish(status); tray.SetStatus(status); }, log, services);
 
+        var printWorker = new UnifiedPrintWorker(new SupabaseDeviceApi(http, credentials, clock), paths, log);
         var control = new ControlChannel(realtime.Client, credentials.WorkstationId, log);
         control.LiveRequested += id => live.Start(id);
         control.LiveEnded += id => live.Stop("server_end", id);
+        control.PrintRequested += printWorker.Wake;
         realtime.Client.Start();
 
         // Suspensão, hibernação e troca de sessão encerram a transmissão: nada continua sendo capturado com o computador dormindo.
@@ -102,7 +104,6 @@ static class Program
         SessionSwitchEventHandler onSession = (_, e) => { if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect) screen.Release(); if (e.Reason is SessionSwitchReason.SessionLogoff or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.ConsoleDisconnect) live.Stop("session_switch"); };
         SystemEvents.PowerModeChanged += onPower; SystemEvents.SessionSwitch += onSession;
 
-        var printWorker = new UnifiedPrintWorker(new SupabaseDeviceApi(http, credentials, clock), paths, log);
         var printTask = Task.Run(() => printWorker.RunAsync(cts.Token));
         var work = Task.Run(async () =>
         {

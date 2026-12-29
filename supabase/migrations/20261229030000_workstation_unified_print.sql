@@ -49,6 +49,21 @@ end; $$;
 revoke all on function public.workstation_print_poll_v1(jsonb),public.workstation_print_complete_v1(uuid,boolean) from public,anon,authenticated;
 grant execute on function public.workstation_print_poll_v1(jsonb),public.workstation_print_complete_v1(uuid,boolean) to workstation_device;
 
+-- Use the already authorized workstation control channel for a payload-free wake.
+-- A bounded reconciliation interval handles lost notifications.
+create function private.workstation_print_wake_v1() returns trigger language plpgsql security definer set search_path='' as $$
+declare ws uuid;
+begin
+ select workstation_id into ws from public.union_print_servers where id=new.server_id and organization_id=new.organization_id;
+ if ws is not null then
+  begin perform realtime.send('{}'::jsonb,'print_wake','wsdev:'||ws::text,true);
+  exception when others then raise warning 'Workstation print wake unavailable; job retained'; end;
+ end if;
+ return new;
+end; $$;
+revoke all on function private.workstation_print_wake_v1() from public,anon,authenticated;
+create trigger workstation_print_wake after insert on private.union_print_dispatch for each row execute function private.workstation_print_wake_v1();
+
 -- Invalidate routing immediately when the workstation or print permission is revoked.
 create function private.workstation_print_invalidate_v1() returns trigger language plpgsql security definer set search_path='' as $$
 declare ws uuid;
