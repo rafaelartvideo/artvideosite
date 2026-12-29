@@ -8,7 +8,8 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { countAddresses } from "../domain/cost-formulas.mjs";
 import { stopNumbers } from "../domain/route-optimization.mjs";
-import { optimizeSequence } from "./routeOptimizer";
+import { optimizeSequence, vroomOptimizer } from "./routeOptimizer";
+import type { RouteOptimizationInput } from "../infrastructure/logistics-costs.repository";
 import { hasLogisticsSchedule, jobReference, listJobs, type LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 import type { JourneyDestination, RoutePoint } from "../infrastructure/logistics-routes.repository";
 import { useHeiGITLocations, useHeiGITRoute } from "./useHeiGITRouting";
@@ -21,6 +22,7 @@ import { decimal, duration, money, optionalNumber } from "./cost-ui";
 export type JourneyDraft = {
   driver: string; vehicle: string; departure: string; origin: string; originPoint: RoutePoint | null; destination: JourneyDestination;
   jobIds: string[]; stopPoints: Record<string, RoutePoint>; planned: Record<string, unknown>;
+  optimization: Omit<RouteOptimizationInput, "shift_id"> | null;
 };
 type PlanStop = { id: string; jobId?: string; label: string; address: string; kind: "pickup" | "delivery" | "service"; priority: number; dependsKey?: string; manual?: RoutePoint; window_start?: string | null; window_end?: string | null };
 
@@ -49,7 +51,7 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
   const [manualKm, setManualKm] = useState("");
   const [target, setTarget] = useState<string | null>(null);
   const [manualJob, setManualJob] = useState<{ stopId?: string; address: string; operation: PlanStop["kind"] } | null>(null);
-  const [before, setBefore] = useState<{ order: string[]; km: number; minutes: number; total: number; notes: string[] } | null>(null);
+  const [before, setBefore] = useState<{ id: string; order: string[]; km: number; minutes: number; total: number; road: { km: number; minutes: number } | null; notes: string[] } | null>(null);
   const [optimizing, setOptimizing] = useState(false);
 
   const jobs = useQuery({ queryKey: ["logistics-jobs", org], queryFn: () => listJobs(org), staleTime: 30000, retry: false });
@@ -108,7 +110,7 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
         origin: originPoint.point, departure: start, returnToOrigin: back, destination: back ? undefined : destinationPoint.point ?? undefined,
         stops: stops.map((stop, i) => ({ ...stop, point: stopPoints[i].point!, serviceMinutes: optionalNumber(serviceMinutes) ?? 15 })),
       });
-      setBefore({ order: stops.map(s => s.id), km, minutes: minutes ?? 0, total: result.total, notes: answer.notes });
+      setBefore({ id: crypto.randomUUID(), order: stops.map(s => s.id), km, minutes: minutes ?? 0, total: result.total, road: roadData ? { km: roadData.distance_m / 1000, minutes: roadData.duration_s / 60 } : null, notes: answer.notes });
       setStops(answer.ids.flatMap(id => stops.filter(stop => stop.id === id)));
       notifyAdmin("Sequência otimizada pelas ruas.", "success");
     } catch (error) {
@@ -124,6 +126,8 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
   };
 
   const linked = stops.filter(stop => stop.jobId);
+  // Só há economia a registrar quando os dois trajetos foram medidos pelas ruas.
+  const compared = before?.road && roadData ? { originalKm: before.road.km, originalMinutes: before.road.minutes, originalCost: before.total, optimizedKm: km, optimizedMinutes: roadData.duration_s / 60, optimizedCost: result.total } : null;
   const createJourney = () => {
     const final: JourneyDestination = back ? { mode: "origin" } : destinationPoint.point && destination.trim()
       ? { mode: "address", name: destination.trim().split(",")[0].slice(0, 120), address: destination.trim(), ...destinationPoint.point } : { mode: "none" };
@@ -133,6 +137,12 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
       jobIds: linked.map(stop => stop.jobId!),
       stopPoints: Object.fromEntries(stops.flatMap((stop, i) => stop.jobId && stopPoints[i].point ? [[stop.jobId, stopPoints[i].point!]] : [])),
       planned,
+      // Paradas sem operação ficam fora da jornada: nesse caso a comparação não representaria o percurso.
+      optimization: compared && before && linked.length === stops.length ? {
+        id: before.id, driver_id: driverId, vehicle_id: vehicleId, source: "cost_planner", provider: vroomOptimizer.id,
+        original_km: compared.originalKm, optimized_km: compared.optimizedKm, original_minutes: compared.originalMinutes, optimized_minutes: compared.optimizedMinutes,
+        stops_original: before.order, stops_optimized: stops.map(stop => stop.id),
+      } : null,
     });
   };
 
@@ -218,7 +228,7 @@ export function RouteCostPlanner({ org, onCreateJourney }: { org: string; onCrea
         {before.notes.map(note => <p key={note} className="mt-1 text-xs text-muted-foreground">{note}</p>)}
       </Section>}
       <CostResult org={org} result={result} title="Rota planejada" mode="route" driverId={driverId} vehicleId={vehicleId}
-        inputs={{ assumptions, departure, origin, back, destination, serviceMinutes, roadDistance: Boolean(roadData), stops: stops.map(({ manual, ...stop }) => stop) }}
+        inputs={{ assumptions, departure, origin, back, destination, serviceMinutes, roadDistance: Boolean(roadData), stops: stops.map(({ manual, ...stop }) => stop), optimization: compared }}
         actions={onCreateJourney && canManage && <AdminButton disabled={!linked.length || !driverId || !vehicleId} onClick={createJourney}>Criar jornada com este plano</AdminButton>} />
       {onCreateJourney && canManage && <p className="text-xs text-muted-foreground">{!linked.length || !driverId || !vehicleId ? "Para criar a jornada, escolha motorista, veículo e ao menos uma operação registrada." : stops.length > linked.length ? `${stops.length - linked.length} parada(s) sem operação registrada ficam fora da jornada.` : ""}</p>}
     </div>

@@ -40,6 +40,7 @@ import { LogisticsMetricsWorkspace } from "./LogisticsMetricsWorkspace";
 import {listFleet} from "../infrastructure/logistics.repository";
 import {listJobs} from "../infrastructure/logistics-jobs.repository";
 import {logisticsMetrics} from "../infrastructure/logistics-pilot.repository";
+import {defaultPeriod,periodBounds} from "../domain/report-period.mjs";
 import { useAuth } from "@/lib/auth";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { cn } from "@/shared/domain/formatters";
@@ -231,7 +232,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
   const [journeyDraft,setJourneyDraft] = useState<JourneyDraft|null>(null);
   const [now, setNow] = useState(Date.now());
   const [workspace,setWorkspace] = useState<Workspace>("map");
-  const [metricsSince]=useState(()=>new Date(Date.now()-30*86400000).toISOString());
+  const [metricsRange]=useState(()=>periodBounds(defaultPeriod()) as {from:string;to:string});
   useEffect(() => { setWorkspace("map"); }, [activeOrganizationId, canView, canManage]);
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -305,7 +306,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
     return () => { if (pending !== undefined) clearTimeout(pending); unsubscribe(); };
   }, [activeOrganizationId, canView, queryClient]);
 
-  useEffect(()=>{if(!activeOrganizationId||!canView||!canManage||!unitsQuery.isSuccess)return;const org=activeOrganizationId;void queryClient.prefetchQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-metrics",org,metricsSince],queryFn:()=>logisticsMetrics(org,metricsSince),staleTime:60000,gcTime:30*60_000,retry:false});},[activeOrganizationId,canView,canManage,queryClient,unitsQuery.isSuccess,metricsSince]);
+  useEffect(()=>{if(!activeOrganizationId||!canView||!canManage||!unitsQuery.isSuccess)return;const org=activeOrganizationId;void queryClient.prefetchQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),staleTime:60000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-jobs",org],queryFn:()=>listJobs(org),staleTime:30000,gcTime:30*60_000,retry:false});void queryClient.prefetchQuery({queryKey:["logistics-metrics",org,metricsRange.from,metricsRange.to],queryFn:()=>logisticsMetrics(org,metricsRange.from,metricsRange.to),staleTime:60000,gcTime:30*60_000,retry:false});},[activeOrganizationId,canView,canManage,queryClient,unitsQuery.isSuccess,metricsRange]);
   const mapFleet=useQuery({queryKey:["logistics-fleet",activeOrganizationId],queryFn:()=>listFleet(activeOrganizationId!),enabled:workspace==="map"&&Boolean(activeOrganizationId&&canView&&canManage),staleTime:60000,gcTime:30*60_000,retry:false});
   useLogisticsRealtime(workspace==="map"&&canView&&canManage?activeOrganizationId??"":"",false);
   const vehicleByTracker=useMemo(()=>new Map((mapFleet.data?.activeShifts??[]).filter(s=>!s.start_pending&&!s.ended_at).map(s=>{const vehicle=mapFleet.data?.vehicles.find(v=>v.id===s.vehicle_id);const driver=mapFleet.data?.drivers.find(d=>d.id===s.driver_id);const employee=mapFleet.data?.employees.find(e=>e.id===driver?.employee_id);return [s.tracker_id,{vehicle,driverName:employee?.full_name} ] as const;})),[mapFleet.data]);
@@ -540,7 +541,7 @@ export function TabFieldTracking({onBack}:{onBack:()=>void}) {
     />
     {canView&&canManage&&<div className="shrink-0"><AdminSubsectionTabs value={workspace} items={WORKSPACES} onChange={value=>{setWorkspace(value);setDetailOpen(false);setHistoryOpen(false);}} ariaLabel="Seções do Mapa de Campo"/></div>}
     <div className={workspace==="map"?"contents":"min-h-0 flex-1 overflow-y-auto overscroll-contain"}>
-    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsMetricsWorkspace key={activeOrganizationId} org={activeOrganizationId} since={metricsSince}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations" journeyDraft={journeyDraft} onDraftConsumed={()=>setJourneyDraft(null)}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
+    {workspace==="metrics" && canView && canManage && activeOrganizationId ? <LogisticsMetricsWorkspace key={activeOrganizationId} org={activeOrganizationId}/> : workspace==="operations" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId+":operations"} organizationId={activeOrganizationId} units={units} mode="operations" journeyDraft={journeyDraft} onDraftConsumed={()=>setJourneyDraft(null)}/> : workspace==="fleet" && canView && canManage && activeOrganizationId ? <FleetWorkspace key={activeOrganizationId} organizationId={activeOrganizationId} units={units}/> : !canView ? (
       <AdminCard className="p-8 text-center">
         <Navigation className="mx-auto text-primary" size={28} />
         <h2 className="mt-3 text-base font-black text-foreground">Rastreamento do dispositivo</h2>

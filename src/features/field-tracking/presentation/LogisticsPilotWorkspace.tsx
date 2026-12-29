@@ -83,9 +83,8 @@ function DriverShift({org,shift,refresh}:{org:string;shift:string;refresh:()=>vo
  {ordered.map((j,i)=><div key={j.id} className="space-y-1 border-t border-border pt-2 text-sm"><strong>{i+1}. {j.kind==="pickup"?"Coleta":"Entrega"} · {j.order_number?"OS "+j.order_number:"Pré-OS "+j.id.slice(0,8).toUpperCase()}</strong><p className="text-xs text-muted-foreground">{labels[j.status]} · {date(j.window_start)}</p>{!["received","delivered","cancelled"].includes(j.status)&&<><p>{j.address}</p><NavigationLinks destination={j.address}/><LogisticsJobTools org={org} job={j}/></>}</div>)}
  </AdminCard><Expenses org={org} shift={shift}/></div>;
 }
-export function LogisticsDashboard({org,since:providedSince}:{org:string;since?:string}){
- const [defaultSince]=useState(()=>new Date(Date.now()-30*86400000).toISOString());const since=providedSince??defaultSince;
- const q=useQuery({queryKey:["logistics-metrics",org,since],queryFn:()=>logisticsMetrics(org,since),retry:false,staleTime:60000,gcTime:30*60_000,refetchOnWindowFocus:false});
+export function LogisticsDashboard({org,range}:{org:string;range:{from:string;to:string}}){
+ const q=useQuery({queryKey:["logistics-metrics",org,range.from,range.to],queryFn:()=>logisticsMetrics(org,range.from,range.to),retry:false,staleTime:60000,gcTime:30*60_000,refetchOnWindowFocus:false});
  const fleet=useQuery({queryKey:["logistics-fleet",org],queryFn:()=>listFleet(org),retry:false,staleTime:60000,refetchOnWindowFocus:false});
  const [shift,setShift]=useState("");
  if(q.isPending||fleet.isPending)return <div className="min-h-24" aria-busy="true"/>;
@@ -100,10 +99,10 @@ export function LogisticsDashboard({org,since:providedSince}:{org:string;since?:
  const onTime=jobs.filter(j=>j.arrived_at&&Date.parse(j.arrived_at)<=Date.parse(j.window_end)).length;
  const measured=jobs.filter(j=>j.arrived_at).length;
  const limited=q.data.jobs.length>500||q.data.shifts.length>500||q.data.expenses.length>500;
- return <div className="space-y-3"><AdminCard className="space-y-3 p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">Indicadores · últimos 30 dias</h2><AdminButton variant="secondary" onClick={()=>{void q.refetch();void fleet.refetch();}}>Atualizar</AdminButton></div>
+ return <div className="space-y-3"><AdminCard className="space-y-3 p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">Indicadores do período</h2><AdminButton variant="secondary" onClick={()=>{void q.refetch();void fleet.refetch();}}>Atualizar</AdminButton></div>
  {limited&&<p role="alert" className="text-xs text-muted-foreground">Amostra limitada a 500 registros por categoria. Totais parciais.</p>}
  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{[["Coletas recebidas",pickups.length],["Entregas concluídas",deliveries.length],["KM pelo hodômetro",fmt(km)+" km"],["Despesas registradas",money(total)],["Tempo médio de coleta",average(elapsed(pickups,true))],["Tempo médio de entrega",average(elapsed(deliveries,false))],["Chegadas no prazo",measured?fmt(onTime/measured*100)+"%":"—"],["Jornadas encerradas",shifts.length]].map(([label,value])=><div key={label} className="rounded-lg border border-border p-3"><p className="text-xs text-muted-foreground">{label}</p><strong className="text-lg">{value}</strong></div>)}</div>
  <p className="text-xs text-muted-foreground">Tempo médio no local. Despesas são registros operacionais. A exportação gera conta a pagar sem baixa.</p></AdminCard>
- <IndividualPerformance org={org}/><AdminCard className="space-y-2 p-3"><label className="block text-sm">Registrar/consultar despesas de uma jornada<select className={field} value={shift} onChange={e=>setShift(e.target.value)}><option value="">Selecione</option>{[...fleet.data.activeShifts,...fleet.data.recentShifts].map(s=><option key={s.id} value={s.id}>{fleet.data.vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo"} · {date(s.started_at)}</option>)}</select></label></AdminCard>
+ <IndividualPerformance org={org} range={range}/><AdminCard className="space-y-2 p-3"><label className="block text-sm">Registrar/consultar despesas de uma jornada<select className={field} value={shift} onChange={e=>setShift(e.target.value)}><option value="">Selecione</option>{[...fleet.data.activeShifts,...fleet.data.recentShifts].map(s=><option key={s.id} value={s.id}>{fleet.data.vehicles.find(v=>v.id===s.vehicle_id)?.name??"Veículo"} · {date(s.started_at)}</option>)}</select></label></AdminCard>
  {shift&&<Expenses key={shift} org={org} shift={shift}/>}</div>;
 }

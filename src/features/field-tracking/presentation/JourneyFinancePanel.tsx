@@ -41,6 +41,24 @@ function Comparison({ finance }: { finance: JourneyFinance }) {
   </div>;
 }
 
+function OptimizationComparison({ finance }: { finance: JourneyFinance }) {
+  const data = finance.optimization!, actual = finance.actual;
+  const km = (value: number | null) => value == null ? "—" : decimal(value) + " km";
+  return <Section title="Rota otimizada" description="Distância e tempo pelas ruas antes e depois de otimizar, comparados com o que foi percorrido.">
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[420px] text-sm">
+        <thead><tr className="text-left text-[10px] font-bold uppercase text-muted-foreground"><th className="py-1.5">Item</th><th className="py-1.5 text-right">Original</th><th className="py-1.5 text-right">Otimizada</th><th className="py-1.5 text-right">Economia</th><th className="py-1.5 text-right">Realizado</th></tr></thead>
+        <tbody className="divide-y divide-border tabular-nums">
+          <tr><th scope="row" className="py-1.5 text-left font-medium">Distância</th><td className="py-1.5 text-right">{km(data.originalKm)}</td><td className="py-1.5 text-right">{km(data.optimizedKm)}</td><td className="py-1.5 text-right">{km(data.savedKm)}</td><td className="py-1.5 text-right">{km(actual.km)}</td></tr>
+          <tr><th scope="row" className="py-1.5 text-left font-medium">Tempo de direção</th><td className="py-1.5 text-right">{duration(data.originalMinutes)}</td><td className="py-1.5 text-right">{duration(data.optimizedMinutes)}</td><td className="py-1.5 text-right">{data.savedMinutes != null && data.savedMinutes < 0 ? "−" + duration(-data.savedMinutes) : duration(data.savedMinutes)}</td><td className="py-1.5 text-right">{duration(actual.minutes)}</td></tr>
+          {data.originalCost != null && <tr><th scope="row" className="py-1.5 text-left font-medium">Custo do percurso</th><td className="py-1.5 text-right">{money(data.originalCost)}</td><td className="py-1.5 text-right">{money(data.optimizedCost)}</td><td className="py-1.5 text-right">{money(data.savedCost)}</td><td className="py-1.5 text-right">—</td></tr>}
+        </tbody>
+      </table>
+    </div>
+    <p className="mt-2 text-xs text-muted-foreground">A economia é uma estimativa. O tempo realizado inclui as paradas; o da rota, só a direção.</p>
+  </Section>;
+}
+
 /** Previsto x realizado de uma jornada, com a composição do custo e da remuneração. */
 export function JourneyFinancePanel({ org, shiftId }: { org: string; shiftId: string }) {
   const { hasPermission } = useAuth();
@@ -57,6 +75,7 @@ export function JourneyFinancePanel({ org, shiftId }: { org: string; shiftId: st
       {actual.fuelReceipts > 0 && actual.fuelSource === "estimated" && <p className="mt-2 text-xs text-muted-foreground">Há {money(actual.fuelReceipts)} em abastecimentos na jornada. O tanque abastecido não é somado inteiro ao custo: vale o consumo estimado.</p>}
       {actual.ratesSource === "current" && !actual.open && <p className="mt-2 text-xs text-muted-foreground">Calculado com os custos atuais do veículo: a jornada não guardou os valores da época.</p>}
     </Section>
+    {finance.optimization && <OptimizationComparison finance={finance} />}
     <Section title="Composição do custo realizado"><CostBreakdown result={actual} /></Section>
     {finance.pay_visible && actual.payItems.length > 0 && <Section title="Remuneração da jornada" description={PAY_STATUS_LABELS[actual.payStatus ?? ""]}>
       <ul className="divide-y divide-border text-sm">

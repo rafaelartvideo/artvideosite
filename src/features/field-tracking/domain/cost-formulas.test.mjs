@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   billableMinutes, countAddresses, costSummaryText, driverPay, efficiencyFor, fuelQuantity, journeyCost,
-  pickPayRule, priceFuelFor, roundMoney, variance, vehicleRates,
+  pickPayRule, priceFuelFor, roundMoney, splitConsolidated, variance, vehicleRates,
 } from "./cost-formulas.mjs";
 
 const rule = { is_active: true, pickup_amount: 10, delivery_amount: 15 };
@@ -57,8 +57,35 @@ test("custo consolidado substitui o detalhamento, nunca soma os dois", () => {
   assert.equal(rates.maintenance, 0);
   assert.equal(rates.fixed, 0);
   const result = journeyCost({ ...base, vehicleCosts: { cost_mode: "consolidated", consolidated_per_km: 0.9, maintenance_per_km: 5 } });
-  assert.equal(result.consolidated, 48.6);
+  // 54 km × 0,90 = 48,60 já com combustível: 27,86 aparece à parte e 20,74 ficam como demais custos.
+  assert.equal(result.fuel, 27.86);
+  assert.equal(result.consolidated, 20.74);
   assert.equal(result.maintenance, 0);
+  assert.equal(result.vehicleTotal, 48.6);
+  assert.equal(result.vehicleCostPerKm, 0.9);
+  assert.equal(result.total, 138.6);
+});
+
+test("consolidado sem consumo ou preço continua completo, sem separar o combustível", () => {
+  const result = journeyCost({ ...base, fuelPrice: null, vehicleCosts: { cost_mode: "consolidated", consolidated_per_km: 0.9 } });
+  assert.equal(result.fuel, null);
+  assert.equal(result.consolidated, 48.6);
+  assert.equal(result.vehicleTotal, 48.6);
+  assert.equal(result.incomplete, false);
+  assert.match(result.warnings.join(" "), /dentro do custo consolidado/);
+});
+
+test("combustível acima do consolidado vale o combustível, sem resto e com aviso", () => {
+  const result = journeyCost({ ...base, vehicleCosts: { cost_mode: "consolidated", consolidated_per_km: 0.3 } });
+  assert.equal(result.consolidated, 0);
+  assert.equal(result.vehicleTotal, 27.86);
+  assert.match(result.warnings.join(" "), /supera o custo consolidado/);
+  assert.deepEqual(splitConsolidated(10, 12), { remainder: 0, exceeded: true });
+  assert.deepEqual(splitConsolidated(10, null), { remainder: 10, exceeded: false });
+});
+
+test("modo detalhado informa o custo do veículo por km já com combustível", () => {
+  assert.equal(journeyCost(base).vehicleCostPerKm, 0.77);
 });
 
 test("rateio fixo usa a quilometragem média mensal", () => {

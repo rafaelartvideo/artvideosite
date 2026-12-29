@@ -50,7 +50,9 @@ export function fuelQuantity({ km, urban, highway, highwayShare = 0 }) {
   return (km * (1 - share)) / city + (km * share) / road;
 }
 
-/** Custos por km do veículo. O custo consolidado substitui o detalhamento; nunca somam. */
+/**
+ * Custos por km do veículo. O custo consolidado já inclui o combustível e substitui o detalhamento; nunca somam.
+ */
 export function vehicleRates(costs) {
   if (!costs) return { mode: "none", maintenance: 0, tyres: 0, depreciation: 0, other: 0, fixed: 0, consolidated: 0, perKm: 0 };
   if (costs.cost_mode === "consolidated") {
@@ -108,6 +110,17 @@ export function countAddresses(addresses) {
 }
 
 /**
+ * Parcelas do veículo no modo consolidado: o valor por km cobre tudo, inclusive o combustível. O combustível
+ * estimado é mostrado à parte e o restante vira "demais custos". Se o combustível sozinho passar do consolidado,
+ * vale o combustível e não sobra resto. Nunca soma o mesmo custo duas vezes.
+ */
+export function splitConsolidated(consolidatedTotal, fuel) {
+  const total = roundMoney(consolidatedTotal);
+  if (fuel === null || fuel === undefined) return { remainder: total, exceeded: false };
+  return { remainder: fuel > total ? 0 : sumMoney([total, -fuel]), exceeded: fuel > total };
+}
+
+/**
  * Custo de uma jornada a partir de entradas explícitas. Cada parcela é arredondada para centavos e o total é a
  * soma das parcelas exibidas. Consumo ou preço ausentes deixam o combustível desconhecido (e o total incompleto).
  */
@@ -122,6 +135,8 @@ export function journeyCost(input) {
   const quantity = fuelQuantity({ km, urban, highway, highwayShare: input.highwayShare });
   const fuelCost = km === 0 ? 0 : quantity !== null && positive(input.fuelPrice) ? roundMoney(quantity * Number(input.fuelPrice)) : null;
 
+  const consolidated = rates.mode === "consolidated" && rates.consolidated > 0;
+  const split = consolidated ? splitConsolidated(km * rates.consolidated, fuelCost) : null;
   const parts = {
     fuel: fuelCost,
     maintenance: roundMoney(km * rates.maintenance),
@@ -129,7 +144,7 @@ export function journeyCost(input) {
     depreciation: roundMoney(km * rates.depreciation),
     vehicleOther: roundMoney(km * rates.other),
     fixed: roundMoney(km * rates.fixed),
-    consolidated: roundMoney(km * rates.consolidated),
+    consolidated: split ? split.remainder : 0,
   };
   const pay = input.payHidden
     ? null
@@ -147,8 +162,9 @@ export function journeyCost(input) {
   const addresses = Number(input.addresses) || 0;
 
   const warnings = [];
-  if (km > 0 && quantity === null) warnings.push("Consumo do veículo não cadastrado: combustível fora do total.");
-  else if (km > 0 && !positive(input.fuelPrice)) warnings.push("Preço do combustível não informado: combustível fora do total.");
+  const fuelGap = km > 0 && quantity === null ? "Consumo do veículo não cadastrado" : km > 0 && !positive(input.fuelPrice) ? "Preço do combustível não informado" : null;
+  if (fuelGap) warnings.push(consolidated ? `${fuelGap}: o combustível está dentro do custo consolidado, sem valor separado.` : `${fuelGap}: combustível fora do total.`);
+  if (split?.exceeded) warnings.push("O combustível estimado supera o custo consolidado por km do veículo: revise o valor cadastrado.");
   if (rates.mode === "none") warnings.push("Custos por km do veículo não cadastrados.");
   if (input.payHidden) warnings.push("Remuneração oculta por permissão: não entra no total.");
   else if (!input.payRule) warnings.push("Motorista sem regra de remuneração vigente.");
@@ -156,7 +172,8 @@ export function journeyCost(input) {
   return {
     km: Math.round(km * 1000) / 1000, minutes, fuelQuantity: quantity === null ? null : Math.round(quantity * 1000) / 1000,
     fuelUnit: fuelUnit(priceFuel), ...parts, pay: pay ? pay.total : null, payItems: pay?.items ?? [], ...extras,
-    vehicleTotal, total, incomplete: fuelCost === null,
+    vehicleTotal, total, incomplete: fuelCost === null && !consolidated,
+    vehicleCostPerKm: km > 0 ? roundMoney(vehicleTotal / km) : null,
     costPerKm: km > 0 ? roundMoney(total / km) : null,
     costPerOperation: operations > 0 ? roundMoney(total / operations) : null,
     costPerAddress: addresses > 0 ? roundMoney(total / addresses) : null,
@@ -173,7 +190,7 @@ export function variance(planned, actual) {
 
 export const COST_LINES = [
   ["fuel", "Combustível"], ["maintenance", "Manutenção"], ["tyres", "Pneus"], ["depreciation", "Depreciação"],
-  ["vehicleOther", "Outros custos do veículo"], ["fixed", "Rateio de custos fixos"], ["consolidated", "Custo consolidado por km"],
+  ["vehicleOther", "Outros custos do veículo"], ["fixed", "Rateio de custos fixos"], ["consolidated", "Demais custos do veículo (consolidado)"],
   ["pay", "Remuneração do motorista"], ["tolls", "Pedágios"], ["parking", "Estacionamento"],
   ["food", "Alimentação"], ["otherExpenses", "Outras despesas"],
 ];
@@ -190,6 +207,7 @@ export function costSummaryText(result, title = "Cálculo de custo") {
     `Consumo estimado: ${result.fuelQuantity === null ? "—" : `${decimal(result.fuelQuantity)} ${result.fuelUnit}`}`,
     ...COST_LINES.filter(([key]) => result[key] === null || result[key] > 0).map(([key, label]) => `${label}: ${currency(result[key])}`),
     `Custo operacional do veículo: ${currency(result.vehicleTotal)}`,
+    `Custo do veículo por km (com combustível): ${currency(result.vehicleCostPerKm)}`,
     `Custo total: ${currency(result.total)}${result.incomplete ? " (sem combustível)" : ""}`,
     `Custo por km: ${currency(result.costPerKm)}`,
     `Custo médio por operação: ${currency(result.costPerOperation)}`,

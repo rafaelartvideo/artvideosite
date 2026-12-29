@@ -57,7 +57,7 @@ export function PayRuleFields({ draft, onChange, disabled = false }: { draft: Pa
     </>}
     <FInput type="date" label="Vigência a partir de" required disabled={disabled} value={draft.validFrom} onChange={(e: any) => set({ validFrom: e.target.value })} />
     <FTextarea label="Observação da alteração" maxLength={500} disabled={disabled} value={draft.notes} onChange={(e: any) => set({ notes: e.target.value })} />
-    <p className="text-xs text-muted-foreground">Vale para jornadas iniciadas a partir da vigência. Valores já apurados não mudam.</p>
+    <p className="text-xs text-muted-foreground">Vale para jornadas iniciadas a partir da vigência e ainda não encerradas. Jornadas encerradas e valores apurados não mudam.</p>
   </div>;
 }
 

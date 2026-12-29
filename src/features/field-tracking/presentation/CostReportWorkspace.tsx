@@ -2,13 +2,14 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
-import { FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { downloadBlobFile } from "@/shared/application/download-file";
 import { costReportCsv, summarizeCostReport, summarizePay } from "../domain/cost-report.mjs";
 import { costReport, payOverview, type CostReportRow } from "../infrastructure/logistics-costs.repository";
 import { JourneyFinancePanel } from "./JourneyFinancePanel";
-import { dateTime, decimal, money, PERIOD_OPTIONS, periodRange, Stat } from "./cost-ui";
+import { localDate } from "../domain/report-period.mjs";
+import { CostPendingNotice } from "./CostPendingNotice";
+import { dateTime, decimal, duration, money, Stat } from "./cost-ui";
 
 function Groups({ title, groups, onPick, selected }: { title: string; groups: any[]; onPick: (id: string) => void; selected: string }) {
   return <Section title={title}>
@@ -23,15 +24,12 @@ function Groups({ title, groups, onPick, selected }: { title: string; groups: an
 }
 
 /** Custos das jornadas encerradas no período, com detalhamento e exportação. */
-export function CostReportWorkspace({ org }: { org: string }) {
+export function CostReportWorkspace({ org, range }: { org: string; range: { from: string; to: string } }) {
   const { hasPermission } = useAuth();
   const canViewPay = hasPermission("field_tracking.pay.view");
-  const [days, setDays] = useState("30");
-  const [asOf, setAsOf] = useState(() => new Date().toISOString());
   const [driver, setDriver] = useState(""), [vehicle, setVehicle] = useState("");
   const [detail, setDetail] = useState<CostReportRow | null>(null);
   const [limit, setLimit] = useState(30);
-  const range = periodRange(Number(days), asOf);
   const report = useQuery({ queryKey: ["logistics-cost-report", org, range.from, range.to], queryFn: () => costReport(org, range.from, range.to), retry: false, staleTime: 60000 });
   const pay = useQuery({ queryKey: ["logistics-pay-overview", org, range.from, range.to, ""], queryFn: () => payOverview(org, range.from, range.to), enabled: canViewPay, retry: false, staleTime: 30000 });
 
@@ -41,13 +39,13 @@ export function CostReportWorkspace({ org }: { org: string }) {
   const groups: any = summarizeCostReport(all);
   const payItems = (pay.data?.items ?? []).filter(item => !driver || item.driver_id === driver);
   const pending: any = summarizePay(payItems, (pay.data?.entries ?? []).filter(entry => payItems.some(item => item.financial_entry_id === entry.id)));
-  const exportCsv = () => downloadBlobFile(new Blob(["﻿" + costReportCsv(rows, Boolean(report.data?.pay_visible))], { type: "text/csv;charset=utf-8" }), `custos-logistica-${days}-dias.csv`);
+  const exportCsv = () => downloadBlobFile(new Blob(["﻿" + costReportCsv(rows, Boolean(report.data?.pay_visible))], { type: "text/csv;charset=utf-8" }), `custos-logistica-${localDate(new Date(range.from))}-a-${localDate(new Date(Date.parse(range.to) - 1))}.csv`);
 
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div className="w-40"><FSelect label="Período" value={days} options={PERIOD_OPTIONS} onChange={(e: any) => { setDays(e.target.value); setAsOf(new Date().toISOString()); setLimit(30); }} /></div>
+    <CostPendingNotice org={org} />
+    <div className="flex flex-wrap justify-end gap-2">
       <div className="flex gap-2">
-        <AdminButton variant="secondary" onClick={() => setAsOf(new Date().toISOString())}>Atualizar</AdminButton>
+        <AdminButton variant="secondary" loading={report.isFetching} onClick={() => { void report.refetch(); if (canViewPay) void pay.refetch(); }}>Atualizar</AdminButton>
         <AdminButton variant="secondary" disabled={!rows.length} onClick={exportCsv}>Exportar CSV</AdminButton>
       </div>
     </div>
@@ -61,6 +59,8 @@ export function CostReportWorkspace({ org }: { org: string }) {
           <Stat label="Despesas operacionais" value={money(summary.expenses)} />
           <Stat label="Média por operação" value={money(summary.costPerOperation)} hint={`${summary.pickups} coletas · ${summary.deliveries} entregas`} />
           {report.data.pay_visible && <Stat label="Remuneração" value={money(summary.pay)} />}
+          {summary.optimization.journeys > 0 && <Stat label="Economia das rotas otimizadas" value={decimal(summary.optimization.km) + " km"} tone="positive"
+            hint={`${duration(summary.optimization.minutes)}${summary.optimization.cost === null ? "" : " · " + money(summary.optimization.cost)} em ${summary.optimization.journeys} jornada(s)`} />}
           {canViewPay && pay.data && <Stat label="Remuneração pendente" value={money(pending.awaiting + pending.toReceive)} hint={money(pending.awaiting) + " aguardando aprovação"} tone={pending.awaiting + pending.toReceive > 0 ? "warning" : undefined} />}
           <Stat label="Previsto x realizado" value={summary.comparison.difference === null ? "—" : (summary.comparison.difference > 0 ? "+" : "") + money(summary.comparison.difference)}
             hint={summary.comparison.journeys ? `${summary.comparison.journeys} jornada(s) com previsão${summary.comparison.percent === null ? "" : ` · ${decimal(summary.comparison.percent)}%`}` : "Nenhuma previsão salva"} />

@@ -18,13 +18,6 @@ export const optionalNumber = (value: unknown) => {
   return Number.isFinite(number) && number >= 0 ? number : null;
 };
 
-export const PERIOD_OPTIONS = [
-  { value: "7", label: "7 dias" }, { value: "30", label: "30 dias" }, { value: "90", label: "90 dias" }, { value: "365", label: "12 meses" },
-];
-export function periodRange(days: number, asOf: string) {
-  return { from: new Date(Date.parse(asOf) - days * 86400000).toISOString(), to: new Date(Date.parse(asOf) + 60000).toISOString() };
-}
-
 export function Stat({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "positive" | "warning" }) {
   const color = tone === "positive" ? "text-emerald-600 dark:text-emerald-400" : tone === "warning" ? "text-amber-700 dark:text-amber-300" : "text-foreground";
   return <div className="min-w-0 rounded-lg border border-border p-3">
@@ -41,6 +34,7 @@ export function CostBreakdown({ result, showZero = false }: { result: Record<str
       <dt className="text-muted-foreground">{label}</dt><dd className="font-medium tabular-nums">{money(result[key])}</dd>
     </div>)}
     <div className="flex items-center justify-between gap-3 py-1.5"><dt className="text-muted-foreground">Custo operacional do veículo</dt><dd className="font-medium tabular-nums">{money(result.vehicleTotal)}</dd></div>
+    {result.vehicleCostPerKm != null && <div className="flex items-center justify-between gap-3 py-1.5"><dt className="text-muted-foreground">Custo do veículo por km (com combustível)</dt><dd className="font-medium tabular-nums">{money(result.vehicleCostPerKm)}</dd></div>}
     <div className="flex items-center justify-between gap-3 py-2"><dt className="font-semibold">Custo total da jornada</dt><dd className="text-base font-bold tabular-nums">{money(result.total)}</dd></div>
   </dl>;
 }

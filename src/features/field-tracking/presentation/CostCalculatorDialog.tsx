@@ -72,7 +72,9 @@ function JourneyMode({ org }: { org: string }) {
       <div className="min-w-0 space-y-4">
         <JourneyFinancePanel org={org} shiftId={shift.id} />
       </div>
-      <div className="min-w-0 space-y-4">
+      {shift.ended_at
+        ? <p className="text-sm text-muted-foreground">Jornada encerrada: os valores ao lado ficaram registrados no encerramento e não mudam com novos preços ou regras. Para testar outros valores, use a simulação manual.</p>
+        : <div className="min-w-0 space-y-4">
         <Section title="Estimativa da jornada" description={counted.length + " operações"}>
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-3">
@@ -86,8 +88,8 @@ function JourneyMode({ org }: { org: string }) {
         </Section>
         <CostResult org={org} result={result} title={"Jornada de " + driverName(shift.driver_id)} mode="journey" shiftId={shift.id} driverId={shift.driver_id} vehicleId={shift.vehicle_id}
           inputs={{ assumptions, km: plannedKm, minutes: plannedMinutes }}
-          actions={!shift.ended_at && hasPermission("field_tracking.manage") && <AdminButton loading={busy} disabled={busy || plannedKm === null} onClick={() => void savePlan()}>Salvar como previsto</AdminButton>} />
-      </div>
+          actions={hasPermission("field_tracking.manage") && <AdminButton loading={busy} disabled={busy || plannedKm === null} onClick={() => void savePlan()}>Salvar como previsto</AdminButton>} />
+      </div>}
     </div>}
   </div>;
 }

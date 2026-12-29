@@ -40,6 +40,8 @@ export function VehicleCostsSection({ org, vehicle }: { org: string; vehicle: Ve
   const rates = vehicleRates(value) as { perKm: number };
   const fuelPerKm = efficiency && price ? price.price / efficiency : null;
   const consolidated = draft.cost_mode === "consolidated";
+  // Consolidado já contém o combustível; no detalhado ele é somado às demais parcelas.
+  const perKm = consolidated ? Math.max(rates.perKm, fuelPerKm ?? 0) : rates.perKm + (fuelPerKm ?? 0);
   const save = async () => {
     if (busy) return;
     setBusy(true);
@@ -65,7 +67,7 @@ export function VehicleCostsSection({ org, vehicle }: { org: string; vehicle: Ve
           </>}
         </div>
         {consolidated
-          ? <FInput type="number" min="0" step="0.0001" label="Custo por km, sem combustível (R$)" hint="Substitui manutenção, pneus, depreciação, outros e custos fixos." disabled={!canEdit} value={draft.consolidated_per_km} onChange={(e: any) => set({ consolidated_per_km: e.target.value })} />
+          ? <FInput type="number" min="0" step="0.0001" label="Custo consolidado por km, com combustível (R$)" hint="Cobre combustível, manutenção, pneus, depreciação, outros e custos fixos." disabled={!canEdit} value={draft.consolidated_per_km} onChange={(e: any) => set({ consolidated_per_km: e.target.value })} />
           : <div className="grid gap-3 sm:grid-cols-2">
             {PER_KM.map(([key, label]) => <FInput key={key} type="number" min="0" step="0.0001" label={label} disabled={!canEdit} value={draft[key]} onChange={(e: any) => set({ [key]: e.target.value })} />)}
             <FInput type="number" min="0" step="0.01" label="Custos fixos mensais (R$)" hint="Opcional" disabled={!canEdit} value={draft.monthly_fixed} onChange={(e: any) => set({ monthly_fixed: e.target.value })} />
@@ -77,10 +79,11 @@ export function VehicleCostsSection({ org, vehicle }: { org: string; vehicle: Ve
     <Section title="Prévia do custo por km">
       <dl className="space-y-1 text-sm">
         <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Combustível{price ? ` (${money(price.price)}/${fuelUnit(fuel)})` : ""}</dt><dd>{fuelPerKm === null ? "—" : money(roundMoney(fuelPerKm))}</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Desgaste e custos do veículo</dt><dd>{money(roundMoney(rates.perKm))}</dd></div>
-        <div className="flex justify-between gap-3 border-t border-border pt-1 font-semibold"><dt>Custo estimado por km</dt><dd>{money(roundMoney(rates.perKm + (fuelPerKm ?? 0)))}{fuelPerKm === null ? " sem combustível" : ""}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{consolidated ? "Demais custos do veículo" : "Desgaste e custos do veículo"}</dt><dd>{money(roundMoney(consolidated ? Math.max(0, rates.perKm - (fuelPerKm ?? 0)) : rates.perKm))}</dd></div>
+        <div className="flex justify-between gap-3 border-t border-border pt-1 font-semibold"><dt>Custo do veículo por km</dt><dd>{money(roundMoney(perKm))}{!consolidated && fuelPerKm === null ? " sem combustível" : ""}</dd></div>
       </dl>
-      {fuelPerKm === null && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Cadastre o consumo do veículo e o preço do combustível para incluir o combustível.</p>}
+      {fuelPerKm === null && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">{consolidated ? "Cadastre o consumo do veículo e o preço do combustível para ver o combustível separado." : "Cadastre o consumo do veículo e o preço do combustível para incluir o combustível."}</p>}
+      {consolidated && fuelPerKm !== null && rates.perKm > 0 && fuelPerKm > rates.perKm && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">O combustível por km supera o custo consolidado: revise o valor.</p>}
     </Section>
   </div>;
 }

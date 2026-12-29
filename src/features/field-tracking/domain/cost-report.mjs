@@ -38,7 +38,10 @@ export function summarizeCostReport(rows) {
   // Só entra na comparação quem tem previsão salva: somar os demais distorceria a diferença.
   const compared = rows.filter(row => row.planned && row.planned.total !== null && row.planned.total !== undefined);
   const planned = sumMoney(compared.map(row => row.planned.total));
-  const actual = sumMoney(compared.map(row => row.cost.total));
+  // Previsão salva por quem não vê remuneração não a inclui: ela também sai do realizado dessa jornada.
+  const actual = sumMoney(compared.map(row => row.planned.pay === null ? sumMoney([row.cost.total, -(row.cost.pay ?? 0)]) : row.cost.total));
+  const optimized = rows.filter(row => row.optimization);
+  const saved = optimized.filter(row => row.optimization.savedCost !== null && row.optimization.savedCost !== undefined);
   const operations = kind => rows.reduce((sum, row) => sum + number(row.cost[kind]), 0);
   return {
     ...totals(rows),
@@ -47,6 +50,12 @@ export function summarizeCostReport(rows) {
     byDriver: groupBy(rows, "driver_id", row => row.driver || "Motorista"),
     byVehicle: groupBy(rows, "vehicle_id", row => [row.vehicle, row.plate].filter(Boolean).join(" · ") || "Veículo"),
     comparison: { journeys: compared.length, planned, actual, ...variance(compared.length ? planned : null, compared.length ? actual : null) },
+    optimization: {
+      journeys: optimized.length,
+      km: Math.round(optimized.reduce((sum, row) => sum + number(row.optimization.savedKm), 0) * 1000) / 1000,
+      minutes: optimized.reduce((sum, row) => sum + number(row.optimization.savedMinutes), 0),
+      cost: saved.length ? sumMoney(saved.map(row => row.optimization.savedCost)) : null,
+    },
   };
 }
 

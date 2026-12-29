@@ -14,9 +14,10 @@ import type { FinancialSettlementDraft } from "@/features/finance/domain/finance
 import { sumMoney } from "../domain/cost-formulas.mjs";
 import { summarizePay } from "../domain/cost-report.mjs";
 import { logisticsFinanceCategories } from "../infrastructure/logistics-pilot.repository";
-import { addPayAdjustment, approvePayItems, cancelPayItem, computePay, createPayPayable, payOverview, type PayEntry, type PayItem } from "../infrastructure/logistics-costs.repository";
+import { addPayAdjustment, approvePayItems, cancelPayItem, createPayPayable, payOverview, type PayEntry, type PayItem } from "../infrastructure/logistics-costs.repository";
 import { PAY_STATUS_LABELS } from "./JourneyFinancePanel";
-import { dateTime, decimal, money, PERIOD_OPTIONS, periodRange, Stat } from "./cost-ui";
+import { CostPendingNotice } from "./CostPendingNotice";
+import { dateTime, decimal, money, Stat } from "./cost-ui";
 
 type Ask = { kind: "unapprove"; items: string[] } | { kind: "cancel"; item: PayItem } | { kind: "adjust"; shiftId: string; id: string };
 
@@ -47,7 +48,7 @@ function SettlementBridge({ org, entryId, onClose, onDone }: { org: string; entr
   </AdminDialog>;
 }
 
-export function PayrollWorkspace({ org }: { org: string }) {
+export function PayrollWorkspace({ org, range }: { org: string; range: { from: string; to: string } }) {
   const { hasPermission, hasModule } = useAuth();
   const queryClient = useQueryClient();
   const canApprove = hasPermission("field_tracking.pay.approve");
@@ -55,8 +56,6 @@ export function PayrollWorkspace({ org }: { org: string }) {
   const canLaunch = canApprove && finance && hasPermission("finance.payables.create");
   const canSettle = finance && hasPermission("finance.settlements.create");
   const canAttach = finance && hasPermission("finance.payables.edit");
-  const [days, setDays] = useState("30");
-  const [asOf, setAsOf] = useState(() => new Date().toISOString());
   const [driver, setDriver] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -69,7 +68,6 @@ export function PayrollWorkspace({ org }: { org: string }) {
   const [limit, setLimit] = useState(20);
   const fileInput = useRef<HTMLInputElement>(null);
   const attachTo = useRef("");
-  const range = periodRange(Number(days), asOf);
   const query = useQuery({ queryKey: ["logistics-pay-overview", org, range.from, range.to, driver], queryFn: () => payOverview(org, range.from, range.to, driver || null), retry: false, staleTime: 30000 });
   const categories = useQuery({ queryKey: ["logistics-finance-categories", org], queryFn: () => logisticsFinanceCategories(org), enabled: canLaunch && launch, retry: false });
 
@@ -126,14 +124,11 @@ export function PayrollWorkspace({ org }: { org: string }) {
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex flex-wrap gap-3">
-        <div className="w-36"><FSelect label="Período" value={days} options={PERIOD_OPTIONS} onChange={(e: any) => { setDays(e.target.value); setAsOf(new Date().toISOString()); setSelected([]); }} /></div>
         <div className="w-56"><FSelect label="Motorista" value={driver} options={[{ value: "", label: "Todos" }, ...(query.data?.drivers ?? []).map(d => ({ value: d.id, label: d.name ?? "Motorista" }))]} onChange={(e: any) => { setDriver(e.target.value); setSelected([]); }} /></div>
       </div>
-      {canApprove && <AdminButton variant="secondary" loading={busy} disabled={busy} title="Calcula os valores de jornadas encerradas que ainda não foram apuradas." onClick={() => void run(async () => {
-        const count = await computePay(org, range.from, range.to);
-        if (!count) throw new Error("Nenhum valor novo para apurar no período.");
-      }, "Valores apurados.")}>Apurar jornadas</AdminButton>}
+      <AdminButton variant="secondary" loading={query.isFetching} onClick={() => { setSelected([]); void query.refetch(); }}>Atualizar</AdminButton>
     </div>
+    <CostPendingNotice org={org} />
     {query.isPending ? <LoadingState text="Consultando remuneração..." delayMs={500} />
       : query.isError ? <div className="space-y-2"><p role="alert" className="text-sm">Não foi possível consultar a remuneração.</p><AdminButton variant="secondary" onClick={() => void query.refetch()}>Tentar novamente</AdminButton></div>
       : <>

@@ -29,7 +29,7 @@ import { DriverTraccarSetup } from "./DriverTraccarSetup";
 import { ClosedJourneyDetails } from "./ClosedJourneyHistory";
 import { VehicleWorkspace, PersonalVehicleEditor } from "./VehicleWorkspace";
 import {DriverPaySection,PayRuleFields,emptyPayDraft,hasPayValues,payRuleFromDraft} from "./DriverPaySection";
-import {saveJourneyPlan,savePayRule} from "../infrastructure/logistics-costs.repository";
+import {saveJourneyPlan,savePayRule,saveRouteOptimization} from "../infrastructure/logistics-costs.repository";
 import type {JourneyDraft} from "./RouteCostPlanner";
 import {ManualJobDialog} from "./ManualJobDialog";
 import {JourneyFinancePanel} from "./JourneyFinancePanel";
@@ -75,6 +75,7 @@ export function FleetWorkspace({ organizationId, units, mode="fleet", journeyDra
   const canEditPay=hasPermission("field_tracking.pay.view")&&hasPermission("field_tracking.pay.edit");
   const [payDraft,setPayDraft]=useState(emptyPayDraft);
   const planRef=useRef<Record<string,unknown>|null>(null);
+  const optimizationRef=useRef<JourneyDraft["optimization"]>(null);
   const [manualJobOpen,setManualJobOpen]=useState(false);
   const pinKey="union-logistics-pins:"+organizationId+":"+(user?.id??"");
   const [pinned,setPinned]=useState<string[]>(()=>{try{const value=JSON.parse(localStorage.getItem(pinKey)??"[]");return Array.isArray(value)?value.filter(x=>typeof x==="string"):[];}catch{return [];}});
@@ -143,7 +144,7 @@ export function FleetWorkspace({ organizationId, units, mode="fleet", journeyDra
     catch(e) { const message=systemErrorMessage(e);setError(message);notifyAdmin(message,"error"); }
     finally { setBusy(false); }
   };
-  const openJourney=()=>{planRef.current=null;setError("");setStep(0);setDriver("");setVehicle("");setTracker("");setJobIds([]);setJobSearch("");setOrigin("");setOriginPoint(null);setOriginLookup("");setStopPoints({});setMapTarget(null);cepPreview.clear();setOriginMode("gps");destinationChosen.current=false;const defaultLocation=locations.data?.find(x=>x.is_default);setDestinationSelected(Boolean(defaultLocation));setDestination(defaultLocation?{mode:"address",name:defaultLocation.name,address:defaultLocation.address,latitude:defaultLocation.latitude,longitude:defaultLocation.longitude,locationId:defaultLocation.id}:{mode:"none"});setPlanned((()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);})());setNewShift(true);};
+  const openJourney=()=>{planRef.current=null;optimizationRef.current=null;setError("");setStep(0);setDriver("");setVehicle("");setTracker("");setJobIds([]);setJobSearch("");setOrigin("");setOriginPoint(null);setOriginLookup("");setStopPoints({});setMapTarget(null);cepPreview.clear();setOriginMode("gps");destinationChosen.current=false;const defaultLocation=locations.data?.find(x=>x.is_default);setDestinationSelected(Boolean(defaultLocation));setDestination(defaultLocation?{mode:"address",name:defaultLocation.name,address:defaultLocation.address,latitude:defaultLocation.latitude,longitude:defaultLocation.longitude,locationId:defaultLocation.id}:{mode:"none"});setPlanned((()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);})());setNewShift(true);};
   // Plano vindo da calculadora: preenche a nova jornada quando frota e operações estiverem carregadas.
   useEffect(()=>{
     if(!journeyDraft||mode!=="operations"||!query.data||jobs.isFetching||!jobs.data)return;
@@ -160,6 +161,7 @@ export function FleetWorkspace({ organizationId, units, mode="fleet", journeyDra
     destinationChosen.current=true;setDestination(journeyDraft.destination);setDestinationSelected(true);
     setStopPoints(journeyDraft.stopPoints);setPlanned(journeyDraft.departure);
     planRef.current=journeyDraft.planned;
+    optimizationRef.current=journeyDraft.optimization;
     onDraftConsumed?.();
   },[journeyDraft,mode,query.data,jobs.data,jobs.isFetching]);
   const fleetTabs=<AdminSubsectionTabs value={fleetSection} items={FLEET_SECTIONS} ariaLabel="Cadastros da frota" onChange={next=>{setFleetSection(next);setDriverDetail(null);setPersonalVehicleDriver(null);setNewDriver(false);setCreateDriverUser(false);}}/>;
@@ -242,6 +244,9 @@ export function FleetWorkspace({ organizationId, units, mode="fleet", journeyDra
       <AdminDialog open={newShift} onClose={()=>{if(!busy)setNewShift(false);}} title="Nova jornada" preparing={query.isPending||jobs.isPending||locations.isPending} preparingKey={organizationId} preparingText="Preparando jornada..." preparingError={query.isError||jobs.isError||locations.isError?"Não foi possível preparar a jornada.":null} onRetryPreparing={()=>{void query.refetch();void jobs.refetch();void locations.refetch();}} className={step===2?"max-w-6xl":"max-w-2xl"} bodyClassName="h-[min(590px,70dvh)] min-h-0 overflow-y-auto overflow-x-hidden" footer={<div className="flex flex-wrap justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>step===0?setNewShift(false):setStep(s=>s-1)}>{step===0?"Cancelar":"Voltar"}</AdminButton><AdminButton loading={busy} disabled={busy||(step===0&&!validIdentity)||(step===1&&jobs.isError)||(step===2&&!validRoute)||(step===3&&(!validIdentity||!validRoute))} onClick={()=>{if(step<3){setStep(s=>s+1);return;}void perform(async()=>{const createdShift=await createJourney(organizationId,{driver,vehicle,tracker:tracker==="phone"?null:tracker,initial:null,departure:new Date(planned).toISOString(),origin:originMode==="gps"?"":origin.trim(),originPoint:originMode==="gps"?null:originPoint,originMode,destination,stopPoints:Object.fromEntries(jobIds.flatMap((id,i)=>{const p=roadStops[i]??stopPoints[id]??routePointFromAddress(availableJobs.find(j=>j.id===id)?.address??"");return p?[[id,{latitude:p.latitude,longitude:p.longitude}]]:[];})),returnToOrigin,jobs:jobIds});
       // A jornada já existe: falhar ao guardar a previsão não pode gerar uma segunda.
       if(planRef.current)try{await saveJourneyPlan(organizationId,createdShift,planRef.current);planRef.current=null;}catch(e){notifyAdmin("Jornada criada, mas a previsão de custo não foi salva. "+systemErrorMessage(e),"error");}
+      const optimized=optimizationRef.current;optimizationRef.current=null;
+      // Só vale se a jornada saiu com as mesmas operações da rota otimizada.
+      if(optimized&&optimized.stops_optimized.length===jobIds.length&&optimized.stops_optimized.every(id=>jobIds.includes(id)))try{await saveRouteOptimization(organizationId,{...optimized,shift_id:createdShift});}catch(e){notifyAdmin("Jornada criada, mas a economia da otimização não foi registrada. "+systemErrorMessage(e),"warning");}
       await jobs.refetch();},()=>{setNewShift(false);setJobIds([]);},"Jornada criada. Aguardando o motorista iniciar.");}}>{step===3?"Criar jornada":"Continuar"}</AdminButton></div>}>
       <div className="space-y-4"><div className="grid grid-cols-4 gap-1 sm:gap-2">{["Identificação","Operações","Rota","Revisão"].map((label,i)=><div key={label} className={"border-b-[3px] pb-3 text-[10px] sm:text-xs font-bold "+(i===step?"border-primary text-primary":i<step?"border-primary/50 text-foreground":"border-border text-muted-foreground")}>{i+1}. {label}</div>)}</div>
       {step===0&&<div className="grid min-w-0 gap-3">

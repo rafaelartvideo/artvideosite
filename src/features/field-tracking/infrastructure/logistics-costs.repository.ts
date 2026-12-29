@@ -33,7 +33,7 @@ export type CostLineSet = {
   km: number | null; minutes: number | null; fuel: number | null; fuelQuantity: number | null; fuelUnit: string;
   maintenance: number; tyres: number; depreciation: number; vehicleOther: number; fixed: number; consolidated: number;
   pay: number | null; tolls: number; parking: number; food: number; otherExpenses: number; vehicleTotal: number; total: number;
-  operations: number; addresses: number; costPerKm: number | null; costPerOperation: number | null; costPerAddress: number | null;
+  operations: number; addresses: number; vehicleCostPerKm: number | null; costPerKm: number | null; costPerOperation: number | null; costPerAddress: number | null;
   incomplete: boolean;
 };
 export type ActualCost = CostLineSet & {
@@ -41,7 +41,11 @@ export type ActualCost = CostLineSet & {
   maintenanceReceipts: number; ratesSource: "snapshot" | "current"; payStatus: "predicted" | "computed" | "approved" | null;
   payItems: Array<{ id?: string; kind: string; quantity: number; unitAmount: number; amount: number; description?: string; status: string; reason?: string | null }>;
 };
-export type JourneyFinance = { actual: ActualCost; planned: Partial<CostLineSet> | null; planned_at: string | null; pay_visible: boolean };
+export type RouteOptimizationSummary = {
+  originalKm: number; optimizedKm: number; savedKm: number; originalMinutes: number | null; optimizedMinutes: number | null; savedMinutes: number | null;
+  originalCost: number | null; optimizedCost: number | null; savedCost: number | null; provider: string; createdAt: string;
+};
+export type JourneyFinance = { actual: ActualCost; planned: Partial<CostLineSet> | null; planned_at: string | null; pay_visible: boolean; optimization: RouteOptimizationSummary | null };
 
 export type PayItem = {
   id: string; driver_id: string; shift_id: string; kind: string; quantity: number; unit_amount: number; amount: number;
@@ -53,6 +57,7 @@ export type PayOverview = { items: PayItem[]; entries: PayEntry[]; drivers: { id
 export type CostReportRow = {
   shift_id: string; ended_at: string; driver_id: string; driver: string | null; vehicle_id: string; vehicle: string | null; plate: string | null;
   cost: ActualCost; planned: Partial<CostLineSet> | null;
+  optimization: Pick<RouteOptimizationSummary, "savedKm" | "savedMinutes" | "savedCost"> | null;
 };
 export type CostReport = { rows: CostReportRow[]; journeys: number; pay_visible: boolean };
 
@@ -68,10 +73,12 @@ export const listPayRules = (org: string, driver: string) => rows<PayRule[]>(db.
 export const savePayRule = (org: string, driver: string, rule: PayRuleInput) => call<string>("save_driver_pay_rule_v1", { p_org: org, p_driver: driver, p_rule: rule });
 
 export async function getVehicleCosts(org: string, vehicle: string): Promise<VehicleCosts | null> {
-  return rows<VehicleCosts | null>(db.from("logistics_vehicle_costs").select(Object.keys(emptyVehicleCosts).join(",")).eq("organization_id", org).eq("vehicle_id", vehicle).maybeSingle());
+  return rows<VehicleCosts | null>(db.from("logistics_vehicle_costs").select(Object.keys(emptyVehicleCosts).join(",")).eq("organization_id", org).eq("vehicle_id", vehicle)
+    .order("effective_from", { ascending: false }).order("created_at", { ascending: false }).limit(1).maybeSingle());
 }
+// Cada gravação é uma nova versão: os valores de jornadas já encerradas não mudam.
 export const saveVehicleCosts = (org: string, vehicle: string, costs: VehicleCosts) =>
-  rows(db.from("logistics_vehicle_costs").upsert({ ...costs, organization_id: org, vehicle_id: vehicle }, { onConflict: "organization_id,vehicle_id" }));
+  rows(db.from("logistics_vehicle_costs").insert({ ...costs, organization_id: org, vehicle_id: vehicle }));
 
 export const listCostVehicles = (org: string) => rows<CostVehicle[]>(db.from("logistics_vehicles")
   .select("id,name,plate,fuel_type,owner_driver_id,is_active,urban_kml,highway_kml,gnv_urban_kmm3,gnv_highway_kmm3").eq("organization_id", org).order("name").limit(500));
@@ -103,11 +110,20 @@ export const saveJourneyPlan = (org: string, shift: string, planned: Record<stri
 export const costReport = (org: string, from: string, to: string) => call<CostReport>("logistics_cost_report_v1", { p_org: org, p_from: from, p_to: to });
 
 export const payOverview = (org: string, from: string, to: string, driver: string | null = null) => call<PayOverview>("logistics_pay_overview_v1", { p_org: org, p_from: from, p_to: to, p_driver: driver });
-export const computePay = (org: string, from: string, to: string) => call<number>("logistics_compute_pay_v1", { p_org: org, p_from: from, p_to: to });
 export const approvePayItems = (org: string, items: string[], approve: boolean, reason: string | null = null) => call<number>("logistics_approve_pay_items_v1", { p_org: org, p_items: items, p_approve: approve, p_reason: reason });
 export const cancelPayItem = (org: string, item: string, reason: string) => call<null>("logistics_cancel_pay_item_v1", { p_org: org, p_item: item, p_reason: reason });
 export const addPayAdjustment = (org: string, shift: string, amount: number, reason: string, id: string) => call<string>("logistics_add_pay_adjustment_v1", { p_org: org, p_shift: shift, p_amount: amount, p_reason: reason, p_id: id });
 export const createPayPayable = (org: string, items: string[], category: string, due: string) => call<string>("logistics_create_pay_payable_v1", { p_org: org, p_items: items, p_category: category, p_due: due });
+
+export type PendingCost = { shift_id: string; ended_at: string; driver: string | null; plate: string | null; error: string | null; attempts: number; failed_at: string | null };
+export const costPending = (org: string) => call<PendingCost[]>("logistics_cost_pending_v1", { p_org: org });
+export const reprocessShiftCosts = (org: string, shift: string) => call<{ ok: boolean; added: number; error?: string }>("logistics_reprocess_shift_costs_v1", { p_org: org, p_shift: shift });
+
+export type RouteOptimizationInput = {
+  id: string; shift_id?: string; driver_id?: string; vehicle_id?: string; source: "route_plan" | "cost_planner"; provider: string;
+  original_km: number; optimized_km: number; original_minutes: number; optimized_minutes: number; stops_original: string[]; stops_optimized: string[];
+};
+export const saveRouteOptimization = (org: string, data: RouteOptimizationInput) => call<string>("save_route_optimization_v1", { p_org: org, p_data: data });
 
 export type ManualJobInput = {
   id: string; operation: "pickup" | "delivery" | "service"; contact: string; phone: string; description: string; address: string;
