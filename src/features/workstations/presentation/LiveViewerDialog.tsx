@@ -21,9 +21,11 @@ const LEGACY_QUALITY_OPTIONS = [{ value: "auto", label: "Normal" }, { value: "hi
 const WIDTH_CHOICES = [{ width: 1280, label: "720p" }, { width: 1920, label: "1080p" }, { width: 2560, label: "1440p" }, { width: 3840, label: "2160p" }];
 const TOOLBAR_HIDE_MS = 2500;
 
-export function LiveViewerDialog({ organizationId, station, initialMode, canSupport, onClose }: {
+export function LiveViewerDialog({ organizationId, station, initialMode, canSupport, onClose, preview }: {
   organizationId: string; station: { id: string; name: string }; initialMode: ViewerMode; canSupport: boolean; onClose: () => void;
+  preview?: { expanded: boolean; canExpand: boolean; onExpand: () => void; onCollapse: () => void };
 }) {
+  const compact = !!preview && !preview.expanded;
   const [mode, setMode] = useState<ViewerMode>(initialMode);
   const titleText = `${mode === "support" ? "Suporte remoto" : "Tela"} · ${station.name}`;
   const { detached, detach, reintegrate, error: detachError } = useDetachedAdminWindow(titleText);
@@ -38,7 +40,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const viewerRef = useRef<LiveViewer | null>(null);
   const [status, setStatus] = useState<ViewerStatus>(initialStatus);
   const [monitor, setMonitor] = useState(0);
-  const [fps, setFps] = useState(0);
+  const [fps, setFps] = useState(preview ? 30 : 0);
   const [width, setWidth] = useState(0);
   const [quality, setQuality] = useState<ViewerProfile>("auto");
   const [zoom, setZoom] = useState("fit");
@@ -91,11 +93,11 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   useLayoutEffect(() => {
     const video = videoRef.current;
     if (video) video.srcObject = streamRef.current;
-  }, [detached]);
+  }, [detached, compact]);
   useEffect(() => { if (detachError) notifyAdmin(detachError, "error"); }, [detachError]);
 
   const live = status.state === "live";
-  const controlling = mode === "support" && live && control && status.grants.input;
+  const controlling = mode === "support" && live && control && status.grants.input && !compact;
   useEffect(() => { if (!controlling) viewerRef.current?.releaseInput(); }, [controlling]);
 
   useEffect(() => {
@@ -196,8 +198,8 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const maxWidth = Math.min(policy?.live_max_width || 7680, display?.w || 7680);
   const widthOptions = [{ value: "0", label: "Resolução padrão" }, ...WIDTH_CHOICES.filter(o => o.width <= maxWidth).map(o => ({ value: String(o.width), label: o.label }))];
   const fpsOptions = [{ value: "0", label: "FPS padrão" }, ...[...new Set([...FPS_OPTIONS, maxFps])].filter(n => n <= maxFps).sort((a, b) => a - b).map(n => ({ value: String(n), label: `${n} FPS` }))];
-  const effectiveFps = fps <= maxFps ? fps : 0;
-  const effectiveWidth = width <= maxWidth ? width : 0;
+  const effectiveFps = compact ? Math.min(30, maxFps) : fps <= maxFps ? fps : 0;
+  const effectiveWidth = compact ? Math.min(1280, maxWidth) : width <= maxWidth ? width : 0;
   const tune = (next: { fps?: number; width?: number; quality?: ViewerProfile }) => {
     const value = { fps: effectiveFps, width: effectiveWidth, quality, ...next };
     setFps(value.fps); setWidth(value.width); setQuality(value.quality);
@@ -210,6 +212,8 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const agent = status.agent;
   const stats: [string, string][] = [
     ["FPS recebidos", `${status.fps}${agent?.targetFps ? ` de ${agent.targetFps}` : ""}`],
+    ["FPS solicitado", `${effectiveFps || maxFps}`],
+    ...(agent?.level != null ? [["Adaptação", `Nível ${agent.level}`]] as [string, string][] : []),
     ["Resolução", status.width ? `${status.width}×${status.height || "?"}` : "—"],
     ["Captura da tela", captureLabel(agent?.capture, agent?.border)],
     ["Codec", status.codec ? `${status.codec}${agent?.encoder ? ` · ${agent.hardware ? "hardware" : "software"}` : ""}` : status.encoder === "jpeg" ? "JPEG" : "—"],
@@ -230,6 +234,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const showCanvas = live && status.encoder === "jpeg";
   const showVideo = live && status.encoder !== "jpeg";
 
+  const closeDialog = () => { if (preview && mode === "view") preview.onCollapse(); else onClose(); };
   const title = <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 break-words">{titleText}</span><LiveStateBadge state={viewerLiveState(status.state)} /></span>;
   const content = <div ref={shellRef} onPointerMove={fullscreen ? e => { if (!toolbarHidden || e.clientY < 48) revealToolbar(); } : undefined} className={`relative flex min-h-0 flex-1 flex-col overflow-hidden bg-card ${fullscreen ? "h-dvh" : "h-full"}`}>
       <PortalContainerProvider container={fullscreen ? shellRef.current ?? undefined : detached?.host.ownerDocument.body}>
@@ -270,6 +275,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
 
         {!fullscreen && <div className="max-h-[32dvh] shrink-0 space-y-2 overflow-y-auto border-t border-border px-3 py-2">
           {showStats && policy && <p className="text-xs text-muted-foreground">Limites da empresa: {maxFps} FPS · {resolutionLabel(policy.live_max_width)} · {policy.live_max_kbps} kbps</p>}
+          {showStats && live && !status.legacy && agent?.targetFps != null && agent.targetFps < (effectiveFps || maxFps) && <p className="text-xs text-muted-foreground">O alvo do agente está abaixo do solicitado. Confira o perfil de qualidade, os limites da empresa e a adaptação de rede.</p>}
           {showStats && <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Dados medidos da transmissão">
             {stats.map(([label, value]) => <div key={label} className="flex gap-1"><dt className="text-muted-foreground">{label}:</dt><dd className="font-medium tabular-nums">{live ? value : "—"}</dd></div>)}
           </dl>}
@@ -290,6 +296,17 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
         </div>}
       </PortalContainerProvider>
     </div>;
+  if (compact) return <div className="relative h-full w-full overflow-hidden bg-black">
+    <canvas ref={canvasRef} className={`h-full w-full object-contain ${showCanvas ? "" : "invisible absolute inset-0"}`} aria-label={`Tela de ${station.name}`} />
+    <video ref={videoRef} autoPlay muted playsInline className={`h-full w-full object-contain ${showVideo ? "" : "invisible absolute inset-0"}`} aria-label={`Vídeo de ${station.name}`} />
+    <LiveStateBadge state={viewerLiveState(status.state)} className="absolute left-2 top-2" />
+    {!live && <p role="status" className="absolute inset-0 grid place-items-center p-8 text-center text-xs text-white/80 pointer-events-none">{status.message ?? "Conectando…"}</p>}
+    {live && <span className="absolute bottom-2 left-2 rounded bg-card/90 px-2 py-1 text-xs tabular-nums">{status.fps} FPS{agent?.targetFps ? ` / ${agent.targetFps}` : ""}</span>}
+    <div className="absolute bottom-2 right-2 flex gap-1">
+      {(status.state === "failed" || status.state === "ended") && <AdminIconButton ariaLabel="Tentar novamente" title="Tentar novamente" onClick={() => setAttempt(n => n + 1)}><RefreshCw size={16}/></AdminIconButton>}
+      <AdminIconButton ariaLabel="Expandir transmissão" title="Expandir transmissão" disabled={!preview?.canExpand} onClick={() => preview?.onExpand()}><Maximize2 size={16}/></AdminIconButton>
+    </div>
+  </div>;
   return detached
     ? createPortal(<PortalContainerProvider container={detached.host.ownerDocument.body}><section className="flex h-dvh min-h-0 flex-col overflow-hidden bg-card text-foreground">
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2"><h1 className="min-w-0 text-base font-bold">{title}</h1><div className="flex shrink-0 items-center gap-1">
@@ -297,7 +314,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
           <AdminIconButton ariaLabel="Fechar" onClick={onClose}><X size={15}/></AdminIconButton>
         </div></header>{content}
       </section></PortalContainerProvider>, detached.host)
-    : <AdminDialog open title={title} onClose={onClose} minimizable={false}
-        headerActions={<AdminIconButton ariaLabel="Destacar janela" title="Destacar janela" className="hidden md:inline-flex" onClick={detach}><ExternalLink size={16}/></AdminIconButton>}
+    : <AdminDialog open title={title} onClose={closeDialog} minimizable={false}
+        headerActions={<AdminButton size="sm" variant="secondary" className="hidden md:inline-flex" onClick={detach}><ExternalLink size={16}/> Destacar janela</AdminButton>}
         className="!w-[calc(100vw-1.5rem)] !max-w-[1200px] !h-[min(860px,calc(100dvh-1.5rem))]" bodyClassName="flex min-h-0 flex-col !overflow-hidden !p-0">{content}</AdminDialog>;
 }

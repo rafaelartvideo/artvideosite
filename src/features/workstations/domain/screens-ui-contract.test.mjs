@@ -60,7 +60,7 @@ test("cabeçalho compacto: voltar, título e configurações em modal, sem aba d
 });
 
 test("abrir o monitoramento não inicia vídeo e o cartão não afirma 'Ao vivo' só porque há sessão", () => {
-  assert.ok(live.includes("{watching && <LiveViewerDialog"));
+  assert.ok(live.includes("watching.includes(station.id)") && live.includes("previous.includes(station.id)") && live.includes("preview={active ? <LiveViewerDialog"));
   assert.ok(!live.includes("new LiveViewer("));
   assert.ok(live.includes("stationLiveState(station)") && !live.includes('"Ao vivo"'));
 });
@@ -108,9 +108,9 @@ test("visualizador limita escolhas à política da empresa e reaplica configura�
 
 test("janela destacada reaproveita a sessão e a mídia, com teclado na janela atual", () => {
   assert.ok(dialog.includes("useDetachedAdminWindow(titleText)"));
-  assert.ok(dialog.includes('headerActions={<AdminIconButton ariaLabel="Destacar janela"'));
+  assert.ok(dialog.includes('<ExternalLink size={16}/> Destacar janela</AdminButton>'));
   assert.ok(dialog.includes("createPortal(") && dialog.includes("Reintegrar ao CRM"));
-  assert.ok(dialog.includes("video.srcObject = streamRef.current") && dialog.includes("[detached]"));
+  assert.ok(dialog.includes("video.srcObject = streamRef.current") && dialog.includes("[detached, compact]"));
   assert.ok(dialog.includes('uiWindow.addEventListener("keydown"') && dialog.includes('uiWindow.addEventListener("blur"'));
   assert.ok(dialog.includes('variant="tertiary" onClick={() => setMode'));
 });
@@ -138,4 +138,16 @@ test("configurações registram os salvamentos no rodapé único e preservam per
 test("mensagem personalizada só é anunciada no visualizador quando o aviso completo está habilitado", () => {
   assert.ok(dialog.includes('policy?.notice_mode === "full" && status.notice && live'));
   assert.ok(settings.includes('disabled={draft.notice_mode !== "full"}'));
+});
+
+ test("miniaturas são independentes, limitadas pela política e não iniciadas automaticamente", () => {
+  assert.ok(live.includes('config.data?.screen.notice_mode === "full"'));
+  assert.ok(live.includes('watching.length < maxSessions'));
+  assert.ok(live.includes('previous.filter(value => value !== id)'));
+  assert.ok(dialog.includes('Math.min(30, maxFps)'));
+  assert.ok(dialog.includes('Math.min(1280, maxWidth)'));
+  assert.ok(dialog.includes('preview.onCollapse()'));
+  assert.ok(dialog.includes('status.fps} FPS'));
+  assert.ok(dialog.includes('onClick={() => preview?.onExpand()}'));
+  assert.ok(dialog.includes('status.grants.input && !compact'));
 });
