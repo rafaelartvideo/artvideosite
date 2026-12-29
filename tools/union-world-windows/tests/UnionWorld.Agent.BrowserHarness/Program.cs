@@ -22,15 +22,18 @@ var seconds = int.Parse(Option("seconds", "10"));
 var codec = Option("codec", "auto");
 int maxFps = int.Parse(Option("fps", "30")), maxWidth = int.Parse(Option("width", "0")), maxKbps = int.Parse(Option("kbps", "16000"));
 var source = Option("source", "synthetic");
+var capture = Option("capture", "auto");
+var monitor = int.Parse(Option("monitor", "0"));
 var mode = Option("mode", "view");
 var browser = Option("browser", @"C:\Program Files\Google\Chrome\Application\chrome.exe");
 var port = int.Parse(Option("port", "5199"));
 var external = args.Contains("--external");
 var prefix = $"http://127.0.0.1:{port}/";
+if (args.Contains("--motion")) Motion.Start(monitor);
 
-IScreenCapture screen = source == "screen" ? new ScreenCaptureService() : new Synthetic();
+IScreenCapture screen = source == "screen" ? new ScreenCaptureService(m => Console.WriteLine("agente: " + m)) : new Synthetic();
 var realtime = new Bridge();
-var gateway = new Gateway(mode, codec, maxFps, maxWidth, maxKbps);
+var gateway = new Gateway(mode, codec, maxFps, maxWidth, maxKbps) { Capture = capture, Monitor = monitor };
 var factory = new VideoEncoderFactory((w, h, f, k) => new Vp8Encoder(w, h, f, k), m => Console.WriteLine("codificador: " + m));
 var input = new RecordedInput();
 var clipboard = new MemoryClipboard();
@@ -171,6 +174,7 @@ if (external)
 var profileDir = Path.Combine(Path.GetTempPath(), "uw-harness-profile-" + port);
 var process = Process.Start(new ProcessStartInfo(browser, $"--headless=new --autoplay-policy=no-user-gesture-required --disable-features=WebRtcHideLocalIpsWithMdns --user-data-dir=\"{profileDir}\" --no-first-run {prefix}") { UseShellExecute = false })!;
 var self = Process.GetCurrentProcess();
+Console.WriteLine("PID " + self.Id);
 manager.Start(Guid.NewGuid());
 await Task.Delay(7000);
 self.Refresh();
@@ -178,7 +182,7 @@ var cpu0 = self.TotalProcessorTime; var alloc0 = GC.GetTotalAllocatedBytes(); va
 while (!report.Task.IsCompleted && sw.Elapsed.TotalSeconds < seconds + 20) { await Task.Delay(250); self.Refresh(); peak = Math.Max(peak, self.WorkingSet64); }
 var cpu = (self.TotalProcessorTime - cpu0).TotalMilliseconds / sw.ElapsedMilliseconds / Environment.ProcessorCount * 100;
 var alloc = (GC.GetTotalAllocatedBytes() - alloc0) / sw.Elapsed.TotalSeconds / 1e6;
-Console.WriteLine($"RESULTADO codec={codec} limites={maxFps}fps/{(maxWidth == 0 ? "nativa" : maxWidth + "px")}/{maxKbps}kbps fonte={source} modo={mode}");
+Console.WriteLine($"RESULTADO captura={capture}->{screen.Backend} codec={codec} limites={maxFps}fps/{(maxWidth == 0 ? "nativa" : maxWidth + "px")}/{maxKbps}kbps fonte={source} modo={mode}");
 Console.WriteLine("NAVEGADOR " + (report.Task.IsCompleted ? report.Task.Result : "(sem relatório)"));
 Console.WriteLine($"PROCESSO cpu={cpu:F1}% da máquina alocação={alloc:F0} MB/s memória_pico={peak / 1e6:F0} MB");
 manager.Stop("bench"); await manager.WaitIdleAsync(TimeSpan.FromSeconds(8));
@@ -193,6 +197,8 @@ return report.Task.IsCompleted ? 0 : 1;
 sealed class Gateway(string mode, string codec, int fps, int width, int kbps) : IDeviceGateway
 {
     public string Mode { get; set; } = mode;
+    public string Capture { get; set; } = "auto";
+    public int Monitor { get; set; }
     public ConcurrentQueue<string> Audit { get; } = new();
     public string? EndReason;
     JsonObject Grants() => new() { ["input"] = Mode == "support", ["clipboard"] = Mode == "support", ["files_send"] = Mode == "support", ["files_receive"] = Mode == "support" };
@@ -203,11 +209,11 @@ sealed class Gateway(string mode, string codec, int fps, int width, int kbps) : 
         {
             "workstation_live_accept_v1" => new JsonObject
             {
-                ["ok"] = true, ["topic"] = "wslive:" + a["p_session_id"], ["monitor"] = 0, ["profile"] = "auto", ["viewer"] = "Bancada", ["mode"] = Mode, ["grants"] = Grants(),
+                ["ok"] = true, ["topic"] = "wslive:" + a["p_session_id"], ["monitor"] = Monitor, ["profile"] = "auto", ["viewer"] = "Bancada", ["mode"] = Mode, ["grants"] = Grants(),
                 ["settings"] = new JsonObject
                 {
                     ["max_fps"] = 15, ["max_width"] = 1920, ["quality"] = 60, ["max_kbps"] = 6000,
-                    ["v2"] = new JsonObject { ["fps"] = fps, ["width"] = width, ["kbps"] = kbps, ["codec"] = codec, ["preset"] = "normal", ["hw"] = true, ["adaptive"] = true, ["notice_mode"] = "full" },
+                    ["v2"] = new JsonObject { ["fps"] = fps, ["width"] = width, ["kbps"] = kbps, ["codec"] = codec, ["preset"] = "normal", ["hw"] = true, ["adaptive"] = true, ["notice_mode"] = "full", ["capture"] = Capture },
                 },
             },
             "workstation_remote_consent_v1" => new JsonObject { ["ok"] = true, ["grants"] = Grants() },
@@ -285,6 +291,39 @@ sealed class MemoryFiles : ILocalFiles
 }
 
 /// <summary>Conteúdo parecido com uma tela (texto rolando), em movimento contínuo, passando pela mesma conversão de cor da captura real.</summary>
+/// <summary>Janela animada (480x270, sem roubar o foco) no monitor capturado: "tela em movimento" reproduzível nas medições.</summary>
+static class Motion
+{
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
+    sealed class Window : System.Windows.Forms.Form
+    {
+        protected override bool ShowWithoutActivation => true;
+        protected override System.Windows.Forms.CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x80 | 0x08; return p; } }
+        public Window() => DoubleBuffered = true;
+        int tick;
+        protected override void OnPaint(System.Windows.Forms.PaintEventArgs e)
+        {
+            tick += 7; e.Graphics.Clear(Color.White);
+            for (var i = 0; i < 12; i++) e.Graphics.FillRectangle(i % 2 == 0 ? Brushes.SteelBlue : Brushes.DarkOrange, (tick + i * 43) % ClientSize.Width, i * ClientSize.Height / 12, 60, ClientSize.Height / 14);
+            using var font = new Font("Consolas", 20); e.Graphics.DrawString("medição " + tick, font, Brushes.Black, 12, 12);
+        }
+    }
+
+    public static void Start(int monitor)
+    {
+        SetProcessDpiAwarenessContext(-4);
+        var thread = new Thread(() =>
+        {
+            var area = System.Windows.Forms.Screen.AllScreens[monitor].WorkingArea;
+            using var form = new Window { FormBorderStyle = System.Windows.Forms.FormBorderStyle.None, ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Bounds = new Rectangle(area.Left + 8, area.Bottom - 278, 480, 270) };
+            using var timer = new System.Windows.Forms.Timer { Interval = 15 };
+            timer.Tick += (_, _) => form.Invalidate(); timer.Start();
+            System.Windows.Forms.Application.Run(form);
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+    }
+}
+
 sealed class Synthetic : IScreenCapture
 {
     const int Width = 1920, Height = 1080;

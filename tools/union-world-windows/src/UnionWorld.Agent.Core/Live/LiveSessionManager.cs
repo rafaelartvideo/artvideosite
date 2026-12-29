@@ -59,6 +59,8 @@ public sealed class LiveSessionManager
     public void Reconcile(ScreenSync sync)
     {
         limits = sync.Limits; notice = sync.Notice;
+        // Vale também para as capturas agendadas. Com uma transmissão em andamento, o que foi aceito nela continua.
+        if (!Busy) screen.Prefer(sync.Limits.Capture);
         if (!sync.LiveEnabled) { Stop("policy_disabled"); return; }
         foreach (var id in sync.PendingSessions) Start(id);
     }
@@ -146,6 +148,7 @@ public sealed class LiveSessionManager
             var requested = SupportGrants.Parse(accept["grants"]);
             if (mode == "support" && support is null) { reason = "unsupported"; return; }
             lim = LiveLimitsParser.Parse(accept["settings"] as JsonObject, lim);
+            screen.Prefer(lim.Capture);
             var quality = new AdaptiveQuality(lim, ControlMessages.ProfileOf(accept.Str("profile")));
 
             var ice = await gateway.FunctionAsync("workstation-live-ice", new JsonObject { ["sessionId"] = id.ToString() }, ct).ConfigureAwait(false);
@@ -337,12 +340,12 @@ public sealed class LiveSessionManager
                             fps = m.Fps; kbps = m.Kbps; width = m.Width; height = m.Height; encodeMs = m.EncodeMs; captureMs = m.CaptureMs;
                             if (m.Encoder.Length > 0) encoderName = m.Encoder;
                             self.Refresh();
-                            peer.SendText(ControlMessages.VideoStats(rtt, st.Path, cpuPct, self.WorkingSet64 / 1048576, m, t.Fps, t.Kbps, peer.VideoCodec!, quality.Level));
+                            peer.SendText(ControlMessages.VideoStats(rtt, st.Path, cpuPct, self.WorkingSet64 / 1048576, m, t.Fps, t.Kbps, peer.VideoCodec!, quality.Level, screen.Backend, screen.SystemBorder));
                         }
                         else
                         {
                             kbps = KbpsOf(window, now);
-                            peer.SendText(ControlMessages.Stats(rtt, kbps, fps, width, st.Path, cpuPct));
+                            peer.SendText(ControlMessages.Stats(rtt, kbps, fps, width, st.Path, cpuPct, screen.Backend, screen.SystemBorder));
                         }
                         Publish(new LiveStatus(true, viewer, st.Path, rtt, fps, (int)kbps, width, null, encoderName, mode));
                     }
@@ -359,6 +362,7 @@ public sealed class LiveSessionManager
                         if (st.LocalType is not null) stats["local_type"] = st.LocalType; if (st.RemoteType is not null) stats["remote_type"] = st.RemoteType;
                         stats["fps"] = fps; stats["kbps"] = pump?.Metrics().Kbps ?? (int)KbpsOf(window, now); stats["encoder"] = encoderName;
                         stats["width"] = width; stats["height"] = height; stats["target_fps"] = quality.Current().Fps;
+                        if (streaming) stats["capture"] = screen.Backend;
                         stats["encode_ms"] = (int)encodeMs; stats["capture_ms"] = (int)captureMs; stats["cpu_pct"] = (int)cpuPct;
                     }
                     var result = await gateway.RpcAsync("workstation_live_report_v1", new JsonObject { ["p_session_id"] = id.ToString(), ["p_stats"] = stats }, ct).ConfigureAwait(false);
