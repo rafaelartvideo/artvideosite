@@ -22,6 +22,11 @@ declare const __PUBLIC_SITE_URL__: string;
 
 const APP_TARGET = __APP_TARGET__;
 const DRIVER_HOST = window.location.hostname === "motorista.unionworld.com.br" && APP_TARGET !== "site";
+// Union World Comandas: produto à parte, com login e empresa em comum com o CRM.
+const COMANDAS_HOST = window.location.hostname === "comandas.unionworld.com.br" && APP_TARGET !== "site";
+const isComandasPath = (pathname: string) => COMANDAS_HOST || /^\/comandas(\/|$)/.test(pathname);
+const ComandasApp = lazy(() => import("@/features/comandas/presentation/ComandasApp").then(m => ({ default: m.ComandasApp })));
+const PublicComandaPage = lazy(() => import("@/features/comandas/presentation/PublicComandaPage").then(m => ({ default: m.PublicComandaPage })));
 const PUBLIC_SITE_URL = __PUBLIC_SITE_URL__.replace(/\/+$/, "");
 
 // Catálogo interno do Design System: existe só em desenvolvimento. Em produção
@@ -229,6 +234,13 @@ function AuthenticatedAdminRealtimeSync() {
 export default function App() {
   const { pathname } = useLocation();
   if (DRIVER_HOST) return <AuthProvider key="crm" scope="crm"><AdminEntry /></AuthProvider>;
+  // Página do cliente (QR do cartão): sem login.
+  if (APP_TARGET !== "site" && pathname.startsWith("/comanda/")) {
+    return <Suspense fallback={<StandaloneFallback text="Abrindo sua comanda..." />}>
+      <Routes><Route path="/comanda/:token" element={<PublicComandaPage />} /></Routes>
+    </Suspense>;
+  }
+  if (APP_TARGET !== "site" && isComandasPath(pathname)) return <AuthProvider key="crm" scope="crm"><AdminEntry /></AuthProvider>;
   if (pathname === "/solicitacao") return <Suspense fallback={<StandaloneFallback text="Carregando solicitação..." />}><PublicOrderIntakePage /></Suspense>;
   const scope = APP_TARGET === "site" || (APP_TARGET === "combined" && !pathname.startsWith("/admin"))
     ? "customer"
@@ -348,6 +360,8 @@ function AdminEntry() {
     if (loading || session || (location.pathname === "/admin" && !location.search && !location.hash)) return;
     // The operational portal must retain its own login URL after logout.
     if (DRIVER_HOST || /^\/admin\/motorista\/?$/.test(location.pathname)) return;
+    // Comandas também mantém o próprio endereço na tela de login.
+    if (isComandasPath(location.pathname)) return;
     navigate("/admin", { replace: true });
   }, [loading, session, location.pathname, location.search, location.hash, navigate]);
   const requestedOrganizationId = new URLSearchParams(location.search).get("org");
@@ -451,6 +465,14 @@ function AdminEntry() {
     return <Suspense fallback={<AdminFallback progress={99} status="Abrindo painel do motorista" />}>
       <AdminDialogManagerProvider key={activeOrganization.organization_id}>
         {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <DriverPortal/>}
+      </AdminDialogManagerProvider>
+    </Suspense>;
+  }
+
+  if (isComandasPath(location.pathname)) {
+    return <Suspense fallback={<AdminFallback progress={99} status="Abrindo comandas" />}>
+      <AdminDialogManagerProvider key={activeOrganization.organization_id}>
+        {pendingTerms.length > 0 ? <div className="admin-crm min-h-dvh bg-background"><DriverTermsGate initialPending={pendingTerms} driverPortal/></div> : <ComandasApp />}
       </AdminDialogManagerProvider>
     </Suspense>;
   }
