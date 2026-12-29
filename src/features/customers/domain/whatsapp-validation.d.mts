@@ -32,3 +32,7 @@ export function createBatchLoader<Item, Result>(
   run: (organizationId: string, items: Item[]) => Promise<Result[]>,
   options?: { size?: number; schedule?: (flush: () => void) => unknown },
 ): (organizationId: string, item: Item) => Promise<Result>;
+
+export declare const normalizeWhatsAppJustification: (value: unknown) => string;
+export declare const whatsAppJustificationLength: (value: unknown) => number;
+export declare const validWhatsAppJustification: (value: unknown) => boolean;

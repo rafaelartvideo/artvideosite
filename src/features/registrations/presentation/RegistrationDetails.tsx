@@ -159,7 +159,7 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
           {selected.person_type === "PF" && detailValue("Nome completo", selected.name || "—")}
           {detailValue(selected.person_type === "PJ" ? "CNPJ" : "CPF", selected.document ? (selected.person_type === "PJ" ? formatCnpj(selected.document) : formatCpf(selected.document)) : "—")}
           {detailValue("Telefone", formatPhone(selected.phone) || "—")}
-          {detailValue("WhatsApp", formatPhone(selected.whatsapp) || "—", <WhatsAppValidatedMark customerRef={selected.id} whatsapp={selected.whatsapp} />)}
+          {detailValue("WhatsApp", formatPhone(selected.whatsapp) || "—", <WhatsAppValidatedMark customerRef={selected.id} showJustification whatsapp={selected.whatsapp} />)}
           {!preview && detailValue("E-mail de contato", selected.email || "—")}
           {selected.person_type === "PJ" ? <>
             {detailValue("Nome fantasia", selected.trade_name || selected.name || "—")}
@@ -245,3 +245,4 @@ export function RegistrationDetails({ selected, preview = false, supplierItems, 
     </AdminStickyToolbar>
   </AdminPage>;
 }
+

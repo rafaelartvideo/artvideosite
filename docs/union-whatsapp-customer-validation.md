@@ -55,3 +55,9 @@ Segredo do HMAC: `WHATSAPP_VALIDATION_SECRET`, quando configurado; senão a chav
 
 ## Testes
 `npm run test:crm-customers` e, no CI, `scripts/customers/test_whatsapp_validation_pg.sh`.
+
+
+
+### Justificativa ao continuar sem validar
+
+O modal compartilhado exige motivo com 50 a 2000 caracteres (espaços repetidos não contam). A reserva é registrada pelo backend antes do salvamento, vinculada à empresa, usuário, telefone e finalidade; a associação ocorre na transação de criação do cliente/OS. O ícone de exclamação no WhatsApp do cadastro e da OS abre a justificativa. Validar o número oculta o alerta; trocar o número invalida a justificativa anterior, preservando a auditoria. A disposição já concedida no cadastro rápido continua valendo dentro da mesma abertura da OS.
