@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 export type JobKind = "pickup" | "delivery";
 export type JobStatus = "requested"|"assigned"|"loaded"|"arrived"|"collected"|"received"|"delivered"|"cancelled";
-export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;recipient?:string|null;notes?:string|null;previous_kind?:JobKind;kind?:JobKind;previous_address?:string;address?:string;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
+export type LogisticsJobEvent={status?:JobStatus;action?:string;at?:string;actor?:string;source?:string;recipient?:string|null;notes?:string|null;previous_kind?:JobKind;kind?:JobKind;previous_address?:string;address?:string;previous_start?:string;previous_end?:string;window_start?:string;window_end?:string};
 export type LogisticsJob = {is_manual?:boolean;is_service?:boolean;requires_evidence?:boolean;generates_pay?:boolean;priority?:number;id:string;order_id:string|null;order_number:string|null;pickup_contact?:string|null;pickup_phone?:string|null;pickup_whatsapp?:string|null;pickup_customer_id?:string|null;pickup_equipment_type_id?:string|null;pickup_equipment?:string|null;kind:JobKind;status:JobStatus;collect_payment?:boolean;payment_amount?:number|null;payment_cash_amount?:number|null;payment_max_installments?:number;payment_received?:DeliveryPaymentRecord|null;address:string;window_start:string|null;window_end:string|null;shift_id:string|null;created_at:string;arrived_at:string|null;collected_at:string|null;finished_at:string|null;recipient:string|null;notes:string|null;events?:LogisticsJobEvent[];loaded_at?:string|null;last_actor?:string|null};
 export type DeliveryPaymentRecord={amount:number;condition:"normal"|"cash";method_id:string;method_name:string;method_type:string;installments:number;conflict:boolean;late?:boolean;paid_at:string;terms:{amount:number;cash_amount:number|null;max_installments:number}};
 export type DeliveryPaymentTerms={payment_amount:number;payment_cash_amount:number|null;payment_max_installments:number};
@@ -12,7 +12,7 @@ export function hasLogisticsSchedule(job:LogisticsJob):job is ScheduledLogistics
 const fields = "id,order_id,order_number,pickup_contact,pickup_phone,pickup_whatsapp,pickup_customer_id,pickup_equipment_type_id,pickup_equipment,kind,status,address,window_start,window_end,shift_id,created_at,arrived_at,collected_at,finished_at,recipient,notes,collect_payment,payment_amount,payment_cash_amount,payment_max_installments,payment_received,is_manual,is_service,requires_evidence,generates_pay,priority";
 const orderHistoryFields=fields+",loaded_at,last_actor,events";
 export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[]> {
-  let query=supabase.from("logistics_jobs").select(fields).eq("organization_id",org);
+  let query=supabase.from("logistics_jobs").select(orderHistoryFields).eq("organization_id",org);
   if(orderId){
     const rows:LogisticsJob[]=[];
     for(let start=0;;start+=100){
@@ -30,7 +30,7 @@ export async function listJobs(org:string,orderId?:string):Promise<LogisticsJob[
 export async function listJourneyJobs(org:string,shiftId:string):Promise<LogisticsJob[]> {
   const rows:LogisticsJob[]=[];
   for(let start=0;;start+=200){
-    const {data,error}=await supabase.from("logistics_jobs").select(fields).eq("organization_id",org).eq("shift_id",shiftId).order("window_start").order("id").range(start,start+199);
+    const {data,error}=await supabase.from("logistics_jobs").select(orderHistoryFields).eq("organization_id",org).eq("shift_id",shiftId).order("window_start").order("id").range(start,start+199);
     if(error)throw error;
     const page=(data??[]) as LogisticsJob[];
     rows.push(...page);
@@ -40,7 +40,7 @@ export async function listJourneyJobs(org:string,shiftId:string):Promise<Logisti
 export const LOGISTICS_HISTORY_PAGE_SIZE=12;
 export type LogisticsHistoryFilter="all"|"completed"|"cancelled"|"unlinked";
 export async function listJobHistory(org:string,page:number,filter:LogisticsHistoryFilter="all",kind:"all"|JobKind="all") {
-  let query=supabase.from("logistics_jobs").select(fields,{count:"exact"}).eq("organization_id",org);
+  let query=supabase.from("logistics_jobs").select(orderHistoryFields,{count:"exact"}).eq("organization_id",org);
   if(filter==="completed")query=query.in("status",["received","delivered"]);
   else if(filter==="cancelled")query=query.eq("status","cancelled");
   else if(filter==="unlinked")query=query.eq("status","received").is("order_id",null).eq("is_manual",false);

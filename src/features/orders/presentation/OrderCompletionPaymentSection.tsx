@@ -178,9 +178,8 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
   });
   const savedProps = { documents: completion.canAttachPaymentProof ? documents.data || [] : [], documentsLoading: documents.isPending && documents.isFetching, documentsError: documents.isError };
   if (completion.paymentProofRequirementLoading) return <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><LoadingSpinner size="sm"/> Consultando requisitos de conclusão...</div>;
-  if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled && !completion.paymentProofRequirementError) return null;
+  if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled) return null;
   return <div className="space-y-3">
-    {completion.paymentProofRequirementError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofRequirementError}</p>}
     {(documents.isPending && documents.isFetching && hasAttached) ? <div role="status" className="flex min-h-24 items-center justify-center gap-2 text-xs text-muted-foreground"><LoadingSpinner size="sm"/> Consultando evidências...</div> : <div className="grid min-w-0 gap-3 md:grid-cols-2">
       {completion.paymentProofEnabled && !completion.coverageFree && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="payment" />}
       {completion.deliveryEvidenceEnabled && <DeliveryEvidencePicker completion={completion} saving={saving} {...savedProps} />}

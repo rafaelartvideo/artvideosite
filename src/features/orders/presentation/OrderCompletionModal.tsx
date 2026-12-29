@@ -501,7 +501,7 @@ export function OrderCompletionModal({
       </span>} actions={<OrderCompletionPaymentActions completion={completion} saving={saving}/>}>
         <OrderCompletionPaymentSection completion={completion} saving={saving} formatCurrency={formatCurrency} />
       </Section>}
-      {(completion.paymentProofEnabled || completion.deliveryEvidenceEnabled) && (
+      {(completion.paymentProofEnabled || completion.deliveryEvidenceEnabled || completion.paymentProofRequirementError) && (
         <Section title="Evidências de conclusão" actions={
           completion.canAttachPaymentProof && completion.paymentProofOrderId ? (
             <OrderChecklistMobileBridge
@@ -513,7 +513,7 @@ export function OrderCompletionModal({
               onDocumentsUpdated={completion.refreshPaymentProofFromMobile}
             />
           ) : null
-        }>
+        } description={completion.paymentProofRequirementError ? <span role="alert" className="font-semibold text-destructive">{completion.paymentProofRequirementError}</span> : undefined}>
           <OrderCompletionEvidenceSection completion={completion} saving={saving} />
         </Section>
       )}
