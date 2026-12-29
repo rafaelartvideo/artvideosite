@@ -32,6 +32,10 @@ begin
      is distinct from (old.is_manual, old.is_service, old.requires_evidence, old.generates_pay, old.priority) then
     raise exception 'As opções da operação não podem ser alteradas. Cancele e crie outra.' using errcode = '23514';
   end if;
+  -- "Sem OS" vale do começo ao fim: operação manual não é pré-OS e não recebe vínculo.
+  if old.is_manual and new.order_id is distinct from old.order_id then
+    raise exception 'Operação manual não recebe vínculo de OS.' using errcode = '23514';
+  end if;
   return new;
 end $$;
 revoke all on function private.guard_logistics_job_options() from public, anon, authenticated, service_role;
