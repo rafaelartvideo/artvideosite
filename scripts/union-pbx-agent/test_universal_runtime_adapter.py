@@ -267,4 +267,113 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual({leg['token'] for leg in db.legs(ORG)},{'long','unknown'})
 
 
+
+SHARED = '208.89.105.205/32'
+ENDPOINTS = ' Endpoint:  <Endpoint/CID.....>\n Endpoint:  uwu-own-account/line-user   Not in use\n\nObjects found: 1\n'
+
+
+def identifies(*matches, extra=()):
+    lines = ['', ' Identify:  <Identify/Endpoint.....>', '      Match:  <criteria.....>', '=' * 90, '']
+    lines += [' Identify:  rule/peer'] + ['      Match: ' + value for value in matches] + list(extra)
+    return '\n'.join(lines + ['', '', 'Objects found: 1', ''])
+
+
+class SharedSignalingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root = Path(self.temp.name)
+        self.outputs = {'pjsip show endpoints': ENDPOINTS, 'pjsip show identifies': 'No objects found.\n\n'}
+        self.agent = SimpleNamespace(STATE_DIR=root, SIP_DIR=root, PROFILE_ID=ORG,
+                                     asterisk=lambda command: self.outputs[command])
+        self.connection = {'auth_mode': 'registration', 'inbound_enabled': True, 'inbound_cidrs': [SHARED]}
+        self.addCleanup(patch.stopall)
+        patch.object(adapter, 'own').start()
+        patch.object(adapter.transaction_runtime, 'trusted').start()
+        patch.object(adapter.runtime, 'load', lambda agent: {
+            'snapshot': {'document': {'connections': [self.connection]}}}).start()
+
+    def safe(self):
+        return adapter.shared_signaling_safe(self.agent, ORG)
+
+    def test_line_identified_accounts_without_fallback_are_safe(self):
+        self.assertTrue(self.safe())
+        self.outputs['pjsip show identifies'] = identifies('192.0.2.0/24', '198.51.100.7:5060/32')
+        self.assertTrue(self.safe())
+
+    def test_any_source_rule_covering_a_registration_address_blocks(self):
+        for match in (SHARED, '208.89.105.0/24', '!208.89.105.205/32', '208.89.105.205:5060/32'):
+            self.outputs['pjsip show identifies'] = identifies('192.0.2.0/24', match)
+            self.assertFalse(self.safe(), match)
+
+    def test_another_profile_address_is_protected_before_own_configuration_exists(self):
+        self.connection['inbound_enabled'] = False
+        (self.agent.SIP_DIR / 'uw-universal-peer.conf').write_text('[peer]\ntype=endpoint\npermit=' + SHARED + '\n')
+        self.outputs['pjsip show identifies'] = identifies(SHARED)
+        self.assertFalse(self.safe())
+
+    def test_unprovable_rules_and_anonymous_endpoint_block(self):
+        for output in ('', 'Unable to connect to remote asterisk',
+                       identifies('invalid'), identifies(extra=['     Header: X-Account: 1']),
+                       identifies(extra=[' RequestURI: sip:any']), identifies(SHARED.replace('/32', '')),
+                       identifies('192.0.2.1/32').replace('found: 1', 'found: 2')):
+            self.outputs['pjsip show identifies'] = output
+            self.assertFalse(self.safe(), output)
+        self.outputs['pjsip show identifies'] = 'No objects found.\n\n'
+        for output in ('', ENDPOINTS + ' Endpoint:  anonymous   Unavailable\n'):
+            self.outputs['pjsip show endpoints'] = output
+            self.assertFalse(self.safe(), output)
+
+
+class DiagnosticsTests(unittest.TestCase):
+    def setUp(self):
+        adapter._PROBES.clear()
+        self.addCleanup(patch.stopall)
+
+    def observe(self, status, rows=1, answer=True):
+        connections = [{'id': '%08d-1111-4111-8111-111111111111' % index, 'enabled': True,
+                        'auth_mode': 'registration', 'host': 'sip%d.example.com' % index, 'port': 5060,
+                        'transport': 'udp'} for index in range(rows)]
+        agent = SimpleNamespace(asterisk=lambda command: ' uwu-x/sip:x:5060  auth  ' + status)
+        self.probe = patch.object(adapter, 'server_responds', return_value=answer).start()
+        result = adapter.connection_observations(agent, {'organization_id': ORG, 'document': {
+            'routing_enabled': True, 'connections': connections}})
+        patch.stopall()
+        return [row['state'] for row in result]
+
+    def test_registration_states_come_from_native_status(self):
+        self.assertEqual(self.observe('Registered (exp. 3000s)'), ['registered'])
+        self.probe.assert_not_called()
+        self.assertEqual(self.observe('Unregistered'), ['registering'])
+
+    def test_rejection_separates_silent_server_from_refused_account(self):
+        self.assertEqual(self.observe('Rejected'), ['authentication_failed'])
+        adapter._PROBES.clear()
+        self.assertEqual(self.observe('Rejected', answer=False), ['network_failed'])
+        adapter._PROBES.clear()
+        self.assertEqual(self.observe('Rejected', answer=None), ['unregistered'])
+
+    def test_probes_are_bounded_and_cached(self):
+        self.assertEqual(self.observe('Rejected', rows=4),
+                         ['authentication_failed'] * 2 + ['unregistered'] * 2)
+        self.assertEqual(self.observe('Rejected', rows=4), ['authentication_failed'] * 4)
+
+    def test_private_addresses_and_unsafe_hosts_are_never_probed(self):
+        with patch.object(adapter.socket, 'socket') as link:
+            for host in ('127.0.0.1', '10.0.0.5', '169.254.169.254', 'host\r\nInjected'):
+                self.assertIsNone(adapter.server_responds(host, 5060, 'udp'), host)
+            link.assert_not_called()
+
+    def test_silent_and_answering_udp_servers(self):
+        public = [(adapter.socket.AF_INET, adapter.socket.SOCK_DGRAM, 17, '', ('8.8.8.8', 5060))]
+        with patch.object(adapter.socket, 'getaddrinfo', return_value=public), \
+             patch.object(adapter.socket, 'socket') as factory:
+            link = factory.return_value.__enter__.return_value
+            link.getsockname.return_value = ('192.0.2.10', 40000)
+            link.recv.return_value = b'SIP/2.0 200 OK\r\n\r\n'
+            self.assertTrue(adapter.server_responds('sip.example.com', 5060, 'udp'))
+            self.assertIn(b'OPTIONS sip:sip.example.com:5060 SIP/2.0', link.send.call_args.args[0])
+            link.recv.side_effect = TimeoutError()
+            self.assertFalse(adapter.server_responds('sip.example.com', 5060, 'udp'))
+
 if __name__=='__main__':unittest.main()
