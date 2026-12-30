@@ -1,5 +1,5 @@
 {
-  "digest": "bfbc104c617f37cab1deafe30d9d156bc900f889da9f70365db850822d867538",
+  "digest": "f0148eed7c6e86a6eea8351154b196971085fd8cba40bed6c71577cd7f4cc9bf",
   "files": {
     "agent.py": "27814fa628a8522d21ece06b79cd4afb29dbfab818baea157864fd295c9cec2a",
     "audio_catalog.py": "d647cc2eaac39af0aea23c1699f1f8284f7aca9da5e009f2c068deca1de9b485",
@@ -28,7 +28,7 @@
     "recording_runtime.py": "6a2550ead06e7457d3cb5d7fa0c2fdb91c66e6cff449dd4f7d2610a876e77168",
     "recording_upload.py": "6e042e853674c1c8ab9dd77e65d67927b7b72832208598769cbfd3fff68991b5",
     "recordings.py": "f16a3c84950c9224af91c9cc06b2d9912ec46953796fdbd9a55516ce403f915c",
-    "release.py": "fbe557882c15a646aa45cdc685a3ebd9834ff993b8406d0353880fd1ea674fe7",
+    "release.py": "bf9a1554fdcf54cfdcf57d1dab480f87cc9ddcdbc8f40af18f44fe3636a50080",
     "release_signing.py": "8d446dec3a35630c05d0e8707eb36eecdff83466f89175e58a89efb4b21854fe",
     "sip_accounts_v2.py": "e80a6da69dc564f3d54f157f4622da30d9a2ee4a516044e742462f123c4f7f69",
     "sip_trunk_runtime.py": "d271c5298363b81f3dd569c8fc99ba72efb324b2a03e79c73452a5085a6ecfdc",
@@ -42,7 +42,7 @@
     "universal_runtime_adapter.py": "3fd489646c1c82ead226587acbf0615c7f6f7274f139992db059d238de954d94",
     "universal_telephony.py": "5d0299acd9657222ef4fe08a8f113b9ff86d0d0158123381c44dcdaf34f1904a",
     "universal_telephony_runtime.py": "65458bfb7de45c55fc4a6b6c0dc0fd8c0ee9f83d0cba1f8ce93edb0083084316",
-    "updater.py": "03a8bac516c0b27511615958df970590113e169cafdd3349e815ed5eb100e677"
+    "updater.py": "b66a2cbe40a85234637cac127e600cbe7ddf19ddfb8aabca64c03eeab4509b67"
   },
-  "version": "2.1.0"
+  "version": "2.2.0"
 }

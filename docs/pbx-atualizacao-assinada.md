@@ -30,6 +30,8 @@ No Git Bash, na raiz do repositório, com o `gh` autenticado como administrador:
 bash scripts/union-pbx-agent/setup-release-key.sh
 ```
 
+Para conferir que o segredo e a chave pública combinam, sem publicar, rode o workflow com **Somente verificar a assinatura** depois de publicar a função.
+
 O script cria o ambiente protegido, grava o segredo, apaga a chave privada e registra a pública. Depois: commit dos dois arquivos de chave pública, merge na `main`, publicação da função `union-pbx-release` e **só então** a instalação manual abaixo, para a VPS já receber a chave.
 
 ### Troca de chave

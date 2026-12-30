@@ -45,6 +45,11 @@ Deno.serve(async (request) => {
       return respond({ error: "Pacote não confere com o manifesto" }, 400);
     }
 
+    // Somente verificar: confirma que o segredo de publicação e a chave pública desta função combinam, sem gravar.
+    if (body.verify_only === true) {
+      return respond({ verified: true, key_id: keyId, version: document.version, sequence: document.sequence });
+    }
+
     const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     // Nome pela sequência e sem sobrescrever: uma publicação não altera o pacote de outra.
     const stored = await admin.storage.from("pbx-releases").upload(document.sequence + ".tar.gz", pack,

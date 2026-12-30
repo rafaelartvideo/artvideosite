@@ -14,7 +14,7 @@ import json
 from pathlib import Path
 import sys
 
-VERSION = '2.1.0'
+VERSION = '2.2.0'
 MODULES = (
     'agent.py', 'audio_catalog.py', 'audio_store.py', 'call_flows.py', 'call_history.py', 'call_mode_runtime.py', 'call_modes.py',
     'configure_queue_reception.py', 'extension_presence.py', 'flow_runtime.py', 'inbound_router.py', 'isolation_audit.py',
