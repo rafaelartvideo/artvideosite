@@ -1,7 +1,7 @@
 import {resolveServiceCredential} from "../_shared/fiscal/manifestation-service-config.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
 import { createSupabaseFiscalSync } from "../_shared/fiscal/supabase-sync.mjs";
-import { refreshCapturedMetadata } from "../_shared/fiscal/captured-metadata.ts";
+import { refreshCapturedMetadata, indexPendingParties } from "../_shared/fiscal/captured-metadata.ts";
 import { readManifestationEvidence } from "../_shared/fiscal/manifestation-evidence.ts";
 import { validNfeKey } from "../_shared/fiscal/recipient-manifestation.mjs";
 import { syncPendingStatus } from "../_shared/fiscal/pending-status-sync.mjs";
@@ -103,6 +103,8 @@ Deno.serve(async request=>{
    const results=await Promise.allSettled(rows.data.slice(i,i+3).map(row=>refreshCapturedMetadata(admin,row,b.cnpj)));
    classified+=results.filter(r=>r.status==="fulfilled"&&r.value).length;
   }
+  // Participantes para a busca por cliente, também lidos só dos XMLs guardados.
+  if(Date.now()-started<45000)await indexPendingParties(admin,b,150,started+50000);
   const reported=await admin.rpc("fiscal_capture_report",{p_binding:bindingId,p_type:type,p_token:leaseToken,p_processed:processed,p_classified:classified,p_more:hasMore,p_failed:captureFailed,p_backlog:rows.data.length===30||classified<rows.data.length});
   if(reported.error)return reply(503,{error:"FISCAL_REPORT_UNAVAILABLE"});
   return reply(captureFailed?503:200,{processed,hasMore,classified,captureFailed,captureError,recovery,portal});

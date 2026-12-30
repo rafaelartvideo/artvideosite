@@ -52,7 +52,10 @@ Deno.serve(async (request: Request) => {
     const partnerFields:Record<string,string[]>={partner_catalog_search:["query","archived"],partner_classifications:["query","offset"],partner_product_create:["product"],partner_product_update:["product","id","expectedUpdatedAt"],partner_product_archive:["id","expectedUpdatedAt"],partner_catalog_archive:["id","expectedUpdatedAt"],direct_save:["expectedUpdatedAt"],direct_issue:["expectedUpdatedAt"]};
     const cancellationFields=["document_cancel_send","document_cancel_process","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","avulsa_cancel_send","avulsa_cancel_process"].includes(body.action)?["municipalRequirementsConfirmed","operationNotCompleted"]:[];
     const recoveryFields=["avulsa_edit_preview","avulsa_edit_save"].includes(body.action)?["consolidateServices","repairDescription"]:["nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)?["consolidateServices"]:body.action==="avulsa_batch_create"?["groups"]:[];
-    if (!Object.keys(body).every(k => recoveryFields.includes(k)||cancellationFields.includes(k)||(partnerFields[body.action]??[]).includes(k)||["organizationId","action","gtin","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","customerContacts","competence","sourceKind","sourceId","cscId","csc","corrections","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation","direction"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => recoveryFields.includes(k)||cancellationFields.includes(k)||(partnerFields[body.action]??[]).includes(k)||["organizationId","action","client","gtin","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","customerContacts","competence","sourceKind","sourceId","cscId","csc","corrections","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation","direction"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    // Busca por cliente (nome, razão social, CPF ou CNPJ), comum a todas as consultas de documentos.
+    if(body.client!==undefined&&(typeof body.client!=="string"||body.client.length>120||/[\u0000-\u001f\u007f]/.test(body.client)))return reply(400,{error:"INVALID_FILTER"});
+    const client:string|null=body.client?.trim()||null;
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);
@@ -263,12 +266,16 @@ Deno.serve(async (request: Request) => {
     if((body.dateFrom!==undefined&&!validDate(body.dateFrom))||(body.dateTo!==undefined&&!validDate(body.dateTo))||(body.dateFrom&&body.dateTo&&body.dateFrom>body.dateTo))return reply(400,{error:"INVALID_FILTER"});
     if(body.direction!==undefined&&!["issued","received","other"].includes(body.direction))return reply(400,{error:"INVALID_FILTER"});
     if(body.direction==="issued"){
-      const merged=await admin.rpc("fiscal_unified_issued_documents",{p_org:organizationId,p_binding:bindingId,p_account:b.account_id,p_cnpj:b.cnpj,p_type:body.type??null,p_key:body.fiscalKey??null,p_from:body.dateFrom??null,p_to:body.dateTo??null,p_oldest:body.order==="oldest",p_offset:(page-1)*limit,p_limit:limit});
+      const merged=await admin.rpc("fiscal_unified_issued_search",{p_org:organizationId,p_binding:bindingId,p_account:b.account_id,p_cnpj:b.cnpj,p_type:body.type??null,p_key:body.fiscalKey??null,p_from:body.dateFrom??null,p_to:body.dateTo??null,p_oldest:body.order==="oldest",p_offset:(page-1)*limit,p_limit:limit,p_client:client});
       if(merged.error||!Array.isArray(merged.data?.data)||!Number.isSafeInteger(merged.data?.totalItems))return unavailable();
       return reply(200,{data:merged.data.data,pagination:{page,limit,totalItems:merged.data.totalItems,hasMore:page*limit<merged.data.totalItems}});
     }
-    let query = admin.from("fiscal_captured_documents")
-      .select("id,document_type,fiscal_key,issued_at_raw,issued_date_key,captured_at,issuer_name,document_number,document_total,recipient_name,fiscal_direction,direction_checked_at,metadata_checked_at,storage_key,sha256,organization_id,binding_id,account_id",{count:"exact"})
+    const columns="id,document_type,fiscal_key,issued_at_raw,issued_date_key,captured_at,issuer_name,document_number,document_total,recipient_name,fiscal_direction,direction_checked_at,metadata_checked_at,storage_key,sha256,organization_id,binding_id,account_id";
+    // Com cliente informado, a função do banco filtra antes da paginação e da contagem.
+    const source=client
+      ?admin.rpc("fiscal_client_captured",{p_org:organizationId,p_binding:bindingId,p_account:b.account_id,p_cnpj:b.cnpj,p_term:client},{count:"exact"}).select(columns)
+      :admin.from("fiscal_captured_documents").select(columns,{count:"exact"});
+    let query = source
       .eq("organization_id",organizationId).eq("binding_id",bindingId).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
     if(body.direction==="issued")query=query.in("fiscal_direction",["issued","both"]);
     if(body.direction==="received")query=query.in("fiscal_direction",["received","both"]);

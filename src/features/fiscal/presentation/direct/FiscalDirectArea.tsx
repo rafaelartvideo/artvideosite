@@ -5,6 +5,8 @@ import { AdminButton, AdminCard, AdminCardHeader, AdminDialog, AdminIconButton, 
 import { FInput } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
+import { AdminSearchPanel, AdminSearchClearButton } from "@/shared/ui/admin/AdminSearchPanel";
+import { useFiscalClientSearch } from "../FiscalClientSearch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { useAuth } from "@/lib/auth";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
@@ -64,6 +66,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
   const queryClient = useQueryClient();
   const [environment, setEnvironment] = useState<1 | 2>(1);
   const [page, setPage] = useState(1);
+  const client = useFiscalClientSearch(() => setPage(1));
   const [wizard, setWizard] = useState<{ doc?: DirectDocument } | null>(null);
   const [selected, setSelected] = useState<DirectDocument | null>(null);
   const [preparation, setPreparation] = useState<{ form: PreparationForm; newProfile: boolean } | null>(null);
@@ -83,8 +86,8 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
     queryFn: () => fiscalWorkspaceCall<DirectReadiness>("direct_readiness", organizationId, { model, environment }),
   });
   const list = useQuery({
-    queryKey: ["fiscal-workspace", organizationId, "direct-list", model, environment, page], retry: false, staleTime: 15000,
-    queryFn: () => fiscalWorkspaceCall<{ rows: DirectDocument[]; hasMore: boolean }>("direct_list", organizationId, { model, environment, page }),
+    queryKey: ["fiscal-workspace", organizationId, "direct-list", model, environment, page, client.term], retry: false, staleTime: 15000,
+    queryFn: () => fiscalWorkspaceCall<{ rows: DirectDocument[]; hasMore: boolean }>("direct_list", organizationId, { model, environment, page, ...(client.term ? { client: client.term } : {}) }),
   });
   const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["fiscal-workspace", organizationId] }); };
 
@@ -133,14 +136,16 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
 
     {environment === 1 && readiness.data?.ready && !readiness.data.productionIssueEnabled && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">A transmissão de {name} em produção está desligada até as pendências fiscais da empresa serem resolvidas. Rascunhos e validação continuam disponíveis.</p>}
 
+    <AdminSearchPanel title={"Buscar " + name} fields={[client.field]} headerActions={client.active ? <AdminSearchClearButton onClick={() => { client.clear(); setPage(1); }} /> : undefined} />
+
     <AdminCard square>
       <AdminCardHeader><h2 className="text-xs font-semibold">{model === "65" ? "Notas de consumidor emitidas pelo CRM" : "CT-e emitidos pelo CRM"}</h2></AdminCardHeader>
       {list.isPending ? <AdminWorkspaceSkeleton searchFields={0} rows={4} columns={5} variant="table" />
         : list.isError ? <p role="alert" className="p-4 text-sm text-destructive">{list.error.message}</p>
-        : !rows.length ? <p className="py-8 text-center text-sm text-muted-foreground">Nenhum documento neste ambiente.</p>
+        : !rows.length ? <p className="py-8 text-center text-sm text-muted-foreground">{client.term ? "Nenhum documento encontrado." : "Nenhum documento neste ambiente."}</p>
         : <>
           <div className="hidden overflow-x-auto md:block"><table className="w-full text-left">
-            <thead><tr>{["Número", model === "65" ? "Destinatário" : "Tomador", "Criado em", "Valor", "Status"].map(h => <th key={h} className={"whitespace-nowrap " + (h === "Valor" ? "text-right" : "")}>{h}</th>)}</tr></thead>
+            <thead><tr>{["Número", "Cliente", "Criado em", "Valor", "Status"].map(h => <th key={h} className={"whitespace-nowrap " + (h === "Valor" ? "text-right" : "")}>{h}</th>)}</tr></thead>
             <tbody className="divide-y divide-border">{rows.map(doc => <tr key={doc.id} {...(canOpen ? { role: "button", tabIndex: 0, "aria-label": "Abrir " + name + " de " + who(doc), className: "cursor-pointer hover:bg-muted/45", onClick: () => open(doc), onKeyDown: keyOpen(doc) } : {})}>
               <td className="text-xs font-semibold">{doc.number ?? "—"}</td>
               <td className="min-w-[160px] break-words text-xs font-semibold">{who(doc)}</td>
