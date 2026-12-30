@@ -8,7 +8,7 @@ const NOW=Date.parse("2026-12-29T12:00:00Z"),DAY=86400000;
 const id=n=>"00000000-0000-4000-8000-"+String(n).padStart(12,"0");
 const inDays=d=>new Date(NOW+d*DAY).toISOString();
 const providerError=status=>Object.assign(new Error("remote"),{name:"FiscalProviderError",status});
-const grant=(n,extra={})=>({id:id(n),label:"Union World",scopes:[...partnerManagementScopes],active:true,expiresAt:inDays(90),revokedAt:null,...extra});
+const grant=(n,extra={})=>({environment:2,id:id(n),label:"Union World",scopes:[...partnerManagementScopes],active:true,expiresAt:inDays(90),revokedAt:null,...extra});
 
 // Mesmas regras de unicidade do banco: um vigente e uma candidata.
 function fakeStore(initial=[]){
@@ -17,12 +17,13 @@ function fakeStore(initial=[]){
  const by=slot=>rows.find(r=>r.id===slot);
  return {rows,tokens,log,
   state:async()=>rows.map(r=>({...r})),
-  reserve:async(actor,expected)=>{log.push("reserve");if((active()?.id??null)!==expected)return null;const p=pending();if(p){if(p.lease)return null;if(p.grant_id){p.lease=true;return p.id;}p.retired_at=inDays(0);}const slot="slot"+(seq++);rows.push({id:slot,actor_id:actor,lease:true});return slot;},
+  known:async()=>new Set(rows.map(r=>r.grant_id).filter(Boolean)),
+  reserve:async(_actor,expected)=>{log.push("reserve");if((active()?.id??null)!==expected)return null;const p=pending();if(p){if(p.lease)return null;if(p.grant_id){p.lease=true;return p.id;}p.retired_at=inDays(0);}const slot="slot"+(seq++);rows.push({id:slot,actor_id:_actor,lease:true});return slot;},
   candidate:async slot=>{const r=by(slot);return r.grant_id?{grantId:r.grant_id,token:tokens.get(slot)}:null;},
   complete:async(slot,grantId,token)=>{by(slot).grant_id=grantId;tokens.set(slot,token);return true;},
-  activate:async(slot,actor,expiresAt)=>{log.push("activate");const old=active();if(old){old.retired_at=inDays(0);old.retirement_reason="replaced";}Object.assign(by(slot),{activated_at:inDays(0),expires_at:expiresAt,lease:false});return true;},
-  abandon:async(slot,actor,revoked)=>{log.push("abandon");Object.assign(by(slot),{retired_at:inDays(0),retirement_reason:"abandoned",remote_revoked_at:revoked?inDays(0):null});return true;},
-  retire:async(grantId,actor,reason)=>{const r=rows.find(x=>x.grant_id===grantId&&!x.retired_at);Object.assign(r,{retired_at:inDays(0),retirement_reason:reason,remote_revoked_at:inDays(0)});return true;},
+  activate:async(slot,_actor,expiresAt,replaces)=>{log.push("activate");const old=active();if((old?.id??null)!==replaces)return false;if(old){old.retired_at=inDays(0);old.retirement_reason="replaced";}Object.assign(by(slot),{activated_at:inDays(0),expires_at:expiresAt,lease:false});return true;},
+  abandon:async(slot,_actor,revoked,orphan=null)=>{log.push("abandon");const r=by(slot);if(r.retired_at||r.activated_at)return false;Object.assign(r,{retired_at:inDays(0),retirement_reason:"abandoned",remote_revoked_at:revoked||!r.grant_id&&!orphan?inDays(0):null,grant_id:r.grant_id??orphan??undefined});return true;},
+  retire:async(grantId,_actor,reason)=>{const r=rows.find(x=>x.grant_id===grantId&&!x.retired_at);const waiting=pending();if(waiting&&reason!=="expired")Object.assign(waiting,{retired_at:inDays(0),retirement_reason:"abandoned"});Object.assign(r,{retired_at:inDays(0),retirement_reason:reason,remote_revoked_at:inDays(0)});return true;},
   note:async(slot,n)=>{const r=by(slot);Object.assign(r,{last_error:n.error??null,next_attempt_at:n.nextAttemptAt??null,attempts:n.attempts??r.attempts,expires_at:n.expiresAt??r.expires_at});if(n.release)r.lease=false;},
   remoteRevoked:async grantId=>{const r=rows.find(x=>x.grant_id===grantId&&x.retired_at);if(r)r.remote_revoked_at=inDays(0);}
  };
@@ -129,6 +130,38 @@ test("revogação não confirmada fica pendente e é repetida",async()=>{
  assert.equal((await run(store,p)).revocationPending,true);assert.ok(!store.rows[0].remote_revoked_at);
  p.manager.revoke=revoke;
  await run(store,p);assert.ok(store.rows[0].remote_revoked_at);
+});
+test("revogação explícita encerra a candidata pendente e a rotina não a ativa",async()=>{
+ const store=fakeStore([activeRow(10),{id:"cand",actor_id:"actor",grant_id:id(2)}]);
+ const p=fakeProvider({grants:[grant(1,{revokedAt:inDays(-1)}),grant(2)]});
+ assert.equal((await run(store,p)).status,"revoked_externally");
+ assert.equal((await run(store,p)).status,"not_authorized");
+ assert.ok(!store.log.includes("activate"));assert.ok(p.log.includes("revoke:02"));assert.ok(!p.log.includes("register"));
+});
+test("falha ao reservar fica registrada com nova tentativa",async()=>{
+ const store=fakeStore([activeRow(10)]),p=fakeProvider({grants:[grant(1,{expiresAt:inDays(10)})]});
+ store.reserve=async()=>{throw Error("FISCAL_PARTNER_STORAGE_UNAVAILABLE");};
+ assert.equal((await run(store,p)).status,"failed");
+ assert.equal(store.rows[0].last_error,"FISCAL_PARTNER_STORAGE_UNAVAILABLE");assert.ok(store.rows[0].next_attempt_at);
+});
+test("candidata já ativada por outra execução não é revogada",async()=>{
+ const store=fakeStore([activeRow(10)]),p=fakeProvider({grants:[grant(1,{expiresAt:inDays(10)})],validate:()=>{const c=store.rows.find(r=>r.grant_id===id(2));c.activated_at=inDays(0);throw providerError(403);}});
+ await run(store,p);
+ assert.ok(!p.log.includes("revoke:02"));
+});
+test("chave de outro ambiente ou sem ambiente informado nunca é revogada",async()=>{
+ for(const environment of [1,null]){
+  const store=fakeStore(),p=fakeProvider({grants:[grant(5,{environment})]});
+  await run(store,p,{mode:"manual",actorId:"actor",replaceUnmanaged:true});
+  assert.ok(!p.log.includes("revoke:05"));
+ }
+});
+test("chave criada cujo token não foi guardado continua na fila de revogação",async()=>{
+ const store=fakeStore([activeRow(10)]),p=fakeProvider({grants:[grant(1,{expiresAt:inDays(10)})]});
+ store.complete=async()=>false;p.manager.revoke=async()=>{throw providerError(503);};
+ assert.equal((await run(store,p)).status,"failed");
+ const orphan=store.rows.find(r=>r.grant_id===id(2));
+ assert.ok(orphan.retired_at);assert.ok(!orphan.remote_revoked_at);
 });
 test("visão da tela separa ambientes e calcula a próxima renovação",()=>{
  const [production,homologation]=partnerOverview([{environment:2,activated_at:inDays(-10),expires_at:inDays(80),created_at:inDays(-10),grant_id:id(1)}]);

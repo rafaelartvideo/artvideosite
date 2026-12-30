@@ -25,7 +25,7 @@ export function projectPartnerGrants(raw,environment){
  const arrays=Array.isArray(raw)?[raw]:[raw?.grants,raw?.applications,raw?.entries,raw?.items,raw?.rows,raw?.data].filter(Array.isArray);
  if(arrays.length!==1||arrays[0].length>100||arrays[0].some(e=>!uuid.test(e?.id??"")))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
  const entries=arrays[0].filter(e=>{const own=grantEnvironment(e.environment);return environment===undefined||own===null||own===environment;});
- return entries.map(e=>({id:e.id,label:typeof e.label==="string"?e.label.slice(0,120):null,scopes:Array.isArray(e.scopes)?e.scopes.filter(s=>[...partnerManagementScopes,"issue","events.write"].includes(s)):[],active:flag(e.active),expiresAt:partnerDate(e.expires_at),revokedAt:partnerDate(e.revoked_at)}));
+ return entries.map(e=>({id:e.id,environment:grantEnvironment(e.environment),label:typeof e.label==="string"?e.label.slice(0,120):null,scopes:Array.isArray(e.scopes)?e.scopes.filter(s=>[...partnerManagementScopes,"issue","events.write"].includes(s)):[],active:flag(e.active),expiresAt:partnerDate(e.expires_at),revokedAt:partnerDate(e.revoked_at)}));
 }
 
 /** Bounded, sequential, read-only probes. Do not return provider payloads. */

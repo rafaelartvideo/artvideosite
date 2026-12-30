@@ -2,6 +2,8 @@
 -- Reaproveita private.fiscal_partner_credentials, o Vault, o worker de captura e o pg_cron.
 -- Não destrutiva: nenhuma credencial válida é apagada. A chave nova fica como candidata
 -- (activated_at nulo) até ser validada; só então substitui a anterior.
+-- Para desligar sem reverter o banco: select cron.unschedule('fiscal-partner-renewal'); e o segredo
+-- FISCAL_PARTNER_RENEWAL_ENABLED=false na função fiscal-capture-worker.
 
 alter table private.fiscal_partner_credentials
   add column activated_at timestamptz,
@@ -11,7 +13,9 @@ alter table private.fiscal_partner_credentials
   add column checked_at timestamptz,
   add column next_attempt_at timestamptz,
   add column attempts integer not null default 0,
-  add column last_error text;
+  add column last_error text,
+  -- Chave criada no provedor cujo token não foi guardado e cuja revogação falta confirmar.
+  add column orphan_grant_id uuid;
 
 update private.fiscal_partner_credentials set activated_at = created_at where grant_id is not null;
 -- Registros já aposentados só o foram por estarem encerrados no provedor.
@@ -23,13 +27,15 @@ alter table private.fiscal_partner_credentials
   add constraint fiscal_partner_credentials_retirement_reason_check
   check (retirement_reason = any (array['expired','revoked','inactive','replaced','abandoned']));
 
--- Revisões antigas da sessão principal deixavam mais de um registro vigente: fica o mais recente.
+-- Revisões antigas da sessão principal deixavam mais de um registro vigente: fica o mais recente
+-- que tenha credencial (um registro incompleto nunca vence um utilizável).
 update private.fiscal_partner_credentials c
-   set retired_at = now(), retired_by = c.actor_id, retirement_reason = 'abandoned'
+   set retired_at = now(), retired_by = c.actor_id, retirement_reason = 'abandoned',
+       remote_revoked_at = case when c.grant_id is null then now() end
  where c.retired_at is null
    and exists (select 1 from private.fiscal_partner_credentials n
                 where n.binding_id = c.binding_id and n.environment = c.environment and n.retired_at is null
-                  and (n.created_at, n.id) > (c.created_at, c.id));
+                  and (n.grant_id is not null, n.created_at, n.id) > (c.grant_id is not null, c.created_at, c.id));
 
 drop index private.fiscal_partner_current_slot;
 -- Um vigente e, no máximo, uma candidata por empresa (CNPJ) e ambiente: é também a trava de concorrência.
@@ -47,6 +53,14 @@ create function private.fiscal_platform_operator(p_actor uuid)
     and o.settings->>'is_platform_operator' = 'true')
 $function$;
 
+-- Operador ativo, ou a continuação de uma autorização que essa pessoa já concedeu a este vínculo e
+-- ambiente: a renovação não para se quem autorizou deixar de ser operador.
+create function private.fiscal_partner_actor_allowed(p_actor uuid, p_binding uuid, p_environment integer)
+ returns boolean language sql stable security definer set search_path to '' as $function$
+ select private.fiscal_platform_operator(p_actor) or exists (select 1 from private.fiscal_partner_credentials c
+   where c.binding_id = p_binding and c.environment = p_environment and c.actor_id = p_actor and c.activated_at is not null)
+$function$;
+
 drop function public.fiscal_partner_reserve(uuid, integer, bigint, uuid);
 drop function private.fiscal_partner_reserve(uuid, integer, bigint, uuid);
 
@@ -56,7 +70,7 @@ create function private.fiscal_partner_reserve(p_binding uuid, p_environment int
  returns uuid language plpgsql security definer set search_path to '' as $function$
 declare slot uuid; active_id uuid; pending private.fiscal_partner_credentials%rowtype;
 begin
- if not private.fiscal_platform_operator(p_actor) then raise exception 'actor unavailable'; end if;
+ if not private.fiscal_partner_actor_allowed(p_actor, p_binding, p_environment) then raise exception 'actor unavailable'; end if;
  perform 1 from public.fiscal_organization_bindings b join public.fiscal_provider_accounts a on a.id = b.account_id
   where b.id = p_binding and b.is_enabled and a.is_active and a.session_revision = p_revision for update of b;
  if not found then raise exception 'binding unavailable'; end if;
@@ -91,14 +105,17 @@ create function private.fiscal_partner_candidate(p_slot uuid)
 $function$;
 
 -- Troca atômica: a candidata validada passa a valer e a anterior é aposentada.
-create function private.fiscal_partner_activate(p_slot uuid, p_actor uuid, p_expires timestamptz)
+create function private.fiscal_partner_activate(p_slot uuid, p_actor uuid, p_expires timestamptz, p_replaces uuid)
  returns boolean language plpgsql security definer set search_path to '' as $function$
-declare r private.fiscal_partner_credentials%rowtype; old private.fiscal_partner_credentials%rowtype;
+declare r private.fiscal_partner_credentials%rowtype; old private.fiscal_partner_credentials%rowtype; current_id uuid;
 begin
- if not private.fiscal_platform_operator(p_actor) then return false; end if;
  select * into r from private.fiscal_partner_credentials
   where id = p_slot and retired_at is null and activated_at is null and grant_id is not null for update;
- if not found then return false; end if;
+ if not found or not private.fiscal_partner_actor_allowed(p_actor, r.binding_id, r.environment) then return false; end if;
+ select c.id into current_id from private.fiscal_partner_credentials c
+  where c.binding_id = r.binding_id and c.environment = r.environment and c.retired_at is null and c.activated_at is not null for update;
+ -- A vigente mudou ou foi revogada depois da reserva: a troca não vale mais.
+ if current_id is distinct from p_replaces then return false; end if;
  if not exists (select 1 from public.fiscal_organization_bindings b join public.fiscal_provider_accounts a on a.id = b.account_id
                  where b.id = r.binding_id and b.is_enabled and a.is_active) then return false; end if;
  for old in select * from private.fiscal_partner_credentials c
@@ -115,17 +132,17 @@ begin
  return true;
 end $function$;
 
-create function private.fiscal_partner_abandon(p_slot uuid, p_actor uuid, p_revoked boolean)
+create function private.fiscal_partner_abandon(p_slot uuid, p_actor uuid, p_revoked boolean, p_orphan uuid default null)
  returns boolean language plpgsql security definer set search_path to '' as $function$
 declare r private.fiscal_partner_credentials%rowtype;
 begin
- if not private.fiscal_platform_operator(p_actor) then return false; end if;
  select * into r from private.fiscal_partner_credentials
   where id = p_slot and retired_at is null and activated_at is null for update;
- if not found then return false; end if;
+ if not found or not private.fiscal_partner_actor_allowed(p_actor, r.binding_id, r.environment) then return false; end if;
  update private.fiscal_partner_credentials
     set retired_at = now(), retired_by = p_actor, retirement_reason = 'abandoned', lease_until = null, next_attempt_at = null,
-        remote_revoked_at = case when p_revoked or r.grant_id is null then now() end
+        remote_revoked_at = case when p_revoked or (r.grant_id is null and p_orphan is null) then now() end,
+        orphan_grant_id = case when r.grant_id is null and not p_revoked then p_orphan end
   where id = r.id;
  delete from vault.secrets where id = r.secret_id and name = 'fiscal-partner-' || r.id::text;
  return true;
@@ -144,14 +161,14 @@ $function$;
 create function private.fiscal_partner_remote_revoked(p_grant uuid)
  returns void language sql security definer set search_path to '' as $function$
  update private.fiscal_partner_credentials set remote_revoked_at = now(), next_attempt_at = null
-  where grant_id = p_grant and retired_at is not null
+  where (grant_id = p_grant or orphan_grant_id = p_grant) and retired_at is not null
 $function$;
 
 -- Metadados para a tela e para o worker: sem token e sem referência ao cofre.
 create function private.fiscal_partner_state(p_binding uuid)
  returns jsonb language sql stable security definer set search_path to '' as $function$
  select coalesce(jsonb_agg(to_jsonb(x) order by x.created_at), '[]'::jsonb) from (
-  select c.id, c.environment, c.grant_id, c.actor_id, c.created_at, c.activated_at, c.expires_at, c.lease_until,
+  select c.id, c.environment, coalesce(c.grant_id, c.orphan_grant_id) as grant_id, c.actor_id, c.created_at, c.activated_at, c.expires_at, c.lease_until,
          c.checked_at, c.next_attempt_at, c.attempts, c.last_error, c.retired_at, c.retirement_reason, c.remote_revoked_at
     from private.fiscal_partner_credentials c
    where c.binding_id = p_binding
@@ -178,12 +195,25 @@ create or replace function private.fiscal_partner_current_grant(p_binding uuid, 
  where c.binding_id = p_binding and c.environment = p_environment and c.retired_at is null and c.activated_at is not null
 $function$;
 
+-- Não grava credencial em reserva já encerrada.
+create or replace function private.fiscal_partner_complete(p_slot uuid, p_grant uuid, p_token text)
+ returns boolean language plpgsql security definer set search_path to '' as $function$
+declare r private.fiscal_partner_credentials%rowtype; sid uuid;
+begin
+ if p_grant is null or p_token is null or length(p_token) not between 1 and 8192 or p_token ~ '[[:space:]]' then raise exception 'invalid grant'; end if;
+ select * into r from private.fiscal_partner_credentials where id = p_slot and grant_id is null and retired_at is null for update;
+ if not found then return false; end if;
+ sid := vault.create_secret(p_token, 'fiscal-partner-' || r.id::text, 'Fiscontrole partner credential');
+ update private.fiscal_partner_credentials set grant_id = p_grant, secret_id = sid where id = r.id;
+ return true;
+end $function$;
+
 create or replace function private.fiscal_partner_retire(p_binding uuid, p_environment integer, p_revision bigint, p_grant uuid, p_actor uuid, p_reason text)
  returns boolean language plpgsql security definer set search_path to '' as $function$
 declare r private.fiscal_partner_credentials%rowtype;
 begin
  if p_reason is null or p_reason not in ('expired','revoked','inactive') or p_grant is null then return false; end if;
- if not private.fiscal_platform_operator(p_actor) then return false; end if;
+ if not private.fiscal_partner_actor_allowed(p_actor, p_binding, p_environment) then return false; end if;
  if not exists (select 1 from public.fiscal_organization_bindings b join public.fiscal_provider_accounts a on a.id = b.account_id
                  where b.id = p_binding and b.is_enabled and a.is_active and a.session_revision = p_revision) then return false; end if;
  select * into r from private.fiscal_partner_credentials
@@ -194,6 +224,17 @@ begin
   where id = r.id;
  -- Erase the retired secret; retain only its former reference and grant history.
  delete from vault.secrets where id = r.secret_id and name = 'fiscal-partner-' || r.id::text;
+ -- Revogação explícita: a candidata pendente não pode reativar a autorização. A rotina a revoga.
+ if p_reason <> 'expired' then
+  for r in select * from private.fiscal_partner_credentials c
+            where c.binding_id = p_binding and c.environment = p_environment and c.retired_at is null and c.activated_at is null for update loop
+   update private.fiscal_partner_credentials
+      set retired_at = now(), retired_by = p_actor, retirement_reason = 'abandoned', lease_until = null, next_attempt_at = null,
+          remote_revoked_at = case when r.grant_id is null then now() end
+    where id = r.id;
+   delete from vault.secrets where id = r.secret_id and name = 'fiscal-partner-' || r.id::text;
+  end loop;
+ end if;
  return true;
 end $function$;
 
@@ -201,10 +242,10 @@ create function public.fiscal_partner_reserve(p_binding uuid, p_environment inte
  returns uuid language sql set search_path to '' as $function$ select private.fiscal_partner_reserve(p_binding,p_environment,p_revision,p_actor,p_expected) $function$;
 create function public.fiscal_partner_candidate(p_slot uuid)
  returns jsonb language sql stable set search_path to '' as $function$ select private.fiscal_partner_candidate(p_slot) $function$;
-create function public.fiscal_partner_activate(p_slot uuid, p_actor uuid, p_expires timestamptz)
- returns boolean language sql set search_path to '' as $function$ select private.fiscal_partner_activate(p_slot,p_actor,p_expires) $function$;
-create function public.fiscal_partner_abandon(p_slot uuid, p_actor uuid, p_revoked boolean)
- returns boolean language sql set search_path to '' as $function$ select private.fiscal_partner_abandon(p_slot,p_actor,p_revoked) $function$;
+create function public.fiscal_partner_activate(p_slot uuid, p_actor uuid, p_expires timestamptz, p_replaces uuid)
+ returns boolean language sql set search_path to '' as $function$ select private.fiscal_partner_activate(p_slot,p_actor,p_expires,p_replaces) $function$;
+create function public.fiscal_partner_abandon(p_slot uuid, p_actor uuid, p_revoked boolean, p_orphan uuid default null)
+ returns boolean language sql set search_path to '' as $function$ select private.fiscal_partner_abandon(p_slot,p_actor,p_revoked,p_orphan) $function$;
 create function public.fiscal_partner_note(p_slot uuid, p_expires timestamptz, p_error text, p_next timestamptz, p_attempts integer, p_release boolean)
  returns void language sql set search_path to '' as $function$ select private.fiscal_partner_note(p_slot,p_expires,p_error,p_next,p_attempts,p_release) $function$;
 create function public.fiscal_partner_remote_revoked(p_grant uuid)
@@ -213,6 +254,7 @@ create function public.fiscal_partner_state(p_binding uuid)
  returns jsonb language sql stable set search_path to '' as $function$ select private.fiscal_partner_state(p_binding) $function$;
 
 revoke all on function private.fiscal_platform_operator(uuid) from public, anon, authenticated, service_role;
+revoke all on function private.fiscal_partner_actor_allowed(uuid, uuid, integer) from public, anon, authenticated, service_role;
 do $grants$
 declare f record;
 begin
@@ -237,7 +279,7 @@ begin
   where n.nspname = 'private' and p.proname = 'dispatch_fiscal_capture_worker';
  if token_value is null or worker_url is null then return; end if;
  for target in
-  select distinct c.binding_id from private.fiscal_partner_credentials c
+  select c.binding_id from private.fiscal_partner_credentials c
    join public.fiscal_organization_bindings b on b.id = c.binding_id and b.is_enabled
    join public.organizations o on o.id = b.organization_id and o.status = 'active'
    join public.organization_modules m on m.organization_id = o.id and m.module_key = 'fiscal' and m.is_enabled
@@ -245,8 +287,9 @@ begin
           and (c.next_attempt_at <= now() or (c.next_attempt_at is null and (c.checked_at is null or c.checked_at < now() - interval '23 hours'))))
      or (c.retired_at is null and c.activated_at is null and c.grant_id is not null
           and (c.lease_until is null or c.lease_until < now()) and (c.next_attempt_at is null or c.next_attempt_at <= now()))
-     or (c.retired_at > now() - interval '90 days' and c.remote_revoked_at is null and c.grant_id is not null
+     or (c.retired_at > now() - interval '90 days' and c.remote_revoked_at is null and coalesce(c.grant_id, c.orphan_grant_id) is not null
           and (c.next_attempt_at is null or c.next_attempt_at <= now()))
+  group by c.binding_id order by min(c.checked_at) nulls first
   limit 20
  loop
   perform net.http_post(url := worker_url,
