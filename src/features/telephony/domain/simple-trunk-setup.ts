@@ -48,6 +48,21 @@ export function prepareSimpleTrunk(current:UniversalDocument,organizationId:stri
  return {document,connectionId};
 }
 
+/** Batch registration is prepared entirely in memory; persist once with all secrets. */
+export function prepareSimpleTrunkAccount(current:UniversalDocument,organizationId:string,input:SimpleTrunkInput,accountLimit:number|null,eligible:string[]){
+ if(accountLimit!==null&&(!Number.isInteger(accountLimit)||accountLimit<1||accountLimit>10000))throw new SimpleTrunkSetupError('Informe um limite válido para cada conta SIP.');
+ const prepared=prepareSimpleTrunk(current,organizationId,input,eligible);
+ const trunk=prepared.document.trunks.find(row=>row.connection_ids.includes(prepared.connectionId));
+ for(const pool of prepared.document.capacity_pools){
+  if((pool.scope==='connection'&&pool.scope_id===prepared.connectionId)||(pool.scope==='trunk'&&pool.scope_id===trunk?.id)){
+   if(pool.mode==='independent'){if(input.outbound!==false)pool.outbound_limit=accountLimit;}
+   else pool.shared_limit=accountLimit;
+   pool.confidence=input.optionalInbound&&input.outbound===false?'provider':accountLimit===null?'unknown':'contract';
+  }
+ }
+ return prepared;
+}
+
 /** Adds the line to the outbound rule of exactly these extensions, or creates one. */
 function joinOutbound(current:UniversalDocument,document:UniversalDocument,line:{connectionId:string;trunkId:string;name:string;extensions:string[]},id:()=>string):string{
  const {connectionId,trunkId,name,extensions}=line;

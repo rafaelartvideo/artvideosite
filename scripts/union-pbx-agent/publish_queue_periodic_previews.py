@@ -5,7 +5,7 @@ sys.path.insert(0,'/opt/union-pbx-agent')
 import agent
 import standard_reception as s
 
-def publish(profile):
+def publish(profile,standard=False):
     agent.require_root()
     if profile:agent.select_profile(profile)
     config=json.loads(agent.AGENT_CONFIG.read_text())
@@ -19,7 +19,7 @@ def publish(profile):
             supplement=s.queue_supplement(org,voice)
             wait=s.wav(s.samples(pack.read('catalogo/aguarde_atendimento_'+voice+'.wav')))
             periodic=supplement['periodic'] if supplement is not None else wait
-            for notice,raw in [('periodic',periodic)]+([('wait',wait)] if wait!=periodic else []):
+            for notice,raw in ([('standard',wait)] if standard else [('periodic',periodic)]+([('wait',wait)] if wait!=periodic else [])):
                 digest=hashlib.sha256(raw).hexdigest()
                 timestamp=str(int(time.time()*1000))
                 message='\n'.join(('union-pbx-queue-preview-v1',config['agent_id'],timestamp,voice,notice,digest,str(len(raw)))).encode()
@@ -32,4 +32,4 @@ def publish(profile):
                 print('Previa '+notice+' '+voice+': publicada',flush=True)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--profile');publish(p.parse_args().profile)
+    p=argparse.ArgumentParser();p.add_argument('--profile');p.add_argument('--standard',action='store_true');args=p.parse_args();publish(args.profile,args.standard)

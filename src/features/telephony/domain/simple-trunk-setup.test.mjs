@@ -28,7 +28,7 @@ test('simple screen offers the operator first and renders without the nine-step 
  const Toggle=({label,checked})=>React.createElement("button",{role:"switch","aria-checked":checked},label);const Footer=({children})=>React.createElement("footer",null,children);
  const Select=({options,value,ariaLabel})=>React.createElement('div',{'data-select':ariaLabel},options.find(option=>option.value===value)?.label);
  const Heading=({label})=>React.createElement('span',null,label);const Icon=()=>React.createElement('svg');
- const scope={React,useId:React.useId,useRef:React.useRef,useState:React.useState,Eye:Icon,EyeOff:Icon,Plus:Icon,Pencil:Icon,SlidersHorizontal:Icon,PhoneIncoming:Icon,PhoneOutgoing:Icon,Server:Icon,
+ const scope={React,useId:React.useId,useRef:React.useRef,useState:React.useState,Eye:Icon,EyeOff:Icon,Plus:Icon,Pencil:Icon,SlidersHorizontal:Icon,PhoneIncoming:Icon,PhoneOutgoing:Icon,Server:Icon,Check:Icon,Trash2:Icon,ArrowLeft:Icon,
   PbxTrunkStatus:Icon,ChannelUsage:Icon,freshObservation:()=>undefined,AdminButton:Button,AdminSelect:Select,FInput:Input,FToggle:Toggle,CrmFieldHeading:Heading,PbxSettingsFooter:Footer,usePbxWizardNavigationLock:()=>false,...m,...operators};
  const Form=new Function(...Object.keys(scope),compiled.code.replace(/^export /gm,'')+'\nreturn UnionPbxSimpleTrunkSetup;')(...Object.values(scope));
  const render=catalog=>renderToStaticMarkup(React.createElement(Form,{organizationId:org,document:empty(),extensions:[{id:extension,label:'Ramal 301'}],operators:catalog,disabled:false,onSave:async()=>true,onAdvanced(){}}));
@@ -38,7 +38,7 @@ test('simple screen offers the operator first and renders without the nine-step 
  const fvx=render([fvxOperator()]);
  for(const text of ['FVX','Número telefônico','Usuário SIP','Senha SIP','Destino das chamadas recebidas','Configurações avançadas'])assert.ok(fvx.includes(text),text);
  assert.doesNotMatch(fvx,/Dados da operadora|<details[^>]*open/);
- assert.ok(fvx.indexOf('sip2.fvx.com.br')>fvx.indexOf('Configurações avançadas'),'parâmetros técnicos ficam recolhidos');
+ assert.doesNotMatch(fvx,/sip2\.fvx\.com\.br/,'parâmetros homologados não são editados pela empresa');
 });
 
 test('editing SIP credentials preserves routing graph and connection identity',async()=>{
@@ -57,7 +57,7 @@ test('editing SIP credentials preserves routing graph and connection identity',a
  assert.throws(()=>m.prepareSimpleTrunkEdit(original,'foreign',input()),/indisponível/);
  assert.throws(()=>m.prepareSimpleTrunkEdit(original,first.connectionId,{...input(),host:'bad;host'}),/Confira/);
  const source=readFileSync('src/features/telephony/presentation/UnionPbxSimpleTrunkSetup.tsx','utf8');
- assert.ok(source.includes('Nova senha SIP'));assert.ok(source.includes('password?{[prepared.connectionId]:password}:{}'));assert.ok(source.includes('setPassword(\'\')'));
+ assert.ok(source.includes('Nova senha SIP'));assert.ok(source.includes('secrets[prepared.connectionId]=account.password'));assert.ok(source.includes('setPassword(\'\')'));
 });
 
 test('SIP password visibility is local, masked by default and reset after editing',async()=>{
@@ -214,4 +214,13 @@ test('incoming SIP may target a queue directly without a flow',async()=>{
  const doc=m.configureSimpleInbound(made.document,made.connectionId,{enabled:true,numbers:'7930000000',networks:'208.89.105.205/32',source:'registered_account',destinationKind:'queue',destinationId:queue},[{id:queue,kind:'queue',label:'Fila Geral'}],ids);
  assert.equal(doc.dids[0].destination_kind,'queue');
  assert.equal(doc.dids[0].destination_id,queue);
+});
+
+test('two SIP accounts preserve a shared contract of four and individual capacity of two',async()=>{
+ const m=await model(),initial=empty(),a=m.prepareSimpleTrunkAccount(initial,org,{...input(),contractLimit:4,optionalInbound:true},2,[extension]);
+ const b=m.prepareSimpleTrunkAccount(a.document,org,{...input(),username:'102',contractLimit:4,optionalInbound:true,referenceConnectionId:a.connectionId},2,[extension]);
+ assert.equal(b.document.connections.length,2);assert.equal(b.document.contracts.length,1);assert.equal(b.document.groups.length,1);
+ for(const pool of b.document.capacity_pools)assert.equal(pool.outbound_limit,['connection','trunk'].includes(pool.scope)?2:4,pool.scope);
+ assert.equal(initial.connections.length,0);assert.equal(a.document.connections.length,1);
+ assert.throws(()=>m.prepareSimpleTrunkAccount(b.document,org,{...input(),username:'102'},2,[extension]),/já/);
 });

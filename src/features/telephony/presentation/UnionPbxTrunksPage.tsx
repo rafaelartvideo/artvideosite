@@ -36,7 +36,7 @@ function TrunksWorkspace({ organizationId, platform, onBack, onOpenInbound }: { 
   const [universalLoading,setUniversalLoading]=useState(true);
   const embedded=usePbxSettingsPreparation(loading||universalLoading);
   const [busy, setBusy] = useState(false);
-  usePbxWizardNavigationLock(!!draft||busy||!!confirmDisable);
+  const wizard=usePbxWizardNavigationLock(!!draft||busy||!!confirmDisable);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
@@ -147,7 +147,7 @@ function TrunksWorkspace({ organizationId, platform, onBack, onOpenInbound }: { 
   const update = (field: keyof SipTrunkDraft, value: string | number | boolean | string[]) => setDraft(current => current ? { ...current, [field]: value } : current);
   return <div className="min-w-0 space-y-5 text-foreground">
     <UnionPbxUniversalTelephony key={organizationId} organizationId={organizationId} onPreparingChange={setUniversalLoading} embedded={embedded} onOpenInbound={onOpenInbound} />
-    <details data-pbx-previous open={legacyTrunks.length>0||trunks.length>0||!!draft} className="rounded-xl border border-border bg-card p-4 space-y-4"><summary className="cursor-pointer text-sm font-semibold">Linhas existentes</summary>
+    {!wizard&&<details data-pbx-previous open={legacyTrunks.length>0||trunks.length>0||!!draft} className="rounded-xl border border-border bg-card p-4 space-y-4"><summary className="cursor-pointer text-sm font-semibold">Linhas legadas</summary>
     <div className="flex flex-wrap gap-2">{!embedded&&<AdminButton onClick={onBack}>Voltar</AdminButton>}{(!embedded||error)&&<AdminButton disabled={busy || loading} onClick={() => { setPassword(''); setDraft(null); setReload(value => value + 1); }}>{embedded?"Tentar novamente":"Atualizar"}</AdminButton>}<AdminButton disabled={busy || loading || !!error} onClick={() => open()}>Nova linha compatível</AdminButton></div>
     <p className="text-xs text-muted-foreground">Configuração aplicada não confirma registro na operadora. Entrada para este tronco ainda não está disponível. Para transferir a mesma conta, aguarde a desativação aplicada na empresa anterior.</p>
     {error && <p role="alert" className="text-destructive">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -184,7 +184,7 @@ function TrunksWorkspace({ organizationId, platform, onBack, onOpenInbound }: { 
       </fieldset>
       <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy} onClick={() => { setPassword(''); setDraft(null); }}>Cancelar</AdminButton><AdminButton type="submit" form="pbx-legacy-trunk-form" disabled={busy || loading}>{busy ? 'Salvando…' : 'Salvar configuração'}</AdminButton></PbxSettingsFooter>
     </form>}
-    </details>
+    </details>}
   </div>;
 }
 

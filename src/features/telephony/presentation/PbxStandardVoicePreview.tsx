@@ -13,7 +13,7 @@ async function verify(blob:Blob,sample:Sample){
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),n=>n.toString(16).padStart(2,'0')).join('');
  if(digest!==sample.hash)throw Error('Não foi possível reproduzir a prévia.');
 }
-export function PbxStandardVoicePreview(){
+export function PbxStandardVoicePreview({selected,onSelect,disabled=false}:{selected?:"feminino"|"masculino";onSelect?:(voice:"feminino"|"masculino")=>void;disabled?:boolean}={}){
  const [playing,setPlaying]=useState<{voice:string;url:string}|null>(null);
  const [busy,setBusy]=useState('');
  const [error,setError]=useState<{voice:string;message:string}|null>(null);
@@ -32,10 +32,10 @@ export function PbxStandardVoicePreview(){
   }catch(e){if(active.current)setError({voice:sample.id,message:e instanceof Error?e.message:'Não foi possível reproduzir a prévia.'});}
   finally{lock.current=false;if(active.current)setBusy('');}
  };
- return <div className="divide-y divide-border">
-  {voices.map(sample=><div key={sample.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
+ return <div className="grid gap-2 sm:grid-cols-2">
+  {voices.map(sample=><div key={sample.id} className={`min-w-0 space-y-2 rounded-lg border p-3 ${selected===sample.id?"border-primary bg-primary/5":"border-border"}`}>
    <div className="flex items-center justify-between gap-3">
-    <div className="flex min-w-0 items-center gap-2"><Volume2 size={19} className="shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">{sample.label}</p><p className="text-xs text-muted-foreground">Português brasileiro</p></div></div>
+    <button type="button" disabled={disabled||!onSelect} aria-pressed={onSelect?selected===sample.id:undefined} onClick={()=>onSelect?.(sample.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left"><Volume2 size={19} className="shrink-0 text-muted-foreground"/><div><p className="text-sm font-medium">{sample.label}</p><p className="text-xs text-muted-foreground">Português brasileiro</p></div></button>
     <AdminButton variant="secondary" size="sm" type="button" disabled={!!busy} loading={busy===sample.id} aria-label={'Ouvir '+sample.label.toLowerCase()} onClick={()=>void listen(sample)}><Play size={15}/> Ouvir</AdminButton>
    </div>
    {playing?.voice===sample.id&&<audio key={playing.url} controls autoPlay preload="metadata" src={playing.url} aria-label={sample.label} className="w-full h-10" onError={()=>setError({voice:sample.id,message:'Não foi possível reproduzir a prévia.'})}/>}

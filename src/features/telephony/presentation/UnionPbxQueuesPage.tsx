@@ -295,7 +295,7 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
     {formOpen && canManage && <section className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-          <h3 className="text-sm font-semibold">{form.id?"Editar fila":"Nova fila"}</h3>
+          <AdminButton variant="ghost" size="sm" disabled={saving} onClick={()=>setFormOpen(false)} aria-label="Voltar às filas"><ArrowLeft size={16}/></AdminButton><h3 className="text-sm font-semibold">{form.id?"Editar fila":"Nova fila"}</h3>
           <div className="flex flex-wrap items-center gap-2"><FToggle label="Espera ilimitada" checked={form.maxWaitSeconds==="0"} disabled={saving||(!unlimitedReady&&form.maxWaitSeconds!=="0")} onChange={value=>setForm(f=>({...f,maxWaitSeconds:value?"0":"120"}))}/><PbxHelp>Sem encerramento por tempo de fila. A operadora ainda pode limitar a ligação.</PbxHelp>
           {form.maxWaitSeconds!=="0"&&<div className="w-[145px] pbx-wait-reveal"><FInput label="Espera máxima (s)" aria-label="Espera máxima em segundos" type="number" min={30} max={300} value={form.maxWaitSeconds} onChange={e=>setForm(f=>({...f,maxWaitSeconds:e.target.value}))}/></div>}</div>
         </div>
@@ -321,8 +321,6 @@ export function UnionPbxQueuesPage({onBack}:{onBack:()=>void}) {
         </div>
       </div>
       <PbxSettingsFooter>
-        <AdminButton variant="secondary" type="button" onClick={()=>setFormOpen(false)} disabled={saving}
-          ><ArrowLeft size={16}/> Voltar</AdminButton>
         <AdminButton variant="primary" type="button" onClick={()=>void save(form)} disabled={saving} loading={saving}
           >
           <Save size={16}/> Salvar fila
