@@ -8,7 +8,7 @@ namespace UnionWorld.Desktop;
 
 public sealed partial class MainWindow : Window
 {
-    public static readonly string[] Pages = ["home", "updates", "link", "diagnostics", "settings", "about"];
+    public static readonly string[] Pages = ["home", "print", "updates", "link", "diagnostics", "settings", "about"];
 
     public MainWindow(string? page = null)
     {
@@ -41,7 +41,7 @@ public sealed partial class MainWindow : Window
         var tag = (args.SelectedItem as NavigationViewItem)?.Tag as string;
         ContentFrame.Navigate(tag switch
         {
-            "link" => typeof(LinkPage), "diagnostics" => typeof(DiagnosticsPage), "updates" => typeof(UpdatesPage),
+            "print" => typeof(PrintPage), "link" => typeof(LinkPage), "diagnostics" => typeof(DiagnosticsPage), "updates" => typeof(UpdatesPage),
             "settings" => typeof(SettingsPage), "about" => typeof(AboutPage), _ => typeof(HomePage),
         });
     }
@@ -114,3 +114,4 @@ static class Services
         catch (IOException) { return null; }
     }
 }
+

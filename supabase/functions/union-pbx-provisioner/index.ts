@@ -54,6 +54,15 @@ function cleanObserved(value: unknown) {
   return result;
 }
 
+// Versão efetivamente instalada na VPS: só formatos fechados, nunca texto livre.
+function cleanRelease(value: unknown) {
+  if (!isRecord(value) || typeof value.version !== "string" || typeof value.digest !== "string") return null;
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(value.version) || !/^[a-f0-9]{64}$/.test(value.digest)) return null;
+  const drift = (Array.isArray(value.drift) ? value.drift : []).filter((name): name is string =>
+    typeof name === "string" && /^[A-Za-z0-9_@.-]{1,60}$/.test(name)).slice(0, 80);
+  return { version: value.version, digest: value.digest, drift };
+}
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") return respond({ error: "Método não permitido" }, 405);
   if ((request.headers.get("content-type") || "").split(";")[0] !== "application/json") return respond({ error: "Content-Type inválido" }, 415);
@@ -126,6 +135,17 @@ Deno.serve(async (request) => {
       };
       const beat = await admin.rpc("pbx_vps_heartbeat", { p_vps_id: id, p_info: info });
       if (beat.error || !isRecord(beat.data)) return respond({ error: "Falha temporária da ponte" }, 503);
+      const release = cleanRelease(body.release);
+      if (release) {
+        const previous = await admin.from("pbx_vps_hosts").select("release").eq("id", id).maybeSingle();
+        // Campo a campo: o jsonb devolve as chaves em outra ordem.
+        const saved_release = previous.data?.release as { version?: string; digest?: string; drift?: string[] } | null;
+        if (!previous.error && (saved_release?.version !== release.version || saved_release?.digest !== release.digest
+          || String(saved_release?.drift ?? []) !== String(release.drift))) {
+          const saved = await admin.from("pbx_vps_hosts").update({ release, release_at: new Date().toISOString() }).eq("id", id);
+          if (!saved.error) await admin.from("pbx_release_history").insert({ vps_id: id, version: release.version, digest: release.digest, drift: release.drift.length });
+        }
+      }
       let job: unknown = null;
       // Só busca trabalho se o provisionador declarou que está livre (uma operação por vez).
       if (body.idle !== false) {
@@ -133,12 +153,33 @@ Deno.serve(async (request) => {
         if (claim.error) return respond({ error: "Falha temporária da ponte" }, 503);
         job = claim.data ?? null;
       }
+      // Atualização pedida no CRM: só para quem tem atualizador. A VPS confere a assinatura por conta própria.
+      let update: unknown = null;
+      if (body.updater === true) {
+        const next = await admin.rpc("pbx_vps_next_update", { p_vps_id: id });
+        if (!next.error && isRecord(next.data)) {
+          if (next.data.action === "install") {
+            const signed = await admin.storage.from("pbx-releases").createSignedUrl(Number(next.data.sequence) + ".tar.gz", 900);
+            if (!signed.error && signed.data?.signedUrl) update = { ...next.data, url: signed.data.signedUrl };
+          } else update = next.data;
+        }
+      }
       return respond({
+        update,
         next_poll_seconds: Number(beat.data.next_poll_seconds) || 30,
         desired_hash: beat.data.desired_hash ?? null,
         desired: beat.data.desired ?? null,
         job,
       });
+    }
+
+    if (body.action === "update_report") {
+      const updateId = typeof body.update_id === "string" && uuid.test(body.update_id) ? body.update_id : null;
+      const state = String(body.state || "");
+      if (!updateId || !/^[a-z_]{4,20}$/.test(state)) return respond({ error: "Relato inválido" }, 400);
+      const { data, error } = await admin.rpc("pbx_vps_report_update", { p_vps_id: id, p_update_id: updateId, p_state: state, p_detail: text(body.detail, 200) });
+      if (error || !isRecord(data)) return respond({ error: "Relato recusado" }, 400);
+      return respond({ cancel: data.cancel === true });
     }
 
     if (body.action === "step") {

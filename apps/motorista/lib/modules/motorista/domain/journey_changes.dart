@@ -19,7 +19,14 @@ List<JourneyNotice> journeyChanges(Journey? before, Journey? after) {
   return [
     for (final stop in current.values)
       if (!previous.containsKey(stop.id))
-        (title: stop.isPickup ? 'Nova coleta' : 'Nova entrega', body: stop.address)
+        (
+          title: stop.isService
+              ? 'Novo serviço'
+              : stop.isPickup
+              ? 'Nova coleta'
+              : 'Nova entrega',
+          body: stop.address,
+        )
       else if (previous[stop.id]!.windowStart != stop.windowStart || previous[stop.id]!.windowEnd != stop.windowEnd)
         (title: 'Horário alterado', body: stop.address),
     for (final stop in previous.values)

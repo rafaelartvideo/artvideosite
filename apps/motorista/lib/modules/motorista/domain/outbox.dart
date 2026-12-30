@@ -81,7 +81,7 @@ class PendingOp {
   };
 
   /// Fotos locais (confirm) ainda não removidas.
-  List<String> get photoPaths => [...evidencePaths, ?paymentPath, ?receiptPath];
+  List<String> get photoPaths => [...evidencePaths, ...paymentPaths, ?receiptPath];
 
   /// Foto do comprovante de uma despesa.
   String? get receiptPath => payload['receipt'] == null ? null : '${payload['receipt']}';
@@ -91,6 +91,7 @@ class PendingOp {
 
   /// Foto do comprovante de pagamento (entrega com pagamento no ato).
   String? get paymentPath => payload['payment'] == null ? null : '${payload['payment']}';
+  List<String> get paymentPaths => payload['payments'] is List ? (payload['payments'] as List).map((e) => '$e').toList() : [?paymentPath];
 
   /// Recebimento informado pelo motorista (forma, valor, condição e parcelas).
   Json? get paymentInfo => payload['payment_info'] is Map ? asJson(payload['payment_info']) : null;

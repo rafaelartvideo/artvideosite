@@ -11,8 +11,7 @@ bool uwIsNarrow(BuildContext context, double width, {double min = 300}) =>
 
 /// Número com rótulo, para resumos na mesma linha (paradas, pendentes, concluídas).
 class UwStatTile extends StatelessWidget {
-  const UwStatTile({super.key, required this.icon, required this.value, required this.label, required this.color});
-  final IconData icon;
+  const UwStatTile({super.key, required this.value, required this.label, required this.color});
   final String value;
   final String label;
   final Color color;
@@ -32,8 +31,6 @@ class UwStatTile extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(height: UwSpace.xs),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(value, style: context.text.headlineSmall?.copyWith(color: color, height: 1.2)),
@@ -116,13 +113,16 @@ class UwInfo extends StatelessWidget {
 
 /// Linha "rótulo ... valor" de resumos (financeiro, veículo).
 class UwValueRow extends StatelessWidget {
-  const UwValueRow(this.label, this.value, {super.key, this.icon, this.muted = false});
+  const UwValueRow(this.label, this.value, {super.key, this.icon, this.muted = false, this.color});
   final String label;
   final String value;
   final IconData? icon;
 
   /// Valor ausente ou ainda não calculado.
   final bool muted;
+
+  /// Destaque do valor (ex.: aprovado em verde, pendente em amarelo).
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -137,7 +137,7 @@ class UwValueRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: muted ? TextStyle(color: context.uw.muted) : const TextStyle(fontWeight: FontWeight.w700),
+              style: muted ? TextStyle(color: context.uw.muted) : TextStyle(fontWeight: FontWeight.w700, color: color),
             ),
           ),
         ],

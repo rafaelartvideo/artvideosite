@@ -40,7 +40,8 @@ test('managed extension setup reserves queue and echo numbers and pages parse', 
   assert.match(extension, /number === 900/);
   assert.match(extension, /isPlatformOperatorOrganization \? "O ramal 301/);
   const panel=read('src/features/telephony/presentation/PbxManualRecoveryPanel.tsx');
-  assert.match(extension,/<UnionPbxAgentPanel organizationId=\{activeOrganizationId\} hideHealthyStatus canConfigure/);
+  assert.doesNotMatch(extension,/<UnionPbxAgentPanel/);
+  assert.match(read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx"),/<UnionPbxAgentPanel key=\{activeOrganizationId\} organizationId=\{activeOrganizationId\} canConfigure/);
   assert.match(panel,/legacyProfile = false/);
   assert.match(panel,/legacyProfile \? "" : `--profile \$\{organizationId\} `/);
   assert.match(panel,/\{profileOption\}configure/);

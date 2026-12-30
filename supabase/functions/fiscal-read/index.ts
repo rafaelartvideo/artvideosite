@@ -49,10 +49,10 @@ Deno.serve(async (request: Request) => {
     try { body = JSON.parse(raw); } catch { return reply(400,{error:"INVALID_REQUEST"}); }
     if (!body || typeof body !== "object" || Array.isArray(body) || !uuid.test(body.organizationId || "") ||
       !["status","list","sync","download","dashboard_overview",...tenantFiscalActions].includes(body.action)) return reply(400,{error:"INVALID_REQUEST"});
-    const partnerFields:Record<string,string[]>={partner_catalog_search:["query","archived"],partner_classifications:["query","offset"],partner_product_create:["product"],partner_product_update:["product","id","expectedUpdatedAt"],partner_product_archive:["id","expectedUpdatedAt"],partner_catalog_archive:["id","expectedUpdatedAt"]};
+    const partnerFields:Record<string,string[]>={partner_catalog_search:["query","archived"],partner_classifications:["query","offset"],partner_product_create:["product"],partner_product_update:["product","id","expectedUpdatedAt"],partner_product_archive:["id","expectedUpdatedAt"],partner_catalog_archive:["id","expectedUpdatedAt"],direct_save:["expectedUpdatedAt"],direct_issue:["expectedUpdatedAt"]};
     const cancellationFields=["document_cancel_send","document_cancel_process","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","avulsa_cancel_send","avulsa_cancel_process"].includes(body.action)?["municipalRequirementsConfirmed","operationNotCompleted"]:[];
     const recoveryFields=["avulsa_edit_preview","avulsa_edit_save"].includes(body.action)?["consolidateServices","repairDescription"]:["nfse_draft_edit_preview","nfse_draft_save"].includes(body.action)?["consolidateServices"]:body.action==="avulsa_batch_create"?["groups"]:[];
-    if (!Object.keys(body).every(k => recoveryFields.includes(k)||cancellationFields.includes(k)||(partnerFields[body.action]??[]).includes(k)||["organizationId","action","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","competence","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation","direction"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
+    if (!Object.keys(body).every(k => recoveryFields.includes(k)||cancellationFields.includes(k)||(partnerFields[body.action]??[]).includes(k)||["organizationId","action","gtin","type","page","limit","documentId","fiscalKey","order","dateFrom","dateTo","kind","model","fiscalModel","targetId","search","profileId","profileVersion","serviceProfileId","serviceProfileVersion","catalogCode","draftId","orderId","confirm","requestKey","series","commercial","operationId","remoteId","municipality","customerContacts","competence","sourceKind","sourceId","cscId","csc","corrections","eventId","eventText","attest","fields","expectedVersion","reasonCode","environment","sourceType","targetIds","filters","cursor","groupId","name","mappings","additionalInformation","direction"].includes(k))) return reply(400,{error:"INVALID_REQUEST"});
     const organizationId: string = body.organizationId;
     const acting = createClient(url, anon, { auth: authOptions, global: {headers:{Authorization:"Bearer "+bearer}} });
     const userResult = await acting.auth.getUser(bearer);
@@ -145,6 +145,8 @@ Deno.serve(async (request: Request) => {
       try{
         const value=await handleTenantFiscal({admin,acting,account:account.data,binding:b,body,actorId:user.id,permitted,
           allowWrites:Deno.env.get("FISCAL_NFE_HOMOLOGATION_ENABLED")==="true",
+          // Transmissão em produção por modelo: desligada até a empresa fechar as pendências fiscais.
+          allowDirectProduction:{"65":Deno.env.get("FISCAL_NFCE_PRODUCTION_ENABLED")==="true","57":Deno.env.get("FISCAL_CTE_PRODUCTION_ENABLED")==="true"},
           resolveManifestationCredentials,resolveManifestationEvidence,
           resolvePartnerToken:async({bindingId,environment,sessionRevision}:{bindingId:string;environment:1|2;sessionRevision:number})=>{
             if(!uuid.test(bindingId)||![1,2].includes(environment)||!Number.isSafeInteger(sessionRevision)||sessionRevision<0)return null;
@@ -165,12 +167,15 @@ Deno.serve(async (request: Request) => {
           }});
         return reply(200,{data:value});
       }catch(error){
-        const known=error instanceof Error&&/^(FISCAL_[A-Z_]+|GOODS_PREPARATION_[A-Z_]+|EMITTER_[A-Z_]+|ACCOUNT_NOT_VERIFIED|CNPJ_NOT_AUTHORIZED_BY_PROVIDER|MODEL_NOT_READY|PROFILE_OR_SERIES_UNVERIFIED|NFE_HOMOLOGATION_DISABLED|INVALID_[A-Z_]+|OPERATION_[A-Z_]+|RECOVERY_[A-Z_]+|DOCUMENT_NOT_AUTHORIZED|CONFIRMATION_REQUIRED|PILOT_ONLY_INTRASTATE_SE|FILE_[A-Z_]+)$/.test(error.message)?error.message:"FISCAL_WORKSPACE_UNCERTAIN";
+        const known=error instanceof Error&&/^(FISCAL_[A-Z_]+|GOODS_PREPARATION_[A-Z_]+|NFSE_PREPARATION_[A-Z_]+|EMITTER_[A-Z_]+|ACCOUNT_NOT_VERIFIED|CNPJ_NOT_AUTHORIZED_BY_PROVIDER|MODEL_NOT_READY|PROFILE_OR_SERIES_UNVERIFIED|NFE_HOMOLOGATION_DISABLED|INVALID_[A-Z_]+|OPERATION_[A-Z_]+|RECOVERY_[A-Z_]+|DOCUMENT_NOT_AUTHORIZED|CONFIRMATION_REQUIRED|PILOT_ONLY_INTRASTATE_SE|FILE_[A-Z_]+)$/.test(error.message)?error.message:"FISCAL_WORKSPACE_UNCERTAIN";
         const providerStatus=error instanceof Error&&error.name==="FiscalProviderError"?(error as {status?:number}).status??0:0;
         const partnerError=typeof body.action==="string"&&body.action.startsWith("partner_");
         const providerCode=partnerError&&error instanceof Error&&error.name==="FiscalProviderError"&&typeof (error as {providerCode?:unknown}).providerCode==="string"&&/^[A-Za-z0-9_-]{1,40}$/.test(String((error as {providerCode?:unknown}).providerCode))?String((error as {providerCode?:unknown}).providerCode):null;
         console.warn(JSON.stringify({event:"fiscal_workspace_failure",action:body.action,code:known,providerStatus,...(providerCode?{providerCode}:{})}));
-        return reply(known==="FISCAL_ACCESS_DENIED"?403:providerStatus===422?422:known==="FISCAL_WORKSPACE_UNCERTAIN"?503:409,{error:providerStatus===422?"FISCAL_PROVIDER_VALIDATION_REJECTED":known,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{})});
+        // 402: a assinatura do provedor está inativa ou com pagamento pendente.
+        if(providerStatus===402)return reply(402,{error:"FISCAL_PROVIDER_BILLING_REQUIRED",providerStatus});
+        const fieldMessages=error instanceof Error&&error.name==="FiscalProviderError"?(error as {fieldMessages?:Record<string,string>|null}).fieldMessages??null:null;
+        return reply(known==="FISCAL_ACCESS_DENIED"?403:providerStatus===422?422:known==="FISCAL_WORKSPACE_UNCERTAIN"?503:409,{error:providerStatus===422?"FISCAL_PROVIDER_VALIDATION_REJECTED":known,...(providerStatus?{providerStatus}:{}),...(providerCode?{providerCode}:{}),...(fieldMessages?{fieldMessages}:{})});
       }
     }
     if(body.action==="sync"){
@@ -211,7 +216,7 @@ Deno.serve(async (request: Request) => {
         const code=known?(remoteStatus?"FISCAL_PROVIDER_HTTP":"FISCAL_PROVIDER_COMMUNICATION"):
           error instanceof Error && allowedCodes.has(error.message)?error.message:"FISCAL_SYNC_FAILED";
         console.warn(JSON.stringify({event:"fiscal_sync_failure",type:body.type,code,remoteStatus,elapsedMs:Date.now()-started}));
-        return reply(remoteStatus===401||remoteStatus===403?424:remoteStatus===429?429:503,{error:code,...(remoteStatus?{providerStatus:remoteStatus}:{})});
+        return reply(remoteStatus===401||remoteStatus===403?424:remoteStatus===429?429:remoteStatus===402?402:503,{error:remoteStatus===402?"FISCAL_PROVIDER_BILLING_REQUIRED":code,...(remoteStatus?{providerStatus:remoteStatus}:{})});
       } finally {await admin.rpc("fiscal_capture_release",{p_binding:bindingId,p_token:leaseToken});}
     }
     if(body.action==="download"){

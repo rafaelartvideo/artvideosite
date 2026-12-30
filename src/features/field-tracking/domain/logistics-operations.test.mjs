@@ -206,3 +206,34 @@ test("financeiro aceita a evidência da logística reaproveitada pela OS", () =>
   assert.ok(sql.includes("source_media_id is null and storage_bucket = 'financial-documents'"));
   assert.ok(!/\b(delete|truncate|update)\b/i.test(sql.replace(/--.*$/gm, "")));
 });
+
+
+test("cabeçalho das operações compacto, linhas clicáveis e sem criação de coleta sem OS",()=>{
+ const ui=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
+ const routes=readFileSync(new URL("../presentation/RoutesWorkspace.tsx",import.meta.url),"utf8");
+ const header=ui.slice(ui.indexOf('{scope!=="journey"&&<AdminCard square>'),ui.indexOf('aria-label="Lista de coletas e entregas"'));
+ assert.match(header,/AdminCardHeader[\s\S]*?Buscar OS, cliente ou endereço[\s\S]*?Histórico[\s\S]*?<\/AdminCardHeader>/);
+ assert.doesNotMatch(ui+routes,/<NewPreorderPickup/);
+ assert.doesNotMatch(ui,/>Detalhes<\/AdminButton>/);
+ assert.doesNotMatch(fleet.slice(fleet.indexOf('aria-label="Jornadas"')),/>Detalhes<\/AdminButton>/);
+ assert.match(ui,/onClick=\{open\}/);
+ assert.match(ui,/LinkPreorderPickup org=\{org\} job=\{detail\}/);
+});
+test("modais usam a mesma largura, ações no header e footer e campos padrão",()=>{
+ const ui=readFileSync(new URL("../presentation/LogisticsJobsWorkspace.tsx",import.meta.url),"utf8");
+ const tools=readFileSync(new URL("../presentation/LogisticsJobTools.tsx",import.meta.url),"utf8");
+ const payment=readFileSync(new URL("../presentation/DeliveryPaymentTerms.tsx",import.meta.url),"utf8");
+ assert.equal((ui.match(/className=\{logisticsModalClass\} bodyClassName=\{logisticsModalBody\}/g)||[]).length,2);
+ assert.match(ui,/headerActions=\{detailView==="details"[\s\S]*?setDetailView\("schedule"\)[\s\S]*?setDetailView\("cancel"\)/);
+ assert.match(ui,/footer=\{<div[^\n]*setDetailView\("payment"\)[^\n]*setDetailView\("incident"\)[^\n]*Fechar/);
+ assert.match(ui,/text-primary underline underline-offset-2/);
+ assert.match(ui,/NavigationLinks destination=\{detail.address\} iconOnly/);
+ assert.doesNotMatch(ui,/<h3[^>]*>(Equipamento|Acompanhamento)<\/h3>/);
+ assert.match(tools,/<FSelect label="Tipo"/);
+ assert.match(tools,/border-t border-border pt-3" aria-label="Histórico de ocorrências"/);
+ assert.match(payment,/label="Valor à vista" required/);
+ assert.match(payment,/requireCash: true/);
+ assert.doesNotMatch(payment,/text-amber-700|Valor à vista \(opcional\)/);
+ assert.match(repo,/if\(input.collect_payment\)requireDeliveryValues\(input\)/);
+});

@@ -1,0 +1,151 @@
+/* Login: preserve the existing artwork while fitting the useful viewport.
+   A genuinely too-short viewport may scroll the form; fields are never clipped. */
+@media (min-width: 1024px) {
+  .admin-login-screen {
+    height: 100dvh;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .admin-login-screen .admin-login-panel {
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    align-items: safe center;
+  }
+  .admin-login-screen .admin-login-aside,
+  .admin-login-screen .admin-login-aside-content {
+    min-height: 0;
+  }
+  .admin-login-screen .admin-login-aside-content {
+    padding-block: clamp(1rem, 5dvh, 3rem);
+  }
+}
+
+@media (max-height: 800px) {
+  .admin-login-screen .admin-login-panel {
+    padding-block: clamp(.75rem, 2.5dvh, 1.5rem);
+  }
+  .admin-login-screen .admin-login-logo {
+    width: auto;
+    max-width: 100%;
+    max-height: clamp(5rem, 25dvh, 11rem);
+  }
+  .admin-login-screen .admin-login-intro { margin-bottom: clamp(.75rem, 2.5dvh, 1.5rem); }
+  .admin-login-screen .admin-login-heading { margin-top: clamp(.5rem, 2dvh, 1rem); }
+  .admin-login-screen .admin-login-heading h1 { font-size: clamp(1.35rem, 3.8dvh, 1.75rem); }
+  .admin-login-screen .admin-login-heading p { line-height: 1.35; }
+  .admin-login-screen .admin-login-form > :not(:last-child) { margin-bottom: .625rem; }
+  .admin-login-screen .admin-login-input,
+  .admin-login-screen .admin-login-submit { height: 46px; }
+  .admin-login-screen .admin-login-submit { margin-top: .75rem; }
+  .admin-login-screen .admin-login-pitch { transform: none; translate: none; }
+  .admin-login-screen .admin-login-pitch h2 { font-size: clamp(1.75rem, 6dvh, 2.625rem); }
+  .admin-login-screen .admin-login-pitch > p { margin-top: .75rem; font-size: clamp(.875rem, 2.6dvh, 1.0625rem); }
+  .admin-login-screen .admin-login-features { margin-top: 1.5rem; gap: .75rem; }
+  .admin-login-screen .admin-login-features > div > div:first-child { width: 2.25rem; height: 2.25rem; }
+  .admin-login-screen .admin-login-features > div > div:last-child { margin-top: .5rem; font-size: .75rem; }
+}
+@media (max-height: 650px) {
+  .admin-login-screen[data-login-mode="change-password"] .admin-login-logo {
+    max-height: clamp(3.75rem, 17dvh, 7rem);
+  }
+  .admin-login-screen .admin-login-form > :not(:last-child) { margin-bottom: .5rem; }
+  .admin-login-screen .admin-login-input,
+  .admin-login-screen .admin-login-submit { height: 44px; }
+}
+
+/* Keep the shell's existing, single vertical scroll. For notebooks reserve
+   more of its height for records, instead of shrinking the whole interface. */
+@media (min-width: 768px) and (max-height: 850px) {
+  .admin-crm [data-admin-content="true"] { padding: .75rem 1rem; }
+  .admin-crm .admin-page-header { padding-bottom: .625rem; gap: .625rem; }
+  .admin-crm .orders-list-workspace:has(.orders-list-surface) > :not(:last-child) { margin-bottom: .75rem; }
+  .admin-crm .admin-search-panel-content:not(.hidden) { padding-block: .5rem; }
+  .admin-crm .orders-list-surface [aria-label="Legenda dos indicadores da ordem de serviço"] { padding-block: .3rem; }
+}
+
+/* Scope to CRM table surfaces, never reports/print markup or mobile cards.
+   Retain horizontal scrolling when the intrinsic content really needs it. */
+@media (min-width: 768px) {
+  .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface):has(> table:not(.mobile-table-preserve, .admin-table-preserve)) {
+    container: crm-table / inline-size;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .admin-crm .admin-card-surface:has(> table:not(.mobile-table-preserve, .admin-table-preserve)) {
+    overflow-x: auto;
+  }
+  @container crm-table (max-width: 74rem) {
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+      padding-inline: clamp(.375rem, .8cqi, .75rem);
+      padding-block: .5rem;
+    }
+    .admin-crm .orders-responsive-table { table-layout: auto; width: 100%; min-width: 0; }
+    .admin-crm .orders-responsive-table > :is(thead, tbody) > tr > :is(th, td) { overflow-wrap: anywhere; }
+    .admin-crm .orders-responsive-table [data-order-column="index"] { width: 3%; }
+    .admin-crm .orders-responsive-table [data-order-column="os"] { width: 8%; }
+    .admin-crm .orders-responsive-table [data-order-column="external"] { width: 8%; }
+    .admin-crm .orders-responsive-table [data-order-column="customer"] { width: 18%; }
+    .admin-crm .orders-responsive-table [data-order-column="type"] { width: 9%; }
+    .admin-crm .orders-responsive-table [data-order-column="equipment"] { width: 14%; }
+    .admin-crm .orders-responsive-table :is([data-order-column="created"], [data-order-column="scheduled"]) { width: 9%; }
+    .admin-crm .orders-responsive-table [data-order-column="situation"] { width: 17%; min-width: 9rem; }
+    .admin-crm .orders-responsive-table [data-order-column="actions"] { width: 9%; min-width: 3.25rem; }
+    .admin-crm .orders-responsive-table .orders-row-actions { flex-wrap: wrap; gap: .25rem; }
+    .admin-crm .orders-responsive-table td .orders-situation-clamp > span { min-height: 0; }
+    .admin-crm [aria-hidden="true"] .orders-responsive-table .animate-pulse { max-width: 100%; }
+  }
+  @container crm-table (min-width: 32rem) and (max-width: 74rem) {
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(5))) {
+      width: 100% !important;
+      min-width: 0 !important;
+      table-layout: auto;
+    }
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(5))) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+      width: auto !important;
+      min-width: 0 !important;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+  @container crm-table (min-width: 44rem) and (max-width: 74rem) {
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(7))) {
+      width: 100% !important;
+      min-width: 0 !important;
+      table-layout: auto;
+    }
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(7))) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+      width: auto !important;
+      min-width: 0 !important;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+  @container crm-table (min-width: 54rem) and (max-width: 74rem) {
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(9))) {
+      width: 100% !important;
+      min-width: 0 !important;
+      table-layout: auto;
+    }
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(9))) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+      width: auto !important;
+      min-width: 0 !important;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+  @container crm-table (min-width: 66rem) and (max-width: 74rem) {
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(11))) {
+      width: 100% !important;
+      min-width: 0 !important;
+      table-layout: auto;
+    }
+    .admin-crm :is(.overflow-x-auto, [data-slot="table-container"], .admin-card-surface) > table:not(.mobile-table-preserve, .admin-table-preserve, .orders-responsive-table, .table-fixed):has(> thead > tr:only-child):not(:has(> colgroup, > thead th[colspan], > thead th[rowspan], > thead > tr > :nth-child(11))) > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+      width: auto !important;
+      min-width: 0 !important;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+}

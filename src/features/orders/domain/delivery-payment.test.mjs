@@ -114,3 +114,39 @@ test("registro atrasado e registro repetido são avisados", () => {
   assert.match(deliveryPaymentWarnings(received({ late: true, conflict: true }), 300)[0], /depois que a entrega/);
   assert.match(deliveryPaymentWarnings(received({ conflict: true, history: [{ amount: 300 }] }), 300).join(" "), /Registros anteriores/);
 });
+
+
+test("confirmação de pagamento na entrega no CRM exige valor normal e à vista", () => {
+  const required = { requireCash: true };
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "", max: 1 }, options, required), /valor à vista/);
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "0", max: 1 }, options, required), /valor à vista/);
+  assert.equal(deliveryTermsError({ amount: "300.00", cash: "300.00", max: 1 }, {...options,can_discount:false}, required), "");
+  assert.equal(deliveryTermsError({ amount: "300.00", cash: "270.00", max: 3 }, options, required), "");
+  assert.match(deliveryTermsError({ amount: "300.00", cash: "301.00", max: 1 }, options, required), /maior que o valor/);
+});
+
+test("solicitação de confirmação aceita R$450 negociados, não concede desconto nem marca recebido", () => {
+  const job={payment_amount:550,payment_cash_amount:500,payment_max_installments:3};
+  const form={method:{id:"pix",type:"pix"},amount:"450.00",condition:"cash",installments:1,requestConfirmation:true,confirmationReason:"renegotiated"};
+  assert.equal(driverPaymentError(job,form),"");
+  assert.match(driverPaymentError(job,{...form,confirmationReason:""}),/justificativa/);
+  assert.match(driverPaymentError(job,{...form,confirmationReason:"other",confirmationDetail:""}),/justificativa/);
+  assert.equal(driverPaymentError(job,{...form,confirmationReason:"other",confirmationDetail:"Outro motivo detalhado"}),"");
+  assert.match(driverPaymentError(job,{...form,amount:"600"}),/passar/);
+  const pending=received({amount:450,condition:"cash",confirmation_pending:true,terms:{amount:550,cash_amount:500}});
+  assert.equal(deliveryExtraDiscount(pending),0);
+  assert.deepEqual(deliveryInstallments(pending,550,"2026-12-30"),[{amount:550,due_date:"2026-12-30",payment_method_id:"pix",received:false}]);
+  assert.match(deliveryPaymentWarnings(pending,550).join(" "),/antes de marcar como recebido/);
+});
+
+test("conferência só por RPC autorizado, preserva prova física e exclui pagamento não confirmado do saldo", ()=>{
+  const sql=readFileSync("supabase/migrations/20261231190000_driver_payment_confirmation.sql","utf8");
+  assert.match(sql,/private.owns_logistics_shift\(p_org, j.shift_id\)/);
+  assert.match(sql,/where organization_id = p_org and id = p_job for update/);
+  assert.match(sql,/'confirmation_pending', true/);
+  assert.match(sql,/old.requires_evidence and new.status in/);
+  assert.match(sql,/coalesce\(old.payment_received->>'confirmation_pending','false'\) <> 'true' and not exists/);
+  assert.match(sql,/coalesce\(j.payment_received->>'confirmation_pending','false'\) <> 'true'/);
+  assert.match(sql,/union all\s+select x.name, 'Comprovante de pagamento'/);
+  assert.doesNotMatch(sql,/grant (insert|update)/i);
+});

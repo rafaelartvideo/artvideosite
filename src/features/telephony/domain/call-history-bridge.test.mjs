@@ -8,7 +8,7 @@ const agentId = '86aa884f-02c0-4ddd-af77-99391b177287';
 const organizationId = 'ffec0c6c-c18e-4f01-83e8-88dcdac82a8b';
 const managedEndpoint = `uwt-${organizationId.replaceAll('-', '')}-${agentId.replaceAll('-', '')}-ep`;
 
-async function bridge({ fail = false, enabled = true, admitted = true, platform = true, admissionError = false, sipAdmitted = true, sipHistory = [managedEndpoint], recordingAdmitted=true, policy=null, recording=null, purge=[], callModesAdmitted=true, callModes=null, bootstrap=null, bootstrapWithFlows=null, universalAdmitted=true, universalSnapshot=null, universalReportError=null, universalPollError=null } = {}) {
+async function bridge({ fail = false, enabled = true, admitted = true, platform = true, admissionError = false, sipAdmitted = true, sipHistory = [managedEndpoint], recordingAdmitted=true, policy=null, recording=null, purge=[], uploadRefused=false, callModesAdmitted=true, callModes=null, bootstrap=null, bootstrapWithFlows=null, universalAdmitted=true, universalSnapshot=null, universalReportError=null, universalPollError=null } = {}) {
   const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', pair.publicKey)).toString('base64');
   let handler;
@@ -18,11 +18,11 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
   const filters = [];
   const storage=[];
   const admin = {
-    storage:{from(bucket){return {async createSignedUrl(path,seconds){storage.push({bucket,path,seconds});return {data:{signedUrl:'https://private.test/notice'}};},async createSignedUploadUrl(path,options){storage.push({bucket,path,options});return {data:{signedUrl:'https://private.test/upload'}};},async remove(paths){storage.push({bucket,paths});return {data:[]};}};}},
+    storage:{from(bucket){return {async createSignedUrl(path,seconds){storage.push({bucket,path,seconds});return {data:{signedUrl:'https://private.test/notice'}};},async createSignedUploadUrl(path,options){storage.push({bucket,path,options});return uploadRefused?{error:{message:'The resource already exists'}}:{data:{signedUrl:'https://private.test/upload'}};},async remove(paths){storage.push({bucket,paths});return {data:[]};}};}},
     from(table) {
       const query = {
         select() { return query; }, eq(...args) { filters.push([table, ...args]); return query; }, lt() { return query; },
-        gt() { return query; }, order() { return query; }, limit() { return query; },
+        gt() { return query; }, order() { return query; }, limit() { return query; }, in() { return query; },
         abortSignal() { return query; }, delete() { return query; },
         update(value) { if (table === 'pbx_agents') updates.push(value); return query; },
         then(resolve) { return Promise.resolve(resolve({ data: [] })); },
@@ -54,6 +54,7 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
       if(name==='pbx_prepare_recording_upload')return recordingAdmitted?{data:recording}:{error:{code:'42501'}};
       if(name==='pbx_finish_recording_upload'||name==='pbx_finish_recording_purge'||name==='pbx_report_recording_policy')return {data:recordingAdmitted};
       if(name==='pbx_claim_recording_purge')return {data:purge};
+      if(name==='pbx_note_recording_cleanup')return {data:null};
       if(name==='pbx_admit_sip_trunk_poll')return {data:sipAdmitted};
       if(name==='pbx_poll_sip_trunks')return {data:[]};
       if(name==='pbx_sip_history_endpoints')return {data:sipHistory};
@@ -64,7 +65,10 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
 
   globalThis.__historyCreateClient = () => admin;
   globalThis.Deno = { env: { get: () => 'configured' }, serve: value => { handler = value; } };
-  const source = readFileSync(path, 'utf8').replace(/^import .*createClient.*;$/m, 'const createClient = globalThis.__historyCreateClient;');
+  // A entrega dos áudios do catálogo é o módulo real, carregado também como data: URL.
+  const delivery = await transformWithEsbuild(readFileSync('supabase/functions/_shared/pbx-catalog-delivery.ts', 'utf8'), 'pbx-catalog-delivery.ts', { loader: 'ts' });
+  const source = readFileSync(path, 'utf8').replace(/^import .*createClient.*;$/m, 'const createClient = globalThis.__historyCreateClient;')
+    .replace('"../_shared/pbx-catalog-delivery.ts"', JSON.stringify(`data:text/javascript;base64,${Buffer.from(delivery.code).toString('base64')}`));
   const { code } = await transformWithEsbuild(source, path, { loader: 'ts' });
   await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}#${crypto.randomUUID()}`);
   return {
@@ -284,8 +288,45 @@ test('recording complete streams actual WAV digest, refuses invalid format and d
  }finally{globalThis.fetch=original;}
 });
 
+test('envio que chegou sem confirmação é conferido e concluído em vez de repetir 503 para sempre',async()=>{
+ const original=globalThis.fetch;
+ try{
+  const bytes=wav(),recording=await recordingRow(bytes),record={...recording};
+  const prepare=async(options,served)=>{
+   const b=await bridge({recording,uploadRefused:true,...options});
+   globalThis.fetch=served;
+   const response=await b.send({action:'report_calls',recording_transfer:{kind:'prepare',record}});
+   return {b,response,finished:b.calls.some(x=>x.name==='pbx_finish_recording_upload'),removed:b.storage.filter(x=>x.paths).length};
+  };
+  const stored=await prepare({},async()=>new Response(bytes));
+  assert.equal(stored.response.status,200);
+  assert.equal((await stored.response.json()).already_ready,true);
+  assert.equal(stored.finished,true);assert.equal(stored.removed,0);
+  // Objeto corrompido ou incompleto: apaga para o próximo ciclo enviar de novo; nada é confirmado.
+  const corrupted=await prepare({},async()=>new Response(bytes.subarray(0,bytes.length-2)));
+  assert.equal(corrupted.response.status,503);assert.equal(corrupted.finished,false);assert.equal(corrupted.removed,1);
+  // Objeto ausente ou armazenamento fora do ar: nada é apagado.
+  for(const served of [async()=>new Response('',{status:404}),async()=>{throw Error('network');}]){
+   const absent=await prepare({},served);
+   assert.equal(absent.response.status,503);assert.equal(absent.finished,false);assert.equal(absent.removed,0);
+  }
+ }finally{globalThis.fetch=original;}
+});
+
+test('sem espaço autorizado: a ponte informa o bloqueio sem erro e sem criar envio',async()=>{
+ const record={...await recordingRow(wav())};
+ for(const blocked of ['company','platform','revoked']){
+  const b=await bridge({recording:{blocked}});
+  const response=await b.send({action:'report_calls',recording_transfer:{kind:'prepare',record}});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{accepted:false,blocked});
+  assert.equal(b.storage.length,0);assert.equal(b.calls.some(x=>x.name==='pbx_finish_recording_upload'),false);
+ }
+});
+
 test('recording purge deletes only bounded exact organization claims before acknowledging',async()=>{
  const b=await bridge({purge:[{id:recordingId,storage_path:`${organizationId}/${recordingId}.wav`}]});assert.deepEqual(await (await b.send({action:'report_calls',recording_transfer:{kind:'purge'}})).json(),{accepted:true,acknowledged:1});assert.deepEqual(b.storage[0].paths,[`${organizationId}/${recordingId}.wav`]);
+ assert.deepEqual(b.calls.find(x=>x.name==='pbx_note_recording_cleanup').args,{p_failed:0});
  const bad=await bridge({purge:[{id:recordingId,storage_path:`${agentId}/${recordingId}.wav`}]});assert.equal((await bad.send({action:'report_calls',recording_transfer:{kind:'purge'}})).status,400);assert.equal(bad.storage.length,0);
 });
 
@@ -410,4 +451,17 @@ test('expired universal report proof permits one fresh full delivery without rep
  const unsigned=await bridge(options);
  assert.equal('universal_telephony' in await(await unsigned.send(request,true)).json(),false);
  assert.equal(unsigned.calls.some(c=>c.name.includes('universal')),false);
+});
+
+test('empresa sem configuração universal não é tratada como falha', async () => {
+  const logged = [];
+  const original = console.error;
+  console.error = (...parts) => logged.push(parts.join(' '));
+  try {
+    const b = await bridge({ universalSnapshot: null });
+    const body = await (await b.send({ action: 'poll', protocol_version: 2, features: ['universal_telephony_v1'] })).json();
+    assert.equal('universal_telephony' in body, false);
+    assert.equal(b.calls.some(c => c.name === 'pbx_poll_universal_telephony'), true);
+    assert.deepEqual(logged.filter(line => line.includes('universal')), []);
+  } finally { console.error = original; }
 });

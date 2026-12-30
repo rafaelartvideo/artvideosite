@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -163,7 +165,7 @@ class DeviceLocation implements LocationPort {
   }
 }
 
-/// Etiquetas em cache: a foto da etiqueta continua disponível sem internet.
+/// Fotos das paradas (etiqueta) em cache: continuam disponíveis sem internet.
 class LabelCache {
   LabelCache(this.directory) {
     directory.createSync(recursive: true);
@@ -171,9 +173,12 @@ class LabelCache {
   final Directory directory;
 
   /// Nome derivado do caminho (estável entre execuções, seguro para o sistema de arquivos).
-  File fileFor(String storagePath) => File(
-    '${directory.path}${Platform.pathSeparator}${base64Url.encode(utf8.encode(storagePath)).replaceAll('=', '')}.jpg',
-  );
+  File fileFor(String storagePath) {
+    var name = base64Url.encode(utf8.encode(storagePath)).replaceAll('=', '');
+    // O Android limita o nome do arquivo a 255 bytes; caminhos longos viram um resumo estável.
+    if (name.length > 200) name = sha1.convert(utf8.encode(storagePath)).toString();
+    return File('${directory.path}${Platform.pathSeparator}$name.jpg');
+  }
 
   File? cached(String storagePath) {
     final file = fileFor(storagePath);

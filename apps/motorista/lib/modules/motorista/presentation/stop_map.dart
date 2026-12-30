@@ -8,17 +8,19 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:motorista_union/core/config/app_config.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
-import 'package:motorista_union/modules/motorista/domain/stop.dart';
+import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
+import 'package:motorista_union/modules/motorista/presentation/motorista_widgets.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_card.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/uw_sheet.dart';
 
-/// Quanto aparece em cada marcador: longe, só o número; perto, foto, nome e OS.
+/// Quanto aparece em cada marcador: foto, nome e OS na escala de cidade e de bairro; muito
+/// longe, só o número. Marcadores próximos são agrupados, então não se sobrepõem.
 enum MarkerDetail { dot, photo, full }
 
-MarkerDetail markerDetail(double zoom) => zoom >= 14
+MarkerDetail markerDetail(double zoom) => zoom >= 11
     ? MarkerDetail.full
-    : zoom >= 12
+    : zoom >= 9
     ? MarkerDetail.photo
     : MarkerDetail.dot;
 
@@ -30,13 +32,6 @@ const _dotSize = 30.0;
   MarkerDetail.photo => (width: 52, height: 90, spacing: 52),
   MarkerDetail.full => (width: 120, height: 130, spacing: 110),
 };
-
-/// Cor da parada: coleta azul, entrega verde, mista no tom principal e concluída esmaecida.
-Color stopColor(BuildContext context, List<Stop> stops) {
-  if (stops.every((s) => s.isPickup)) return context.uw.pickup;
-  if (stops.every((s) => !s.isPickup)) return context.uw.delivery;
-  return context.scheme.primary;
-}
 
 /// Mapa das paradas, usado na aba Mapa e na rota da jornada.
 class StopMap extends StatefulWidget {
@@ -118,7 +113,7 @@ class _StopMapState extends State<StopMap> {
         initialZoom: 15,
         initialCameraFit: points.length < 2
             ? null
-            : CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.fromLTRB(56, 96, 56, 40), maxZoom: 16),
+            : CameraFit.coordinates(coordinates: points, padding: const EdgeInsets.fromLTRB(64, 140, 64, 32), maxZoom: 16),
         interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
       ),
       children: [
@@ -178,15 +173,17 @@ class StopMarker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final equipments = [for (final s in stops) ...s.group.stops];
-    final lead = equipments.first;
+    // Nome e OS são do equipamento cuja foto aparece.
+    final lead = equipments.where((s) => controller.labelFile(s) != null).firstOrNull ?? equipments.first;
     final count = equipments.length;
-    final done = stops.every((s) => !s.pending);
-    final color = done ? context.uw.muted : stopColor(context, equipments);
+    final state = addressState(equipments);
+    final done = state == AddressState.done;
+    final color = addressColor(context, state);
     final number = stops.length == 1 ? '${stops.first.number}' : '${stops.first.number}+';
-    final File? photo = equipments.map(controller.labelFile).nonNulls.firstOrNull;
+    final File? photo = controller.labelFile(lead);
     return Semantics(
       button: true,
-      label: 'Parada $number, ${lead.equipment.label}, ${lead.orderLabel}${count > 1 ? ', $count equipamentos' : ''}',
+      label: 'Parada $number, ${state.label}, ${lead.equipment.label}, ${lead.orderLabel}${count > 1 ? ', $count equipamentos' : ''}',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -215,7 +212,7 @@ class StopMarker extends StatelessWidget {
                 decoration: BoxDecoration(color: color, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
                 child: done
                     ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-                    : Text(number, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                    : Text(number, style: TextStyle(color: addressForeground(state), fontSize: 12, fontWeight: FontWeight.w800)),
               ),
             ),
           ],

@@ -41,7 +41,7 @@ export async function driverDeliveryTerms(org:string):Promise<Record<string,Driv
  const jobs=((data as unknown as {jobs?:(DriverDeliveryTerms&{id:string})[]})?.jobs)??[];
  return Object.fromEntries(jobs.map(({id,payment_amount,payment_cash_amount,payment_max_installments,payment_settled})=>[id,{payment_amount,payment_cash_amount,payment_max_installments,payment_settled}]));
 }
-export async function recordDeliveryPayment(org:string,job:string,op:string,input:{method:string;amount:number;installments:number;condition:"normal"|"cash";seenAmount:number;seenCash:number|null;seenMax:number}){
- const {error}=await supabase.rpc("driver_record_delivery_payment_v1",{p_org:org,p_job:job,p_op:op,p_amount:input.amount,p_method:input.method,p_installments:input.installments,p_condition:input.condition,p_seen_amount:input.seenAmount,p_seen_cash:input.seenCash,p_seen_max:input.seenMax});
+export async function recordDeliveryPayment(org:string,job:string,op:string,input:{method:string;amount:number;installments:number;condition:"normal"|"cash";seenAmount:number;seenCash:number|null;seenMax:number;confirmationReason?:string;confirmationDetail?:string}){
+ const {error}=await supabase.rpc(input.confirmationReason?"driver_request_payment_confirmation_v1":"driver_record_delivery_payment_v1",{p_org:org,p_job:job,p_op:op,p_amount:input.amount,p_method:input.method,p_installments:input.installments,p_condition:input.condition,p_seen_amount:input.seenAmount,p_seen_cash:input.seenCash,p_seen_max:input.seenMax,...(input.confirmationReason?{p_at:new Date().toISOString(),p_reason:input.confirmationReason,p_detail:input.confirmationDetail||""}:{})});
  if(error)throw error;
 }

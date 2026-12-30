@@ -74,16 +74,16 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
   const showColumn = (column: OrderTableColumn) => shownColumns.includes(column);
   const canViewSituation = hasPermission("orders.table.situation") && showColumn("situation");
   const tableHeader = <thead><tr>
-                {hasActiveFilters && <th className="w-14 text-left">#</th>}
-                {hasPermission("orders.table.os") && showColumn("os") && <th className="w-36 text-left">OS</th>}
-                {hasPermission("orders.table.external_os") && showColumn("external_os") && <th className="w-32 text-left">OS Externa</th>}
-                {hasPermission("orders.table.customer") && showColumn("customer") && <th className="text-left">Cliente</th>}
-                {hasPermission("orders.table.service_type") && showColumn("service_type") && <th className="w-28 text-left">Tipo de atendimento</th>}
-                {hasPermission("orders.table.equipment") && showColumn("equipment") && <th className="w-40 text-left">Equipamento</th>}
-                {showColumn("created_at") && <th className="w-32 text-left">Data de abertura</th>}
-                {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <th className="w-32 text-left">Agendamento</th>}
-                {canViewSituation && <th className="w-60 min-w-[235px] text-left">Situação</th>}
-                {hasPermission("orders.table.actions") && showColumn("actions") && <th className="w-[190px] min-w-[190px] text-right">Ações</th>}
+                {hasActiveFilters && <th data-order-column="index" className="w-14 text-left">#</th>}
+                {hasPermission("orders.table.os") && showColumn("os") && <th data-order-column="os" className="w-36 text-left">OS</th>}
+                {hasPermission("orders.table.external_os") && showColumn("external_os") && <th data-order-column="external" className="w-32 text-left">OS Externa</th>}
+                {hasPermission("orders.table.customer") && showColumn("customer") && <th data-order-column="customer" className="text-left">Cliente</th>}
+                {hasPermission("orders.table.service_type") && showColumn("service_type") && <th data-order-column="type" className="w-28 text-left">Tipo de atendimento</th>}
+                {hasPermission("orders.table.equipment") && showColumn("equipment") && <th data-order-column="equipment" className="w-40 text-left">Equipamento</th>}
+                {showColumn("created_at") && <th data-order-column="created" className="w-32 text-left">Data de abertura</th>}
+                {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <th data-order-column="scheduled" className="w-32 text-left">Agendamento</th>}
+                {canViewSituation && <th data-order-column="situation" className="w-60 min-w-[235px] text-left">Situação</th>}
+                {hasPermission("orders.table.actions") && showColumn("actions") && <th data-order-column="actions" className="w-[190px] min-w-[190px] text-right">Ações</th>}
               </tr></thead>;
   const filtered = filteredOrders;
   const fmtDate = formatDate;
@@ -308,7 +308,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     <OrderReturnStartDialog order={returnTarget} open={Boolean(returnTarget)}
       mode={returnTarget ? returnMode(returnTarget) : "reopen"}
       onClose={() => setReturnTarget(null)} />
-    <AdminProgressiveTable square pending={loading} pendingText="Consultando OS..." className="[&_th]:md:py-2 [&_td]:md:py-2.5"
+    <AdminProgressiveTable square pending={loading} pendingText="Consultando OS..." className="orders-list-surface [&_th]:md:py-2 [&_td]:md:py-2.5"
       legend={<div className={`flex flex-wrap items-center gap-x-1 gap-y-1 px-4 py-2 text-[11px] font-semibold text-muted-foreground ${loading ? "border-b border-transparent" : "border-b border-border"}`} aria-label="Legenda dos indicadores da ordem de serviço">
             <span className="font-bold text-foreground">Legenda:</span>
             {(["Aberta", "Fechada", "Cancelada", "Retorno"] as const).map(status => {
@@ -367,7 +367,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
           </div>
 
           <div className="hidden overflow-x-auto md:block"><TopTableScrollbar />
-            <table className="w-full" style={{ minWidth: Math.max(360, Math.round(1120 * shownColumns.length / 9)) }}>
+            <table className="orders-responsive-table w-full">
               {tableHeader}
               <tbody>{pagedOrders.map((o, index) => <tr key={o.id} onClick={() => openDetails(o)} className="cursor-default">
                 {hasActiveFilters && <td className="font-mono text-xs font-black text-muted-foreground">{rowNumber(index)}</td>}
@@ -378,7 +378,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                 {hasPermission("orders.table.equipment") && showColumn("equipment") && <td className="text-xs text-muted-foreground">{equipmentSummary(o)}</td>}
                 {showColumn("created_at") && <td className="text-xs text-muted-foreground"><TableDateTime value={o.created_at ? fmtDate(o.created_at, true) : "—"} /></td>}
                 {hasPermission("orders.table.scheduled_at") && showColumn("scheduled_at") && <td className="text-xs text-muted-foreground"><TableDateTime value={o.scheduled_at ? fmtDate(o.scheduled_at, true) : "—"} /></td>}
-                {canViewSituation && <td className="w-60 min-w-[235px]"><div className="flex flex-col items-start gap-1">{(o.situation as any)?.name || isRejectedQuoteReturnClosed(o)
+                {canViewSituation && <td data-order-column="situation" className="w-60 min-w-[235px]"><div className="flex flex-col items-start gap-1">{(o.situation as any)?.name || isRejectedQuoteReturnClosed(o)
                   ? <div className="flex min-w-0 items-center gap-1.5">
                       <div className="orders-situation-clamp min-w-0 flex-1" title={isRejectedQuoteReturnClosed(o) ? "Devolvida sem reparo" : (o.situation as any).name}>
                         {situationDisplay(o)}
@@ -386,7 +386,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
                       {situationHistoryButton(o)}
                     </div>
                   : <span className="text-xs text-muted-foreground">—</span>}{isOpenPendingEquipment(o) && <StatusBadge status="Equipamento pendente" />}</div></td>}
-                {hasPermission("orders.table.actions") && showColumn("actions") && <td className="whitespace-nowrap"><div onClick={event => event.stopPropagation()} className="flex items-center justify-end gap-2">
+                {hasPermission("orders.table.actions") && showColumn("actions") && <td data-order-column="actions" className="whitespace-nowrap"><div onClick={event => event.stopPropagation()} className="orders-row-actions flex items-center justify-end gap-2">
                   {canComplete(o) && <OrderConclusionButton compact label="Concluir" onClick={event => { event.stopPropagation(); onComplete(o); }} aria-label={`Concluir OS ${o.os_number || ""}`} />}
                   {quickActions(o)}
                 </div></td>}

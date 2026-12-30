@@ -40,12 +40,14 @@ test("tabela de OS ganha espaço para situação, duas linhas e coluna Agendamen
   const css=read("src/styles/index.css");
   const skeleton=read("src/features/orders/presentation/OrdersSkeletons.tsx");
   assert.ok((await transformWithEsbuild(ui,"OrdersTable.tsx",{loader:"tsx"})).code);
-  assert.match(ui, /<th className="w-32 text-left">Agendamento<\/th>/);
+  assert.match(ui, /<th data-order-column="scheduled" className="w-32 text-left">Agendamento<\/th>/);
   assert.doesNotMatch(ui, /Data de agendamento/);
-  assert.match(ui, /<th className="w-28 text-left">Tipo de atendimento<\/th>/);
-  assert.match(ui, /<th className="w-60 min-w-\[235px\] text-left">Situação<\/th>/);
+  assert.match(ui, /<th data-order-column="type" className="w-28 text-left">Tipo de atendimento<\/th>/);
+  assert.match(ui, /<th data-order-column="situation" className="w-60 min-w-\[235px\] text-left">Situação<\/th>/);
   assert.match(ui, /orders-situation-clamp min-w-0 flex-1/);
   assert.match(css, /-webkit-line-clamp: 2/);
   assert.match(css, /text-align: left/);
   assert.match(skeleton, /\{ key: "situation", width: "w-60 min-w-\[235px\]" \}/);
+  assert.match(skeleton, /className="orders-responsive-table w-full"/);
+  assert.doesNotMatch(skeleton, /min-w-\[1120px\]/);
 });

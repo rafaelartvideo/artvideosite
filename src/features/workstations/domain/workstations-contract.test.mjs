@@ -89,8 +89,12 @@ test("aplicativo Windows: sem keylogger, sem service role, sem comando arbitrár
   const session = read("tools/union-world-windows/src/UnionWorld.Agent.Core/Live/LiveSessionManager.cs");
   assert.ok(session.includes('"workstation_remote_consent_v1"') && session.indexOf('"workstation_remote_consent_v1"') < session.indexOf("controller!.Grant("), "comandos só depois do consentimento registrado");
   // A leitura de tela existe somente na captura do Windows.
-  const capturing = csharp.filter((file) => /CopyFromScreen|GraphicsCapture|BitBlt\s*\(/.test(read(file)));
-  assert.deepEqual(capturing.map((file) => file.split(/[\\/]/).pop()).sort(), ["GdiScreenCapture.cs", "WgcScreenCapture.cs"]);
+  const capturing = csharp.filter((file) => /CopyFromScreen|GraphicsCapture|BitBlt\s*\(|DuplicateOutput/.test(read(file)));
+  assert.deepEqual(capturing.map((file) => file.split(/[\\/]/).pop()).sort(), ["DxgiScreenCapture.cs", "GdiScreenCapture.cs", "WgcScreenCapture.cs"]);
+  // Qualquer que seja o mecanismo, nada é capturado com a área de trabalho bloqueada ou protegida, e a sessão fica indicada no computador.
+  const service = read("tools/union-world-windows/src/UnionWorld.Agent.Windows/ScreenCaptureService.cs");
+  assert.ok(service.includes("if (!DesktopAccessible()) { Release(); return false; }"));
+  assert.ok(read("tools/union-world-windows/src/UnionWorld.Agent.Windows/TrayHost.cs").includes("icon.Icon = active ? liveIcon : idleIcon;"));
   const scheduler = read("tools/union-world-windows/src/UnionWorld.Agent.Core/CaptureScheduler.cs");
   assert.ok(scheduler.includes("if (!policy.CaptureEnabled)") && scheduler.includes("if (sessionLocked)"));
   const live = read("tools/union-world-windows/src/UnionWorld.Agent.Core/Live/LiveSessionManager.cs");

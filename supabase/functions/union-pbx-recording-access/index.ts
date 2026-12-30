@@ -29,7 +29,9 @@ Deno.serve(async request=>{
   // playback permission, exact recording ownership, readiness and retention.
   const permitted=await user.rpc('pbx_authorize_recording_playback',{p_recording_id:body.recording_id});
   const metadata=permitted.data;
-  const ttl=Math.min(60,Math.floor((Date.parse(metadata?.expires_at)-Date.now())/1000)-2);
+  // 'infinity' é retenção sem expiração automática.
+  const expires=metadata?.expires_at==='infinity'?Infinity:Date.parse(metadata?.expires_at);
+  const ttl=Math.min(60,Math.floor((expires-Date.now())/1000)-2);
   if(permitted.error||!metadata||typeof metadata.path!=='string'||!Number.isFinite(ttl)||ttl<1||
     !new RegExp('^[a-f0-9-]{36}/'+body.recording_id+'\\.wav$','i').test(metadata.path))return respond({error:'Gravação indisponível.'},403);
   const admin=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});

@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:motorista_union/modules/motorista/application/device_ports.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
 import 'package:motorista_union/modules/motorista/domain/journey_route.dart';
+import 'package:motorista_union/modules/motorista/domain/stop_rules.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
 import 'package:motorista_union/modules/motorista/domain/stop.dart';
 import 'package:motorista_union/modules/motorista/presentation/stop_media.dart';
@@ -151,21 +152,13 @@ class _RouteRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final group = stop.group;
-    final cancelled = group.stops.every((s) => s.isCancelled);
-    final color = stop.pending ? stopColor(context, group.stops) : cancelled ? context.uw.muted : context.uw.deliveryFill;
     final position = stop.position;
     return Padding(
       padding: const EdgeInsets.only(bottom: UwSpace.sm),
       child: Card(
         clipBehavior: Clip.antiAlias,
         child: ListTile(
-          leading: CircleAvatar(
-            radius: 15,
-            backgroundColor: color,
-            child: stop.pending
-                ? Text('${stop.number}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800))
-                : Icon(cancelled ? Icons.close_rounded : Icons.check_rounded, size: 18, color: Colors.white),
-          ),
+          leading: AddressDot(state: addressState(group.stops), number: stop.number, radius: 15),
           title: Text(group.address.isEmpty ? 'Endereço não informado' : group.address, style: context.text.titleSmall),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: UwSpace.xs),
@@ -180,6 +173,7 @@ class _RouteRow extends StatelessWidget {
               children: [
                 if (group.hasPickup) const OperationTag(pickup: true),
                 if (group.hasDelivery) const OperationTag(pickup: false),
+                if (group.hasService) const OperationTag(pickup: false, service: true),
                 Text(
                   [
                     plural(group.stops.length, 'equipamento', 'equipamentos'),

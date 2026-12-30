@@ -42,6 +42,8 @@ class UpgradeGateTest(TestCase):
             render_queue_configs=lambda: (raws[2], raws[3], [], []),
             select_profile=Mock(), validate_profile_config=Mock(),
             _verify_profile_runtime_locked=Mock(),
+            queue_identity=lambda identity: identity, queue_states=lambda: {}, runtime_api=lambda: None,
+            call_mode_support=lambda: None, recording_support=lambda: None,
         )
 
     def test_all_profiles_including_legacy_and_inactive(self):
@@ -55,13 +57,14 @@ class UpgradeGateTest(TestCase):
         with self.assertRaises(RuntimeError):
             gate.profiles(self.root)
 
-    def test_known_queue_history_regression_rejected_without_writes(self):
+    def test_unknown_difference_is_rejected_without_writes(self):
         agent = self.fake_agent(self.profile(ORG))
-        agent.render_queue_configs = lambda: (b"queues", MARKER + b"answer\n", [], [])
+        agent.render_queue_configs = lambda: (b"queues", b"outra\n", [], [])
         with self.assertRaisesRegex(RuntimeError, "Migration required.*queue-routes"):
             gate.check_profile(agent, ORG)
         self.assertEqual(agent.QUEUE_TEST_FILE.read_bytes(), b"answer\n")
-        agent._verify_profile_runtime_locked.assert_not_called()
+        # O restante do perfil e conferido mesmo assim, para nao revelar um erro por vez.
+        agent._verify_profile_runtime_locked.assert_called_once()
 
     def test_compatible_tenant_requires_full_runtime_verification(self):
         agent = self.fake_agent(self.profile(ORG))
@@ -74,6 +77,25 @@ class UpgradeGateTest(TestCase):
         agent.QUEUE_TEST_FILE.write_bytes(b"old")
         with self.assertRaisesRegex(RuntimeError, "Migration required"):
             gate.check_profile(agent, "legacy")
+
+    def test_known_history_is_pending_and_strict_mode_refuses_it(self):
+        # O caso do erro 403: discagem da fila sem a marca de historico.
+        agent = self.fake_agent(self.profile(ORG))
+        agent.render_queue_configs = lambda: (b"queues", MARKER + b"answer\n", [], [])
+        report = gate.check_profile(agent, "legacy")
+        self.assertEqual([item["name"] for item in report["pending"]], ["queue-routes"])
+        self.assertEqual(agent.QUEUE_TEST_FILE.read_bytes(), b"answer\n")
+        with self.assertRaisesRegex(RuntimeError, "Migration required.*queue-routes"):
+            gate.check_profile(agent, "legacy", strict=True)
+
+    def test_every_divergent_file_is_reported_at_once(self):
+        agent = self.fake_agent(self.profile(ORG))
+        for path in (agent.MASTER_FILE, agent.DIALPLAN_MANAGED, agent.QUEUE_FILE, agent.QUEUE_TEST_FILE):
+            path.write_bytes(b"outro")
+        with self.assertRaises(RuntimeError) as caught:
+            gate.check_profile(agent, ORG)
+        for name in ("sip", "dialplan", "queues", "queue-routes"):
+            self.assertIn("managed file: " + name, str(caught.exception))
 
     def test_symlink_rejected(self):
         agent = self.fake_agent(self.profile(ORG))

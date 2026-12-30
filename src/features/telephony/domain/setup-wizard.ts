@@ -30,7 +30,7 @@ export const SETUP_STEPS: readonly SetupStepDefinition[] = [
   },
   {
     section: "fluxos", table: "pbx_call_flows", title: "URA e horários", required: false,
-    summary: "O atendimento automático diz o que fazer em cada horário.",
+    summary: "Opcional: use para horários, feriados ou menu de opções. Uma fila pode receber chamadas diretamente.",
     tips: ["Defina o expediente e os feriados.", "Escolha para onde a chamada vai: ramal, fila ou mensagem."],
     action: "Montar atendimento",
   },

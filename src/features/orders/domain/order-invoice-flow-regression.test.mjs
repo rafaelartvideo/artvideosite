@@ -103,13 +103,17 @@ test("modal Nota fiscal localizada tem os dados exigidos e a ação principal", 
   assert.ok(found.includes("preselectProductIndex"));
 });
 
-test("modal simplificado: sections do CRM, DANFE no visualizador padrão e sem avisos de prazo", () => {
+test("modal simplificado: sections do CRM, DANFE no visualizador padrão e aviso de prazo configurável", () => {
   const settings = read("src/features/orders/presentation/OrderSettingsDialog.tsx");
   for (const removed of ["Documento recuperado:", "Situação fiscal atual:", "prazo padrão da empresa", "elegibilidade", "AdminSegmentedControl", "DANFE (PDF)", "Dados da nota\""]) {
     assert.ok(!found.includes(removed), removed);
   }
-  assert.ok(!settings.includes("Prazo padrão de garantia") && !settings.includes("warranty_invoice_default_months"));
-  assert.ok(!edge.includes("addMonthsToIsoDate") && !edge.includes("ends_on"), "nenhum vencimento é calculado");
+  assert.ok(settings.includes("Prazo de garantia da nota (dias)") && settings.includes("warranty_invoice_max_age_days"));
+  assert.ok(!settings.includes("warranty_invoice_default_months"), "não voltar ao prazo em meses");
+  assert.ok(found.includes("evaluateInvoiceWarranty(doc.issueDate, warrantyMaxAgeDays)") && found.includes("data-invoice-warranty-status"));
+  assert.ok(field.includes("Consultando a nota fiscal e validando o prazo de garantia") && field.includes("evaluateInvoiceWarranty(draft.issueDate, warrantyMaxAgeDays)"));
+  assert.ok(editor.includes("warrantyMaxAgeDays={invoiceCompanySettings.data?.warranty_invoice_max_age_days"));
+  assert.ok(!edge.includes("addMonthsToIsoDate"), "não calcular meses nem alterar o contrato fiscal");
   assert.equal((found.match(/<Section title=/g) || []).length >= 4, true);
   assert.ok(found.includes("<PdfPreviewDialog") && found.includes("Visualizar DANFE") && found.includes("headerActions="));
   assert.ok(found.includes("Os documentos recuperados serão anexados automaticamente à OS ao salvar."));

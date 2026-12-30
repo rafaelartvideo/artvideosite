@@ -66,7 +66,8 @@ def queue_timeout_asset(org,voice):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         return wav(samples(archive.read('catalogo/tempo_espera_excedido_'+voice+'.wav')))
 
-def standard_assets(org,voice,group,include_welcome=True):
+def standard_assets(org,voice,group,include_welcome=True,overrides=None):
+    """overrides: {funcao: amostras PCM} escolhidas no catalogo da Union para esta fila."""
     if voice not in ('feminino','masculino'):
         raise ValueError('Voz invalida.')
     with zipfile.ZipFile(io.BytesIO(verified_pack())) as z:
@@ -83,6 +84,8 @@ def standard_assets(org,voice,group,include_welcome=True):
             result['periodic']=store(org,supplement['periodic'],group)
         timeout=queue_timeout_asset(org,voice)
         if timeout is not None:result['timeout']=store(org,timeout,group)
+        for role,data in (overrides or {}).items():
+            if role in ('welcome','wait','periodic','timeout'):result[role]=store(org,wav(data),group)
         return result
 
 def transfer_asset(org,voice,group):
@@ -94,7 +97,7 @@ def transfer_asset(org,voice,group):
 
 # Fixed phrases; never interpolate tenant-provided paths or freeform text.
 MENU_PHRASES=frozenset(["menu_assistencia","menu_atendente","menu_comercial","menu_financeiro","menu_garantia","menu_orcamento","menu_ordem_servico","menu_recepcao","menu_suporte","menu_vendas"])
-def native_flow_assets(org,config,group):
+def native_flow_assets(org,config,group,overrides=None):
     """Materialize fixed audio and return compiler metadata, never signed URLs."""
     import uuid
     voice=config.get('voice')
@@ -112,6 +115,7 @@ def native_flow_assets(org,config,group):
             info=z.getinfo('catalogo/'+key+'_'+voice+'.wav')
             if info.file_size>1000000:raise ValueError('Aviso padrao excede o limite.')
             return samples(z.read(info))
+        chosen=overrides or {}
         def add(role,data):
             raw=wav(data);stem=store(org,raw,group)
             basename=stem.rsplit('/',1)[-1]
@@ -121,10 +125,11 @@ def native_flow_assets(org,config,group):
             metadata[pid]={'id':pid,'organization_id':org,'sha256':digest,
                            'duration_seconds':len(data)/16000,'size_bytes':len(raw)}
         if config.get('schedule_enabled') is True:
-            add('closed',read('fora_horario'));add('holiday',read('feriado'))
+            add('closed',chosen.get('closed') or read('fora_horario'));add('holiday',chosen.get('holiday') or read('feriado'))
         if config.get('mode')=='menu':
             if not digits:raise ValueError('Menu sem opcoes.')
-            if config.get('welcome_id') is None:add('welcome',read('boas_vindas'))
+            if 'welcome' in chosen:add('welcome',chosen['welcome'])
+            elif config.get('welcome_id') is None:add('welcome',read('boas_vindas'))
             else:roles['welcome']=config['welcome_id']
             fragments=[read('menu_inicio')]
             for digit in sorted(digits):fragments.extend([read(choices[digit]),read('digite_'+digit)])

@@ -3,11 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:motorista_union/core/app_scope.dart';
 import 'package:motorista_union/modules/motorista/application/motorista_controller.dart';
-import 'package:motorista_union/modules/motorista/domain/journey_finance.dart';
 import 'package:motorista_union/modules/motorista/domain/profile.dart';
 import 'package:motorista_union/modules/motorista/presentation/expenses.dart';
 import 'package:motorista_union/modules/motorista/presentation/history_tab.dart';
-import 'package:motorista_union/modules/motorista/presentation/journey_finance_sheet.dart';
 import 'package:motorista_union/shared/theme/theme.dart';
 import 'package:motorista_union/shared/widgets/account_section.dart';
 import 'package:motorista_union/shared/widgets/action_button.dart';
@@ -119,48 +117,6 @@ class JourneysPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Minhas jornadas')),
     body: SafeArea(top: false, child: HistoryTab(controller: controller)),
-  );
-}
-
-class DriverFinancePage extends StatelessWidget {
-  const DriverFinancePage({super.key, required this.controller});
-  final MotoristaController controller;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, _) {
-      final journey = controller.journey;
-      return _Page(
-        title: 'Financeiro',
-        children: [
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(UwSpace.md),
-              child: UwValueRow('Ganhos do motorista', notConfigured, icon: Icons.payments_outlined, muted: true),
-            ),
-          ),
-          const SizedBox(height: UwSpace.md),
-          if (journey != null && journey.started)
-            ActionButton(
-              label: 'Financeiro da jornada atual',
-              icon: Icons.account_balance_wallet_outlined,
-              onPressed: () => showJourneyFinance(context, controller, journey),
-            )
-          else
-            const Text('Nenhuma jornada em andamento. O resumo financeiro aparece durante a jornada.'),
-          const SizedBox(height: UwSpace.sm),
-          ActionButton(
-            style: ActionStyle.outlined,
-            label: 'Jornadas encerradas',
-            icon: Icons.history_rounded,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => JourneysPage(controller: controller)),
-            ),
-          ),
-        ],
-      );
-    },
   );
 }
 

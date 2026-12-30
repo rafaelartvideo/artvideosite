@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Clipboard, History, Server, Wrench } from "lucide-react";
+import { Activity, Clipboard, History, Package, Server, Wrench } from "lucide-react";
 import { AdminButton, AdminModalMenu, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
@@ -13,8 +13,9 @@ import { PbxCentralActions } from "./PbxCentralActions";
 import { PbxCentralActivationDialog } from "./PbxCentralActivationDialog";
 import { PbxActionConfirmation } from "./PbxActionConfirmation";
 import { PbxManualRecoveryPanel } from "./PbxManualRecoveryPanel";
+import { PbxReleasePanel } from "./PbxReleasePanel";
 
-type Tab = "overview" | "companies" | "history";
+type Tab = "overview" | "companies" | "release" | "history";
 type Token = { token: string; vpsId: string; expiresAt: string };
 
 const when = (value: string | null) => (value ? new Date(value).toLocaleString("pt-BR") : "—");
@@ -90,9 +91,9 @@ export function PbxInfrastructureDialog({ open, onClose }: { open: boolean; onCl
     {recovery ? <PbxManualRecoveryPanel organizationId={recovery.organization_id} legacyProfile={recovery.is_platform} registrationEnabled /> : <div className="space-y-5">
       <AdminSubsectionTabs<Tab> ariaLabel="Infraestrutura PABX" value={tab} onChange={setTab} items={[
         { id: "overview", label: "VPS e saúde", Icon: Server }, { id: "companies", label: "Empresas", Icon: Activity, count: centrals.length },
-        { id: "history", label: "Histórico", Icon: History }]} />
+        { id: "release", label: "Versões", Icon: Package }, { id: "history", label: "Histórico", Icon: History }]} />
       {error && <p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-700 dark:text-red-400">{error}</p>}
-      {loading && !data ? <AdminWorkspaceSkeleton variant="cards" rows={2} /> : tab === "overview" ? <>
+      {loading && !data ? <AdminWorkspaceSkeleton variant="cards" rows={2} /> : tab === "release" ? <PbxReleasePanel /> : tab === "overview" ? <>
         {diagnostics.length > 0 && <section aria-label="Diagnósticos" className="space-y-2 rounded-lg border border-border p-3">
           <h3 className="text-sm font-semibold text-foreground">Diagnósticos</h3>
           <ul className="space-y-1.5">{diagnostics.map((item, index) => <li key={index} className={"text-xs leading-5 " + (item.level === "danger" ? STATUS_TONE_CLASSES.danger.text : STATUS_TONE_CLASSES.waiting.text)}>{item.text}</li>)}</ul>

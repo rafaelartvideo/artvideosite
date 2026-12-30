@@ -134,7 +134,8 @@ class StopGroup {
 
   int get equipmentCount => stops.where((s) => !s.isCancelled).length;
   bool get hasPickup => stops.any((s) => s.isPickup && !s.isCancelled);
-  bool get hasDelivery => stops.any((s) => !s.isPickup && !s.isCancelled);
+  bool get hasDelivery => stops.any((s) => !s.isPickup && !s.isService && !s.isCancelled);
+  bool get hasService => stops.any((s) => s.isService && !s.isCancelled);
   bool get allClosed => stops.every((s) => s.closed || s.driverDone);
 
   /// Primeira operação ainda por fazer, para o rótulo do cartão.

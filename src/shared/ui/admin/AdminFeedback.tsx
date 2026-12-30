@@ -482,8 +482,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
 }
 
 /** Sem as opções, é a confirmação de exclusão. `tone="primary"` serve a autorizações que não apagam nada. */
-export function ConfirmDialog({ message, onConfirm, onCancel, title = "Confirmar exclusão", confirmLabel, tone = "danger" }: { message: string; onConfirm: () => void | Promise<unknown>; onCancel: () => void; title?: string; confirmLabel?: string; tone?: "danger" | "primary" }) {
-  const danger = tone === "danger";
+export function ConfirmDialog({ message, onConfirm, onCancel, title = "Confirmar exclusão", confirmLabel = "Excluir", busyLabel = "Excluindo...", tone = "danger" }: { message: string; onConfirm: () => void | Promise<unknown>; onCancel: () => void; title?: string; confirmLabel?: string; busyLabel?: string; tone?: "danger" | "primary" }) {
   const [confirming, setConfirming] = useState(false);
 
   const confirm = () => {
@@ -500,8 +499,8 @@ export function ConfirmDialog({ message, onConfirm, onCancel, title = "Confirmar
   return <AlertDialog open onOpenChange={(open) => { if (!open && !confirming) onCancel(); }}>
     <AlertDialogContent className="admin-crm max-w-sm rounded-2xl border-border bg-card">
       <AlertDialogHeader className="flex-row items-start gap-3 text-left">
-        <div className={"flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full " + (danger ? "bg-red-100" : "bg-primary-soft")}>
-          <AlertTriangle size={18} className={danger ? "text-red-600" : "text-primary"} />
+        <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full ${tone === "danger" ? "bg-red-100" : "bg-primary/10"}`}>
+          <AlertTriangle size={18} className={tone === "danger" ? "text-red-600" : "text-primary"} />
         </div>
         <div>
           <AlertDialogTitle className="mb-1 text-base font-bold text-foreground">{title}</AlertDialogTitle>
@@ -510,7 +509,7 @@ export function ConfirmDialog({ message, onConfirm, onCancel, title = "Confirmar
       </AlertDialogHeader>
       <AlertDialogFooter>
         <AlertDialogCancel disabled={confirming} className="border-border bg-card text-foreground hover:bg-muted">Cancelar</AlertDialogCancel>
-        <AlertDialogAction disabled={confirming} aria-busy={confirming || undefined} onClick={confirm} className={"inline-flex items-center gap-2 disabled:opacity-60 " + (danger ? "bg-red-600 text-white hover:bg-red-700" : "bg-primary text-primary-foreground hover:bg-primary/90")}>{confirming && <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" />}{confirmLabel ? confirmLabel : confirming ? "Excluindo..." : "Excluir"}</AlertDialogAction>
+        <AlertDialogAction disabled={confirming} aria-busy={confirming || undefined} onClick={confirm} className={`inline-flex items-center gap-2 disabled:opacity-60 ${tone === "danger" ? "bg-red-600 text-white hover:bg-red-700" : "bg-primary text-primary-foreground hover:bg-primary/90"}`}>{confirming && <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" />}{confirming ? busyLabel : confirmLabel}</AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>
   </AlertDialog>;

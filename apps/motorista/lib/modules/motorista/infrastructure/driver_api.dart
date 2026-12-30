@@ -66,6 +66,10 @@ abstract class DriverBackend {
 
   /// Totais e dados do perfil do próprio motorista; `null` quando o servidor ainda não oferece.
   Future<Json?> profileSummary(String org);
+
+  /// Ganhos do próprio motorista; `null` quando o servidor não oferece a consulta.
+  Future<Json?> earnings(String org);
+  Future<Json?> journeyEarnings(String org, String shift);
   Future<Json> historyDetail(String org, String shift);
   Future<List<Json>> expenses(String org, String shift);
 
@@ -200,6 +204,23 @@ class DriverApi implements DriverBackend {
     }
   }
 
+  /// Servidor sem a função (PGRST202) ou conta sem acesso (42501): não há o que mostrar.
+  Future<Json?> _optional(String name, Json params) async {
+    try {
+      return asJson(await _rpc(name, params));
+    } on PostgrestException catch (e) {
+      if (e.code != 'PGRST202' && e.code != '42501') rethrow;
+      return null;
+    }
+  }
+
+  @override
+  Future<Json?> earnings(String org) => _optional('driver_earnings_v1', {'p_org': org});
+
+  @override
+  Future<Json?> journeyEarnings(String org, String shift) =>
+      _optional('driver_journey_earnings_v1', {'p_org': org, 'p_shift': shift});
+
   @override
   Future<Json> historyDetail(String org, String shift) async =>
       asJson(await _rpc('logistics_closed_detail', {'p_org': org, 'p_shift': shift, 'p_driver_only': true}));
@@ -293,11 +314,11 @@ class DriverApi implements DriverBackend {
         await _advance(op, 'arrived');
       case OpKind.confirm:
         final photos = op.evidencePaths;
-        final payment = op.paymentPath;
-        if (payment != null && await File(payment).exists()) {
+        for (final (index, payment) in op.paymentPaths.indexed) {
+          if (!await File(payment).exists()) continue;
           final ext = photoExtension(payment);
           await _uploadPhoto(
-            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment', ext: ext),
+            evidencePath(org, op.jobId!, user, op.id, photos.length + index, kind: 'payment', ext: ext),
             await File(payment).readAsBytes(),
             ext: ext,
           );
@@ -306,7 +327,8 @@ class DriverApi implements DriverBackend {
         // o aparelho estava sem internet, o dinheiro recebido ainda chega ao CRM. Repetir não duplica.
         final info = op.paymentInfo;
         if (info != null) {
-          await _rpc('driver_record_delivery_payment_v1', {
+          final request = info['confirmation_reason'] != null;
+          await _rpc(request ? 'driver_request_payment_confirmation_v1' : 'driver_record_delivery_payment_v1', {
             'p_org': org,
             'p_job': op.jobId,
             'p_op': op.id,
@@ -318,6 +340,8 @@ class DriverApi implements DriverBackend {
             'p_seen_cash': info['seen_cash'],
             'p_seen_max': info['seen_max'],
             'p_at': op.payload['at'],
+            if (request) 'p_reason': info['confirmation_reason'],
+            if (request) 'p_detail': info['confirmation_detail'],
           });
         }
         for (final (index, path) in photos.indexed) {

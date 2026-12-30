@@ -92,9 +92,11 @@ static class Program
         };
         var runtime = new AgentRuntime(api, new WindowsHostProbe(), store, clock, version, status => { publish(status); tray.SetStatus(status); }, log, services);
 
+        var printWorker = new UnifiedPrintWorker(new SupabaseDeviceApi(http, credentials, clock), paths, log);
         var control = new ControlChannel(realtime.Client, credentials.WorkstationId, log);
         control.LiveRequested += id => live.Start(id);
         control.LiveEnded += id => live.Stop("server_end", id);
+        control.PrintRequested += printWorker.Wake;
         realtime.Client.Start();
 
         // Suspensão, hibernação e troca de sessão encerram a transmissão: nada continua sendo capturado com o computador dormindo.
@@ -102,6 +104,7 @@ static class Program
         SessionSwitchEventHandler onSession = (_, e) => { if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.ConsoleDisconnect) screen.Release(); if (e.Reason is SessionSwitchReason.SessionLogoff or SessionSwitchReason.RemoteDisconnect or SessionSwitchReason.ConsoleDisconnect) live.Stop("session_switch"); };
         SystemEvents.PowerModeChanged += onPower; SystemEvents.SessionSwitch += onSession;
 
+        var printTask = Task.Run(() => printWorker.RunAsync(cts.Token));
         var work = Task.Run(async () =>
         {
             try
@@ -116,7 +119,7 @@ static class Program
         Application.Run(tray);
         SystemEvents.PowerModeChanged -= onPower; SystemEvents.SessionSwitch -= onSession;
         updates.Shutdown();
-        try { work.Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
+        try { Task.WhenAll(work, printTask).Wait(TimeSpan.FromSeconds(10)); } catch (AggregateException) { }
         if (runtime.Revoked)
         {
             secrets.Delete(); // computador desvinculado: descarta a identidade local
@@ -142,7 +145,7 @@ static class Program
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var first = capture.CaptureRaw(0, 1280);
             result["first_capture_ms"] = clock.ElapsedMilliseconds;
-            result["capture_backend"] = capture.LastBackend;
+            result["capture_backend"] = first is null ? "nenhum" : capture.Backend;
             if (first is null) { result["error"] = "Nenhum quadro capturado (sessão bloqueada, sem monitor ou sem permissão)."; }
             else
             {
@@ -162,9 +165,49 @@ static class Program
             }
         }
         catch (Exception e) { result["error"] = e.GetType().Name + ": " + e.Message; }
+        try { result["mechanisms"] = MeasureMechanisms(); }
+        catch (Exception e) { result["mechanisms_error"] = e.GetType().Name + ": " + e.Message; }
         result["ok"] = ok;
         try { File.WriteAllText(Path.Combine(paths.Root, "self-test.json"), result.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })); } catch (IOException) { }
         return ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Custo local de cada mecanismo de captura no monitor principal, em 720p, 1080p e na resolução nativa: ms por quadro quando há imagem a
+    /// converter e quando a tela está igual. Serve para comparar computadores (inclusive Windows 10) sem rede. "used" é o mecanismo que de
+    /// fato entregou: quando o pedido falha, o agente usa o próximo.
+    /// </summary>
+    static System.Text.Json.Nodes.JsonArray MeasureMechanisms()
+    {
+        var list = new System.Text.Json.Nodes.JsonArray();
+        foreach (var mechanism in new[] { CaptureMechanisms.Wgc, CaptureMechanisms.Dxgi, CaptureMechanisms.Gdi })
+            foreach (var width in new[] { 1280, 1920, 0 })
+            {
+                using var capture = new ScreenCaptureService();
+                capture.Prefer(mechanism);
+                var frame = new VideoFrame(FrameLayout.Nv12);
+                var entry = new System.Text.Json.Nodes.JsonObject { ["requested"] = mechanism, ["max_width"] = width };
+                list.Add(entry);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                if (!capture.CaptureInto(0, width, frame, out _)) { entry["ok"] = false; continue; }
+                entry["ok"] = true; entry["used"] = capture.Backend; entry["system_border"] = capture.SystemBorder;
+                entry["first_frame_ms"] = clock.ElapsedMilliseconds; entry["width"] = frame.Width; entry["height"] = frame.Height;
+                double Average(bool convert)
+                {
+                    var total = 0.0;
+                    for (var i = 0; i < 30; i++)
+                    {
+                        if (convert) frame.Content = default;
+                        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+                        capture.CaptureInto(0, width, frame, out _);
+                        total += System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                        Thread.Sleep(16);
+                    }
+                    return Math.Round(total / 30, 2);
+                }
+                entry["convert_ms"] = Average(true); entry["unchanged_ms"] = Average(false);
+            }
+        return list;
     }
 
     /// <summary>Captura e codifica 20 quadros da tela em 1280 de largura com o codec pedido.</summary>
@@ -275,3 +318,4 @@ static class Program
         }
     }
 }
+

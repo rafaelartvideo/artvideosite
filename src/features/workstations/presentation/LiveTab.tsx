@@ -1,44 +1,70 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, Monitor, MonitorOff, Wrench } from "lucide-react";
+import { Eye, Monitor, MonitorOff, Square, Wrench } from "lucide-react";
 import { AdminButton, AdminCard } from "@/shared/ui/admin/AdminLayout";
 import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { canSupport, canWatch, STATE_LABELS, type ScreenStation } from "../domain/screens-format";
 import { formatLastSeen } from "../domain/workstation-format";
 import { isStaleCapture, stationLiveState } from "../domain/live-state";
 import type { ViewerMode } from "../infrastructure/live-viewer";
-import { getScreensOverview, viewCaptures } from "../infrastructure/screens.gateway";
+import { getScreenConfig, getScreensOverview, viewCaptures } from "../infrastructure/screens.gateway";
 import { LiveStateBadge } from "./LiveStateBadge";
 import { LiveViewerDialog } from "./LiveViewerDialog";
 
 type Props = { organizationId: string; canLive: boolean; canCaptures: boolean; canRemote: boolean };
 
 export function LiveTab({ organizationId, canLive, canCaptures, canRemote }: Props) {
-  const [watching, setWatching] = useState<{ station: ScreenStation; mode: ViewerMode } | null>(null);
+  return <LiveTabSessions key={organizationId} organizationId={organizationId} canLive={canLive} canCaptures={canCaptures} canRemote={canRemote} />;
+}
+
+function LiveTabSessions({ organizationId, canLive, canCaptures, canRemote }: Props) {
+  const [watching, setWatching] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [supporting, setSupporting] = useState<ScreenStation | null>(null);
+  const config = useQuery({ queryKey: ["workstations", organizationId, "screen-config"], queryFn: () => getScreenConfig(organizationId), enabled: canLive, refetchInterval: 15_000, staleTime: 8_000 });
   // Só a lista é consultada aqui: nenhum vídeo é aberto até alguém pedir para assistir.
   const overview = useQuery({ queryKey: ["workstations", organizationId, "screens"], queryFn: () => getScreensOverview(organizationId), refetchInterval: 15_000, staleTime: 8_000 });
   const data = overview.data;
+  const reason = !data?.monitoring_enabled ? "O monitoramento está desligado. Ative em Configurações → Monitoramento."
+    : !data?.live_enabled ? "A visualização ao vivo está desligada. Ative em Configurações → Transmissão."
+      : !data?.in_schedule ? "Fora do horário permitido para visualização." : null;
+  const live = canLive && !reason && !overview.isError;
+  // O aviso pode ser completo ou discreto; ambos mantêm a indicação de transmissão no computador.
+  const noticeMode = config.data?.screen.notice_mode;
+  const previewAllowed = live && !config.isError && (noticeMode === "full" || noticeMode === "discreet");
+  const maxSessions = config.data?.screen.live_max_sessions ?? 1;
+  const stop = (id: string) => { setWatching(previous => previous.filter(value => value !== id)); setExpanded(previous => previous === id ? null : previous); void overview.refetch(); };
+  useEffect(() => {
+    setWatching(previous => { const next = previewAllowed ? previous.filter(id => data?.stations.some(station => station.id === id && canWatch(station, live))) : []; return next.length === previous.length ? previous : next; });
+    setExpanded(previous => previous && previewAllowed && data?.stations.some(station => station.id === previous && canWatch(station, live)) ? previous : null);
+    setSupporting(previous => previous && data?.stations.some(station => station.id === previous.id && canSupport(station, live, canRemote && data?.remote_enabled === true)) ? previous : null);
+  }, [previewAllowed, data, live, canRemote]);
   if (overview.isError) return <p role="alert" className="text-sm text-red-600">Não foi possível carregar o monitoramento ao vivo. <button className="underline" onClick={() => void overview.refetch()}>Tentar novamente</button></p>;
   if (!data) return <p className="text-sm text-muted-foreground" role="status">Carregando…</p>;
-  const reason = !data.monitoring_enabled ? "O monitoramento está desligado. Ative em Configurações → Monitoramento."
-    : !data.live_enabled ? "A visualização ao vivo está desligada. Ative em Configurações → Transmissão."
-      : !data.in_schedule ? "Fora do horário permitido para visualização." : null;
-  const live = canLive && !reason;
   return <div className="space-y-3">
     {reason && <AdminCard className="p-3 text-sm"><p role="status">{reason}</p></AdminCard>}
+    {live && !previewAllowed && !config.isPending && <p role="status" className="text-xs text-muted-foreground">Para assistir em miniaturas, selecione o aviso Discreto ou Completo em Configurações → Avisos.</p>}
     {data.stations.length === 0 ? <EmptyState icon={MonitorOff} title="Nenhum computador vinculado" message="Vincule um computador para acompanhar a tela." /> :
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        {data.stations.map(station => <StationCard key={station.id} organizationId={organizationId} station={station} canCaptures={canCaptures}
-          watchable={canWatch(station, live)} supportable={canSupport(station, live, canRemote && data.remote_enabled === true)}
-          onOpen={mode => setWatching({ station, mode })} />)}
+        {data.stations.map(station => {
+          const active = previewAllowed && watching.includes(station.id) && canWatch(station, live);
+          const supportable = canSupport(station, live, canRemote && data.remote_enabled === true);
+          return <StationCard key={station.id} organizationId={organizationId} station={station} canCaptures={canCaptures}
+            watchable={previewAllowed && watching.length < maxSessions && canWatch(station, live)} supportable={supportable && !active}
+            preview={active ? <LiveViewerDialog organizationId={organizationId} station={station} initialMode="view" canSupport={supportable} onClose={() => stop(station.id)}
+              preview={{ expanded: expanded === station.id, canExpand: expanded === null || expanded === station.id, onExpand: () => setExpanded(previous => previous ?? station.id), onCollapse: () => setExpanded(previous => previous === station.id ? null : previous) }} /> : undefined}
+            expanded={expanded === station.id} onStop={active ? () => stop(station.id) : undefined}
+            onOpen={mode => { if (mode === "support") setSupporting(station); else if (previewAllowed) setWatching(previous => previous.includes(station.id) || previous.length >= maxSessions ? previous : [...previous, station.id]); }} />;
+        })}
       </div>}
-    {watching && <LiveViewerDialog station={watching.station} initialMode={watching.mode} canSupport={canSupport(watching.station, live, canRemote && data.remote_enabled === true)}
-      onClose={() => { setWatching(null); void overview.refetch(); }} />}
+    {supporting && <LiveViewerDialog organizationId={organizationId} station={supporting} initialMode="support" canSupport={canSupport(supporting, live, canRemote && data.remote_enabled === true)}
+      onClose={() => { setSupporting(null); void overview.refetch(); }} />}
   </div>;
 }
 
-function StationCard({ organizationId, station, canCaptures, watchable, supportable, onOpen }: {
+function StationCard({ organizationId, station, canCaptures, watchable, supportable, onOpen, preview, expanded, onStop }: {
   organizationId: string; station: ScreenStation; canCaptures: boolean; watchable: boolean; supportable: boolean; onOpen: (mode: ViewerMode) => void;
+  preview?: ReactNode; expanded: boolean; onStop?: () => void;
 }) {
   const captureId = canCaptures ? station.latest_capture?.id : undefined;
   // Miniatura: a captura periódica autorizada mais recente (URL temporária de 60 s), sem abrir vídeo.
@@ -54,12 +80,12 @@ function StationCard({ organizationId, station, canCaptures, watchable, supporta
     station.monitors && station.monitors > 1 ? `${station.monitors} monitores` : null].filter(Boolean).join(" · ");
   return <AdminCard className="flex min-w-0 flex-col overflow-hidden">
     <div className="relative aspect-video overflow-hidden border-b border-border bg-muted/40">
-      {thumb.data
+      {preview ? <>{expanded && <div className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">Transmissão aberta</div>}{preview}</> : <>{thumb.data
         ? <img src={thumb.data} alt={`Última captura de ${station.name}`} className="h-full w-full object-contain" loading="lazy" />
         : <div className="grid h-full place-items-center text-muted-foreground"><span className="flex flex-col items-center gap-1 text-xs"><Monitor size={28} aria-hidden />{captureId && thumb.isPending ? "Carregando miniatura…" : "Sem captura recente"}</span></div>}
       <LiveStateBadge state={state} className="absolute left-2 top-2" />
       {thumb.data && station.latest_capture && <span className={`absolute bottom-1 right-1 rounded bg-card/90 px-1.5 py-0.5 text-[11px] ${stale ? "font-semibold text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>
-        {stale ? "Imagem antiga · " : "Captura · "}{formatLastSeen(station.latest_capture.taken_at)}</span>}
+        {stale ? "Imagem antiga · " : "Captura · "}{formatLastSeen(station.latest_capture.taken_at)}</span>}</>}
     </div>
     <div className="flex min-w-0 flex-1 flex-col gap-2 p-3">
       <div className="min-w-0">
@@ -68,8 +94,8 @@ function StationCard({ organizationId, station, canCaptures, watchable, supporta
         {hint && <p className="break-words text-xs text-muted-foreground">{hint}</p>}
       </div>
       <div className="mt-auto flex flex-wrap justify-end gap-2">
-        {supportable && <AdminButton size="sm" variant="secondary" onClick={() => onOpen("support")}><Wrench size={14} /> Suporte</AdminButton>}
-        <AdminButton size="sm" disabled={!watchable} onClick={() => onOpen("view")}><Eye size={14} /> Assistir</AdminButton>
+        {supportable && <AdminButton size="sm" variant="tertiary" onClick={() => onOpen("support")}><Wrench size={14} /> Suporte</AdminButton>}
+        {onStop ? <AdminButton size="sm" variant="danger" onClick={onStop}><Square size={14} /> Parar</AdminButton> : <AdminButton size="sm" disabled={!watchable} onClick={() => onOpen("view")}><Eye size={14} /> Assistir</AdminButton>}
       </div>
     </div>
   </AdminCard>;

@@ -11,6 +11,7 @@ import 'package:motorista_union/shared/utils/json.dart';
 import 'package:motorista_union/modules/motorista/infrastructure/driver_api.dart';
 import 'package:motorista_union/core/network/error_class.dart';
 import 'package:motorista_union/core/storage/local_store.dart';
+import 'package:motorista_union/modules/motorista/domain/earnings.dart';
 import 'package:motorista_union/modules/motorista/domain/file_signature.dart';
 import 'package:motorista_union/modules/motorista/domain/incident.dart';
 import 'package:motorista_union/modules/motorista/domain/job_media.dart';
@@ -217,17 +218,26 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     final stale = Duration(seconds: tracking.settings.staleAfterSeconds);
     final fix = tracking.lastFix;
     final server = _server;
-    final seen = server?.trackerLastSeen;
+    final recorded = server?.trackerLastRecorded;
     final serverTime = server?.serverTime;
     final String? reason = fix == null || _clock().difference(fix.at) > stale
         ? 'sem posição no aparelho'
-        : online && _confirmed && seen != null && serverTime != null && serverTime.difference(seen) > stale
+        : online && _confirmed && serverTime != null && (recorded == null || serverTime.difference(recorded) > stale)
         ? 'servidor sem posições recentes'
         : null;
     if (reason != null) await tracking.recover(canRestart: _canRestartTracker, reason: reason);
   }
 
-  File? labelFile(Stop stop) => stop.labelPath == null ? null : labels.cached(stop.labelPath!);
+  /// Foto real do equipamento da parada: a etiqueta; sem etiqueta, a foto do cadastro na OS.
+  File? labelFile(Stop stop) =>
+      (stop.labelPath == null ? null : labels.cached(stop.labelPath!)) ??
+      labels.cached(_photoKey(stop, MediaGroup.label)) ??
+      labels.cached(_photoKey(stop, MediaGroup.equipment));
+
+  String _photoKey(Stop stop, MediaGroup group) => 'stop:${stop.id}:${group.code}';
+
+  /// Paradas cujas fotos já foram consultadas há pouco, para não repetir a cada atualização.
+  final Map<String, DateTime> _photoChecked = {};
 
   final Map<String, (Future<String?>, DateTime)> _mediaUrls = {};
 
@@ -437,6 +447,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       await local.deletePrefix('history_detail_${uid}_');
       await local.deletePrefix('expenses_${uid}_');
       await local.deletePrefix('profile_${uid}_');
+      await local.deletePrefix('earnings_${uid}_');
     }
     await labels.prune(const {});
   }
@@ -597,7 +608,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   /// Diagnóstico do aparelho para a gestão: só com jornada iniciada, ao mudar ou a cada minuto.
   Future<void> _reportStatus() async {
     final shift = _server;
-    if (!online || !_confirmed || shift == null || !shift.started) return;
+    if (!online || !_confirmed || shift == null || !shift.started || tracking.transferRequired) return;
     final r = permissionReport;
     final status = <String, dynamic>{
       'gps_enabled': r.serviceEnabled,
@@ -628,34 +639,39 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     notifyListeners();
   }
 
+  /// Baixa a foto de cada parada. A jornada só informa a etiqueta de entrega pendente; coleta,
+  /// parada concluída e jornada aberta antes da atualização usam a lista de mídias da parada.
   Future<void> _cacheLabels(int session, String uid) async {
     final current = _server;
     if (current == null || !online) return;
     final keep = <String>{};
-    for (final stop in current.stops) {
+    for (final stop in current.stops.where((s) => !s.isCancelled)) {
       final path = stop.labelPath;
-      if (path == null) continue;
-      keep.add(path);
-      if (labels.cached(path) != null) continue;
+      final labelKey = _photoKey(stop, MediaGroup.label);
+      final equipmentKey = _photoKey(stop, MediaGroup.equipment);
+      keep.addAll([?path, labelKey, equipmentKey]);
       if (_stale(session, uid)) return;
       try {
-        final url = await backend.signedLabelUrl(path);
-        if (url == null || _stale(session, uid)) continue;
-        final client = HttpClient();
-        try {
-          final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
-          final response = await request.close().timeout(const Duration(seconds: 20));
-          if (response.statusCode == 200) {
-            final bytes = await response.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
-            if (bytes.isNotEmpty && bytes.length < 8 * 1024 * 1024 && !_stale(session, uid)) {
-              await labels.save(path, bytes);
-            }
-          }
-        } finally {
-          client.close();
+        if (path != null) {
+          if (labels.cached(path) == null) await _downloadPhoto(session, uid, path, await backend.signedLabelUrl(path));
+          if (labels.cached(path) != null) continue;
         }
+        if (labels.cached(labelKey) != null) continue;
+        final checked = _photoChecked[stop.id];
+        if (checked != null && _clock().difference(checked) < const Duration(minutes: 10)) continue;
+        final photos = (await stopMedia(stop)).where((m) => !m.isVideo);
+        final label = photos.where((m) => m.group == MediaGroup.label).firstOrNull;
+        final media = label ?? photos.where((m) => m.group == MediaGroup.equipment).firstOrNull;
+        if (media != null) {
+          final key = label != null ? labelKey : equipmentKey;
+          if (labels.cached(key) == null) {
+            await _downloadPhoto(session, uid, key, await backend.signedMediaUrl(media.bucket, media.path));
+            if (labels.cached(key) == null) continue;
+          }
+        }
+        _photoChecked[stop.id] = _clock();
       } catch (_) {
-        // A etiqueta é um apoio; a falha não atrapalha a jornada.
+        // A foto é um apoio; a falha não atrapalha a jornada.
       }
     }
     if (_stale(session, uid)) {
@@ -664,6 +680,20 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     }
     await labels.prune(keep);
     if (!_disposed) notifyListeners();
+  }
+
+  Future<void> _downloadPhoto(int session, String uid, String key, String? url) async {
+    if (url == null || _stale(session, uid)) return;
+    final client = HttpClient();
+    try {
+      final request = await client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 20));
+      final response = await request.close().timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) return;
+      final bytes = await response.fold<List<int>>([], (all, chunk) => all..addAll(chunk));
+      if (bytes.isNotEmpty && bytes.length < 8 * 1024 * 1024 && !_stale(session, uid)) await labels.save(key, bytes);
+    } finally {
+      client.close();
+    }
   }
 
   // ── Fila de envio ─────────────────────────────────────────────────────────────────────
@@ -716,6 +746,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       _phase(StartPhase.locating);
       final fix = await location.fresh(maxAccuracyMeters: tracking.settings.maxFixAccuracyMeters);
       _phase(StartPhase.starting);
+      tracking.authorizeEnrollment(current.id);
       try {
         await backend.startJourney(org, current.id, fix);
       } catch (e) {
@@ -737,6 +768,20 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     } finally {
       _phase(StartPhase.idle);
     }
+  });
+
+  /// Troca excepcional, solicitada expressamente pelo motorista após o aviso da interface.
+  Future<void> transferGpsHere() => _action(() async {
+    final current = _server;
+    if (current == null || !current.started || !tracking.transferRequired) return;
+    await _requireServer('Conecte-se à internet para transferir o GPS.');
+    await refreshPermissions();
+    if (!permissionReport.canStart) throw StateError(permissionReport.guidance.first);
+    tracking.authorizeEnrollment(current.id);
+    await refresh();
+    if (!tracking.running) throw StateError(tracking.error);
+    messageTone = FeedbackTone.success;
+    message = 'GPS vinculado a este aparelho.';
   });
 
   void _phase(StartPhase value) {
@@ -795,10 +840,12 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   /// Confirmação única de coleta/entrega com evidência fotográfica. Devolve a mensagem de
   /// erro, ou `null` quando o registro foi guardado para envio.
-  Future<String?> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto}) => _action(() async {
+  Future<String?> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto, List<String> paymentPhotos = const []}) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
-    if (photoPaths.isEmpty) throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
+    if (photoPaths.isEmpty && items.any((i) => i.stop.requiresEvidence)) {
+      throw StateError('Tire ao menos uma foto ou grave um vídeo de evidência.');
+    }
     for (final item in items) {
       if (stepFor(item.stop, journeyStarted: current.started) != StopStep.confirmOperation) {
         throw StateError('Esta operação não está disponível para confirmação.');
@@ -812,14 +859,15 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       }
     }
     bool needsPayment(StopConfirmation item) => !item.stop.isPickup && item.stop.collectPayment;
-    if (paymentPhoto == null && items.any(needsPayment)) {
+    final proofs = [...paymentPhotos, ?paymentPhoto];
+    if (proofs.isEmpty && items.any((item) => needsPayment(item) && !(item.payment?.requestConfirmation ?? false))) {
       throw StateError('Fotografe o comprovante de pagamento.');
     }
     final fix = await _requireFix();
     for (final item in items) {
       final id = engine.newId();
       final saved = await _keepPhotos(id, photoPaths);
-      final payment = needsPayment(item) ? await _keepPayment(id, paymentPhoto!) : null;
+      final payments = needsPayment(item) ? [for (final (index, path) in proofs.indexed) await _keepPayment(id, path, index: index)] : <String>[];
       await engine.enqueue(
         _op(
           OpKind.confirm,
@@ -831,13 +879,14 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
             'recipient': item.recipient.trim(),
             'notes': item.notes.trim(),
             'photos': saved,
-            'payment': ?payment,
+            if (payments.isNotEmpty) 'payment': payments.first,
+            if (payments.isNotEmpty) 'payments': payments,
             if (needsPayment(item) && item.stop.paymentAmount != null) 'payment_info': item.payment!.toPayload(item.stop),
           },
         ),
       );
     }
-    await discardTemporaryPhotos([...photoPaths, ?paymentPhoto]);
+    await discardTemporaryPhotos([...photoPaths, ...proofs]);
     // Registrado na fila: o rascunho não tem mais o que recuperar.
     for (final item in items) {
       await discardDraft(item.stop);
@@ -907,7 +956,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   /// Devolve ao rascunho uma confirmação recusada por falta do recebimento, para o motorista
   /// informar o pagamento sem refazer as fotos.
   Future<String?> reopenForPayment(Stop stop, PendingOp op) => _action(() async {
-    final payment = op.paymentPath;
+    final payments = op.paymentPaths;
     await drafts.save(
       userId,
       org,
@@ -916,7 +965,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         recipient: str(op.payload['recipient']),
         notes: str(op.payload['notes']),
         evidences: [for (final path in op.evidencePaths) DraftFile(drafts.keep(stop.id, path))],
-        payment: [if (payment != null) DraftFile(drafts.keep(stop.id, payment))],
+        payment: [for (final payment in payments) DraftFile(drafts.keep(stop.id, payment))],
       ),
     );
     await engine.discard(op.id);
@@ -1003,10 +1052,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     return saved;
   }
 
-  Future<String> _keepPayment(String opId, String temp) async {
+  Future<String> _keepPayment(String opId, String temp, {int index = 0}) async {
     final dir = engine.store.photoDir(opId);
     await dir.create(recursive: true);
-    final target = '${dir.path}${Platform.pathSeparator}payment.${photoExtension(temp)}';
+    final target = '${dir.path}${Platform.pathSeparator}payment${index == 0 ? '' : '-$index'}.${photoExtension(temp)}';
     await File(temp).copy(target);
     return target;
   }
@@ -1098,6 +1147,35 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     } catch (_) {
       final cached = await local.read(key);
       return cached != null ? ProfileSummary.fromJson(cached) : ProfileSummary(activeSince: _server?.startedAt);
+    }
+  }
+
+  // ── Ganhos ────────────────────────────────────────────────────────────────────────────
+  Future<Saved<Earnings>> earnings() =>
+      _savedRead('earnings_${userId}_$org', () => backend.earnings(org), Earnings.fromJson);
+
+  Future<Saved<JourneyEarnings>> journeyEarnings(String shift) => _savedRead(
+    'earnings_${userId}_${org}_$shift',
+    () => backend.journeyEarnings(org, shift),
+    JourneyEarnings.fromJson,
+  );
+
+  /// Muda quando algo que altera os ganhos muda: paradas da jornada, fila de envio e conexão.
+  String get earningsStamp =>
+      '${journey?.id}|${journey?.stops.map((s) => s.status).join(',')}|${engine.pending.length}|$online';
+
+  Future<Saved<T>> _savedRead<T>(String key, Future<Json?> Function() read, T Function(Json) parse) async {
+    final uid = userId;
+    final session = _session;
+    try {
+      final data = await read();
+      if (data == null || _stale(session, uid)) return Saved<T>();
+      await local.write(key, {'data': data, 'saved_at': _clock().toUtc().toIso8601String()});
+      return Saved<T>(data: parse(data));
+    } catch (_) {
+      final cached = await local.read(key);
+      if (cached == null || _stale(session, uid)) return Saved<T>(failed: true);
+      return Saved<T>(data: parse(asJson(cached['data'])), savedAt: parseDate(cached['saved_at']));
     }
   }
 
@@ -1229,3 +1307,4 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     super.dispose();
   }
 }
+

@@ -24,7 +24,7 @@ test('gateway uses bounded RPCs, rejects tenant envelopes and never forwards sec
 
 test('universal UI exposes DID source, scoped audit history and named destinations',async()=>{
  const source=readFileSync(ui,'utf8');
- assert.match(source,/did_source/);assert.match(source,/value="request_uri"/);assert.match(source,/value="to_header"/);
+ assert.match(source,/did_source/);assert.match(source,/value:'request_uri'/);assert.match(source,/value:'to_header'/);assert.doesNotMatch(source,/<select/);
  assert.match(source,/data\?\.audit/);assert.match(source,/entry\.revision/);assert.match(source,/entry\.created_at/);assert.match(source,/actors\[entry\.actor_id\]/);
  assert.match(source,/from\('organization_members'\)/);assert.match(source,/\.eq\('organization_id',organizationId\)/);
  assert.doesNotMatch(source,/\$\{item\.destination_id\}/);assert.match(source,/Destino indisponível/);

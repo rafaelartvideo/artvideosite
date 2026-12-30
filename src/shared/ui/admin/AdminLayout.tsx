@@ -246,7 +246,7 @@ type AdminIconButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean;
 };
 
-export function AdminIconButton({
+export const AdminIconButton = React.forwardRef<HTMLButtonElement, AdminIconButtonProps>(function AdminIconButton({
   children,
   variant = "secondary",
   type = "button",
@@ -257,7 +257,7 @@ export function AdminIconButton({
   disabled,
   onClick,
   ...buttonProps
-}: AdminIconButtonProps) {
+}, ref) {
   const pageClose = React.useContext(AdminPageCloseContext);
   const resolvedOnClick = pageClose && onClick && onClick === (pageClose.onClose as unknown as typeof onClick)
     ? (pageClose.requestClose as unknown as typeof onClick)
@@ -305,6 +305,7 @@ export function AdminIconButton({
 
   return <button
     {...buttonProps}
+    ref={ref}
     type={type}
     onClick={handleClick}
     disabled={disabled || resolvedLoading}
@@ -329,11 +330,11 @@ export function AdminIconButton({
           ? <Play size={15} />
           : children}
   </button>;
-}
+});
 
 export function AdminCard({ className = "", children, square = false }: { className?: string; children: React.ReactNode; square?: boolean }) {
   return <div className={cn(
-    "min-w-0 max-w-full overflow-hidden break-words border border-border bg-card text-card-foreground shadow-[var(--admin-panel-shadow)]",
+    "admin-card-surface min-w-0 max-w-full overflow-hidden break-words border border-border bg-card text-card-foreground shadow-[var(--admin-panel-shadow)]",
     square ? "rounded-none" : "rounded-xl has-[table]:rounded-none has-[.admin-card-header]:rounded-none",
     "[&_table]:w-full [&_table]:text-sm [&_table]:tabular-nums",
     "[&_thead]:border-b [&_thead]:border-border [&_thead]:bg-[var(--admin-panel-heading)] [&_thead]:text-[10px] [&_thead]:font-bold [&_thead]:uppercase [&_thead]:tracking-[0.06em] [&_thead]:text-muted-foreground",
@@ -955,7 +956,7 @@ export function Section({
 export function PageHeader({ title, subtitle, eyebrow, actions, className = "" }: { title: React.ReactNode; subtitle?: React.ReactNode; eyebrow?: string; actions?: React.ReactNode; className?: string }) {
   const onBack = React.useContext(AdminBackContext);
   return (
-    <header className={cn("flex min-w-0 flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between", className)}>
+    <header className={cn("admin-page-header flex min-w-0 flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-start sm:justify-between", className)}>
       <div className="min-w-0 flex-1">
         {eyebrow && <p className="mb-1 break-words text-[10px] font-black uppercase tracking-[0.16em] text-primary">{eyebrow}</p>}
         <h1 className="break-words text-2xl font-bold leading-tight tracking-[-0.025em] text-foreground">{title}</h1>
@@ -981,7 +982,7 @@ export function OperationPageHeader({title, subtitle, actions, onBack, className
 }) {
   const contextualBack = React.useContext(AdminBackContext);
   const back = onBack ?? contextualBack;
-  return <header className={cn("flex min-w-0 items-start gap-3 border-b border-border pb-5", className)}>
+  return <header className={cn("admin-page-header flex min-w-0 items-start gap-3 border-b border-border pb-5", className)}>
     {back && <button type="button" onClick={back} aria-label="Voltar" title="Voltar" className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"><ChevronLeft size={20} aria-hidden="true" /></button>}
     <div className="min-w-0 flex-1">
       <h1 className="break-words text-xl font-bold leading-tight tracking-[-0.025em] text-foreground sm:text-2xl">{title}</h1>

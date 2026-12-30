@@ -89,7 +89,7 @@ test("evidência de entrega aceita vários arquivos e reenvia apenas os pendente
  const edge=read("supabase/functions/order-mobile-checklist/index.ts");
  assert.match(hook,/for \(const file of deliveryEvidenceFiles\)/);
  assert.match(hook,/setDeliveryEvidenceFiles\(current => current.filter\(item => item !== file\)\)/);
- assert.match(picker,/type="file" multiple accept=/);
+ assert.match(picker,/type="file" multiple aria-label=/);
  assert.match(picker,/files.map\(\(file,index\)/);
  assert.match(picker,/saved.map\(item/);
  assert.match(mobile,/multipleDelivery \? files : files.slice\(0, 1\)/);

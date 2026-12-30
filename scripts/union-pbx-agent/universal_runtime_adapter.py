@@ -6,10 +6,13 @@ Every reconciliation closes admission before obtaining authoritative channels.
 import copy
 import base64
 from datetime import datetime, timezone
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
+import secrets
+import socket
 import time
 
 import recording_runtime as transaction_runtime
@@ -252,6 +255,149 @@ def claimed_networks(agent, org):
     return tuple(networks)
 
 
+def _rule_network(value):
+    address, _, bits = value.lstrip('!').rpartition('/')
+    if address.startswith('['):
+        address = address[1:].split(']')[0]
+    elif address.count(':') == 1:
+        address = address.split(':')[0]
+    return ipaddress.ip_network(address + '/' + bits, strict=False)
+
+
+def identify_networks(agent):
+    """Source-address rules loaded in Asterisk. None means they cannot be proved."""
+    raw = cli(agent, 'pjsip show identifies')
+    if re.search(r'(?im)^\s*No objects found\.', raw):
+        return ()
+    total = re.search(r'(?m)^\s*Objects found:\s*(\d+)\s*$', raw)
+    if not total:
+        return None
+    seen = 0
+    networks = []
+    for line in raw.splitlines():
+        match = None if '<' in line else re.match(r'^\s*(Identify|Match|Header|RequestURI):\s*(.*?)\s*$', line)
+        if not match:
+            continue
+        kind, value = match.groups()
+        if kind == 'Identify':
+            seen += 1
+        elif kind != 'Match':
+            # A header or request-URI rule can capture a call from any address.
+            return None
+        else:
+            try:
+                networks.append(_rule_network(value))
+            except ValueError:
+                return None
+    return tuple(networks) if seen == int(total[1]) else None
+
+
+def signaling_networks(agent):
+    """Addresses that registration accounts on this PBX accept calls from."""
+    values = []
+    for path in agent.SIP_DIR.glob('uw-universal-*.conf'):
+        transaction_runtime.trusted(path)
+        values += re.findall(r'(?m)^permit=([^;\s]+)', path.read_text())
+    snapshot = runtime.load(agent).get('snapshot')
+    if snapshot:
+        for row in snapshot['document']['connections']:
+            if row['auth_mode'] == 'registration' and row['inbound_enabled']:
+                values += row['inbound_cidrs']
+    return tuple(ipaddress.ip_network(value, strict=False) for value in values)
+
+
+def shared_signaling_safe(agent, org):
+    """Restricted shared signaling is safe only while no fallback can pick a tenant.
+
+    Registration accounts are told apart by the `line` identifier. A call that
+    misses it has to stay unidentified: no source-address rule may cover a
+    registration address and no anonymous endpoint may exist.
+    """
+    try:
+        own(agent, org)
+        endpoints = cli(agent, 'pjsip show endpoints')
+        if not re.search(r'(?i)(?:objects found\s*:|no objects found)', endpoints):
+            return False
+        if re.search(r'(?im)^\s*Endpoint:\s+anonymous(?:[@/\s]|$)', endpoints):
+            return False
+        rules = identify_networks(agent)
+        if rules is None:
+            return False
+        shared = signaling_networks(agent)
+        return not any(rule.version == net.version and rule.overlaps(net) for rule in rules for net in shared)
+    except Exception:
+        return False
+
+
+_GUARD = {}
+
+
+def shared_signaling_ready(agent, org):
+    # Polls are frequent; native state is sampled at most once a minute.
+    key = (str(agent.STATE_DIR), org)
+    cached = _GUARD.get(key)
+    if cached is None or time.monotonic() - cached[0] >= 60:
+        cached = _GUARD[key] = (time.monotonic(), shared_signaling_safe(agent, org))
+    return cached[1]
+
+
+def server_responds(host, port, transport, timeout=1.5):
+    """Whether the SIP server answers. None when the address must not be probed."""
+    if not re.fullmatch(r'[A-Za-z0-9.-]{1,253}', host) or type(port) is not int or not 0 < port < 65536:
+        return None
+    udp = transport == 'udp'
+    try:
+        found = socket.getaddrinfo(host, port, 0, socket.SOCK_DGRAM if udp else socket.SOCK_STREAM)
+    except OSError:
+        return False
+    # The probe never reaches into loopback, private or link-local networks.
+    public = [item for item in found if ipaddress.ip_address(item[4][0]).is_global]
+    if not public:
+        return None
+    family, kind, protocol, _, address = public[0]
+    try:
+        with socket.socket(family, kind, protocol) as link:
+            link.settimeout(timeout)
+            link.connect(address)
+            if not udp:
+                return True
+            local, local_port = link.getsockname()[:2]
+            local = '[' + local + ']' if ':' in local else local
+            tag = secrets.token_hex(8)
+            message = ('OPTIONS sip:{host}:{port} SIP/2.0\r\n'
+                       'Via: SIP/2.0/UDP {local}:{local_port};branch=z9hG4bK{tag};rport\r\n'
+                       'Max-Forwards: 70\r\n'
+                       'From: <sip:probe@{local}>;tag={tag}\r\n'
+                       'To: <sip:{host}:{port}>\r\n'
+                       'Call-ID: {tag}@{local}\r\n'
+                       'CSeq: 1 OPTIONS\r\n'
+                       'Contact: <sip:probe@{local}:{local_port}>\r\n'
+                       'Content-Length: 0\r\n\r\n').format(
+                           host=host, port=port, local=local, local_port=local_port, tag=tag)
+            link.send(message.encode())
+            return link.recv(2048).startswith(b'SIP/2.0 ')
+    except OSError:
+        return False
+
+
+_PROBES = {}
+
+
+def rejection_state(row, budget):
+    """Tells a silent server from a refused account after a failed registration."""
+    key = (row['host'], row['port'], row['transport'])
+    cached = _PROBES.get(key)
+    if cached is None or time.monotonic() - cached[0] >= 60:
+        # Bounded so that many failing accounts cannot outlast the admission lease.
+        if budget[0] <= 0:
+            return cached[1] if cached else 'unregistered'
+        budget[0] -= 1
+        answer = server_responds(*key)
+        state = 'unregistered' if answer is None else 'authentication_failed' if answer else 'network_failed'
+        cached = _PROBES[key] = (time.monotonic(), state)
+    return cached[1]
+
+
 def context_bindings(agent, snapshot):
     org = snapshot['organization_id']; own(agent, org)
     local = {}
@@ -488,6 +634,7 @@ def verify_root_bridge(agent, org, *, active):
 
 def connection_observations(agent, snapshot):
     org = snapshot['organization_id']; result = []
+    budget = [2]
     for row in snapshot['document']['connections']:
         state = 'disabled' if not snapshot['document']['routing_enabled'] or not row['enabled'] else ('unregistered' if row['auth_mode']=='registration' else 'unknown')
         if snapshot['document']['routing_enabled'] and row['enabled']:
@@ -496,6 +643,10 @@ def connection_observations(agent, snapshot):
                 raw = cli(agent, 'pjsip show registration ' + n['registration'])
                 if re.search(r'\bRegistered\b', raw):
                     state = 'registered'
+                elif re.search(r'\bRejected\b', raw):
+                    state = rejection_state(row, budget)
+                elif re.search(r'\bUnregistered\b', raw):
+                    state = 'registering'
             else:
                 raw = cli(agent, 'pjsip show endpoint ' + n['endpoint'])
                 if re.search(r'\b(?:Not in use|In use|Ringing|Busy)\b', raw):

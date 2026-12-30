@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Underline, Settings2, Edit2, Barcode, Box, Camera, FileSpreadsheet, History, Image, LayoutTemplate, Minus, Plus, Printer, QrCode, Save, Tag, Trash2, Type, RotateCcw, Search } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Underline, Settings2, Edit2, Barcode, Box, Camera, FileSpreadsheet, History, Image, LayoutTemplate, Minus, Plus, Printer, QrCode, Save, Tag, Trash2, Type, RotateCcw, Search, Server, Monitor, Wrench } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import { AdminButton, AdminCard, AdminDialog, AdminIconButton, OperationPageHeader } from "@/shared/ui/admin/AdminLayout";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { AdminSectionDialog } from "@/shared/ui/admin/AdminSectionDialog";
 import { useLabelDestinationDialog } from "./useLabelDestinationDialog";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
@@ -28,7 +29,7 @@ import { OrderLabelPrintSettings } from "./OrderLabelPrintSettings";
 import { createElement, initialDesign, fitElement, validDesign, validTemplate, validPaper, paperWidth, parseBatch, DEFAULT_PAPER, PAPER_A4, MAX_ELEMENTS, MAX_QUANTITY, type LabelDesign, type LabelPaper, type LabelElement, type ElementKind } from "../domain/label-design";
 
 type Tab="editor"|"templates"|"history";
-type SettingsSection="menu"|"servers"|"browser"|"order"|"profiles"|"setup";
+type SettingsSection="servers"|"browser"|"order"|"profiles"|"setup";
 type Model={id:string;name:string;design:LabelDesign;archived:boolean};
 type Profile={id:string;name:string;paper:LabelPaper;archived:boolean};
 type Job={id:string;dispatch_id?:string|null;name:string;printer_name:string;quantity:number;start_position:number;created_at:string;user_id:string;design:LabelDesign;variables:Record<string,string>;batch:Record<string,string>[]};
@@ -271,7 +272,8 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  </AdminCard>
  {!quick&&<AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Medidas do papel</h2><p className="text-xs text-muted-foreground">O deslocamento do modelo é usado quando a impressora não tem uma calibração própria. Para o servidor, ajuste em Configurações de impressão.</p>{paperFields}{!validPaper(paper)&&<p className="text-xs text-destructive">Confira os limites da bobina e as dimensões.</p>}</AdminCard>}
  </div></div>;
- const content=<div className="min-w-0 space-y-4">{!quick&&<OperationPageHeader title={<span className="inline-flex items-center gap-2">Central de impressão <AdminIconButton ariaLabel="Configurações de impressão" onClick={()=>setSettings("menu")}><Settings2 size={17}/></AdminIconButton></span>} subtitle="Etiquetas, modelos e impressoras da empresa." onBack={onBack}/>}
+ const configItems=[{id:"servers",label:"Servidores e impressoras",Icon:Server},{id:"browser",label:"Impressão pelo navegador",Icon:Monitor},{id:"order",label:"Etiquetas da OS",Icon:Tag},{id:"profiles",label:"Perfis de papel",Icon:LayoutTemplate},{id:"setup",label:"Configurar drivers",Icon:Wrench}] as const;
+ const content=<div className="min-w-0 space-y-4">{!quick&&<OperationPageHeader title={<span className="inline-flex items-center gap-2">Central de impressão <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Configurações de impressão" title="Configurações de impressão" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><Settings2 size={17}/></button></DropdownMenuTrigger><DropdownMenuContent align="start" className="min-w-52">{configItems.map(({id,label,Icon})=><DropdownMenuItem key={id} onSelect={()=>setSettings(id)}><Icon size={16} className="mr-2"/>{label}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></span>} subtitle="Etiquetas, modelos e impressoras da empresa." onBack={onBack}/>}
  {!quick&&<AdminSubsectionTabs<Tab> value={tab} onChange={setTab} ariaLabel="Central de impressão" items={[{id:"editor",label:"Etiquetas",Icon:Tag},{id:"templates",label:"Modelos",Icon:LayoutTemplate},{id:"history",label:"Histórico",Icon:History}]}/>}
  {tab==="editor"&&editPanel}
  {tab==="templates"&&<><div className="flex flex-wrap items-end justify-between gap-2"><div className="min-w-0 flex-1"><FInput label="Buscar modelo" value={modelSearch} onChange={e=>setModelSearch(e.target.value)}/></div>{canCreate&&<AdminButton onClick={()=>{load(initialDesign(design.paper),"",null,true);}}><Plus size={15}/> Novo modelo</AdminButton>}</div>
@@ -283,15 +285,13 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
 
  </div>;
  if(quick&&onClose)return <AdminSectionDialog rootTitle="Impressão rápida" fitContent={tab==="editor"} title={tab==="templates"?"Modelos":"Impressão rápida"} onBack={tab==="templates"?()=>setTab("editor"):undefined} onClose={onClose} busy={busy} detachable={!mobile} actions={tab==="editor"?<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>{setModelSearch("");setTab("templates");}}><LayoutTemplate size={15}/> Modelos</AdminButton>:undefined} footer={tab==="editor"?<><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton>{printActions}</>:undefined} extra={destinationDialog.dialog}>{content}</AdminSectionDialog>;
- const configItems=[{id:"servers",label:"Servidores e impressoras"},{id:"browser",label:"Impressão pelo navegador"},{id:"order",label:"Etiquetas da OS"},{id:"profiles",label:"Perfis de papel"},{id:"setup",label:"Configurar drivers"}] as const;
  return <>{content}{destinationDialog.dialog}
- {settings&&<AdminSectionDialog rootTitle="Configurações de impressão" title={settings==="menu"?"Configurações de impressão":configItems.find(i=>i.id===settings)?.label||"Configurações"} onBack={settings!=="menu"?()=>setSettings("menu"):undefined} onClose={()=>setSettings(null)} busy={busy} detachable={false}>
- {settings==="menu"&&<div className="grid gap-2 sm:grid-cols-2">{configItems.map(({id,label})=><AdminButton key={id} variant="secondary" className="!justify-start" onClick={()=>setSettings(id)}><Settings2 size={16}/>{label}</AdminButton>)}</div>}
+ {settings&&<AdminSectionDialog rootTitle="Configurações de impressão" title={configItems.find(i=>i.id===settings)?.label||"Configurações"} fitContent onClose={()=>setSettings(null)} busy={busy} detachable={false}>
  {settings==="servers"&&<PrintServersPanel org={org} uid={uid} canCreate={canCreate} canEdit={canEdit}/>}
  {settings==="browser"&&<BrowserPaperSettings org={org} uid={uid} canEdit={canEdit}/>}
  {settings==="order"&&<OrderLabelPrintSettings canEdit={canEdit}/>}
  {settings==="setup"&&<PrinterSetupPanel/>}
- {settings==="profiles"&&<><AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Perfis de papel da empresa</h2>{paperFields}{canCreate&&<div className="flex flex-wrap items-end gap-2"><FInput label="Nome do perfil" value={profileName} onChange={e=>setProfileName(e.target.value)}/><AdminButton disabled={busy||!profileName.trim()||!validPaper(paper)} onClick={()=>void saveProfile()}><Save size={15}/> Salvar perfil</AdminButton></div>}</AdminCard><AdminProgressiveTable {...profiles.progressive} fadeBottom pending={profiles.isPending} countLabel="perfis"><div className="divide-y divide-border">{profiles.isError?<p className="p-4 text-destructive">Não foi possível consultar perfis.</p>:(profiles.data?.rows||[]).map(p=><div key={p.id} className="flex items-center justify-between gap-3 p-3"><button type="button" className="flex-1 text-left text-sm" onClick={()=>{if(validPaper(p.paper)){changePaper(p.paper);setProfile(p.id);setSettings(null);setTab("editor");}}}>{p.name} · {p.paper.width} × {p.paper.height} mm</button>{canEdit&&<AdminIconButton ariaLabel="Excluir perfil" onClick={()=>void archive("union_printer_profiles",p.id)}><Trash2 size={15}/></AdminIconButton>}</div>)}</div></AdminProgressiveTable></>}
+ {settings==="profiles"&&<><section className="space-y-3 pb-4 border-b border-border">{paperFields}{canCreate&&<div className="flex flex-wrap items-end gap-2"><FInput label="Nome do perfil" value={profileName} onChange={e=>setProfileName(e.target.value)}/><AdminButton disabled={busy||!profileName.trim()||!validPaper(paper)} onClick={()=>void saveProfile()}><Save size={15}/> Salvar perfil</AdminButton></div>}</section><AdminProgressiveTable {...profiles.progressive} fadeBottom pending={profiles.isPending} countLabel="perfis"><div className="divide-y divide-border">{profiles.isError?<p className="p-4 text-destructive">Não foi possível consultar perfis.</p>:(profiles.data?.rows||[]).map(p=><div key={p.id} className="flex items-center justify-between gap-3 p-3"><button type="button" className="flex-1 text-left text-sm" onClick={()=>{if(validPaper(p.paper)){changePaper(p.paper);setProfile(p.id);setSettings(null);setTab("editor");}}}>{p.name} · {p.paper.width} × {p.paper.height} mm</button>{canEdit&&<AdminIconButton ariaLabel="Excluir perfil" onClick={()=>void archive("union_printer_profiles",p.id)}><Trash2 size={15}/></AdminIconButton>}</div>)}</div></AdminProgressiveTable></>}
  </AdminSectionDialog>}
  {modelEditor&&<AdminDialog open title={modelId?"Editar modelo":"Novo modelo"} onClose={()=>{if(!busy)setModelEditor(false);}} closable={!busy} className="!max-w-[1040px] h-[min(820px,calc(100dvh-1.5rem))]" footer={<div className="flex w-full justify-end gap-2"><AdminButton variant="secondary" disabled={busy} onClick={()=>setModelEditor(false)}>Cancelar</AdminButton><AdminButton loading={busy} disabled={busy||!name.trim()||!validTemplate(design)} onClick={()=>void saveModel().then(ok=>{if(ok)setModelEditor(false);})}>Salvar modelo</AdminButton></div>}>{editPanel}</AdminDialog>}
  </>;
@@ -299,3 +299,4 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
 export function QuickPrintDialog({onClose}:{onClose:()=>void}){
  return <PrintCenterPage quick onClose={onClose}/>;
 }
+

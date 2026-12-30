@@ -58,18 +58,52 @@ test('etapas puladas guardadas localmente ignoram valores inválidos e etapas ob
 test('assistente: Iniciar abre o passo a passo e Concluir só vale com as etapas em dia', () => {
   assert.match(ui, /"Iniciar"/);
   assert.match(ui, /"Continuar"/);
-  assert.match(ui, /disabled=\{!canFinish\}/);
+  assert.match(ui, /disabled=\{!canFinish\|\|navBlocked/);
   assert.match(ui, /if \(!canFinish\) return;/);
-  assert.match(ui, /disabled=\{state === "pending"\}/);
+  assert.match(ui, /disabled=\{state === "pending"\|\|navBlocked/);
   assert.match(ui, /Pular etapa/);
   assert.match(ui, /const blocking = autoOpen && needsSetup/);
   assert.match(ui, /if \(blocking\) onDismiss\?\.\(\)/);
-  // A etapa abre a tela de configuração existente e o assistente espera por cima dela.
-  assert.match(ui, /onOpenSection\(step\.section\)/);
+  // As etapas contêm os editores reais, sem disparar o modal padrão.
+  assert.doesNotMatch(ui, /onOpenSection/);
+  for (const form of ["Extensions", "Queues", "Flows", "Trunks"]) assert.match(ui, new RegExp("<UnionPbx"+form+"Page"));
+  assert.match(ui, /PbxWizardNavigation.Provider/);
+  assert.match(ui, /listUniversalTelephony/);
   assert.match(ui, /settingsOpen \|\| !\(open/);
 });
 
 test('shell: o módulo do PABX fica sempre ao fundo e o assistente abre por cima, sem esconder nem trocar a tela', () => {
   assert.doesNotMatch(ui, /onBlockedChange|const checking|const hidden/);
   assert.doesNotMatch(admin, /pbxSetupBlocked|setPbxSetupBlocked/);
+});
+
+test('wizard: altura única, larguras por etapa e barra de passos com colunas idênticas', () => {
+  assert.match(ui, /const STEP_WIDTH: Record<SetupSection, string>/);
+  assert.match(ui, /!h-\[min\(700px,calc\(100dvh/);
+  assert.match(ui, /mode === "overview" \? "!max-w-\[560px\]" : STEP_WIDTH\[step.section\]/);
+  assert.match(ui, /grid shrink-0 grid-cols-4/);
+  assert.match(ui, /relative flex min-w-0 flex-col items-center gap-2 px-1 text-center/);
+  assert.match(ui, /top-5 h-0.5 w-\[calc\(100%_-_48px\)\]/);
+  assert.match(ui, /h-10 w-10 shrink-0 items-center justify-center/);
+  assert.match(ui, /aria-current=\{current \? "step"/);
+});
+
+test('wizard: conteúdo rola, carregamento é centralizado sem desmontar o editor, ações ficam no rodapé', () => {
+  assert.match(ui, /bodyClassName="!flex !flex-col !overflow-hidden !p-0"/);
+  assert.match(ui, /absolute inset-0 grid place-items-center"><PbxSettingsSpinner/);
+  assert.match(ui, /min-h-0 flex-1 overflow-y-auto/);
+  assert.match(ui, /preparing \? "invisible" : ""/);
+  assert.match(ui, /PbxSettingsFooterContext.Provider value=\{\{target: footerTarget, register: registerFooter\}\}/);
+  assert.match(ui, /ref=\{setFooterTarget\}/);
+  assert.doesNotMatch(ui, /Verificando cadastros|Verificando o que já foi configurado|description=\{mode|step.summary/);
+  const universal = readFileSync('src/features/telephony/presentation/UnionPbxUniversalTelephony.tsx','utf8');
+  assert.match(universal, /loading&&<PbxSettingsSpinner\/>/);
+  assert.doesNotMatch(universal, /Carregando cadastro/);
+});
+
+test('a queue and SIP line can finish setup without an unnecessary flow',()=>{
+ const counts={...none,pbx_extensions:2,pbx_queues:1,pbx_sip_trunk_configs:1};
+ assert.equal(m.canFinishSetup(counts,['fluxos']),true);
+ assert.match(ui,/Continuar sem fluxo/);
+ assert.match(m.SETUP_STEPS.find(s=>s.section==='fluxos').summary,/fila pode receber chamadas diretamente/);
 });

@@ -189,12 +189,12 @@ export function UnionWhatsAppCrmMenu({
 
   const mainRow = "flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
-  return <section aria-label="Dados do cliente no CRM" className="relative z-20 shrink-0 border-b border-border bg-muted/20 px-3 py-2">
+  return <section aria-label="Dados do cliente no CRM" className="attendance-crm-section relative z-40 shrink-0 border-b border-border bg-muted/20 px-3 py-2">
     <div ref={menuRef} className="relative">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <div className="attendance-crm-toolbar flex min-w-0 flex-wrap items-center gap-2">
       <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={regionId}
         aria-haspopup="dialog"
-        className="inline-flex min-w-0 max-w-full items-center gap-2 text-left text-xs font-semibold text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+        className="attendance-crm-trigger inline-flex min-w-0 max-w-full items-center gap-2 text-left text-xs font-semibold text-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
         <ContactRound size={15} className="shrink-0 text-foreground"/>
         <span className="shrink-0">Dados do CRM</span>
         <span className="min-w-0 truncate font-normal text-muted-foreground">
@@ -219,7 +219,7 @@ export function UnionWhatsAppCrmMenu({
       </div>
 
       {open && <div id={regionId} role="dialog" aria-label="Consultar dados do CRM"
-        className="absolute left-0 top-[calc(100%+9px)] z-50 flex max-h-[min(62vh,470px)] w-[min(90vw,860px)] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 text-foreground shadow-xl">
+        className="attendance-crm-panel absolute left-0 top-[calc(100%+9px)] z-50 flex max-h-[min(62vh,470px)] w-full max-w-[860px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 text-foreground shadow-xl">
         <div className="mb-2 flex shrink-0 items-center gap-2 border-b border-border pb-2">
           {activePanel ? <button type="button" onClick={back}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted"
@@ -286,7 +286,7 @@ export function UnionWhatsAppCrmMenu({
               </button>}
             </div>
           : activePanel === "registration" ? <div className="space-y-3 px-1 py-1">
-              <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2 md:grid-cols-4">
+              <div className="grid grid-cols-1 gap-x-5 gap-y-3 attendance-crm-fields sm:grid-cols-2 md:grid-cols-4">
                 <ColumnField label="Cliente" value={customer.name}/>
                 <ColumnField label={customer.customer_type === "PJ" || customer.cnpj ? "CNPJ" : "CPF"}
                   value={formatCrmDocument(customer.cnpj || customer.document)}/>
@@ -311,7 +311,7 @@ export function UnionWhatsAppCrmMenu({
             </div>
           : activePanel === "equipments" ? <div className="px-1 py-1">
               {selectedEquipment ? <div className="space-y-3">
-                  <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2 md:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-3 attendance-crm-fields sm:grid-cols-2 md:grid-cols-4">
                     <ColumnField label="Tipo" value={selectedEquipment.equipment_type_name || "Não informado"}/>
                     <ColumnField label="Marca" value={selectedEquipment.equipment_brand_name || "Não informada"}/>
                     <ColumnField label="Modelo" value={selectedEquipment.equipment_model_name || "Não informado"}/>

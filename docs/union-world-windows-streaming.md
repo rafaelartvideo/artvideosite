@@ -72,12 +72,47 @@ Conferir no painel do provedor a franquia mensal e a velocidade de envio. **Cont
 
 ## Captura no Windows e serviço do Windows
 
-- **Captura principal: Windows Graphics Capture (WGC)**, com Direct3D 11 (Vortice) e leitura direta da textura mapeada: só entrega quadro quando a tela muda, inclui o cursor, reduz na CPU para a largura pedida e reaproveita o resultado enquanto a tela e a largura não mudam. **GDI** (`CopyFromScreen`) é só o plano B: se o WGC não existir ou falhar três vezes seguidas, o GDI assume e o Diagnóstico mostra o método realmente usado.
-- A sessão WGC de cada monitor existe **só enquanto há consumo** (transmissão ou captura agendada) e é encerrada após ~6 s sem uso, ao fim da transmissão, ao bloquear a sessão ou trocar de usuário. Sem visualizador e sem captura autorizada nada é capturado. Enquanto a sessão existe o Windows mostra a borda de captura (indicação adicional ao indicador do Union World).
-- Monitor escolhido pelo visualizador (`monitor`), trocável durante a transmissão. Sessão bloqueada, UAC ou tela segura: a captura devolve vazio (não grava a tela de bloqueio).
-- **Autoteste**: `UnionWorld-Agent.exe --self-test` captura o monitor principal, codifica quadros VP8 e grava `self-test.json` na pasta de dados (método, monitores, ms por quadro). Não usa rede nem vínculo.
+A captura é independente do mecanismo. `ScreenCaptureService` escolhe a fonte de cada monitor (`IMonitorSource`), passa para a próxima quando uma falha e faz **uma única vez** a redução e a conversão para o codificador. Cada fonte só entrega a imagem em BGRA na memória, com o cursor, e um número que muda quando a imagem muda.
+
+| Mecanismo | Fonte | Como obtém a imagem | Borda amarela do Windows |
+|---|---|---|---|
+| Windows Graphics Capture (`wgc`) | `WgcMonitorSource` | Direct3D 11; guarda só o quadro mais novo; o cursor vem na imagem | Windows 11: não (ver abaixo). Windows 10: sim |
+| DXGI Desktop Duplication (`dxgi`) | `DxgiMonitorSource` | Duplicação da saída do monitor; cursor desenhado pelo agente; monitor girado é desvirado na CPU | Não |
+| GDI/BitBlt (`gdi`) | `GdiMonitorSource` | Cópia da tela em duas seções DIB, com comparação entre elas para detectar mudança | Não |
+
+### Escolha do mecanismo
+
+A empresa escolhe em CRM → Estações → Configurações → Transmissão → **Mecanismo de captura** (`workstation_screen_policies.live_capture_backend`, enviado ao agente em `settings.v2.capture`). Vale para transmissões e capturas agendadas; uma mudança não troca o mecanismo de uma transmissão em andamento, só das seguintes. Agentes anteriores ignoram a chave.
+
+| Escolha | Ordem de tentativa |
+|---|---|
+| Automático, sem a API sem borda (Windows 10) | DXGI → WGC → GDI |
+| Automático, nos demais casos | WGC → DXGI → GDI |
+| Windows Graphics Capture | WGC → DXGI → GDI |
+| DXGI Desktop Duplication | DXGI → WGC → GDI |
+| GDI (compatibilidade) | GDI |
+
+Os seguintes ao primeiro são reserva. Três falhas do mesmo mecanismo no mesmo monitor (separadas por pelo menos 1 s) o colocam em descanso por 2 minutos; o GDI nunca descansa. As estatísticas da transmissão mostram o mecanismo **efetivamente usado** (“Captura da tela”) e se o Windows está desenhando a borda, e o banco guarda o mecanismo nas métricas da sessão.
+
+### Borda nativa do Windows
+
+- Usa somente a API oficial: `GraphicsCaptureAccess.RequestAccessAsync(Borderless)` e `GraphicsCaptureSession.IsBorderRequired = false`. Exige Windows 10 build 20348 ou mais novo, ou seja, na prática o Windows 11.
+- **Medido no Windows 11 build 26200**: o aplicativo sem empacotamento (instalador atual) recebe `Allowed` sem nenhuma pergunta à pessoa, a borda some e os quadros continuam chegando. **Não foi preciso MSIX** nem mudar o instalador. O resultado pode ser outro em computadores com política de privacidade mais restrita.
+- Se a pessoa ou a política **negar**, a borda permanece e o modo automático **não troca de mecanismo para escapar da negativa**.
+- O SDK de compilação passou a `net8.0-windows10.0.22621.0`; o Windows mínimo (`SupportedOSPlatformVersion`) não mudou.
+
+### Indicação local de sessão ativa
+
+Independe do mecanismo: ícone da bandeja com **ponto vermelho** enquanto há transmissão, faixa vermelha e pop-up conforme o aviso configurado pela empresa, e “Encerrar transmissão agora” no menu da bandeja. **Consequências do uso sem borda**: com o aviso “desativado”, a transmissão é indicada apenas pelo ponto na bandeja (o Windows pode esconder o ícone no menu de ícones ocultos), e as **capturas agendadas não têm nenhuma indicação do Windows na tela**.
+
+### Proteções e ciclo de vida
+
+- A fonte de cada monitor existe **só enquanto há consumo** e é encerrada após ~6 s sem uso, ao fim da transmissão, ao bloquear a sessão ou trocar de usuário. Sem visualizador e sem captura autorizada nada é capturado.
+- Monitor escolhido pelo visualizador (`monitor`), trocável durante a transmissão. Sessão bloqueada, UAC ou tela segura: nenhum mecanismo captura (a área de trabalho de entrada é conferida antes de cada quadro). Conteúdo protegido pelo Windows continua protegido; nada é contornado.
+- Acesso perdido (mudança de resolução, tela cheia exclusiva, suspensão) recria a fonte; se falhar, o próximo mecanismo assume.
+- **Autoteste**: `UnionWorld-Agent.exe --self-test` grava `self-test.json` na pasta de dados, com método, monitores, tempos por quadro e a lista `mechanisms` (cada mecanismo em 1280, 1920 e nativo: qual foi usado, se há borda, tempo do primeiro quadro, da conversão e do quadro sem mudança). Não usa rede nem vínculo. É o jeito de conferir um Windows 10.
 - O agente roda **na sessão interativa do usuário** (não é Windows Service). Um serviço (sessão 0) não consegue capturar a área de trabalho do usuário; serviço + helper por sessão exigiria privilégio de administrador. Ao suspender, desconectar ou sair da sessão, a transmissão é encerrada.
-- Indicador: faixa vermelha, sempre no topo, no canto da tela principal, enquanto há transmissão. O agente reporta o estado ao banco a cada 5 s; se o banco informar que a sessão acabou (política, permissão, horário, tempo ou revogação), ele encerra a transmissão e remove o indicador.
+- O agente reporta o estado ao banco a cada 5 s; se o banco informar que a sessão acabou (política, permissão, horário, tempo ou revogação), ele encerra a transmissão e remove o indicador.
 
 ### Desempenho medido
 
@@ -98,12 +133,56 @@ Autoteste do executável publicado (tela real, WGC, 720p): VP8 6,7 ms e H.264 7,
 
 **Limites do que foi medido**: não há evidência de aceleração por hardware (a placa não tem); 60 quadros/s em 1080p por software não é garantido; loopback não representa a rede entre computadores, relay TURN nem tela em movimento de um usuário real.
 
+### Comparação dos mecanismos (29/12/2026)
+
+Windows 11 Pro 26200, i3-10105F, AMD Radeon HD 6450 (sem H.264 por hardware), dois monitores 1920×1080, H.264 por software, agente e Chrome no mesmo computador (loopback), tela real, 15 s por cenário. “Antes” é o agente da `main` (WGC). “Tela em uso” é a tela do computador sem animação de teste, **mas não totalmente parada** (cerca de 20 mudanças por segundo); “movimento” acrescenta uma janela animada. CPU é a fatia do computador inteiro usada pelo processo do agente de teste; RAM é o pico. Perdas no navegador e quadros descartados por ele: zero, salvo onde indicado; latência de rede 0 ms.
+
+| Cenário | Mecanismo | Quadros/s recebidos | kbps | Captura / codificação (ms) | Decodificação (ms) | Descartes no agente | CPU | RAM (MB) |
+|---|---|---|---|---|---|---|---|---|
+| 720p, tela em uso | antes | 20 | 234 | 3,7 / 2,0 | 0,7 | 0 | 6,7% | 167 |
+| 720p, tela em uso | WGC | 20 | 295 | 4,0 / 1,9 | 0,7 | 0 | 5,0% | 173 |
+| 720p, tela em uso | DXGI | 21 | 297 | 3,3 / 2,0 | 0,7 | 0 | 6,7% | 154 |
+| 720p, tela em uso | GDI | 22 | 306 | 28,8 / 2,2 | 0,9 | 0 | 9,4% | 167 |
+| 1080p, tela em uso | antes | 19,7 | 594 | 4,3 / 5,3 | 1,8 | 1 | 8,5% | 218 |
+| 1080p, tela em uso | WGC | 25,9 | 902 | 6,9 / 8,9 | 2,2 | 0 | 12,9% | 220 |
+| 1080p, tela em uso | DXGI | 23,3 | 784 | 4,7 / 7,8 | 2,6 | 0 | 10,8% | 201 |
+| 1080p, tela em uso | GDI | 19,5 | 545 | 45,8 / 7,2 | 2,6 | 0 | 12,3% | 217 |
+| 720p, movimento, 30 | antes | 29,9 | 700 | 7,3 / 3,6 | 1,1 | 0 | 9,7% | 181 |
+| 720p, movimento, 30 | WGC | 30 | 720 | 8,3 / 3,3 | 1,1 | 0 | 9,4% | 183 |
+| 720p, movimento, 30 | DXGI | 30 | 659 | 4,9 / 3,9 | 1,1 | 0 | 10,0% | 163 |
+| 720p, movimento, 30 | GDI | 22,1 | 576 | 45,4 / 3,5 | 1,2 | 0 | 10,3% | 178 |
+| 1080p, movimento, 30 | antes | 28,4 | 1033 | 9,4 / 8,3 | 2,8 | 3 | 16,2% | 228 |
+| 1080p, movimento, 30 | WGC | 29,1 | 1075 | 9,3 / 6,5 | 2,2 | 1 | 14,1% | 230 |
+| 1080p, movimento, 30 | DXGI | 30 | 1108 | 7,3 / 6,0 | 2,0 | 0 | 13,6% | 213 |
+| 1080p, movimento, 30 | GDI | 21,3 | 1005 | 48,5 / 6,3 | 2,6 | 0 | 13,7% | 222 |
+| 1080p, movimento, 60 | antes (4 travamentos) | 35,2 | 1230 | 6,5 / 9,8 | 3,3 | 13 | 23,1% | 231 |
+| 1080p, movimento, 60 | WGC | 37,9 | 1405 | 10,7 / 7,7 | 3,2 | 2 | 23,5% | 233 |
+| 1080p, movimento, 60 | DXGI | 42,1 | 1447 | 6,3 / 9,4 | 3,0 | 1 | 25,0% | 212 |
+| 1080p, movimento, 60 | GDI | 14,4 | 752 | 70,4 / 15,1 | 3,6 | 0 | 13,1% | 226 |
+
+1080p é a resolução nativa destes monitores. Com o cursor parado, as imagens de WGC, DXGI e GDI foram idênticas nos dois monitores (amostra de 3072 canais).
+
+**Leitura**: DXGI teve a menor captura e a menor memória; WGC ficou próximo; GDI custa de 30 a 70 ms por quadro neste computador (o GDI anterior media o mesmo), por isso não chega a 30 quadros/s e é só compatibilidade. 60 quadros/s em 1080p por software não é alcançado aqui.
+
+**Sessão prolongada** (mesmo computador, nativo, 30 quadros/s, sem a janelinha, amostra a cada 30 s):
+
+| Mecanismo | Duração | RAM (MB) | Handles | Perdas | Leitura |
+|---|---|---|---|---|---|
+| WGC | 8 min | 132–209 | 658–724 (terminou em 701) | 0 | sem crescimento contínuo |
+| DXGI | 8 min | 128–193 | 634–667 | 0 | sem crescimento contínuo |
+| GDI | 5 min | 122–205 | 617–626 | 0 | sem crescimento contínuo |
+
+As taxas e tempos dessa execução não são comparáveis entre si: houve instalação de dependências e build no computador ao mesmo tempo e o conteúdo da tela variou. Nela, o Chrome sem interface descartou 1100 quadros no trecho WGC (0 nos outros). Não se repetiu em 150 s com a janelinha (WGC 29,5 e DXGI 29,7 quadros/s, 0 descartes, 0 travamentos) e, com a tela quase parada por 240 s, o WGC novo descartou 43 quadros contra 203 do agente anterior. O Chrome também conta “travamentos” quando os quadros chegam espaçados porque a tela não muda. Sessões de 30 minutos ou mais não foram medidas.
+
+**Não medido**: Windows 10; H.264 por hardware; uso de GPU (o contador do Windows devolveu 0 para o processo, sem valor de comparação); bloqueio, suspensão e troca de resolução durante uma sessão; monitor girado (só teste unitário); rede real e relay TURN; tela totalmente parada.
+
 ## Validação nos computadores da empresa
 
 Fazer com a versão **pré-lançamento**, em dois computadores (A = atendido, B = CRM). Anotar o resultado de cada item.
 
 1. A com a 0.1.11: instalar a prévia por cima. Conferir que continua vinculado, com o mesmo nome, e que a impressão funciona (imprimir uma etiqueta).
-2. A: Diagnóstico → autoteste. Anotar `capture_backend`, `h264`, `h264_hardware` e ms por quadro.
+2. A: Diagnóstico → autoteste. Anotar `capture_backend`, `mechanisms`, `h264`, `h264_hardware` e ms por quadro.
+   - Trocar no CRM o **Mecanismo de captura** (os quatro) e conferir nas estatísticas o mecanismo usado, a borda amarela e o ponto vermelho na bandeja de A. Repetir em um Windows 10, se houver.
 3. B: assistir A na mesma rede a 30 e a 60 quadros/s, resolução nativa. Anotar quadros recebidos, codec, hardware, latência e CPU/memória do agente no Gerenciador de Tarefas de A.
 4. B em outra rede (4G/5G): conferir conexão direta ou falha; com TURN configurado, conferir “relay”.
 5. A com dois monitores ou monitor vertical: trocar de monitor durante a sessão; mudar a resolução do Windows.
@@ -145,7 +224,8 @@ Sem captura do teclado local, coleta de senhas ou leitura silenciosa da área de
 | Suporte remoto (mouse, teclado, área de transferência, arquivos) | Implementado; testado em loopback com entrada e arquivos simulados; **pendente entre máquinas físicas** |
 | Avisos completo, discreto e desativado | Implementado; **conferir em máquina física** |
 | Interface das Estações no CRM | Implementada; conferida em navegador com dados simulados |
-| Captura WGC com plano B em GDI | Implementado; testado neste computador |
+| Captura WGC, DXGI e GDI com escolha pela empresa e reserva automática | Implementado; medido em loopback no Windows 11 deste computador; **Windows 10 não testado** |
+| Captura WGC sem borda (API oficial) | Implementado; confirmado no Windows 11 26200 |
 | Capturas periódicas, galeria, retenção agendada, auditoria de ICE | Implementado |
 | Atualização assinada, rollback, recuperação, gestão no CRM | Implementado; teste ponta a ponta no CI |
 | Authenticode | Fluxo pronto; **sem certificado** |

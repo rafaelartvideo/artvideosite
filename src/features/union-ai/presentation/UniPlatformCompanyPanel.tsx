@@ -77,6 +77,6 @@ export function UniPlatformCompanyPanel({organizationId}:{organizationId:string}
    {!!status.audit.length&&<ul className="space-y-1 text-xs text-muted-foreground" aria-label="Alterações recentes">{status.audit.map((entry,i)=><li key={i}>{new Date(entry.created_at).toLocaleString("pt-BR")} · {AUDIT_LABELS[entry.event]||entry.event}</li>)}</ul>}
    <div className="flex justify-end"><BtnPrimary disabled={busy} onClick={()=>setConfirming(true)}><Save size={15}/> Salvar licença</BtnPrimary></div>
   </div>}
-  {confirming&&<ConfirmDialog title="Salvar licença" confirmLabel="Salvar" tone="primary" message="Os novos limites e recursos passam a valer imediatamente para a empresa selecionada." onConfirm={()=>void save()} onCancel={()=>setConfirming(false)}/>}
+  {confirming&&<ConfirmDialog title="Salvar licença" confirmLabel="Salvar" busyLabel="Salvando..." tone="primary" message="Os novos limites e recursos passam a valer imediatamente para a empresa selecionada." onConfirm={()=>void save()} onCancel={()=>setConfirming(false)}/>}
  </Section>;
 }

@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import {attachCatalogAudio,syncPreviews} from "../_shared/pbx-catalog-delivery.ts";
 import { createHash } from "node:crypto";
 
 type AgentAdmin = ReturnType<typeof createClient<any>>;
@@ -43,17 +44,35 @@ async function verifyRecording(response:Response,r:Recording):Promise<boolean>{
   return false;
 }
 
+// O PUT pode chegar sem que a confirmacao volte ao agente. Como o armazenamento recusa nova URL para um objeto
+// existente, conferimos o que esta guardado: integro, concluimos; corrompido, removemos para o proximo envio.
+// Falha de leitura nao apaga nada.
+async function confirmStoredRecording(admin:AgentAdmin,agentId:string,r:Recording,url:string,key:string):Promise<boolean>{
+  try{
+    const stored=await fetch(`${url.replace(/\/$/,'')}/storage/v1/object/authenticated/pbx-call-recordings/${r.storage_path}`,{headers:{Authorization:`Bearer ${key}`,apikey:key},redirect:'error',signal:AbortSignal.timeout(20000)});
+    if(!await verifyRecording(stored,r)){await admin.storage.from('pbx-call-recordings').remove([r.storage_path]);return false;}
+    const result=await admin.rpc('pbx_finish_recording_upload',{p_agent_id:agentId,p_recording_id:r.id});
+    return !result.error&&result.data===true;
+  }catch{return false;}
+}
+
 async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_id:string},transfer:Record<string,unknown>,url:string,key:string,isPlatform=false){
   const reject=()=>respond({error:'Gravação não confirmada'},400);
   if(transfer.kind==='prepare'){
     const record=transfer.record as Record<string,unknown>;
     if(!record||typeof record!=='object'||Array.isArray(record)||typeof record.event_id!=='string'||record.event_id.length>240||!uuid.test(String(record.policy_revision))||!['internal','inbound','outbound'].includes(String(record.scope))||!Number.isSafeInteger(record.size_bytes)||Number(record.size_bytes)<44||Number(record.size_bytes)>128000044||!/^[a-f0-9]{64}$/.test(String(record.sha256))||typeof record.duration_seconds!=='number'||!Number.isFinite(record.duration_seconds)||record.duration_seconds<=0)return reject();
     const {data:r,error}=await admin.rpc('pbx_prepare_recording_upload',{p_agent_id:agent.id,p_record:{event_id:record.event_id,policy_revision:record.policy_revision,scope:record.scope,size_bytes:record.size_bytes,sha256:record.sha256,duration_seconds:record.duration_seconds}});
+    // Sem espaço autorizado: não é falha. O arquivo continua na central e o envio é tentado depois.
+    if(!error&&r&&['company','platform','revoked'].includes(r.blocked))return respond({accepted:false,blocked:r.blocked});
     if(error||!ownRecording(r,agent))return reject();
     if(r.status==='ready')return respond({accepted:true,already_ready:true,id:r.id,event_id:r.event_id,scope:r.scope});
     if(r.status!=='uploading'||Date.parse(r.expires_at)<=Date.now())return reject();
     const signed=await admin.storage.from('pbx-call-recordings').createSignedUploadUrl(r.storage_path,{upsert:false});
-    if(signed.error||!signed.data?.signedUrl)return respond({error:'Envio indisponível'},503);
+    if(signed.error||!signed.data?.signedUrl){
+      if(await confirmStoredRecording(admin,agent.id,r,url,key))return respond({accepted:true,already_ready:true,id:r.id,event_id:r.event_id,scope:r.scope});
+      console.error('PBX recording upload unavailable');
+      return respond({error:'Envio indisponível'},503);
+    }
     return respond({accepted:true,id:r.id,path:r.storage_path,signed_url:signed.data.signedUrl,event_id:r.event_id,scope:r.scope,sha256:r.sha256,size_bytes:r.size_bytes});
   }
   if(transfer.kind==='complete'){
@@ -86,6 +105,7 @@ async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_
     for(const r of claim.data){const removed=await admin.storage.from('pbx-call-recordings').remove([r.storage_path]);if(removed.error)continue;
       const done=await admin.rpc('pbx_finish_recording_purge',{p_agent_id:agent.id,p_recording_id:r.id});if(!done.error&&done.data===true)acknowledged++;
     }
+    await admin.rpc('pbx_note_recording_cleanup',{p_failed:claim.data.length-acknowledged});
     return respond({accepted:true,acknowledged});
   }
   return reject();
@@ -243,8 +263,23 @@ Deno.serve(async request=>{
     if(body.action==="poll"){
       const routingReady=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-routing-v1");
       const periodicReady=routingReady||Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("queue-reception-v1")&&body.features.includes("queue-periodic-v1");
-      const periodicCap=await admin.from("pbx_agents").update({queue_periodic_ready_at:periodicReady?new Date().toISOString():null,queue_timeout_ready_at:routingReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
+      // queue-routing-v1 was introduced after zero-wait support and is advertised
+      // by the current provisioner only after runtime admission. Older agents
+      // without this proof must not be silently enabled.
+      const unlimitedReady=(body.protocol_version===2||body.protocol_version===3)&&routingReady;
+      const periodicCap=await admin.from("pbx_agents").update({unlimited_queue_wait_ready:unlimitedReady,queue_periodic_ready_at:periodicReady?new Date().toISOString():null,queue_timeout_ready_at:routingReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
       if(periodicCap.error)console.error("PBX periodic capability unavailable");
+      // Catálogo de áudios: só agentes atualizados declaram a capacidade e sincronizam prévias.
+      const catalogReady=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("audio-catalog-v1");
+      let previewPublish:string[]|undefined;
+      if(catalogReady){
+        const ready=await admin.from("pbx_agents").update({audio_catalog_ready_at:new Date().toISOString()}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
+        if(ready.error)console.error("PBX audio catalog capability unavailable");
+        if(body.audio_sync!==undefined){
+          try{previewPublish=await syncPreviews(admin,agent.organization_id,isPlatform,body.audio_sync);}
+          catch{console.error("PBX preview sync unavailable");}
+        }
+      }
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
       // e sem bloquear ramais ou a entrega de credenciais em caso de falha.
       // Optional signed observations; old agents continue operating unchanged.
@@ -481,6 +516,10 @@ Deno.serve(async request=>{
             const hash=!expiredReportProof&&hashValid(body.universal_hash)?body.universal_hash:null;
             const result=await admin.rpc('pbx_poll_universal_telephony',{p_agent_id:agent.id,p_applied_revision:revision,p_applied_hash:hash});
             const snapshot=result.data,now=Date.now()/1000;
+            if(result.error)throw Error('Universal poll refused '+String(result.error.code||'').slice(0,12));
+            // O banco devolve null quando não há configuração para a empresa: nada a entregar, sem erro.
+            if(snapshot===null&&!result.error){/* nada a entregar neste ciclo */}
+            else{
             if(result.error||!snapshot||snapshot.schema_version!==1||snapshot.organization_id!==agent.organization_id||snapshot.agent_id!==agent.id||!Number.isSafeInteger(snapshot.revision)||snapshot.revision<1||typeof snapshot.issued_at!=='number'||typeof snapshot.expires_at!=='number'||!Number.isFinite(snapshot.issued_at)||!Number.isFinite(snapshot.expires_at)||snapshot.issued_at<now-100||snapshot.issued_at>now+5||snapshot.expires_at<=now||snapshot.expires_at>now+100||snapshot.expires_at<=snapshot.issued_at||snapshot.expires_at-snapshot.issued_at>100)throw Error('Invalid universal envelope');
             const envelope={schema_version:1,organization_id:agent.organization_id,agent_id:agent.id,revision:snapshot.revision,issued_at:snapshot.issued_at,expires_at:snapshot.expires_at,hash:snapshot.hash};
             if(snapshot.unchanged===true){
@@ -498,8 +537,12 @@ Deno.serve(async request=>{
               });
               universalTelephony={...envelope,document:snapshot.document,extensions,credentials};
             }
+            }
           }
-        }catch{console.error('PBX universal configuration unavailable');}
+        }catch(failure){
+          // As mensagens lancadas aqui sao fixas; nunca incluem o catalogo nem credenciais.
+          console.error('PBX universal configuration unavailable',agent.organization_id,failure instanceof Error?failure.message.slice(0,80):'unknown');
+        }
       }
       let callModes:unknown=undefined;
       if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('call_modes_v2')){
@@ -546,7 +589,12 @@ Deno.serve(async request=>{
           }
         }catch{recordingPolicy=undefined;console.error('PBX recording configuration unavailable');}
       }
+      try{
+        queueJobs=await attachCatalogAudio(admin,agent.organization_id,"queue",queueJobs,job=>String(job.id),catalogReady);
+        flowJobs=await attachCatalogAudio(admin,agent.organization_id,"flow",flowJobs as {flow:{id:string}}[],job=>job.flow.id,catalogReady);
+      }catch{queueJobs=[];flowJobs=[];console.error("PBX catalog audio unavailable");}
       return respond({jobs:data||[],login_requests:loginRequests||[],queue_jobs:queueJobs,
+        ...(previewPublish===undefined?{}:{preview_publish:previewPublish}),
         history_endpoints: [...historyEndpoints],availability_jobs:availabilityJobs,flow_jobs:flowJobs,
         ...(sipTrunks===undefined?{}:{sip_trunks:sipTrunks}),...(legacyTrunks===undefined?{}:{legacy_trunks:legacyTrunks}),...(callModes===undefined?{}:{call_modes:callModes}),...(universalTelephony===undefined?{}:{universal_telephony:universalTelephony}),...(recordingPolicy===undefined?{}:{recording_policy:recordingPolicy})});
     }

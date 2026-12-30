@@ -36,16 +36,33 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-VERSION = "1.0.0"
+try:
+    import fcntl
+except ImportError:  # testes fora do Linux
+    fcntl = None
+
+try:
+    from release import VERSION
+except ImportError:  # instalacao anterior ao manifesto
+    VERSION = "1.0.0"
 URL = "https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-pbx-provisioner"
 AGENT_DIR = Path("/opt/union-pbx-agent")
 AGENT_SCRIPT = AGENT_DIR / "agent.py"
 UNIT_TEMPLATE = Path("/etc/systemd/system/union-pbx-agent@.service")
 TENANT_ROOT = Path("/etc/union-pbx-agent/tenants")
+AGENT_STATE_ROOT = Path("/var/lib/union-pbx-agent/tenants")
+# Telefonia universal: so existe depois do instalador da VPS (pasta das politicas e permissao das unidades).
+UNIVERSAL_DIR = Path("/etc/union-pbx-agent/universal")
+UNIVERSAL_DROPIN = Path("/etc/systemd/system/union-pbx-agent@.service.d/90-union-universal.conf")
+CALL_MODES_SNAPSHOT = "call-modes-initial.json"
+PREPARE_RETRY_SECONDS = 600
+PREPARE_MAX_ATTEMPTS = 3
 CONFIG_DIR = Path("/etc/union-pbx-agent/provisioner")
 STATE_DIR = Path("/var/lib/union-pbx-agent/provisioner")
 ASTERISK_FILES = (Path("/etc/asterisk/pjsip.conf"), Path("/etc/asterisk/extensions.conf"), Path("/etc/asterisk/queues.conf"))
 LEGACY_UNIT = "union-pbx-agent.service"
+UPDATER_UNIT = "union-pbx-updater.service"
+UPDATES_DIR = Path("/var/lib/union-pbx-agent/updates")
 
 JOB_KINDS = {"provision", "restart", "validate", "suspend", "resume", "revoke", "rotate_key", "update_agent"}
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
@@ -121,7 +138,7 @@ _UNIT_RE = re.compile(r"^union-pbx-agent@[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3
 _SYSTEMCTL_SINGLE = {"enable", "disable", "start", "stop", "restart", "is-active", "is-enabled"}
 _ASTERISK_FIXED = {"core show version", "core show channels count"}
 _ASTERISK_CONTEXT = re.compile(r"^dialplan show uwi-[0-9a-f]{32}$")
-_AGENT_ACTIONS = {"init", "configure", "internal-routes"}
+_AGENT_ACTIONS = {"init", "configure", "internal-routes", "call-modes-init", "universal-telephony-init"}
 
 
 def validate_argv(argv: list[str]) -> list[str]:
@@ -131,6 +148,9 @@ def validate_argv(argv: list[str]) -> list[str]:
     head = argv[0]
     if head == "systemctl":
         if len(argv) == 2 and argv[1] == "daemon-reload":
+            return argv
+        # A unica operacao sobre o atualizador: inicia-lo, sem argumentos vindos do CRM.
+        if argv == ["systemctl", "start", "--no-block", UPDATER_UNIT]:
             return argv
         if len(argv) >= 3 and argv[1] == "enable" and argv[2] == "--now" and len(argv) == 4 and _UNIT_RE.match(argv[3]):
             return argv
@@ -161,6 +181,10 @@ def validate_argv(argv: list[str]) -> list[str]:
                     raise ProvisionerError("Comando do agente invalido.")
                 canonical_org(argv[5]); canonical_org(argv[6])
                 if argv[6] != argv[3]:
+                    raise ProvisionerError("Comando do agente invalido.")
+            elif argv[4] == "call-modes-init":
+                # Somente o catalogo inicial da propria empresa, no estado privado dela.
+                if argv[5:] != ["--snapshot-file", str(AGENT_STATE_ROOT / argv[3] / CALL_MODES_SNAPSHOT)]:
                     raise ProvisionerError("Comando do agente invalido.")
             elif len(argv) != 5:
                 raise ProvisionerError("Comando do agente invalido.")
@@ -294,6 +318,11 @@ class Sampler:
             self._version_at = time.monotonic()
         return self._asterisk_version
 
+    def legacy_active(self) -> int:
+        """O perfil principal usa a unit sem sufixo e tambem e um agente em execucao."""
+        _, output = self.runner.run(["systemctl", "is-active", LEGACY_UNIT], check=False)
+        return 1 if output.strip() == "active" else 0
+
     def snapshot(self, desired_orgs=()) -> tuple[dict, list]:
         if time.monotonic() - self._at >= self.interval or not self._cache[0]:
             metrics = self.metrics()
@@ -303,7 +332,7 @@ class Sampler:
             except ProvisionerError:
                 pass
             observed = self.observed(desired_orgs)
-            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active"))
+            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active") + self.legacy_active())
             self._cache, self._at = (metrics, observed), time.monotonic()
         return self._cache
 
@@ -397,9 +426,13 @@ class Api:
         return base64.b64encode(signature).decode()
 
     def _next_sequence(self) -> int:
-        current = int(self.sequence_file.read_text()) if self.sequence_file.exists() else 0
-        current += 1
-        write_atomic(self.sequence_file, str(current).encode())
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.state_dir / "sequence.lock", "a") as lock:
+            if fcntl is not None:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            current = int(self.sequence_file.read_text()) if self.sequence_file.exists() else 0
+            current += 1
+            write_atomic(self.sequence_file, str(current).encode())
         return current
 
     def call(self, body: dict) -> dict:
@@ -427,8 +460,13 @@ class Api:
 class Provisioner:
     def __init__(self, api, runner, sampler, *, tenant_root: Path = TENANT_ROOT, state_dir: Path = STATE_DIR,
                  asterisk_files=ASTERISK_FILES, agent_script: Path = AGENT_SCRIPT, unit_template: Path = UNIT_TEMPLATE,
-                 sleep=time.sleep, monotonic=time.monotonic):
+                 sleep=time.sleep, monotonic=time.monotonic, agent_state_root: Path = AGENT_STATE_ROOT,
+                 updates_dir: Path = UPDATES_DIR,
+                 universal_dir: Path = UNIVERSAL_DIR, universal_dropin: Path = UNIVERSAL_DROPIN):
         self.api, self.runner, self.sampler = api, runner, sampler
+        self.agent_state_root, self.universal_dir, self.universal_dropin = agent_state_root, universal_dir, universal_dropin
+        self.prepare_attempts: dict[str, tuple[float, int]] = {}
+        self.updates_dir = Path(updates_dir)
         self.tenant_root, self.state_dir, self.asterisk_files = tenant_root, state_dir, tuple(asterisk_files)
         self.agent_script, self.unit_template, self.sleep, self.monotonic = agent_script, unit_template, sleep, monotonic
         self.state_file = state_dir / "state.json"
@@ -458,28 +496,63 @@ class Provisioner:
 
     # -- ciclo principal ---------------------------------------------------
     def agent_version(self) -> str:
+        return VERSION
+
+    def installed_release(self) -> dict | None:
+        """Versao realmente instalada (checksum dos arquivos em disco), comparada pelo CRM com a oficial."""
         try:
-            return (VERSION + "+" + sha256_file(self.agent_script)[:12])[:40]
-        except OSError:
-            return VERSION
+            import release
+            return release.installed_report(self.agent_script.parent)
+        except (ImportError, OSError, ValueError):
+            return None
 
     def poll_once(self, idle: bool = True) -> int:
         """Um ciclo: batimento, trabalho (se houver) e reconciliacao. Devolve a espera sugerida."""
         metrics, observed = self.sampler.snapshot([item["organization_id"] for item in self.desired])
         reply = self.api.call({"action": "poll", "idle": idle, "agent_version": self.agent_version(),
                                "asterisk_version": self.sampler.asterisk_version(), "metrics": metrics, "observed": observed,
-                               "desired_hash": self.desired_hash})
+                               "desired_hash": self.desired_hash, "release": self.installed_release(), "updater": True})
         if isinstance(reply.get("desired"), list):
             self.desired = [item for item in reply["desired"] if isinstance(item, dict)][:200]
             self.desired_hash = reply.get("desired_hash") if isinstance(reply.get("desired_hash"), str) else None
             self._save_state()
+        self.flush_update_status()
+        update = reply.get("update")
+        if isinstance(update, dict):
+            self.start_update(update)
         job = reply.get("job")
         if isinstance(job, dict):
             self.execute(job)
             return 2
         self.reconcile(observed)
+        self.prepare_telephony(observed)
         wait = reply.get("next_poll_seconds")
         return int(wait) if isinstance(wait, int) and 2 <= wait <= 120 else 30
+
+    def flush_update_status(self) -> None:
+        """Reenvia o resultado final que o atualizador nao conseguiu entregar ao CRM."""
+        path = self.updates_dir / "status.json"
+        try:
+            status = json.loads(path.read_text())
+            if status.get("unsent") is not True or status.get("state") not in ("validating", "failed", "rolled_back", "cancelled") \
+                    or not UUID_RE.match(str(status.get("id"))) or time.time() - int(status.get("at")) < 60:
+                return
+            self.api.call({"action": "update_report", "update_id": status["id"], "state": status["state"],
+                           "detail": status.get("detail")})
+            write_atomic(path, json.dumps({**status, "unsent": False}).encode())
+        except (ProvisionerError, OSError, ValueError, TypeError, AttributeError):
+            return
+
+    def start_update(self, update: dict) -> None:
+        """Entrega o pedido ao atualizador (unit propria). A assinatura e conferida por ele, nao aqui."""
+        if update.get("action") not in ("install", "rollback") or not UUID_RE.match(str(update.get("id"))):
+            return
+        request = {key: update.get(key) for key in ("id", "action", "manifest", "signature", "url")}
+        try:
+            write_atomic(self.updates_dir / "request.json", json.dumps(request).encode())
+            self.runner.run(["systemctl", "start", "--no-block", UPDATER_UNIT])
+        except (ProvisionerError, OSError) as error:
+            self.rate_limited_log("Atualizacao adiada: " + str(error))
 
     def reconcile(self, observed: list[dict]) -> None:
         """Aproxima o estado real do desejado, somente para centrais provisionadas por este fluxo."""
@@ -505,6 +578,71 @@ class Provisioner:
                     log("Reconciliacao: central suspensa parada (" + org[:8] + ")")
             except ProvisionerError as error:
                 self.rate_limited_log("Reconciliacao adiada: " + str(error))
+
+    # -- preparacao da telefonia universal ---------------------------------
+    def pending_telephony(self, org: str) -> list[str]:
+        state = self.agent_state_root / canonical_org(org)
+        return [action for action, name in (("call-modes-init", "call-modes.json"),
+                                            ("universal-telephony-init", "universal-telephony.json"))
+                if not (state / name).exists()]
+
+    def prepare_telephony(self, observed: list[dict]) -> None:
+        """Completa centrais ativas criadas so com o basico, uma por ciclo e nunca com chamada em andamento."""
+        if not (self.universal_dir.is_dir() and self.universal_dropin.is_file()):
+            return
+        state = {item["organization_id"]: item["service"] for item in observed}
+        now = self.monotonic()
+        for item in self.desired:
+            org = item.get("organization_id")
+            if item.get("state") != "active" or not isinstance(org, str) or not UUID_RE.match(org):
+                continue
+            if state.get(org) != "active" or not (tenant_dir(org, self.tenant_root) / "agent.json").is_file():
+                continue
+            actions = self.pending_telephony(org)
+            last, count = self.prepare_attempts.get(org, (None, 0))
+            if not actions or count >= PREPARE_MAX_ATTEMPTS or (last is not None and now - last < PREPARE_RETRY_SECONDS):
+                continue
+            try:
+                if self.active_calls():
+                    return
+                self.prepare_attempts[org] = (now, count + 1)
+                self.prepare_center(org, actions)
+            except (ProvisionerError, OSError, ValueError, KeyError, TypeError) as error:
+                self.rate_limited_log("Preparacao da telefonia adiada (" + org[:8] + "): " + str(error))
+            return
+
+    def prepare_center(self, org: str, actions: list[str]) -> None:
+        self.backup_asterisk(org)
+        self.runner.run(["systemctl", "stop", unit_name(org)])
+        try:
+            for action in actions:
+                if action != "call-modes-init":
+                    self.agent_cmd(org, action)
+                    continue
+                snapshot = self.write_initial_call_modes(org)
+                try:
+                    self.agent_cmd(org, action, "--snapshot-file", str(snapshot))
+                finally:
+                    snapshot.unlink(missing_ok=True)
+            log("Central preparada para a telefonia universal (" + org[:8] + ")")
+        finally:
+            self.runner.run(["systemctl", "start", unit_name(org)], check=False)
+
+    def write_initial_call_modes(self, org: str) -> Path:
+        """Ramais ja aplicados, liberados para ligar e receber, no mesmo formato e ordem que o CRM envia."""
+        state = self.agent_state_root / canonical_org(org)
+        rows = []
+        for path in (state / "extensions").glob("*.json"):
+            row = json.loads(path.read_text())
+            if row.get("organization_id") != org:
+                raise ProvisionerError("Ramal local de outra empresa.")
+            rows.append({"id": row["id"], "endpoint_name": row["endpoint"], "number": row["number"],
+                         "internal_mode": "both", "external_mode": "both", "mode": "both",
+                         "enabled": row["enabled"], "is_managed": True})
+        rows.sort(key=lambda row: (row["number"], row["id"]))
+        target = state / CALL_MODES_SNAPSHOT
+        write_atomic(target, json.dumps({"organization_id": org, "revision": 1, "extensions": rows}).encode())
+        return target
 
     # -- relatorio de etapas -----------------------------------------------
     def report(self, job_id: str, step: str, status: str, detail: str | None = None) -> None:

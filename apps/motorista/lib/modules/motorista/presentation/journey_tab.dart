@@ -175,13 +175,12 @@ class JourneyStats extends StatelessWidget {
     return UwEqualRow(
       children: [
         UwStatTile(
-          icon: Icons.schedule_rounded,
           value: '${groupStops(journey.stops).length}',
           label: 'Paradas',
           color: context.uw.pickup,
         ),
-        UwStatTile(icon: Icons.schedule_rounded, value: '${p.total - p.done}', label: 'Pendentes', color: context.uw.warning),
-        UwStatTile(icon: Icons.schedule_rounded, value: '${p.done}', label: 'Concluídos', color: context.uw.success),
+        UwStatTile(value: '${p.total - p.done}', label: 'Pendentes', color: context.uw.warning),
+        UwStatTile(value: '${p.done}', label: 'Concluídos', color: context.uw.success),
       ],
     );
   }
@@ -249,7 +248,26 @@ class JourneyCard extends StatelessWidget {
             if (journey.started && !controller.tracking.running && controller.tracking.error.isNotEmpty) ...[
               const SizedBox(height: UwSpace.sm),
               Text(controller.tracking.error, style: context.text.bodySmall?.copyWith(color: context.uw.danger)),
-              TextButton(onPressed: controller.refresh, child: const Text('Tentar ligar o GPS')),
+              if (controller.tracking.transferRequired)
+                TextButton(
+                  onPressed: controller.busy ? null : () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('Transferir GPS para este aparelho?'),
+                        content: const Text('O outro celular deixará de enviar a localização desta jornada. Confirme apenas se este é o aparelho que está com o motorista.'),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancelar')),
+                          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Transferir GPS')),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true && context.mounted) await controller.transferGpsHere();
+                  },
+                  child: const Text('Transferir GPS para este aparelho'),
+                )
+              else
+                TextButton(onPressed: controller.refresh, child: const Text('Tentar ligar o GPS')),
             ],
             const SizedBox(height: UwSpace.md),
             FilledButton(
@@ -446,3 +464,4 @@ class _FinishSheetState extends State<_FinishSheet> {
     ],
   );
 }
+

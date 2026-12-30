@@ -87,6 +87,7 @@ function originText(entry: FinancialEntry) {
   if (entry.origin_type === "recurring") return "Recorrência";
   if (entry.origin_type === "pdv_sale") return "PDV";
   if (entry.origin_type === "sales_order") return "Vendas";
+  if (entry.origin_reference === "Remuneração de motorista") return entry.description;
   return "Outra origem";
 }
 

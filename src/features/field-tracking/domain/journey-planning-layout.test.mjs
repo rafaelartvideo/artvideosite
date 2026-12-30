@@ -4,8 +4,8 @@ import {readFileSync} from "node:fs";
 import {transformWithEsbuild} from "vite";
 const fleet=readFileSync(new URL("../presentation/FleetWorkspace.tsx",import.meta.url),"utf8");
 const fields=readFileSync(new URL("../presentation/JourneyOriginFields.tsx",import.meta.url),"utf8");
-test("only the planning step expands and puts the map beside the fields on desktop",()=>{
- assert.ok(fleet.includes('className={step===2?"max-w-6xl":"max-w-2xl"}'));
+test("new journey keeps one stable size in every step and puts the map beside the fields on desktop",()=>{
+ assert.ok(fleet.includes('title="Nova jornada" className="max-w-4xl h-[min(740px,calc(100dvh-2rem))]"'));
  assert.ok(fleet.includes('grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]'));
  assert.ok(fleet.includes('heightClassName="h-[280px] lg:h-[400px]"'));
  assert.ok(fields.includes('new ResizeObserver(()=>map.invalidateSize({pan:false}))'));

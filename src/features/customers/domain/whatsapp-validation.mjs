@@ -131,15 +131,25 @@ export function unvalidatedNumberPrompt({ status, phone, hasPendingProof, isUnre
  */
 export function createCreationDismissal() {
   let dismissed = "";
+  let expiresAt = 0;
   const keyOf = (customerId, phone) => {
     const number = canonicalWhatsapp(phone);
     return customerId && number ? customerId + ":" + number : "";
   };
   return {
-    set(customerId, phone) { dismissed = keyOf(customerId, phone); },
-    matches(customerId, phone) { return Boolean(dismissed) && dismissed === keyOf(customerId, phone); },
+    set(customerId, phone) { dismissed = keyOf(customerId, phone); expiresAt=Date.now()+30*60_000; },
+    matches(customerId, phone) { return Boolean(dismissed) && expiresAt>Date.now() && dismissed === keyOf(customerId, phone); },
     /** Chamado quando cliente ou número mudam: outro par encerra a dispensa. */
     observe(customerId, phone) { if (customerId && dismissed !== keyOf(customerId, phone)) dismissed = ""; },
     clear() { dismissed = ""; },
   };
 }
+
+
+// Conta caracteres reais, sem preenchimento artificial com espaços repetidos.
+export const normalizeWhatsAppJustification = value => String(value ?? "").replace(/\s+/gu, " ").trim();
+export const whatsAppJustificationLength = value => Array.from(normalizeWhatsAppJustification(value)).length;
+export const validWhatsAppJustification = value => {
+  const length = whatsAppJustificationLength(value);
+  return length >= 50 && length <= 2000;
+};

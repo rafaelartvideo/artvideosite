@@ -121,3 +121,24 @@ export async function applyPendingWhatsAppValidation(
   }
   notifyWhatsAppValidationChanged();
 }
+
+
+export type WhatsAppJustification = { reason: string; recorded_at: string };
+export async function reserveWhatsAppJustification(organizationId: string, customerRef: string | null, phone: string, scope: "customer" | "order", reason: string) {
+  const { data, error } = await (supabase as any).rpc("reserve_customer_whatsapp_justification_v1", {
+    p_organization_id: organizationId, p_customer_ref: customerRef, p_phone: phone, p_scope: scope, p_reason: reason,
+  });
+  if (error || !data) throw error || new Error("Justificativa não registrada.");
+}
+const loadJustification = createBatchLoader(async (organizationId, items: { ref: string; phone: string; orderId: string|null }[]) => {
+  const { data, error } = await (supabase as any).rpc("customer_whatsapp_justification_marks_v1", {
+    p_organization_id: organizationId, p_customer_refs: items.map(i=>i.ref), p_phones: items.map(i=>i.phone), p_order_ids: items.map(i=>i.orderId),
+  });
+  if (error) throw error;
+  const found = new Map<string, WhatsAppJustification>((data || []).map((r: any)=>[r.customer_ref+":"+r.phone+":"+(r.order_id||""),{reason:r.reason,recorded_at:r.recorded_at}]));
+  return items.map(i=>found.get(i.ref+":"+i.phone+":"+(i.orderId||""))||null);
+});
+export const whatsAppJustificationQuery = (organizationId:string, customerRef:string, phone:string, orderId:string|null = null) => ({
+  queryKey:[WHATSAPP_VALIDATION_QUERY_KEY, organizationId, "justification", customerRef, phone, orderId],
+  queryFn:()=>loadJustification(organizationId,{ref:customerRef,phone,orderId}), staleTime:30_000, retry:false as const,
+});

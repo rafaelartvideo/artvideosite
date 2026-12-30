@@ -24,3 +24,20 @@ test("new OS reuses the existing return dialog and verifies before persistence",
  assert.ok(details.indexOf("selectionRef.current.orderId === order.id")<details.indexOf("setHydratedOrderId(null)",details.indexOf("const openDetail =")));
  for(const [name,s] of [["notice",notice],["editor",editor],["workflow",workflow],["details",details]])assert.ok((await transformWithEsbuild(s,name+".tsx",{loader:"tsx"})).code);
 });
+
+test("aviso de equipamento não consulta a própria OS durante criação e transição",async()=>{
+ const tab=read('src/features/orders/presentation/TabOrders.tsx');
+ const editor=read('src/features/orders/presentation/OrderEditorPage.tsx');
+ const workflow=read('src/features/orders/application/useOrderEditorWorkflow.ts');
+ const save=tab.slice(tab.indexOf('const saveRoutedOrder = async'),tab.indexOf('const setViewMode'));
+ assert.ok(save.indexOf('setCreationNoticeSuppressed(true)')>=0);
+ assert.ok(save.indexOf('setCreationNoticeSuppressed(true)')<save.indexOf('await saveOS()'));
+ assert.match(save,/creationConfirmed = wasCreating;/);
+ assert.match(save,/if \(wasCreating && !creationConfirmed\) setCreationNoticeSuppressed\(false\)/);
+ assert.match(tab,/const openNew = [\s\S]*?setCreationNoticeSuppressed\(false\);\s*const intake/);
+ assert.match(tab,/suppressEquipmentNotice=\{creationNoticeSuppressed\}/);
+ assert.match(editor,/!editingOS&&!isDisposal&&!saving&&!suppressEquipmentNotice&&!formState.pendingCreatedOrderId&&hasPermission\("orders.create"\)&&<OrderActiveWarrantyNotice/);
+ assert.match(workflow,/await findActiveEquipmentOrder/);
+ assert.match(workflow,/await findConfiguredEquipmentMatches/);
+ assert.ok((await transformWithEsbuild(tab,"TabOrders.tsx",{loader:"tsx"})).code);
+});

@@ -197,25 +197,34 @@ export function FDecimalInput({ value, onChange, allowNegative = false, decimalP
   return <FInput {...props} type="text" inputMode="decimal" value={displayValue} onChange={(event: React.ChangeEvent<HTMLInputElement>) => onChange({ target: { value: normalizeDecimalInput(event.target.value, { allowNegative, decimalPlaces }) } })} />;
 }
 
-function currencyInputDisplay(value: unknown) {
+/** `decimalPlaces` acima de 2 serve a custos unitários (combustível, custo por km), sem arredondar. */
+function currencyInputDisplay(value: unknown, decimalPlaces = 2) {
   if (value == null || value === "") return "R$ ";
   const raw = String(value);
-  const numericValue = /^-?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : Number(raw.replace(/[^\d-]/g, "")) / 100;
-  return Number.isFinite(numericValue) ? formatCurrency(numericValue, "R$ ") : "R$ ";
+  const numericValue = /^-?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : Number(raw.replace(/[^\d-]/g, "")) / 10 ** decimalPlaces;
+  if (!Number.isFinite(numericValue)) return "R$ ";
+  if (decimalPlaces === 2) return formatCurrency(numericValue, "R$ ");
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: decimalPlaces, maximumFractionDigits: decimalPlaces }).format(numericValue);
 }
-function currencyInputValue(value: string, allowNegative = false) {
+function currencyInputValue(value: string, allowNegative = false, decimalPlaces = 2) {
   const digits = value.replace(/\D/g, "");
-  if (!digits) return "";
-  const normalized = (Number(digits) / 100).toFixed(2);
+  // Sinal digitado antes dos números não pode se perder.
+  if (!digits) return allowNegative && value.includes("-") ? `-${(0).toFixed(decimalPlaces)}` : "";
+  const normalized = (Number(digits) / 10 ** decimalPlaces).toFixed(decimalPlaces);
   return allowNegative && value.includes("-") ? `-${normalized}` : normalized;
 }
-export function FCurrencyInput({ value, onChange, allowNegative = false, ...props }: { value: unknown; onChange: (event: { target: { value: string } }) => void; allowNegative?: boolean; [key: string]: any }) {
+export function FCurrencyInput({ value, onChange, allowNegative = false, decimalPlaces = 2, ...props }: { value: unknown; onChange: (event: { target: { value: string } }) => void; allowNegative?: boolean; decimalPlaces?: number; [key: string]: any }) {
   return <FInput
     {...props}
     type="text"
     inputMode={allowNegative ? "decimal" : "numeric"}
-    value={currencyInputDisplay(value)}
-    onChange={(event: React.ChangeEvent<HTMLInputElement>) => onChange({ target: { value: currencyInputValue(event.target.value, allowNegative) } })}
+    value={currencyInputDisplay(value, decimalPlaces)}
+    onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+      const typed = event.target.value;
+      // Apagar até sobrar só zeros limpa o campo: "R$ 0,00" não vira um valor informado.
+      const erased = typed.length < currencyInputDisplay(value, decimalPlaces).length && !/[1-9]/.test(typed);
+      onChange({ target: { value: erased ? "" : currencyInputValue(typed, allowNegative, decimalPlaces) } });
+    }}
   />;
 }
 

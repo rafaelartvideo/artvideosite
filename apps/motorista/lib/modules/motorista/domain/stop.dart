@@ -55,6 +55,10 @@ class Stop {
     this.collectedAt,
     this.finishedAt,
     this.pendingSync = false,
+    this.isManual = false,
+    this.isService = false,
+    this.requiresEvidence = true,
+    this.priority = 0,
     this.latitude,
     this.longitude,
   });
@@ -85,6 +89,10 @@ class Stop {
     arrivedAt: parseDate(json['arrived_at']),
     collectedAt: parseDate(json['collected_at']),
     finishedAt: parseDate(json['finished_at']),
+    isManual: json['is_manual'] == true,
+    isService: json['is_service'] == true,
+    requiresEvidence: json['requires_evidence'] != false,
+    priority: (toDouble(json['priority']) ?? 0).round().clamp(0, 2),
   );
 
   final String id;
@@ -122,14 +130,39 @@ class Stop {
   /// Há confirmação local ainda não enviada ao servidor.
   final bool pendingSync;
 
+  /// Operação criada pela empresa sem OS.
+  final bool isManual;
+
+  /// Outro serviço: segue o fluxo da entrega.
+  final bool isService;
+
+  /// A confirmação exige foto ou vídeo. O servidor aplica a mesma regra.
+  final bool requiresEvidence;
+
+  /// 0 normal, 1 alta, 2 urgente.
+  final int priority;
+
   /// Coordenadas da parada definidas na rota do CRM, quando existem.
   final double? latitude;
   final double? longitude;
 
   bool get isPickup => kind == JobKind.pickup;
   bool get isCancelled => status == 'cancelled';
-  String get operationLabel => isPickup ? 'Coleta' : 'Entrega';
-  String get orderLabel => orderNumber == null ? 'Pré-OS' : 'OS #$orderNumber';
+  String get operationLabel => isService
+      ? 'Serviço'
+      : isPickup
+      ? 'Coleta'
+      : 'Entrega';
+  String get orderLabel => orderNumber != null
+      ? 'OS #$orderNumber'
+      : isManual
+      ? 'Sem OS'
+      : 'Pré-OS';
+  String get priorityLabel => switch (priority) {
+    2 => 'Urgente',
+    1 => 'Prioridade alta',
+    _ => '',
+  };
 
   /// O motorista já cumpriu a sua parte (coletou ou entregou).
   bool get driverDone => const ['collected', 'received', 'delivered'].contains(status);
@@ -175,6 +208,10 @@ class Stop {
     collectedAt: collectedAt ?? this.collectedAt,
     finishedAt: finishedAt ?? this.finishedAt,
     pendingSync: pendingSync ?? this.pendingSync,
+    isManual: isManual,
+    isService: isService,
+    requiresEvidence: requiresEvidence,
+    priority: priority,
     latitude: latitude ?? this.latitude,
     longitude: longitude ?? this.longitude,
   );

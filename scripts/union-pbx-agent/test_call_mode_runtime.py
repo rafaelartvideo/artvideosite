@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from contextlib import nullcontext
 from unittest.mock import patch,Mock
 import call_mode_runtime as rt
+import provisioner
 import recording_runtime as rr
 from test_call_modes import snapshot,ORG,BASE
 class Busy(Exception):pass
@@ -43,6 +44,15 @@ class RuntimeTests(unittest.TestCase):
   old=self.a.MASTER_FILE.read_bytes();self.a._verify_loaded_context.side_effect=ValueError('verify rejected')
   with self.assertRaises(ValueError):rt.init(self.a,ORG,self.s)
   self.assertEqual(self.a.MASTER_FILE.read_bytes(),old);self.assertFalse(rt.file(self.a).exists());self.assertEqual(self.a.DIALPLAN_MAIN.read_bytes(),b'; existing\n')
+ def test_provisioner_initial_catalog_is_accepted_and_matches_the_crm_format(self):
+  # O provisionador monta o catalogo inicial; o CRM manda o mesmo conteudo na revisao 1 logo depois.
+  root=self.a.STATE_DIR.parent/'agent-state';records=root/ORG/'extensions';records.mkdir(parents=True)
+  for path in (self.a.STATE_DIR/'extensions').glob('*.json'):(records/path.name).write_bytes(path.read_bytes())
+  initial=json.loads(provisioner.Provisioner.write_initial_call_modes(SimpleNamespace(agent_state_root=root),ORG).read_text())
+  rt.init(self.a,ORG,initial)
+  rows=sorted(self.s['extensions'],key=lambda row:(row['number'],row['id']))
+  crm={'organization_id':ORG,'revision':1,'extensions':[{**row,'internal_mode':'both','external_mode':'both'} for row in rows]}
+  rt.apply_snapshot(self.a,crm,ORG);self.assertEqual(rt.state(self.a)['snapshot'],crm)
  def test_manual_renderer_keeps_authentication_bytes(self):
   raw=b'[auth]\ntype=auth\npassword=private-fixture\n\n[union-301]\ntype=endpoint\ncontext=union-internal\n'
   result=rt.manual_render(raw,'uwcm-'+ORG.replace('-',''));self.assertEqual(result.split(b'[union-301]')[0],raw.split(b'[union-301]')[0]);self.assertIn(b'set_var=TRANSFER_CONTEXT=uwcm-',result)

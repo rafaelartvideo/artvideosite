@@ -32,3 +32,25 @@ test("OS recentes respeitam a paleta de status do CRM e identificam retorno", ()
   assert.match(palette, /normalized === "fechada"/);
   assert.match(palette, /normalized === "cancelada"/);
 });
+
+test("Atendimentos adapta o layout à largura do painel em notebooks sem ocultar ações", () => {
+  const page = readFileSync("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx", "utf8");
+  const css = readFileSync("src/features/whatsapp-channels/presentation/attendance-responsive.css", "utf8");
+  assert.ok(page.includes('import "./attendance-responsive.css"'));
+  assert.ok(page.includes("attendance-contact-identity"));
+  assert.ok(page.includes("attendance-contact-actions"));
+  assert.ok(page.includes("clamp(16rem,30%,21.25rem)"));
+  assert.ok(css.includes("container: attendance-chat / inline-size"));
+  assert.ok(css.includes("@container attendance-chat (max-width: 850px)"));
+  assert.ok(css.includes("flex: 0 0 100%"));
+  assert.ok(css.includes("max-width: 100%"));
+  for (const label of ["Registrar oportunidade futura", "Histórico de atendimentos", "Editar contato", "Participantes", "Vincular OS deste cliente", "Encaminhar atendimento", "Devolver à fila"]) {
+    assert.ok(page.includes('aria-label="' + label + '"'), label);
+  }
+  assert.ok(page.includes("attendance-composer-break"));
+  assert.ok(css.includes("@container attendance-chat (min-width: 480px)"));
+  assert.ok(menu.includes("attendance-crm-panel"));
+  assert.ok(menu.includes("w-full max-w-[860px]"));
+  assert.ok(css.includes("@media (max-height: 800px)"));
+  assert.ok(css.includes("max-height: min(30dvh, 240px)"));
+});

@@ -170,7 +170,7 @@ def main():
     try:
         agent.require_root()
         if args.profile:
-            agent.select_profile(args.profile)
+            agent.select_organization(args.profile)
         with agent.operation_lock():
             configure(args)
     except Exception as exc:

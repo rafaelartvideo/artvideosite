@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
+import { calculateWarrantyPrice, isPaidWarranty, roundWarrantyMoney, percentageAmount } from "../domain/paid-warranty-pricing.mjs";
 import { deliveryDiscountChoice, deliveryExtraDiscount, deliveryInstallments } from "../domain/delivery-payment.mjs";
 import { isVideoUploadFile, MAX_VIDEO_UPLOAD_BYTES } from "@/shared/application/upload-file-optimizer";
 import { completeServiceOrder } from "../infrastructure/orders.repository";
@@ -164,7 +165,8 @@ export function useOrderCompletion({
   const [paymentProofRequirementLoading, setPaymentProofRequirementLoading] = useState(false);
   const [paymentProofRequirementError, setPaymentProofRequirementError] = useState("");
   const [paymentProofAlreadyOnOrder, setPaymentProofAlreadyOnOrder] = useState(false);
-  const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
+  const [paymentProofFiles, setPaymentProofFiles] = useState<File[]>([]);
+  const paymentProofFile = paymentProofFiles[0] || null;
   const [paymentProofAttachmentTypeId, setPaymentProofAttachmentTypeId] = useState("");
   const [paymentProofTypeLoading, setPaymentProofTypeLoading] = useState(false);
   const [paymentProofTypeError, setPaymentProofTypeError] = useState("");
@@ -187,7 +189,7 @@ export function useOrderCompletion({
   const [commercialItemsError, setCommercialItemsError] = useState("");
   const [warrantyOptions, setWarrantyOptions] = useState<WarrantyOption[]>([]);
   const [warrantyOptionId, setWarrantyOptionIdState] = useState("");
-  const [warrantyPriceInput, setWarrantyPriceInput] = useState("");
+  const [warrantyPriceOverride, setWarrantyPriceInput] = useState<string | null>(null);
   const warrantyRequestRef = useRef(0);
   const [warrantyLoading, setWarrantyLoading] = useState(false);
   const [warrantyError, setWarrantyError] = useState("");
@@ -231,18 +233,15 @@ export function useOrderCompletion({
     && (!detail?.return_classification || detail.return_classification === "analysis"));
 
   const paidWarrantyAllowed = generatesWarranty && financeEnabled && !coverageFree && !noCustomerCharge;
-  const selectableWarrantyOptions = warrantyOptions.filter(option => option.price == null || paidWarrantyAllowed);
+  const selectableWarrantyOptions = warrantyOptions.filter(option => !isPaidWarranty(option) || paidWarrantyAllowed);
   const selectedWarranty = selectableWarrantyOptions.find(option => option.id === warrantyOptionId);
   const canEditWarrantyPrice = hasPermission("orders.warranty.price.edit");
-  const selectedPaidWarranty = paidWarrantyAllowed && selectedWarranty?.price != null;
-  const parsedWarrantyPrice = Number(canEditWarrantyPrice ? warrantyPriceInput : selectedWarranty?.price);
-  const warrantyPriceError = selectedPaidWarranty && (!Number.isFinite(parsedWarrantyPrice) || parsedWarrantyPrice <= 0 || parsedWarrantyPrice > 999999999999.99 || (canEditWarrantyPrice && !warrantyPriceInput.trim())) ? "Informe um valor positivo para a garantia." : "";
-  const warrantyAmount = selectedPaidWarranty && !warrantyPriceError ? Math.round(parsedWarrantyPrice * 100) / 100 : 0;
+  const selectedPaidWarranty = paidWarrantyAllowed && isPaidWarranty(selectedWarranty);
   const setWarrantyOptionId = (id:string) => {
     const option=selectableWarrantyOptions.find(item=>item.id===id);
     if(id&&!option)return;
     setWarrantyOptionIdState(id);
-    setWarrantyPriceInput(option?.price==null?"":String(option.price));
+    setWarrantyPriceInput(null);
   };
   const legacyPartsTotal = useMemo(() => usedItems.reduce((total, item) =>
     total + Number(item.total_sale_price ?? Number(item.quantity || 0) * Number(item.unit_sale_price || item.inventory_item?.sale_price || 0)), 0), [usedItems]);
@@ -253,16 +252,22 @@ export function useOrderCompletion({
   const discountBase = commercialPricing ? subtotal : servicePrice;
   const maxDiscountPercentage = commercialPricing ? 100 : Number(detail?.general_service?.max_discount_percentage || 0);
   const maxDiscountAmount = commercialPricing ? subtotal : Number(detail?.general_service?.max_discount_amount || 0);
-  const discountValue = Math.max(0, Number(discount) || 0);
+  const discountValue = Math.max(0, roundWarrantyMoney(Number(discount) || 0));
   const discountAmount = coverageFree || noCustomerCharge ? subtotal : discountMode === "amount"
     ? discountValue
-    : discountBase * discountValue / 100;
+    : percentageAmount(Math.round(discountBase * 100), discountValue);
   const discountPercentage = coverageFree || noCustomerCharge ? (subtotal > 0 ? 100 : 0) : discountMode === "percentage"
     ? discountValue
     : discountBase > 0 ? discountAmount * 100 / discountBase : 0;
   const maxDiscount = discountMode === "percentage" ? maxDiscountPercentage : maxDiscountAmount;
   const discountExceedsMax = !coverageFree && !noCustomerCharge && discountValue > maxDiscount;
   const discountExceedsServicePrice = !coverageFree && !noCustomerCharge && discountAmount > discountBase + 0.009;
+  const automaticWarrantyPrice = calculateWarrantyPrice(selectedWarranty, subtotal, discountAmount);
+  const warrantyPriceInput = canEditWarrantyPrice && warrantyPriceOverride !== null ? warrantyPriceOverride : automaticWarrantyPrice.toFixed(2);
+  const parsedWarrantyPrice = Number(warrantyPriceInput);
+  const warrantyPriceError = selectedPaidWarranty && (!Number.isFinite(parsedWarrantyPrice) || parsedWarrantyPrice <= 0 || parsedWarrantyPrice > 999999999999.99 || !warrantyPriceInput.trim())
+    ? "Informe um valor positivo para a garantia." : "";
+  const warrantyAmount = selectedPaidWarranty && !warrantyPriceError ? Math.round(parsedWarrantyPrice * 100) / 100 : 0;
   const finalTotal = Math.max(0, Math.round((subtotal - Math.round(discountAmount * 100) / 100 + warrantyAmount) * 100) / 100);
 
   const installmentTotal = useMemo(
@@ -300,7 +305,9 @@ export function useOrderCompletion({
       setDiscountModeState(choice.mode as OrderCompletionDiscountMode);
       setDiscount(choice.mode === "amount" ? applied.toFixed(2) : String(choice.value));
     }
-    const total = Math.max(0, Math.round((subtotal - Math.round(applied * 100) / 100 + warrantyAmount) * 100) / 100);
+    const appliedWarranty = selectedPaidWarranty && (!canEditWarrantyPrice || warrantyPriceOverride === null)
+      ? calculateWarrantyPrice(selectedWarranty, subtotal, applied) : warrantyAmount;
+    const total = Math.max(0, Math.round((subtotal - Math.round(applied * 100) / 100 + appliedWarranty) * 100) / 100);
     setInstallments(deliveryInstallments(deliveryPayment, total, todayIsoDate()).map(row => {
       const method = financeOptions.payment_methods.find(option => option.id === row.payment_method_id);
       return emptyInstallment({
@@ -311,7 +318,7 @@ export function useOrderCompletion({
         received: row.received && Boolean(method),
       });
     }));
-  }, [open, financeEnabled, deliveryPayment, coverageFree, noCustomerCharge, subtotal, warrantyAmount, discountAmount, financeOptions]);
+  }, [open, financeEnabled, deliveryPayment, coverageFree, noCustomerCharge, subtotal, warrantyAmount, discountAmount, financeOptions, selectedPaidWarranty, selectedWarranty, canEditWarrantyPrice, warrantyPriceOverride]);
 
   const financeValidationMessage = useMemo(() => {
     if (!financeEnabled || finalTotal <= 0) return "";
@@ -344,13 +351,13 @@ export function useOrderCompletion({
     setWarrantyError("");
     setWarrantyOptions([]);
     setWarrantyOptionIdState("");
-    setWarrantyPriceInput("");
+    setWarrantyPriceInput(null);
     try {
       const all = await listWarrantyOptions(organizationId);
       if(request!==warrantyRequestRef.current)return;
       const matching = all.filter(option => option.equipment_type_id === equipmentTypeId);
       setWarrantyOptions(matching);
-      const defaultOption=matching.find(option=>option.is_default && option.price==null)||matching.find(option=>option.price==null);
+      const defaultOption=matching.find(option=>option.is_default && !isPaidWarranty(option))||matching.find(option=>!isPaidWarranty(option));
       setWarrantyOptionIdState(defaultOption?.id||"");
     } catch (error) { if(request===warrantyRequestRef.current)setWarrantyError(formatError(error)); }
     finally { if(request===warrantyRequestRef.current)setWarrantyLoading(false); }
@@ -465,12 +472,7 @@ export function useOrderCompletion({
     finally{removingEvidenceRef.current=false;setRemovingEvidenceId(null);}
   };
 
-  const choosePaymentProof = (file: File | null) => {
-    if (!file) {
-      setPaymentProofFile(null);
-      setPaymentProofTypeError("");
-      return;
-    }
+  const choosePaymentProof = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
     const supportedPdf = file.type === "application/pdf" || (file.type === "" && /\.pdf$/i.test(file.name));
     if (!supportedImage && !supportedPdf) {
@@ -485,13 +487,14 @@ export function useOrderCompletion({
       showToast({ msg: "Seu perfil não possui permissão para anexar documentos à OS.", type: "error" });
       return;
     }
-    setPaymentProofAttached(false);
-    setPaymentProofFile(file);
+    setPaymentProofFiles(current => replace ? current.map(item => item === replace ? file : item) : [...current, file]);
     if (!paymentProofAttachmentTypeId && !paymentProofTypeLoading && detail?.organization_id) {
       const requestId = ++paymentProofRequestRef.current;
       void loadPaymentProofType(String(detail.organization_id), requestId);
     }
   };
+
+  const removePaymentProof = (file: File) => setPaymentProofFiles(current => current.filter(item => item !== file));
 
   const chooseDeliveryEvidence = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
@@ -595,7 +598,7 @@ export function useOrderCompletion({
     setPaymentProofRequirementLoading(true);
     setPaymentProofRequirementError("");
     setPaymentProofAlreadyOnOrder(false);
-    setPaymentProofFile(null);
+    setPaymentProofFiles([]);
     setPaymentProofAttachmentTypeId("");
     setPaymentProofTypeError("");
     setPaymentProofTypeLoading(false);
@@ -603,7 +606,7 @@ export function useOrderCompletion({
     warrantyRequestRef.current += 1;
     setWarrantyOptions([]);
     setWarrantyOptionIdState("");
-    setWarrantyPriceInput("");
+    setWarrantyPriceInput(null);
     setWarrantyError("");
     setWarrantyLoading(false);
     setCompletedSuccessfully(false);
@@ -681,6 +684,17 @@ export function useOrderCompletion({
     const card=method?.method_type==="credit_card" || method?.method_type==="debit_card";
     const split=splitInstallments(finalTotal, count, firstDueDate, template);
     setInstallments(card ? split.map(item=>({...item,due_date:todayIsoDate(),received:Boolean(template?.received)})) : split);
+  };
+
+  const reviewDeliveryPayment = () => {
+    deliveryTouchedRef.current = true;
+    const method = financeOptions.payment_methods.find(option => option.id === deliveryPayment?.method_id);
+    setInstallments(finalTotal > 0 ? [emptyInstallment({
+      amount: finalTotal.toFixed(2),
+      payment_method_id: method?.id || "",
+      financial_account_id: method?.default_financial_account_id || financeOptions.accounts[0]?.id || "",
+      received: false,
+    })] : []);
   };
 
   const addInstallment = () => {
@@ -795,24 +809,29 @@ export function useOrderCompletion({
       return;
     }
     setSaving(true);
-    let attachingPaymentProof = Boolean(paymentProofFile && !paymentProofAttached);
+    let attachingPaymentProof = paymentProofFiles.length > 0;
     let attachingDeliveryEvidence = deliveryEvidenceFiles.length > 0;
     try {
       await assertOrderRulesForStage(String(detail.organization_id),String(detail.id),"finish");
-      if (attachingPaymentProof && paymentProofFile) {
+      if (attachingPaymentProof) {
         if (!hasPermission("orders.section.images")) throw new Error("Você não tem permissão para anexar documentos.");
-        await attachOrderSituationDocument({
+        for (const file of paymentProofFiles) {
+          await attachOrderSituationDocument({
           organizationId: String(detail.organization_id),
           serviceOrderId: String(detail.id),
           attachmentTypeId: paymentProofAttachmentTypeId,
-          file: paymentProofFile,
+          file,
           optimizePhoto: true,
         });
         // O anexo permanece vinculado mesmo se a operação financeira precisar ser repetida.
         // Limpar o arquivo evita enviar a mesma foto duas vezes em uma nova tentativa.
-        setPaymentProofFile(null);
+        setPaymentProofFiles(current => current.filter(item => item !== file));
         setPaymentProofAttached(true);
         setPaymentProofAlreadyOnOrder(true);
+        const key = ["orders", String(detail.organization_id), String(detail.id)];
+        void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents"] });
+        void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents-count"] });
+        }
         attachingPaymentProof = false;
         const documentsKey = ["orders", String(detail.organization_id), String(detail.id)];
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents"] });
@@ -912,14 +931,14 @@ export function useOrderCompletion({
   };
 
   return {
-    open, setOpen, discount, setDiscount: (value: string) => { deliveryTouchedRef.current = true; setDiscount(value); }, deliveryPayment, deliveryPaymentError, discountMode, setDiscountMode, discountValue, usedItems, commercialPricing,
+    open, setOpen, discount, setDiscount: (value: string) => { deliveryTouchedRef.current = true; setDiscount(value); }, deliveryPayment, deliveryPaymentError, reviewDeliveryPayment, discountMode, setDiscountMode, discountValue, usedItems, commercialPricing,
     generatesWarranty,
     coverageFree, noCustomerCharge, returnAwaitingClassification,
     priceAtCompletion, servicePriceInput, setServicePriceInput, servicePrice, servicePriceValidationMessage,
     partsTotal, subtotal: subtotal + warrantyAmount, maxDiscount, maxDiscountPercentage, maxDiscountAmount,
     discountPercentage, discountAmount, discountExceedsMax, discountExceedsServicePrice, finalTotal,
     financeEnabled, installments, applyInstallmentCount, addInstallment, removeInstallment, updateInstallment,
-    paymentProofFile, choosePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
+    paymentProofFile, paymentProofFiles, choosePaymentProof, removePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
     paymentProofEnabled, paymentProofRequired, paymentProofRequirementLoading, paymentProofRequirementError, paymentProofAlreadyOnOrder,
     deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryFromLogistics, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
     deliveryEvidenceAlreadyOnOrder, deliveryEvidenceAttached,
@@ -934,9 +953,10 @@ export function useOrderCompletion({
     financeOptions, financeOptionsLoading, financeOptionsError, financeValidationMessage, completionAttempted,
     commercialItems, commercialItemsLoading, commercialItemsError,
     warrantyOptions:selectableWarrantyOptions, warrantyOptionId, setWarrantyOptionId, warrantyLoading, warrantyError,
-    selectedPaidWarranty, paidWarrantyAllowed, warrantyPriceInput, setWarrantyPriceInput, warrantyAmount, canEditWarrantyPrice, warrantyPriceError,
+    selectedPaidWarranty, paidWarrantyAllowed, warrantyPriceInput, setWarrantyPriceInput, automaticWarrantyPrice, warrantyPercentage: selectedWarranty?.percentage, warrantyPriceOverridden: warrantyPriceOverride !== null, resetWarrantyPrice: () => setWarrantyPriceInput(null), warrantyAmount, canEditWarrantyPrice, warrantyPriceError,
     completedSuccessfully, issuedCertificate, certificateError, certificateBusy, retryCertificate, printCertificate,
     reloadCommercialItems: () => detail?.id ? loadCommercialItems(String(detail.id)) : Promise.resolve(),
     openCompletion, closeCompletion, billingPreparing, billingError, submit,
   };
 }
+

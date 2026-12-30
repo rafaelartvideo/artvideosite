@@ -6,6 +6,7 @@
                   OpenPaneLength="220" SelectionChanged="OnSelectionChanged">
     <NavigationView.MenuItems>
       <NavigationViewItem Content="Início" Tag="home" Icon="Home" />
+      <NavigationViewItem Content="Impressão" Tag="print" Icon="Print" />
       <NavigationViewItem Content="Atualizações" Tag="updates" Icon="Download" />
       <NavigationViewItem Content="Vincular computador" Tag="link" Icon="Link" />
       <NavigationViewItem Content="Diagnóstico" Tag="diagnostics" Icon="Repair" />
@@ -17,3 +18,4 @@
     <Frame x:Name="ContentFrame" />
   </NavigationView>
 </Window>
+

@@ -7,14 +7,14 @@ import {SignaturePad,type SignaturePadHandle} from "@/features/document-signatur
 import {useCrmStorageRotations,rotatedThumbnailStyle} from "@/shared/application/useCrmImageRotation";
 import {OrderImageLightbox,type OrderImage} from "@/features/orders/presentation/OrderImages";
 import {listEvidence,evidenceUrl,evidenceUrls,uploadEvidence,prepareEvidencePhoto,prepareEvidenceVideo,isEvidenceVideoPath,isEvidenceVideoFile,prepareSignature,type Evidence} from "../infrastructure/logistics-evidence.repository";
-import {listLogisticsActorNames,type LogisticsJob} from "../infrastructure/logistics-jobs.repository";
+import {jobReference,listLogisticsActorNames,type LogisticsJob} from "../infrastructure/logistics-jobs.repository";
 // Evidence only becomes relevant after the physical operation begins.
 export const canShowLogisticsEvidence=(job:LogisticsJob)=>Boolean(job.loaded_at||job.arrived_at||job.collected_at||["loaded","arrived","collected","received","delivered"].includes(job.status)||(job.events??[]).some(e=>e.status&&["loaded","arrived","collected","received","delivered"].includes(e.status)));
 export const canUploadLogisticsEvidence=(job:LogisticsJob)=>job.status==="arrived"||(job.kind==="delivery"&&job.status==="loaded");
 export function EvidenceSignatureAction({job,busy,signing,onClick}:{job:LogisticsJob;busy:boolean;signing:boolean;onClick:()=>void}){
  return canUploadLogisticsEvidence(job)?<AdminIconButton variant="tertiary" ariaLabel={signing?"Cancelar assinatura":"Colher assinatura"} title={signing?"Cancelar assinatura":"Colher assinatura"} disabled={busy} onClick={onClick}><Signature size={17}/></AdminIconButton>:null;
 }
-export const evidenceTitle=(job:LogisticsJob)=>"Evidências · "+(job.order_number?"OS "+job.order_number:"Pré-OS "+job.id.slice(0,8).toUpperCase());
+export const evidenceTitle=(job:LogisticsJob)=>"Evidências · "+jobReference(job);
 const field="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm";
 export function LogisticsEvidence({org,job,controlledOpen,onOpenChange,embedded=false,onBusyChange,signingOpen,onSigningChange}:{org:string;job:LogisticsJob;controlledOpen?:boolean;onOpenChange?:(v:boolean)=>void;embedded?:boolean;onBusyChange?:(busy:boolean)=>void;signingOpen?:boolean;onSigningChange?:(value:boolean)=>void}){
  const [localOpen,setLocalOpen]=useState(false);const open=canShowLogisticsEvidence(job)&&(embedded||(controlledOpen??localOpen));const setOpen=(v:boolean)=>{if(controlledOpen===undefined)setLocalOpen(v);else onOpenChange?.(v);};const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [success,setSuccess]=useState("");
@@ -49,7 +49,7 @@ export function LogisticsEvidence({org,job,controlledOpen,onOpenChange,embedded=
  {canUpload&&<button type="button" disabled={busy} onClick={()=>fileInput.current?.click()} className="w-full rounded-lg border border-dashed border-border p-3 text-sm disabled:opacity-50">Adicionar foto ou vídeo (até 30 s)</button>}
  </div>);
  return <>{canShowLogisticsEvidence(job)&&!embedded&&controlledOpen===undefined&&<AdminButton variant="secondary" size="sm" onClick={()=>{setOpen(true);setError("");setSuccess("");}}><Images size={15}/> Evidências</AdminButton>}
- {embedded?content:<AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={evidenceTitle(job)} headerActions={<EvidenceSignatureAction job={job} busy={busy} signing={signing} onClick={()=>setSigning(!signing)}/>} className="max-w-xl">
+ {embedded?content:<AdminDialog open={open} onClose={()=>{if(!busy){setOpen(false);setPreview(null);setSigning(false);setSigner("");setAccepted(false);setInk(false);}}} title={evidenceTitle(job)} headerActions={<EvidenceSignatureAction job={job} busy={busy} signing={signing} onClick={()=>setSigning(!signing)}/>} className="max-w-xl h-[min(600px,calc(100dvh-2rem))]">
  {content}</AdminDialog>}
  {preview&&<OrderImageLightbox image={preview} onClose={()=>setPreview(null)}/>}</>;
 }

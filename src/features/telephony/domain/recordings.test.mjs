@@ -114,3 +114,45 @@ test('recordings dialog respects shell height and General retains intrinsic heig
  assert.doesNotMatch(dialog,/!max-h-\[calc\(100dvh-1\.5rem\)\]/);
 });
 
+
+test('limites da Union: ilimitado só quando autorizado; expiração infinita é texto, não data', async () => {
+  const api = await load();
+  const draft = api.newRecordingPolicy();
+  const unlimited = { ...api.DEFAULT_RECORDING_LIMITS, retention_max_days: null, storage_max_bytes: null };
+  assert.throws(() => api.validateRecordingPolicy({ ...draft, retention_unlimited: true }, false, false, []), /Confira os limites/);
+  assert.throws(() => api.validateRecordingPolicy({ ...draft, storage_unlimited: true }, false, false, []), /Confira os limites/);
+  assert.doesNotThrow(() => api.validateRecordingPolicy({ ...draft, retention_unlimited: true, storage_unlimited: true }, false, false, [], unlimited));
+  assert.doesNotThrow(() => api.validateRecordingPolicy({ ...draft, retention_days: 3650, quota_bytes: 50 * 1024 ** 3 }, false, false, [], unlimited));
+  assert.throws(() => api.validateRecordingPolicy({ ...draft, enabled: true }, true, true, [], { ...unlimited, allowed: false }));
+  assert.equal(api.formatExpiry('infinity'), 'Sem expiração automática');
+  assert.equal(api.formatExpiry(null), '—');
+  assert.equal(api.estimateRecordingHours(null), null);
+  assert.equal(api.estimateRecordingHours(16000 * 3600 * 2), 2);
+  const sent = api.recordingPolicyPayload({ ...draft, retention_unlimited: true, notice_prompt_id: null });
+  assert.equal(sent.retention_unlimited, true);
+  assert.equal(sent.storage_unlimited, false);
+});
+
+test('limites de gravação: nada é habilitado, apagado ou expirado pela publicação; banco decide', () => {
+  const migration = readFileSync('supabase/migrations/20261231230000_pbx_recording_limits.sql', 'utf8');
+  const top = migration.slice(0, migration.indexOf('create function private.pbx_recording_plan_bytes'));
+  assert.doesNotMatch(top, /update public\.pbx_recording_policies|update public\.pbx_call_recordings|delete from/i);
+  assert.ok(migration.includes("then new.expires_at := 'infinity'; end if;"), 'sem expiração só após o envio concluído');
+  const bridge = readFileSync('supabase/functions/union-pbx-agent/index.ts', 'utf8');
+  assert.ok(bridge.includes("['company','platform','revoked'].includes(r.blocked)") && bridge.includes("'pbx_note_recording_cleanup'"));
+  const access = readFileSync('supabase/functions/union-pbx-recording-access/index.ts', 'utf8');
+  assert.ok(access.includes("metadata?.expires_at==='infinity'?Infinity"));
+  const admin = readFileSync('src/features/integrations/presentation/PlatformIntegrationsPage.tsx', 'utf8');
+  assert.match(admin, /recordingLimitsOpen && canAdministerPbx && <PbxRecordingLimitsDialog/);
+});
+
+test('rascunho acompanha limite reduzido pela Union e prazo das sem expiração exige confirmação', async () => {
+  const api = await load();
+  const saved = { ...api.newRecordingPolicy(), retention_unlimited: true, storage_unlimited: true, retention_days: 3650, quota_bytes: 50 * 1024 ** 3, max_duration_seconds: 7200 };
+  const fitted = api.fitRecordingPolicy(saved, { ...api.DEFAULT_RECORDING_LIMITS, retention_max_days: 30, storage_max_bytes: 0, max_duration_seconds: 600 });
+  assert.deepEqual([fitted.retention_unlimited, fitted.retention_days, fitted.storage_unlimited, fitted.quota_bytes, fitted.max_duration_seconds], [false, 30, false, 67108864, 600]);
+  const kept = api.fitRecordingPolicy(saved, { ...api.DEFAULT_RECORDING_LIMITS, retention_max_days: null, storage_max_bytes: null });
+  assert.deepEqual(kept, saved);
+  const dialog = readFileSync('src/features/telephony/presentation/PbxRecordingExpire.tsx', 'utf8');
+  assert.ok(dialog.includes('apply(days, false)') && dialog.includes('onConfirm={() => apply(days, true)'));
+});

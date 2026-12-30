@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AdminButton } from "@/shared/ui/admin/AdminLayout";
+import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { getTrackingSettings, saveTrackingSettings, type LiveJourneys, type TrackingSettings } from "../infrastructure/tracking-live.repository";
 import { serverNow, sinceLabel } from "../domain/live-journeys.mjs";
@@ -16,17 +16,16 @@ const NUMBERS = [
   ["retention_days", "Guardar histórico (dias)", 7, 365],
 ] as const;
 
-export function TrackingSettingsForm({ org }: { org: string }) {
+export function TrackingSettingsDialog({ org, onClose }: { org: string; onClose: () => void }) {
+  const formId = useId();
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["logistics-tracking-settings", org], queryFn: () => getTrackingSettings(org), retry: false });
   const [form, setForm] = useState<TrackingSettings | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (query.data) setForm(query.data); }, [query.data]);
-  if (query.isError) return <div className="space-y-2"><p className="text-sm">Não foi possível consultar a configuração.</p><AdminButton variant="secondary" onClick={() => void query.refetch()}>Tentar novamente</AdminButton></div>;
-  if (!form) return <p className="text-sm text-muted-foreground" aria-busy="true">Consultando configuração…</p>;
-  const invalid = NUMBERS.some(([key, , min, max]) => !Number.isInteger(Number(form[key])) || Number(form[key]) < min || Number(form[key]) > max);
+  const invalid = !form || NUMBERS.some(([key, , min, max]) => !Number.isInteger(Number(form[key])) || Number(form[key]) < min || Number(form[key]) > max);
   const save = async () => {
-    if (busy || invalid) return;
+    if (!form || busy || invalid) return;
     setBusy(true);
     try {
       const saved = await saveTrackingSettings(org, form);
@@ -38,7 +37,11 @@ export function TrackingSettingsForm({ org }: { org: string }) {
       setBusy(false);
     }
   };
-  return <form className="space-y-3" onSubmit={event => { event.preventDefault(); void save(); }}>
+  return <AdminDialog open onClose={onClose} title="GPS do aplicativo" className="max-w-xl h-[min(640px,calc(100dvh-2rem))]"
+    footer={<AdminButton type="submit" form={formId} loading={busy} disabled={busy || invalid}>Salvar</AdminButton>}>
+    {query.isError ? <div className="space-y-2"><p role="alert" className="text-sm">Não foi possível consultar a configuração.</p><AdminButton variant="secondary" onClick={() => void query.refetch()}>Tentar novamente</AdminButton></div>
+    : !form ? <LoadingState text="Consultando configuração..." />
+    : <form id={formId} className="space-y-3" onSubmit={event => { event.preventDefault(); void save(); }}>
     <p className="text-sm text-muted-foreground">Vale para o aplicativo Union World e somente durante jornadas. Intervalos menores gastam mais bateria e dados.</p>
     <div className="grid gap-3 sm:grid-cols-2">
       {NUMBERS.map(([key, label, min, max]) => <FInput key={key} type="number" min={min} max={max} label={label} hint={`De ${min} a ${max}`} value={form[key]} onChange={(e: any) => setForm({ ...form, [key]: e.target.value === "" ? "" : Number(e.target.value) })} />)}
@@ -46,13 +49,22 @@ export function TrackingSettingsForm({ org }: { org: string }) {
     </div>
     {Number(form.distance_m) > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">No Android, com distância mínima acima de 0 o intervalo em movimento deixa de valer.</p>}
     <FToggle label="Alertar perda de sinal no mapa" checked={form.signal_alerts} onChange={value => setForm({ ...form, signal_alerts: value })} />
-    <div className="flex justify-end"><AdminButton type="submit" loading={busy} disabled={busy || invalid}>Salvar</AdminButton></div>
-  </form>;
+  </form>}
+  </AdminDialog>;
 }
 
 const YES = (value: boolean | null) => value == null ? "—" : value ? "Sim" : "Não";
 
-export function TrackingDiagnostics({ data, fetchedAt }: { data?: LiveJourneys; fetchedAt: number }) {
+export function TrackingDiagnosticsDialog({ data, fetchedAt, pending, failed, onRetry, onClose }: { data?: LiveJourneys; fetchedAt: number; pending: boolean; failed: boolean; onRetry: () => void; onClose: () => void }) {
+  return <AdminDialog open onClose={onClose} title="Diagnóstico dos aparelhos" className="max-w-lg h-[min(520px,calc(100dvh-2rem))]"
+    footer={<AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton>}>
+    {failed ? <div className="space-y-2"><p role="alert" className="text-sm">Não foi possível consultar os aparelhos.</p><AdminButton variant="secondary" onClick={onRetry}>Tentar novamente</AdminButton></div>
+      : pending ? <LoadingState text="Consultando aparelhos..." />
+      : <Diagnostics data={data} fetchedAt={fetchedAt} />}
+  </AdminDialog>;
+}
+
+function Diagnostics({ data, fetchedAt }: { data?: LiveJourneys; fetchedAt: number }) {
   if (!data?.rows.length) return <p className="text-sm text-muted-foreground">Nenhum motorista com jornada ativa. O diagnóstico só existe durante a jornada.</p>;
   const now = serverNow(data.server_time, fetchedAt);
   return <div className="space-y-3">{data.rows.map(row => <div key={row.shift_id} className="rounded-lg border border-border p-3 text-xs">

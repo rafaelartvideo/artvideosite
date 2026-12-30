@@ -3,6 +3,35 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.10.1
+
+- Solicitar confirmação financeira pela assistência com justificativa, sem exigir comprovante do motorista.
+- Informar valor renegociado e anexar vários comprovantes sem perder a evidência da entrega.
+
+## 1.10.0
+
+- Novo "Meus ganhos" no Perfil: hoje, semana, mês e total, o que aguarda aprovação, o que há a receber e o que já foi pago, com o detalhe de cada jornada e os pagamentos.
+- O botão Financeiro da jornada mostra os ganhos previstos e, depois do encerramento, os apurados.
+- Operações criadas sem OS e outros serviços aparecem identificados, com a prioridade; quando a empresa dispensa a evidência, a confirmação não pede foto.
+
+## 1.9.8
+
+- No cartão de crédito, o pagamento na entrega registra o valor autorizado integral, sem edição de valor ou saldo em aberto. As parcelas são calculadas automaticamente.
+- Campos de confirmação alinhados na largura do formulário, seletores centralizados e botão de adicionar evidência ocupando toda a largura.
+
+## 1.9.7
+
+- GPS contínuo durante a jornada, inclusive com a tela apagada e ao voltar a se movimentar.
+- A recuperação verifica a idade da posição real recebida pelo CRM, não apenas a conexão.
+- A troca do celular responsável pelo GPS exige confirmação explícita, evitando substituir o rastreamento ao abrir a conta em outro aparelho.
+
+## 1.9.6
+
+- Corrigido: o nome do cliente volta a aparecer em todas as paradas, inclusive nas concluídas e no histórico.
+- Corrigido: a foto do equipamento aparece nos marcadores do mapa, em coletas, entregas e paradas concluídas, com o nome e a OS.
+- A bolinha da parada mostra a situação: cinza pendente, azul em andamento, amarela parcialmente concluída, verde com check quando concluída e vermelha quando cancelada.
+- Coleta e Entrega agora são títulos, Cliente e Equipamento ganharam ícones e o resumo da jornada ficou sem o relógio.
+
 ## 1.9.5
 
 - Entrega com pagamento: a parada mostra o valor a receber e a confirmação tem um resumo com valor normal, valor à vista e parcelas autorizadas.
@@ -110,3 +139,4 @@ aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicat
 ## 1.1.0
 
 - Primeira versão do aplicativo do motorista (jornadas, evidências, despesas e GPS durante a jornada).
+

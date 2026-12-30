@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CircleHelp, LoaderCircle } from "lucide-react";
+import { CircleHelp, LoaderCircle, Check } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/primitives/popover";
 import { STATUS_TONE_CLASSES, type StatusTone } from "@/shared/domain/status-tone";
 
@@ -13,6 +13,6 @@ export function PbxStatus({tone,children,pending=false}:{tone:StatusTone;childre
 export function PbxSyncStatus({status}:{status:string}){
  return <PbxStatus tone={status==="failed"?"danger":status==="pending"?"pending":status==="applied"||status==="manual"?"success":"neutral"} pending={status==="pending"}>{status==="failed"?"Falha na aplicação":status==="pending"?"Aguardando aplicação":status==="applied"?"Sincronizado":status==="manual"?"Manual":"Não confirmado"}</PbxStatus>;
 }
-export function PbxChoice({selected,disabled,onChange,children}:{selected:boolean;disabled?:boolean;onChange:()=>void;children:ReactNode}){
- return <button type="button" aria-pressed={selected} disabled={disabled} onClick={onChange} className={`inline-flex min-h-9 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected?"border-primary bg-primary/10 text-primary":"border-border bg-card text-muted-foreground hover:border-primary/40"}`}><span className={`h-2 w-2 shrink-0 rounded-full ${selected?"bg-primary":"bg-muted-foreground/50"}`}/>{children}</button>;
+export function PbxChoice({selected,disabled,onChange,children,success=false}:{selected:boolean;disabled?:boolean;onChange:()=>void;children:ReactNode;success?:boolean}){
+ return <button type="button" aria-pressed={selected} disabled={disabled} onClick={onChange} className={`inline-flex max-w-full min-h-9 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected?(success?"border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400":"border-primary bg-primary/10 text-primary"):"border-border bg-card text-muted-foreground hover:border-primary/40"}`}>{success?<span className={`flex size-4 shrink-0 items-center justify-center rounded border ${selected?"border-emerald-600 bg-emerald-600 text-white":"border-muted-foreground/50"}`}>{selected&&<Check size={12}/>}</span>:<span className={`h-2 w-2 shrink-0 rounded-full ${selected?"bg-primary":"bg-muted-foreground/50"}`}/>}{children}</button>;
 }

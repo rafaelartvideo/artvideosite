@@ -3,6 +3,7 @@
 @import './theme.css';
 @import './design-tokens.css';
 @import './crm-polish.css';
+@import './crm-responsive-fit.css';
 
 body {
 	font-family: "Poppins", sans-serif;
@@ -1957,3 +1958,7 @@ button[data-pbx-number-key] {
 button[data-pbx-number-key]:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--primary) 60%, var(--border)) !important;
 }
+
+@keyframes pbx-wait-reveal { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
+.pbx-wait-reveal { animation: pbx-wait-reveal 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .pbx-wait-reveal { animation: none; } }

@@ -16,6 +16,8 @@ const safeMessages = {
  invalid_credential: 'Senha SIP inválida: informe a credencial da operadora sem espaços ou caracteres de controle (até 256 caracteres).',
  hot_capacity_unavailable: 'Atualize o agente da VPS e aguarde a sincronização para ajustar limites com as rotas ativas.',
  invalid_configuration: 'A central não aceitou a configuração. Atualize e confira os dados e os pré-requisitos antes de repetir.',
+ inbound_identity_unavailable: 'Os IPs de sinalização desta operadora já são usados por outra empresa nesta central. O compartilhamento só é liberado para operadora homologada, com registro SIP e central atualizada. Fale com a administração Union.',
+ sip_identity_unavailable: 'Este usuário SIP já está em uso nesta central. Confira o usuário informado.',
  unconfirmed: 'Alteração sem confirmação. Atualize antes de repetir.',
 } as const;
 export class UniversalTelephonyError extends Error {
@@ -27,6 +29,8 @@ export function universalTelephonyErrorMessage(failure:unknown):string {
 function rpcError(error:{code?:string;message?:string}):UniversalTelephonyError {
  if(error.code==='23514'&&error.message==='Update PBX agent before changing active capacity')return new UniversalTelephonyError('hot_capacity_unavailable');
  if(error.code==='23514'&&error.message==='SIP credential format unsupported')return new UniversalTelephonyError('invalid_credential');
+ if(error.message==='Inbound identity admission unavailable')return new UniversalTelephonyError('inbound_identity_unavailable');
+ if(error.message==='SIP identity admission unavailable')return new UniversalTelephonyError('sip_identity_unavailable');
  return new UniversalTelephonyError(error.code==='42501'?'permission_denied':error.code==='40001'?'revision_conflict':error.code==='23514'?'invalid_configuration':'unconfirmed');
 }
 /** Query each company afresh; an absent or disabled agent cannot accept credentials. */

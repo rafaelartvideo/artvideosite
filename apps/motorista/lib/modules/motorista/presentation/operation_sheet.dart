@@ -22,9 +22,6 @@ import 'package:motorista_union/shared/widgets/widgets.dart';
 const maxEvidences = 6;
 const maxEvidenceVideos = 2;
 
-/// Recuo do conteúdo sob o título de cada bloco (largura do ícone + espaço).
-const _indent = 36.0;
-
 /// Confirma a coleta ou a entrega de UM equipamento, com as evidências dele.
 Future<void> showOperationSheet(BuildContext context, MotoristaController controller, Stop stop) =>
     showUwSheet<void>(context, builder: (_) => OperationSheet(controller: controller, stop: stop));
@@ -68,6 +65,9 @@ class _OperationSheetState extends State<OperationSheet> {
   PaymentCondition _condition = PaymentCondition.normal;
   int _installments = 1;
   bool _amountEdited = false;
+  bool _requestConfirmation = false;
+  String _confirmationReason = '';
+  final _confirmationDetail = TextEditingController();
 
   List<PaymentMethod> get _methods => _c.journey?.paymentMethods ?? const [];
   PaymentMethod? get _method => _methods.where((m) => m.id == _methodId).firstOrNull;
@@ -83,7 +83,10 @@ class _OperationSheetState extends State<OperationSheet> {
     if (method == null) return null;
     return DeliveryPayment(
       method: method,
-      amount: parseBrl(_amount.text) ?? 0,
+      amount: _requestConfirmation ? (parseBrl(_amount.text) ?? 0) : deliveryReceivedAmount(_stop, method, _condition, parseBrl(_amount.text) ?? 0),
+      requestConfirmation: _requestConfirmation,
+      confirmationReason: _confirmationReason,
+      confirmationDetail: _confirmationDetail.text,
       condition: _condition,
       installments: _installments.clamp(1, installmentLimit(_stop, method, _condition)),
     );
@@ -92,7 +95,7 @@ class _OperationSheetState extends State<OperationSheet> {
   String get _paymentProblem {
     final problem = paymentError(_stop, _paymentInfo);
     if (problem != null) return problem;
-    return _payment.isEmpty ? 'Anexe o comprovante de pagamento.' : '';
+    return !_requestConfirmation && _payment.isEmpty ? 'Anexe o comprovante de pagamento.' : '';
   }
 
   /// Aplica uma escolha do card e guarda o rascunho.
@@ -124,8 +127,11 @@ class _OperationSheetState extends State<OperationSheet> {
       if (draft.methodId.isNotEmpty) _methodId = draft.methodId;
       _condition = draft.condition == 'cash' && _stop.paymentCashAmount != null ? PaymentCondition.cash : PaymentCondition.normal;
       _installments = draft.installments;
+      _requestConfirmation = draft.requestConfirmation && _stop.paymentAmount != null;
+      _confirmationReason = confirmationReasons.containsKey(draft.confirmationReason) ? draft.confirmationReason : '';
+      _confirmationDetail.text = draft.confirmationDetail;
       _suggestAmount();
-      if (draft.amountText != null && _condition == PaymentCondition.normal) {
+      if (draft.amountText != null && (_requestConfirmation || (_condition == PaymentCondition.normal && !(_method?.allowsInstallments ?? false)))) {
         _amount.text = draft.amountText!;
         _amountEdited = true;
       }
@@ -141,6 +147,9 @@ class _OperationSheetState extends State<OperationSheet> {
     condition: _condition.name,
     installments: _installments,
     amountText: _amountEdited ? _amount.text : null,
+    requestConfirmation: _requestConfirmation,
+    confirmationReason: _confirmationReason,
+    confirmationDetail: _confirmationDetail.text,
   );
 
   void _save() {
@@ -161,6 +170,7 @@ class _OperationSheetState extends State<OperationSheet> {
     _save();
     _recipient.dispose();
     _amount.dispose();
+    _confirmationDetail.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -175,6 +185,9 @@ class _OperationSheetState extends State<OperationSheet> {
       _notes.clear();
       _evidences.clear();
       _payment.clear();
+      _requestConfirmation = false;
+      _confirmationReason = '';
+      _confirmationDetail.clear();
       _methodId = _methods.length == 1 ? _methods.single.id : '';
       _condition = PaymentCondition.normal;
       _installments = 1;
@@ -236,7 +249,7 @@ class _OperationSheetState extends State<OperationSheet> {
         ? _recipientKey
         : _needsPayment && _paymentProblem.isNotEmpty
         ? _paymentKey
-        : _evidences.isEmpty
+        : _stop.requiresEvidence && _evidences.isEmpty
         ? _evidenceKey
         : null;
     if (missing != null) {
@@ -247,14 +260,16 @@ class _OperationSheetState extends State<OperationSheet> {
     }
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
-    final what = _stop.isPickup ? 'Coleta' : 'Entrega';
+    final what = _stop.operationLabel;
+    final done = _stop.isService ? 'registrado' : 'registrada';
+    final kept = _stop.isService ? 'guardado no aparelho. Será enviado' : 'guardada no aparelho. Será enviada';
     setState(() => _error = '');
     _autosave?.cancel();
     _submitted = true;
     final error = await _c.confirmOperations(
       [StopConfirmation(_stop, recipient: _recipient.text, notes: _notes.text, payment: _paymentInfo)],
       [for (final a in _evidences) a.path],
-      paymentPhoto: _payment.isEmpty ? null : _payment.first.path,
+      paymentPhotos: [for (final a in _payment) a.path],
     );
     if (error != null) {
       // Mantém o preenchimento e os arquivos para tentar de novo.
@@ -266,8 +281,8 @@ class _OperationSheetState extends State<OperationSheet> {
     showFeedback(
       messenger,
       _c.online
-          ? '$what registrada. Enviando as evidências.'
-          : '$what guardada no aparelho. Será enviada quando houver internet.',
+          ? '$what $done.${_evidences.isEmpty ? '' : ' Enviando as evidências.'}'
+          : '$what $kept quando houver internet.',
       _c.online ? FeedbackTone.success : FeedbackTone.warning,
     );
     if (mounted) await navigator.maybePop();
@@ -276,14 +291,15 @@ class _OperationSheetState extends State<OperationSheet> {
   @override
   Widget build(BuildContext context) {
     final pickup = _stop.isPickup;
-    final what = pickup ? 'coleta' : 'entrega';
+    final what = _stop.operationLabel.toLowerCase();
+    final of = _stop.isService ? 'do' : 'da';
     final tone = pickup ? context.uw.pickup : context.uw.delivery;
     final fill = pickup ? context.uw.pickupFill : context.uw.deliveryFill;
     final point = _stop.latitude != null && _stop.longitude != null;
     return UwSheetBody(
       title: 'Confirmar $what',
       leading: Icon(Icons.local_shipping_outlined, color: tone, size: 26),
-      trailing: OperationTag(pickup: pickup),
+      trailing: OperationTag(pickup: pickup, service: _stop.isService),
       footer: ListenableBuilder(
         listenable: _c,
         builder: (context, _) => Column(
@@ -370,7 +386,14 @@ class _OperationSheetState extends State<OperationSheet> {
             condition: _condition,
             installments: _installments,
             amount: _amount,
-            onMethod: (id) => _choose(() => _methodId = id),
+            onMethod: (id) => _choose(() {
+              final wasCredit = _method?.allowsInstallments ?? false;
+              _methodId = id;
+              if (wasCredit || (_method?.allowsInstallments ?? false)) {
+                _installments = 1;
+                _suggestAmount();
+              }
+            }),
             onCondition: (value) => _choose(() {
               _condition = value;
               _installments = 1;
@@ -381,14 +404,24 @@ class _OperationSheetState extends State<OperationSheet> {
               _amountEdited = true;
               _typed(value);
             },
+            requestConfirmation: _requestConfirmation,
+            confirmationReason: _confirmationReason,
+            confirmationDetail: _confirmationDetail,
+            onRequestConfirmation: (value) => _choose(() {
+              _requestConfirmation = value;
+              if (!value) _suggestAmount();
+            }),
+            onConfirmationReason: (value) => _choose(() => _confirmationReason = value),
+            onConfirmationDetail: _typed,
             error: _tried ? _paymentProblem : '',
+
             proof: _payment.isEmpty
                 ? Row(
                     children: [
                       Expanded(
                         child: ActionButton(
                           style: ActionStyle.outlined,
-                          onPressed: _picking ? null : () => _add(_payment, 1, camera: true),
+                          onPressed: _picking ? null : () => _add(_payment, maxEvidences, camera: true),
                           icon: Icons.photo_camera_outlined,
                           label: 'Tirar foto',
                         ),
@@ -397,7 +430,7 @@ class _OperationSheetState extends State<OperationSheet> {
                       Expanded(
                         child: ActionButton(
                           style: ActionStyle.outlined,
-                          onPressed: _picking ? null : () => _add(_payment, 1, camera: false),
+                          onPressed: _picking ? null : () => _add(_payment, maxEvidences, camera: false),
                           icon: Icons.attach_file_rounded,
                           label: 'Anexar',
                         ),
@@ -408,9 +441,9 @@ class _OperationSheetState extends State<OperationSheet> {
                     label: 'Comprovante de pagamento',
                     addLabel: 'Adicionar comprovante',
                     items: _payment,
-                    max: 1,
+                    max: maxEvidences,
                     busy: _picking,
-                    onAdd: () => _add(_payment, 1),
+                    onAdd: () => _add(_payment, maxEvidences),
                     onRemove: (a) => _remove(_payment, a),
                   ),
           ),
@@ -419,11 +452,12 @@ class _OperationSheetState extends State<OperationSheet> {
         _Block(
           key: _evidenceKey,
           icon: Icons.photo_camera_outlined,
-          label: 'Evidência da $what',
-          required: true,
-          error: _tried && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
+          label: 'Evidência $of $what',
+          required: _stop.requiresEvidence,
+          optional: !_stop.requiresEvidence,
+          error: _tried && _stop.requiresEvidence && _evidences.isEmpty ? 'Adicione uma foto ou vídeo.' : '',
           child: EvidenceRow(
-            label: 'Evidência da $what',
+            label: 'Evidência $of $what',
             addLabel: 'Adicionar\nfoto ou vídeo',
             items: _evidences,
             max: maxEvidences,
@@ -523,7 +557,7 @@ class _InfoRow extends StatelessWidget {
 }
 
 /// Campo do formulário: ícone e título (asterisco vermelho quando obrigatório) e o conteúdo
-/// recuado; o aviso só aparece quando falta algo.
+/// em toda a largura; o aviso só aparece quando falta algo.
 class _Block extends StatelessWidget {
   const _Block({
     super.key,
@@ -569,10 +603,10 @@ class _Block extends StatelessWidget {
         ],
       ),
       const SizedBox(height: UwSpace.sm),
-      Padding(padding: const EdgeInsets.only(left: _indent), child: child),
+      child,
       if (error.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(left: _indent, top: UwSpace.xs),
+          padding: const EdgeInsets.only(top: UwSpace.xs),
           child: Semantics(liveRegion: true, child: Text(error, style: context.text.bodySmall?.copyWith(color: context.uw.danger))),
         ),
     ],

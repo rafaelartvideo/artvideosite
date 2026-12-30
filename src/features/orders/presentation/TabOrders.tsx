@@ -160,6 +160,8 @@ export function TabOrders({
     return window.localStorage.getItem("os_view_mode") === "kanban" ? "kanban" : "list";
   });
   const [saving, setSaving] = useState(false);
+  // Cobre toda a criação, inclusive a atualização do cache e a navegação após o save.
+  const [creationNoticeSuppressed, setCreationNoticeSuppressed] = useState(false);
   const localDetachedEditor = useDetachedOrderEditor();
   const detachedEditor = embeddedDetachedEditor ?? localDetachedEditor;
   const routedSaveInFlight = useRef(false);
@@ -405,6 +407,7 @@ export function TabOrders({
   });
   const { selectCustomer, openNew: openBlankOrder, openEdit, save: saveOS } = orderEditor;
   const openNew = (queueContext?:{reservationId?:string|null;ticketNumber?:string|null;overrideReason?:string|null}) => {
+    setCreationNoticeSuppressed(false);
     const intake=initialIntake;
     openBlankOrder(intake ? {...queueContext,creationRequestId:intake.id} : queueContext);
     if(!intake)return;
@@ -773,8 +776,10 @@ export function TabOrders({
   const saveRoutedOrder = async () => {
     if (routedSaveInFlight.current) return;
     routedSaveInFlight.current = true;
-    try {
     const wasCreating = !editingOS;
+    let creationConfirmed = false;
+    if (wasCreating) setCreationNoticeSuppressed(true);
+    try {
     if(wasCreating&&initialIntake&&(!form.equipment_type_id||!form.equipment_brand_id||!form.equipment_model_id||!form.serial_number.trim()||!form.service_type_id)){setToast({msg:"Confira equipamento, marca, modelo, número de série e tipo de atendimento antes de criar a OS. Cadastre o modelo informado, se necessário.",type:"error"});openingMetrics.noteValidationError();return;}
     if(wasCreating&&initialIntake){
       if(!workspace.serviceTypes.some((t:any)=>t.id===form.service_type_id&&!t.is_disposal)){setToast({msg:"Selecione um tipo de atendimento válido.",type:"error"});openingMetrics.noteValidationError();return;}
@@ -789,6 +794,7 @@ export function TabOrders({
       if (wasCreating) { if (saveReachedServerRef.current) openingMetrics.noteSaveError(); else openingMetrics.noteValidationError(); }
       return;
     }
+    creationConfirmed = wasCreating;
     // Encerra a medição só depois que o servidor confirmou a criação (falhas aqui nunca afetam a OS).
     if (wasCreating) void openingMetrics.complete(savedOrderId);
     if (wasCreating) setToast({ msg: "OS criada com sucesso!", type: "success" });
@@ -819,6 +825,7 @@ export function TabOrders({
 
     if (wasCreating) {
       if (!workspaceBase.organizationId) {
+        creationConfirmed = false;
         setToast({ msg: "A OS foi criada, mas não foi possível carregar os detalhes.", type: "error" });
         return;
       }
@@ -842,6 +849,7 @@ export function TabOrders({
         }
       } catch (error) {
         creatingDetailRouteRef.current = null;
+        creationConfirmed = false;
         setToast({
           msg: `A OS foi criada, mas não foi possível abrir os detalhes: ${systemErrorMessage(error)}`,
           type: "error",
@@ -883,7 +891,11 @@ export function TabOrders({
         type: "error",
       });
     }
-    } finally { routedSaveInFlight.current = false; }
+    } finally {
+      routedSaveInFlight.current = false;
+      // Em erro, volta a permitir consultas; no sucesso, só a próxima Nova OS reativa o aviso.
+      if (wasCreating && !creationConfirmed) setCreationNoticeSuppressed(false);
+    }
   };
 
   const setViewMode = (mode: "list" | "kanban") => {
@@ -944,7 +956,7 @@ export function TabOrders({
   const detailIsLoading = routedDetailLoading || (detailPageVisible && !detailsController.detailHydrated && !detailHasError && !switchingRoutedOrder);
 
   const content = (
-    <div className="space-y-5">
+    <div className="orders-list-workspace space-y-5">
       {toast && <Toast message={toast.msg} type={toast.type} persistent={toast.type === "error"} onRetry={toast.msg.startsWith("Erro ao carregar dados da OS") ? workspaceBase.retryLoadWorkspace : undefined} onClose={() => setToast(null)} />}
 
       {queueSettings && workspaceBase.organizationId && <QueueOsCodeDialog
@@ -1055,6 +1067,7 @@ export function TabOrders({
       {!scopedReadOnly && !receivingOrderId && <OrderEditorPage
         visible={editingContentReady || embeddedCreate}
         preparingEmbedded={embeddedCreate && !editingContentReady}
+        suppressEquipmentNotice={creationNoticeSuppressed}
         initialIntake={initialIntake}
         saving={saving}
         workspace={workspace}

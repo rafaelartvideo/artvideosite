@@ -1,3 +1,4 @@
+import { DEFAULT_INVOICE_WARRANTY_DAYS, validInvoiceWarrantyDays } from "@/features/orders/domain/invoice-warranty-period.mjs";
 import { getActiveOrganizationId } from "@/lib/active-organization";
 import { supabase } from "@/lib/supabase";
 import { getMediaById, getPublicStorageUrl } from "@/shared/infrastructure/media.repository";
@@ -30,6 +31,7 @@ export type CompanySettings = {
   customer_whatsapp_validation_enabled?: boolean;
   warranty_invoice_requirement?: "optional" | "required";
   warranty_invoice_default_months?: number;
+  warranty_invoice_max_age_days?: number;
 };
 
 export const EMPTY_COMPANY_SETTINGS: CompanySettings = {
@@ -58,6 +60,7 @@ export const EMPTY_COMPANY_SETTINGS: CompanySettings = {
   customer_whatsapp_validation_enabled: false,
   warranty_invoice_requirement: "optional",
   warranty_invoice_default_months: 12,
+  warranty_invoice_max_age_days: DEFAULT_INVOICE_WARRANTY_DAYS,
 };
 
 function text(value: unknown) {
@@ -95,6 +98,7 @@ function fromRow(row: any, organizationSettings?: any): CompanySettings {
     customer_whatsapp_validation_enabled: row.customer_whatsapp_validation_enabled === true,
     warranty_invoice_requirement: row.warranty_invoice_requirement === "required" ? "required" : "optional",
     warranty_invoice_default_months: Number.isInteger(row.warranty_invoice_default_months) && row.warranty_invoice_default_months >= 1 && row.warranty_invoice_default_months <= 120 ? row.warranty_invoice_default_months : 12,
+    warranty_invoice_max_age_days: validInvoiceWarrantyDays(row.warranty_invoice_max_age_days) ? row.warranty_invoice_max_age_days : DEFAULT_INVOICE_WARRANTY_DAYS,
   };
 }
 
@@ -134,7 +138,7 @@ export async function saveCompanySettings(
     email: settings.company_email.trim() || null,
   };
   const payload = scope === "orders"
-    ? { ...commonPayload, ...completionPayload, automatic_order_situations: settings.automatic_order_situations === true, require_forwarded_quote_before_contact: settings.require_forwarded_quote_before_contact === true, capital_municipalities: settings.capital_municipalities || [], warranty_invoice_lookup_enabled: settings.warranty_invoice_lookup_enabled === true, customer_whatsapp_validation_enabled: settings.customer_whatsapp_validation_enabled === true, warranty_invoice_requirement: settings.warranty_invoice_requirement === "required" ? "required" : "optional", warranty_invoice_default_months: Math.min(120, Math.max(1, Math.trunc(Number(settings.warranty_invoice_default_months) || 12))) }
+    ? { ...commonPayload, ...completionPayload, automatic_order_situations: settings.automatic_order_situations === true, require_forwarded_quote_before_contact: settings.require_forwarded_quote_before_contact === true, capital_municipalities: settings.capital_municipalities || [], warranty_invoice_lookup_enabled: settings.warranty_invoice_lookup_enabled === true, customer_whatsapp_validation_enabled: settings.customer_whatsapp_validation_enabled === true, warranty_invoice_requirement: settings.warranty_invoice_requirement === "required" ? "required" : "optional", warranty_invoice_default_months: Math.min(120, Math.max(1, Math.trunc(Number(settings.warranty_invoice_default_months) || 12))), warranty_invoice_max_age_days: validInvoiceWarrantyDays(settings.warranty_invoice_max_age_days) ? settings.warranty_invoice_max_age_days : DEFAULT_INVOICE_WARRANTY_DAYS }
     : scope === "branding"
     ? { ...commonPayload, ...brandingPayload }
     : scope === "partner"

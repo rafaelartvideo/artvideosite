@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { FCurrencyInput, FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { formatCurrency } from "@/shared/domain/formatters";
-import { driverInstallmentLimit } from "@/features/orders/domain/delivery-payment.mjs";
+import { confirmationReasons, driverInstallmentLimit } from "@/features/orders/domain/delivery-payment.mjs";
 import { listDriverPaymentMethods, type DriverPaymentMethod } from "../infrastructure/driver-portal.repository";
 import type { LogisticsJob } from "../infrastructure/logistics-jobs.repository";
 
-export type DriverPaymentForm = { method: DriverPaymentMethod | null; amount: string; condition: "normal" | "cash"; installments: number };
+export type DriverPaymentForm = { method: DriverPaymentMethod | null; amount: string; condition: "normal" | "cash"; installments: number; requestConfirmation?:boolean; confirmationReason?:string; confirmationDetail?:string };
 
 export function emptyDriverPayment(job: LogisticsJob | null): DriverPaymentForm {
   return { method: null, amount: job?.payment_amount != null ? Number(job.payment_amount).toFixed(2) : "", condition: "normal", installments: 1 };
@@ -36,7 +36,12 @@ export function DriverPaymentFields({ org, job, form, onChange, disabled }: {
     {limit > 1 && <FSelect label="Parcelas" value={String(form.installments)} disabled={disabled}
       onChange={(event: { target: { value: string } }) => onChange({ ...form, installments: Number(event.target.value) })}
       options={Array.from({ length: limit }, (_, i) => ({ value: String(i + 1), label: i + 1 + "x" }))} />}
-    <FCurrencyInput label="Valor recebido" required value={form.amount} disabled={disabled || form.condition === "cash"}
+    <FCurrencyInput label={form.requestConfirmation?"Valor informado":"Valor recebido"} required value={form.amount} disabled={disabled || (!form.requestConfirmation && form.condition === "cash")}
       onChange={(event) => onChange({ ...form, amount: event.target.value })} />
+    <FSelect label="Confirmação do pagamento" value={form.requestConfirmation?"office":"proof"} disabled={disabled} onChange={event=>onChange({...form,requestConfirmation:event.target.value==="office"})} options={[{value:"proof",label:"Registrar recebimento"},{value:"office",label:"Solicitar confirmação da assistência"}]}/>
+    {form.requestConfirmation&&<><FSelect label="Justificativa" required value={form.confirmationReason||""} disabled={disabled} onChange={event=>onChange({...form,confirmationReason:event.target.value})} options={[{value:"",label:"Selecione"},...Object.entries(confirmationReasons).map(([value,label])=>({value,label}))]}/>
+    {form.confirmationReason==="other"&&<label className="block text-xs font-semibold">Descreva o motivo *<textarea className="block w-full rounded border border-border bg-background p-2" maxLength={500} required disabled={disabled} value={form.confirmationDetail||""} onChange={event=>onChange({...form,confirmationDetail:event.target.value})}/></label>}
+    <p className="text-xs text-muted-foreground">Pendente de confirmação financeira pela assistência.</p></>}
+
   </div>;
 }

@@ -84,7 +84,7 @@ void main() {
       expect(backend.enrolled, 1);
     });
 
-    test('reaproveita a credencial guardada e só gera outra se for inválida', () async {
+    test('reaproveita a credencial e exige confirmação para substituir vínculo inválido', () async {
       await reconcile(journey(started: true));
       port.tracking = false; // o sistema matou o serviço
       await reconcile(journey(started: true));
@@ -92,7 +92,26 @@ void main() {
       port.tracking = false;
       backend.trackerValid = false;
       await reconcile(journey(started: true));
+      expect(backend.enrolled, 1);
+      expect(tracking.transferRequired, isTrue);
+      expect(tracking.running, isFalse);
+      tracking.authorizeEnrollment('shift-1');
+      await reconcile(journey(started: true));
       expect(backend.enrolled, 2);
+      expect(tracking.running, isTrue);
+    });
+
+    test('abrir a conta em outro aparelho não substitui GPS de jornada com localização', () async {
+      final active = Journey.fromSnapshot('org-1', snapshotJson(started: true)
+        ..['tracker'] = {'last_recorded_at': '2026-12-28T22:30:00Z', 'is_sharing': true});
+      await reconcile(active);
+      expect(backend.enrolled, 0);
+      expect(tracking.transferRequired, isTrue);
+      expect(tracking.running, isFalse);
+      tracking.authorizeEnrollment(active.id);
+      await reconcile(active);
+      expect(backend.enrolled, 1);
+      expect(tracking.running, isTrue);
     });
 
     test('para por completo ao encerrar e apaga a intenção', () async {
@@ -173,3 +192,4 @@ void main() {
     });
   });
 }
+

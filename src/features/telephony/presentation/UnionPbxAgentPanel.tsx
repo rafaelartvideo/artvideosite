@@ -56,9 +56,9 @@ export function UnionPbxAgentPanel({ organizationId, organizationName = "Empresa
         {job && <p className="mb-3 text-xs font-semibold text-foreground">{ACTION_LABEL[job.kind]}{running ? " · em andamento" : " · não concluída"}</p>}
         <CentralStepList steps={jobSteps} />
       </div>}
-      {status === "active" && canConfigure && !progress?.setup_completed_at && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 p-3">
-        <p className="text-sm text-foreground">A central está pronta. Falta concluir a configuração inicial.</p>
-        <AdminButton size="sm" onClick={() => window.dispatchEvent(new CustomEvent(PBX_OPEN_SETUP_EVENT, { detail: { organizationId } }))}>Abrir assistente</AdminButton>
+      {status === "active" && canConfigure && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 p-3">
+        <p className="text-sm text-foreground">{progress?.setup_completed_at?"Configuração inicial concluída.":"A central está pronta. Falta concluir a configuração inicial."}</p>
+        <AdminButton size="sm" onClick={() => window.dispatchEvent(new CustomEvent(PBX_OPEN_SETUP_EVENT, { detail: { organizationId } }))}>{progress?.setup_completed_at?"Revisar configuração":"Abrir assistente"}</AdminButton>
       </div>}
       {administration && progress && moduleReleased && <PbxCentralActions organizationId={organizationId} status={status} source={progress.source} isPlatform={progress.is_platform}
         busy={running} onActivate={() => setActivating(true)} onRequested={refresh} />}

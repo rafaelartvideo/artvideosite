@@ -31,21 +31,21 @@ export function ExpenseReceiptButton({ path }: { path: string | null }) {
 }
 
 /** Despesas de uma jornada encerrada, cada uma com o seu comprovante. */
-export function JourneyExpenseList({ org, shift }: { org: string; shift: string }) {
+export function JourneyExpenseList({ org, shift, rows, labels }: { org: string; shift: string; rows: { id: string; category: string; description: string; amount: number; created_at: string }[]; labels: Record<string, string> }) {
   const q = useQuery({ queryKey: ["logistics-expenses", org, shift], queryFn: () => listExpenses(org, shift), retry: false, refetchOnWindowFocus: false });
-  if (q.isError) return <p role="alert" className="text-sm">Não foi possível consultar as despesas.</p>;
-  if (!q.data?.length) return null;
+  const receipt = new Map((q.data ?? []).map((expense) => [expense.id, expense.receipt_path]));
+  if (!rows.length) return <p className="text-sm text-muted-foreground">Nenhuma despesa registrada.</p>;
   return (
-    <ul className="space-y-2">
-      {q.data.slice(0, 500).map((expense) => (
-        <li key={expense.id} className="flex items-start justify-between gap-2 border-b border-border pb-2 text-sm">
+    <ul className="divide-y divide-border">
+      {rows.slice(0, 500).map((expense) => (
+        <li key={expense.id} className="flex items-start justify-between gap-2 py-2 text-sm">
           <div className="min-w-0">
-            {expense.description}
-            <p className="text-xs text-muted-foreground">{new Date(expense.created_at).toLocaleString("pt-BR")}</p>
+            {labels[expense.category] ?? expense.category} · {expense.description}
+            <p className="text-xs text-muted-foreground">{new Date(expense.created_at).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</p>
           </div>
-          <div className="flex flex-col items-end gap-1">
-            <span>{Number(expense.amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</span>
-            <ExpenseReceiptButton path={expense.receipt_path} />
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <strong className="tabular-nums">{Number(expense.amount).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</strong>
+            <ExpenseReceiptButton path={receipt.get(expense.id) ?? null} />
           </div>
         </li>
       ))}

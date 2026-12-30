@@ -24,6 +24,12 @@ class DeliveryPaymentCard extends StatelessWidget {
     required this.onAmount,
     required this.proof,
     this.error = '',
+    this.requestConfirmation = false,
+    this.confirmationReason = '',
+    this.confirmationDetail,
+    this.onRequestConfirmation,
+    this.onConfirmationReason,
+    this.onConfirmationDetail,
   });
 
   final Stop stop;
@@ -40,6 +46,12 @@ class DeliveryPaymentCard extends StatelessWidget {
   /// Comprovante de pagamento (obrigatório).
   final Widget proof;
   final String error;
+  final bool requestConfirmation;
+  final String confirmationReason;
+  final TextEditingController? confirmationDetail;
+  final ValueChanged<bool>? onRequestConfirmation;
+  final ValueChanged<String>? onConfirmationReason;
+  final ValueChanged<String>? onConfirmationDetail;
 
   String _installmentText(double total, int count) {
     final values = installmentValues(total, count);
@@ -53,7 +65,8 @@ class DeliveryPaymentCard extends StatelessWidget {
     final total = stop.paymentAmount;
     final cash = stop.paymentCashAmount;
     final muted = context.text.bodySmall?.copyWith(color: context.uw.muted);
-    final received = parseBrl(amount.text) ?? 0;
+    final credit = method?.allowsInstallments ?? false;
+    final received = requestConfirmation ? (parseBrl(amount.text) ?? 0) : deliveryReceivedAmount(stop, method, condition, parseBrl(amount.text) ?? 0);
     final limit = installmentLimit(stop, method, condition);
     final chosen = installments.clamp(1, limit);
     final open = total == null || condition == PaymentCondition.cash ? 0.0 : total - received;
@@ -102,8 +115,8 @@ class DeliveryPaymentCard extends StatelessWidget {
                     Expanded(
                       child: _Figure(
                         label: 'Parcelamento permitido',
-                        value: 'Até ${maxInstallments}x',
-                        detail: '${_installmentText(total, maxInstallments)} no crédito',
+                        value: _installmentText(total, maxInstallments),
+                        detail: 'No cartão de crédito',
                       ),
                     ),
                 ],
@@ -138,35 +151,61 @@ class DeliveryPaymentCard extends StatelessWidget {
                   key: ValueKey('installments-$chosen-$received'),
                   label: 'Parcelas',
                   value: chosen,
-                  options: {for (var i = 1; i <= limit; i++) i: _installmentText(received > 0 ? received : total, i)},
+                  options: {for (var i = 1; i <= limit; i++) i: _installmentText(total, i)},
                   onChanged: onInstallments,
                 ),
               ],
-              gap,
-              UwTextField(
-                label: 'Valor recebido',
-                controller: amount,
-                prefixText: 'R\$ ',
-                hint: '0,00',
-                enabled: condition == PaymentCondition.normal,
-                keyboardType: TextInputType.number,
-                inputFormatters: const [BrlInputFormatter()],
-                onChanged: onAmount,
-              ),
-              if (open >= 0.01 && received > 0) ...[
-                const SizedBox(height: UwSpace.xs),
-                Text('Ficam ${formatMoney(open)} em aberto na OS.', style: muted),
+              if (method != null && (!credit || requestConfirmation)) ...[
+                gap,
+                UwTextField(
+                  label: requestConfirmation ? 'Valor informado' : 'Valor recebido',
+                  controller: amount,
+                  prefixText: 'R\$ ',
+                  hint: '0,00',
+                  enabled: requestConfirmation || condition == PaymentCondition.normal,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: const [BrlInputFormatter()],
+                  onChanged: onAmount,
+                ),
+                if (!requestConfirmation && open >= 0.01 && received > 0) ...[
+                  const SizedBox(height: UwSpace.xs),
+                  Text('Ficam ${formatMoney(open)} em aberto na OS.', style: muted),
+                ],
               ],
             ],
           ],
           gap,
+          if (total != null && onRequestConfirmation != null) ...[
+            UwDropdown<String>(
+              label: 'Confirmação do pagamento',
+              value: requestConfirmation ? 'office' : 'proof',
+              options: const {'proof': 'Registrar recebimento', 'office': 'Solicitar confirmação da assistência'},
+              onChanged: (value) => onRequestConfirmation!(value == 'office'),
+            ),
+            if (requestConfirmation) ...[
+              gap,
+              UwDropdown<String>(
+                label: 'Justificativa *',
+                value: confirmationReason,
+                options: const {'': 'Selecione', ...confirmationReasons},
+                onChanged: onConfirmationReason!,
+              ),
+              if (confirmationReason == 'other' && confirmationDetail != null) ...[
+                gap,
+                UwTextField(label: 'Descreva o motivo *', controller: confirmationDetail!, maxLength: 500, onChanged: onConfirmationDetail),
+              ],
+              gap,
+              Text('Pendente de confirmação financeira pela assistência.', style: muted),
+            ],
+            gap,
+          ],
           Text.rich(
             TextSpan(
               text: 'Comprovante de pagamento',
-              children: [TextSpan(text: ' *', style: TextStyle(color: context.uw.danger))],
+              children: [if (!requestConfirmation) TextSpan(text: ' *', style: TextStyle(color: context.uw.danger))],
             ),
             style: context.text.titleSmall,
-            semanticsLabel: 'Comprovante de pagamento, obrigatório',
+            semanticsLabel: requestConfirmation ? 'Comprovante de pagamento, opcional' : 'Comprovante de pagamento, obrigatório',
           ),
           const SizedBox(height: UwSpace.xs),
           proof,

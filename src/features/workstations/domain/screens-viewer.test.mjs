@@ -106,5 +106,18 @@ test("o visualizador pede VP8 (só recepção) e mantém o canal de dados como a
   assert.ok(viewer.includes('addTransceiver("video", { direction: "recvonly" })') && viewer.includes("video/vp8"));
   assert.ok(viewer.includes("setCodecPreferences") && viewer.includes("pc.ontrack"));
   assert.ok(viewer.includes('createDataChannel("uw"') && viewer.includes("sendVideoReport"));
-  assert.ok(tab.includes("<video ref={videoRef} autoPlay muted playsInline") && tab.includes('status.encoder === "jpeg"'));
+  assert.ok(tab.includes("<video ref={bindVideo} autoPlay muted playsInline") && tab.includes('status.encoder === "jpeg"'));
+});
+
+test("mecanismo de captura: opções, nome do efetivo e agente anterior sem informação", () => {
+  assert.deepEqual(format.CAPTURE_OPTIONS.map(option => option.value), ["auto", "wgc", "dxgi", "gdi"]);
+  assert.equal(format.captureLabel("wgc", false), "Windows Graphics Capture · sem borda");
+  assert.equal(format.captureLabel("wgc", true), "Windows Graphics Capture · com borda do Windows");
+  assert.equal(format.captureLabel("dxgi", false), "DXGI Desktop Duplication");
+  assert.equal(format.captureLabel("gdi"), "GDI");
+  assert.equal(format.captureLabel(undefined), "—");
+  const stats = frames.parseDeviceMessage(JSON.stringify({ t: "stats", encoder: "x", capture: "dxgi", border: false }));
+  assert.equal(stats.capture, "dxgi");
+  assert.equal(stats.border, false);
+  assert.equal(frames.parseDeviceMessage(JSON.stringify({ t: "stats", capture: "<script>" })).capture, undefined);
 });

@@ -10,7 +10,7 @@ import {
   CHANNEL_OPTIONS, FAILURE_STATES, MODE_OPTIONS, WEEKDAYS, formatBytes, stationUpdateText, validateUpdatePolicy, windowSummary,
   type UpdateChannel, type UpdateMode, type UpdatePolicy, type UpdatesStation,
 } from "../domain/updates-format";
-import { useDraft, useReportDirty } from "./settings-draft";
+import { SaveRow, useDraft, useReportDirty } from "./settings-draft";
 import { getUpdatesOverview, refreshAppReleases, requestStationUpdate, requestStationUpdateCheck, saveUpdatePolicy } from "../infrastructure/screens.gateway";
 
 const fail = (error: unknown) => notifyAdmin(systemErrorMessage(error, "Não foi possível concluir a ação."), "error");
@@ -157,13 +157,13 @@ export function UpdatePolicySection({ organizationId, policy, canManage, latestV
     mutationFn: () => saveUpdatePolicy(organizationId, {
       mode: draft.mode, channel: draft.channel, pinned_version: draft.pinned_version?.trim() || null, rollout_percent: draft.rollout_percent, window: draft.window,
     }),
-    onSuccess: () => { notifyAdmin("Política de atualização salva."); void queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] }); },
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ["workstations", organizationId] }); notifyAdmin("Política de atualização salva."); },
     onError: fail,
   });
   const setWindow = (patch: Partial<UpdatePolicy["window"]>) => set({ window: { ...draft.window, ...patch } });
   const modeHelp = MODE_OPTIONS.find(option => option.value === draft.mode)?.description;
 
-  return <Section title="Política de atualização da empresa" description="Cada atualização só é instalada se o manifesto e o pacote tiverem assinatura válida e o SHA-256 conferir. Nunca interrompe uma transmissão em andamento nem usa privilégios de administrador.">
+  return <>
     <div className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
         <div><FSelect label="Modo" value={draft.mode} disabled={!canManage} options={MODE_OPTIONS.map(o => ({ value: o.value, label: o.label }))} onChange={(e: { target: { value: string } }) => set({ mode: e.target.value as UpdateMode })} />
@@ -190,10 +190,8 @@ export function UpdatePolicySection({ organizationId, policy, canManage, latestV
         })}</div>
         <p className="text-xs text-muted-foreground">Uma janela que termina antes de começar atravessa a meia-noite (ex.: 22:00 às 06:00).</p>
       </div>}
-      {canManage && <div className="flex items-center justify-end gap-3">
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <AdminButton disabled={!dirty || Boolean(error)} onClick={() => save.mutateAsync()}>Salvar</AdminButton>
-      </div>}
+      <p className="text-xs text-muted-foreground">A instalação verifica a assinatura e o SHA-256 do pacote e não interrompe transmissões em andamento.</p>
+      {canManage && <SaveRow dirty={dirty} error={error} onSave={() => save.mutateAsync()} />}
     </div>
-  </Section>;
+  </>;
 }

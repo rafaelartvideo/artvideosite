@@ -25,6 +25,7 @@ import { PbxConnectionButton, type PbxConnectionStatus } from "./PbxConnectionBu
 import { usePbxCardHeight } from "./usePbxCardHeight";
 import { usePbxVisibleContactNumbers } from "./usePbxVisibleContactNumbers";
 import { PbxContactDirectory, type PbxDirectoryContact } from "./PbxContactDirectory";
+import { UnionPbxAgentPanel, PBX_OPEN_SETUP_EVENT } from "./UnionPbxAgentPanel";
 import type { UnionPbxSection } from "./UnionPbxSectionTabs";
 
 type Extension = { number: number; display_name: string; endpoint_name: string };
@@ -106,6 +107,9 @@ export function UnionPbxOperatorWorkspace({
   const [mode, setMode] = useState<WorkspaceMode>("chamadas");
   const [contactsVisited, setContactsVisited] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [centralOpen,setCentralOpen]=useState(false);
+  useEffect(()=>{setCentralOpen(false);},[activeOrganizationId,isActive]);
+  useEffect(()=>{const close=()=>setCentralOpen(false);window.addEventListener(PBX_OPEN_SETUP_EVENT,close);return()=>window.removeEventListener(PBX_OPEN_SETUP_EVENT,close);},[]);
   const [recentFilter, setRecentFilter] = useState<RecentFilter>("todas");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -352,6 +356,7 @@ export function UnionPbxOperatorWorkspace({
       { label: "Gerenciar ramais", section: "ramais" as const },
       { label: "Configurar filas", section: "filas" as const },
       { label: "URA e horários", section: "fluxos" as const },
+      { label: "Áudios próprios", section: "audios" as const },
       { label: "Troncos SIP", section: "troncos" as const },
     ] : []),
     ...(canManageInbound ? [{ label: "Entrada de chamadas", section: "entrada" as const }] : []),
@@ -388,6 +393,7 @@ export function UnionPbxOperatorWorkspace({
               <span className="text-xs font-semibold">Configurações gerais</span>
               <button type="button" aria-label="Fechar menu" onClick={()=>setSettingsOpen(false)}><X size={15}/></button>
             </div>
+            {canManage&&activeOrganizationId&&<button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium hover:bg-muted" onClick={()=>{setSettingsOpen(false);setCentralOpen(true);}}>Central telefônica</button>}
             {settingItems.map(item=><button key={item.section} type="button"
               className="block w-full rounded-lg px-3 py-2.5 text-left text-sm font-medium hover:bg-muted"
               onClick={()=>{setSettingsOpen(false);onSelectSection(item.section);}}>{item.label}</button>)}
@@ -576,6 +582,9 @@ export function UnionPbxOperatorWorkspace({
 
       </div>}
     </AdminDialog>
+    {canManage&&activeOrganizationId&&centralOpen&&isActive&&<AdminDialog open onClose={()=>setCentralOpen(false)} title="Central telefônica" minimizable={false} className="!w-[calc(100vw-1.5rem)] !max-w-[600px]">
+      <UnionPbxAgentPanel key={activeOrganizationId} organizationId={activeOrganizationId} canConfigure/>
+    </AdminDialog>}
     {canWhatsApp&&isActive&&whatsAppModal}
     <AdminDialog open={contactDialogOpen} onClose={()=>{if(!contactSaving)setContactDialogOpen(false);}}
       title="Contato telefônico" description="Salvo somente na agenda PABX. WhatsApp não é obrigatório."

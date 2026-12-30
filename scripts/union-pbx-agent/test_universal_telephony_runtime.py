@@ -43,6 +43,13 @@ class RuntimeTests(unittest.TestCase):
         init(self.agent,ORG)
         self.assertEqual(capability(self.agent,ORG),['universal_telephony_v1'])
         self.assertEqual(report(self.agent)['status'],'prepared')
+    def test_shared_signaling_is_advertised_only_after_the_native_guard(self):
+        init(self.agent,ORG)
+        for answer,expected in ((True,True),(False,False)):
+            with patch('universal_runtime_adapter.shared_signaling_ready',return_value=answer):
+                self.assertEqual('universal_shared_signaling_v1' in capability(self.agent,ORG),expected)
+        with patch('universal_runtime_adapter.shared_signaling_ready',side_effect=OSError):
+            self.assertEqual(capability(self.agent,ORG),['universal_telephony_v1'])
     @unittest.skipUnless(os.name=='posix','Linux ownership enforcement')
     def test_untrusted_state_owner_and_group_readable_state_remain_rejected(self):
         init(self.agent,ORG)

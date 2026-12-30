@@ -60,7 +60,7 @@ test("cabeçalho compacto: voltar, título e configurações em modal, sem aba d
 });
 
 test("abrir o monitoramento não inicia vídeo e o cartão não afirma 'Ao vivo' só porque há sessão", () => {
-  assert.ok(live.includes("{watching && <LiveViewerDialog"));
+  assert.ok(live.includes("watching.includes(station.id)") && live.includes("previous.includes(station.id)") && live.includes("preview={active ? <LiveViewerDialog"));
   assert.ok(!live.includes("new LiveViewer("));
   assert.ok(live.includes("stationLiveState(station)") && !live.includes('"Ao vivo"'));
 });
@@ -95,4 +95,72 @@ test("agente anterior: a qualidade vai como perfil que ele entende e os ajustes 
   const dialog = read("presentation/LiveViewerDialog.tsx");
   assert.ok(dialog.includes('{!status.legacy && <div className="w-48">') && dialog.includes('{!status.legacy && <div className="w-32">'));
   assert.ok(dialog.includes("status.legacy ? LEGACY_QUALITY_OPTIONS"));
+});
+
+test("visualizador limita escolhas à política da empresa e reaplica configuração ao reconectar", () => {
+  assert.ok(dialog.includes("policy?.live_max_fps ?? 60"));
+  assert.ok(dialog.includes("n <= maxFps") && dialog.includes("o.width <= maxWidth"));
+  assert.ok(dialog.includes("Limites da empresa:"));
+  assert.ok(dialog.includes("viewerRef.current?.tune(effectiveFps, effectiveWidth, quality)"));
+  assert.ok(dialog.includes("[live, effectiveFps, effectiveWidth, quality]"));
+  assert.ok(live.includes("organizationId={organizationId} station=") && stations.includes("organizationId={organizationId} station="));
+});
+
+test("janela destacada reaproveita a sessão e a mídia, com teclado na janela atual", () => {
+  assert.ok(dialog.includes("useDetachedAdminWindow(titleText)"));
+  assert.ok(dialog.includes('<ExternalLink size={16}/> Destacar janela</AdminButton>'));
+  assert.ok(dialog.includes("createPortal(") && dialog.includes("Reintegrar ao CRM"));
+  assert.ok(dialog.includes("video.srcObject = stream") && dialog.includes("attachVideoStream(node, streamRef.current)"));
+  assert.ok(dialog.includes("ref={bindVideo}") && dialog.includes("void video.play()"));
+  assert.ok(dialog.includes('uiWindow.addEventListener("keydown"') && dialog.includes('uiWindow.addEventListener("blur"'));
+  assert.ok(dialog.includes('variant="tertiary" onClick={() => setMode'));
+});
+
+test("barras ocupam espaço próprio e escondem juntas em tela cheia", () => {
+  assert.ok(dialog.includes('fullscreen && toolbarHidden ? "hidden" : "flex"'));
+  assert.ok(!dialog.includes("absolute inset-x-0 top-0 z-10"));
+  assert.ok(dialog.includes("relative flex min-h-0 flex-1 items-center"));
+  assert.ok(dialog.includes('mode === "support" && <div className="flex w-full'));
+  assert.ok(dialog.includes("e.clientY < 48"));
+});
+
+test("configurações registram os salvamentos no rodapé único e preservam permissões", () => {
+  const draft = read("presentation/settings-draft.tsx");
+  const updates = read("presentation/UpdatesTab.tsx");
+  assert.ok(settingsDialog.includes("headerActions=") && settingsDialog.includes("footer="));
+  assert.ok(settingsDialog.includes("for (const action of pending) await action.save()"));
+  assert.ok(draft.includes("createPortal(") && draft.includes("register?.(id"));
+  assert.equal((settings.match(/<HeaderToggle/g) || []).length, 5);
+  assert.ok(!settings.includes(">Salvar</AdminButton>"));
+  assert.ok(updates.includes("{canManage && <SaveRow"));
+  assert.ok(settings.includes("{can && <SaveRow"));
+});
+
+test("mensagem personalizada só é anunciada no visualizador quando o aviso completo está habilitado", () => {
+  assert.ok(dialog.includes('policy?.notice_mode === "full" && status.notice && live'));
+  assert.ok(settings.includes('disabled={draft.notice_mode !== "full"}'));
+});
+
+ test("miniaturas são independentes, limitadas pela política e não iniciadas automaticamente", () => {
+  assert.ok(live.includes('const noticeMode = config.data?.screen.notice_mode;'));
+  assert.ok(live.includes('live && !config.isError && (noticeMode === "full" || noticeMode === "discreet")'));
+  assert.ok(live.includes('watching.length < maxSessions'));
+  assert.ok(live.includes('previous.filter(value => value !== id)'));
+  assert.ok(dialog.includes('useState(preview ? 30 : 0)') && dialog.includes('Math.min(fps, maxFps)'));
+  assert.ok(dialog.includes('useState(preview ? 1280 : 0)') && dialog.includes('Math.min(width, maxWidth)'));
+  assert.ok(dialog.includes('preview.onCollapse()'));
+  assert.ok(dialog.includes('status.fps} FPS'));
+  assert.ok(dialog.includes('onClick={() => preview?.onExpand()}'));
+  assert.ok(dialog.includes('status.grants.input && !compact'));
+});
+
+test("expandir monta a superfície com o mesmo MediaStream, preserva o quadro e não renegocia automaticamente", () => {
+  assert.equal((dialog.match(/ref=\{bindVideo\}/g) || []).length, 2);
+  assert.equal((dialog.match(/ref=\{bindCanvas\}/g) || []).length, 2);
+  assert.ok(dialog.includes("attachVideoStream(node, streamRef.current)"));
+  assert.ok(dialog.includes("video.srcObject = stream") && dialog.includes("void video.play()"));
+  assert.ok(dialog.includes("drawImage(previous, 0, 0)") && dialog.includes("!videoReady && hasSnapshot"));
+  assert.ok(dialog.includes("onPlaying={() => setVideoReady(true)}"));
+  assert.ok(dialog.includes("[station.id, mode, attempt, attachVideoStream]"));
+  assert.ok(!dialog.includes("effectiveFps = compact") && !dialog.includes("effectiveWidth = compact"));
 });

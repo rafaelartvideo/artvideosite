@@ -81,6 +81,21 @@ class FakeBackend implements DriverBackend {
     return snap;
   }
 
+  /// Ganhos devolvidos pelo servidor; `null` é um servidor sem a consulta.
+  Json? earningsData;
+  Json? journeyEarningsData;
+  @override
+  Future<Json?> earnings(String org) async {
+    _net();
+    return earningsData;
+  }
+
+  @override
+  Future<Json?> journeyEarnings(String org, String shift) async {
+    _net();
+    return journeyEarningsData;
+  }
+
   @override
   Future<String?> signedLabelUrl(String path) async => null;
   List<Json> media = [];

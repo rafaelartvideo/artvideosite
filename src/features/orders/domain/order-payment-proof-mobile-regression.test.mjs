@@ -65,7 +65,7 @@ test("upload móvel valida existência do arquivo e atualiza a conclusão em tem
   assert.match(hook,/config\.delivery_attached/);
   assert.doesNotMatch(hook, /"attachment-types", "active"/);
   assert.match(hook,/setPaymentProofAlreadyOnOrder\(config\.payment_attached\)/);
-  assert.match(hook,/setPaymentProofFile\(null\)/);
+  assert.match(hook,/setPaymentProofFiles\(current => current.filter\(item => item !== file\)\)/);
   assert.match(hook,/paymentProofRequired && !paymentProofFile && !paymentProofAttached && !paymentProofAlreadyOnOrder/);
   assert.match(bridge,/row\.order_updated_at/);
   assert.match(hook,/setDeliveryEvidenceAlreadyOnOrder\(config\.delivery_attached\)/);

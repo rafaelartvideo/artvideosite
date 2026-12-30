@@ -10,8 +10,14 @@ export function PbxPeriodicPreview({organizationId,voice,notice='periodic'}:{org
  const listen=async()=>{
   if(lock.current)return;lock.current=true;setBusy(true);setError('');
   try{
-   const {data,error:failure}=await supabase.storage.from('pbx-queue-previews').download(organizationId+'/'+notice+'_'+voice+'.wav');
-   if(failure||!data||data.size<44||data.size>1000000)throw Error('Prévia ainda não publicada pelo agente.');
+   // O agente informa se a empresa usa o aviso padrão da Union ou um áudio próprio. O próprio nunca é
+   // substituído pela amostra padrão.
+   const record=await supabase.from('pbx_preview_publications').select('source').eq('organization_id',organizationId).eq('notice',notice).eq('voice',voice).maybeSingle();
+   const source=record.data?.source as 'custom'|'standard'|undefined;
+   const standard=notice==='periodic'?'standard/periodic_'+voice+'.wav':null;
+   let {data,error:failure}=await supabase.storage.from('pbx-queue-previews').download(source==='standard'&&standard?standard:organizationId+'/'+notice+'_'+voice+'.wav');
+   if((failure||!data)&&!source&&standard){({data,error:failure}=await supabase.storage.from('pbx-queue-previews').download(standard));}
+   if(failure||!data||data.size<44||data.size>1000000)throw Error('Prévia ainda não disponibilizada pela Union World.');
    if(!active.current)return;
    if(current.current)URL.revokeObjectURL(current.current);
    current.current=URL.createObjectURL(new Blob([data],{type:'audio/wav'}));setUrl(current.current);
