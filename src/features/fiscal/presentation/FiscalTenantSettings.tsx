@@ -1,8 +1,8 @@
-import {useState} from "react";
+import {useEffect,useRef,useState,type ReactNode} from "react";
 import {useAuth} from "@/lib/auth";
 import {NfeHomologationPanel} from "./NfeHomologationPanel";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {Search,ExternalLink,RefreshCw,LoaderCircle,Trash2} from "lucide-react";
+import {Search,ExternalLink,RefreshCw,LoaderCircle,Trash2,Settings2,BookOpen,SlidersHorizontal,Layers,ClipboardCheck,Link2,FlaskConical,FileText} from "lucide-react";
 import {AdminButton,AdminDialog,AdminIconButton,AdminSegmentedControl,Section} from "@/shared/ui/admin/AdminLayout";
 import {AdminFieldLabel,AdminSelect,FInput} from "@/shared/ui/admin/AdminFormControls";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";
@@ -17,27 +17,59 @@ type Target={id:string;name:string;suggestedProfile?:{id:string|number;version:s
 type CatalogLink={id:string;target_id:string;targetName:string;profile_label:string;profile_id:string|number;profile_version:string|number;catalog_code:string|null;sessionCurrent:boolean};
 type Model="55"|"65"|"NFSE";
 type Environment=1|2;
-const modelTabs=[["55","Nota de produto"],["NFSE","Nota de serviço"],["65","Nota de consumidor"]] as const;
+const modelTabs=[["55","NF-e · Produto"],["NFSE","NFS-e · Serviço"],["65","NFC-e · Consumidor"]] as const;
+const settingsSections=[
+ {id:"preparation",label:"Preparação fiscal",icon:Settings2},
+ {id:"partner",label:"Perfis e catálogo",icon:BookOpen},
+ {id:"preferences",label:"Padrões de emissão",icon:SlidersHorizontal},
+ {id:"additional",label:"Informações complementares",icon:FileText},
+ {id:"groups",label:"Grupos tributários",icon:Layers},
+ {id:"readiness",label:"Conferência de cadastros",icon:ClipboardCheck},
+ {id:"links",label:"Vínculos de perfis",icon:Link2},
+ {id:"tests",label:"Testes de homologação",icon:FlaskConical},
+] as const;
+type SettingsSection=typeof settingsSections[number]["id"];
 export function FiscalTenantSettings({organizationId,onClose}:{organizationId:string;onClose:()=>void}){
  const {hasPermission}=useAuth();
  const [model,setModel]=useState<Model>("55");
  const [environment,setEnvironment]=useState<Environment>(1);
+ const [section,setSection]=useState<SettingsSection>("preparation");
  const [writeBusy,setWriteBusy]=useState(false);
  const [focusedTarget,setFocusedTarget]=useState<Target|null>(null);
+ const contentRef=useRef<HTMLDivElement>(null);
+ const showTests=environment===2&&model==="55"&&hasPermission("fiscal.homologation.issue");
+ const sections=settingsSections.filter(s=>s.id!=="tests"||showTests);
+ const active=sections.some(s=>s.id===section)?section:"preparation";
+ useEffect(()=>{if(contentRef.current)contentRef.current.scrollTop=0;},[active,model,environment,organizationId]);
  const close=()=>{if(!writeBusy)onClose();};
- return <AdminDialog open title="Configurações fiscais" className="max-w-4xl h-[min(760px,calc(100dvh-1.5rem))]" minimizable={false} closable={!writeBusy} onClose={close} headerActions={<AdminSelect ariaLabel="Ambiente fiscal" value={environment} disabled={writeBusy} className="h-9 min-h-9 w-[132px] text-xs sm:w-[150px]" options={[{value:1,label:"Produção"},{value:2,label:"Homologação"}]} onValueChange={v=>{if(!writeBusy&&(v==="1"||v==="2"))setFocusedTarget(null);setEnvironment(Number(v) as Environment);}}/>} footer={<div className="flex w-full justify-end"><AdminButton variant="secondary" disabled={writeBusy} onClick={close}>Fechar</AdminButton></div>}>
- <div className="space-y-4">
- <AdminSegmentedControl tabs ariaLabel="Modelos fiscais" value={model} disabled={writeBusy} onChange={value=>{setFocusedTarget(null);setModel(value);}} className="grid-cols-3" options={modelTabs.map(([value,label])=>({value,label}))}/>
- <div key={organizationId+":"+model+":"+environment} className="space-y-4" role="tabpanel" aria-label={modelTabs.find(t=>t[0]===model)?.[1]}>
- <FiscalPreparationPanel tenant organizationId={organizationId} fiscalModel={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
- <FiscalPartnerPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
- <FiscalEmissionPreferencesPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
- <FiscalAdditionalDefaultsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
- <FiscalTaxGroupsPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>
- <FiscalCatalogReadinessPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onConfigure={target=>setFocusedTarget(target)}/>
- <Section title="Vinculação de perfis" contentClassName="space-y-3"><CatalogLinks key={focusedTarget?.id??"manual"} initialTarget={focusedTarget} organizationId={organizationId} model={model} environment={environment} onWriteBusyChange={setWriteBusy} writeBusy={writeBusy}/></Section>
- {environment===2&&model==="55"&&hasPermission("fiscal.homologation.issue")&&<Section title="Testes de NF-e em homologação" contentClassName="space-y-3"><p className="text-xs text-muted-foreground">Ambiente exclusivo para testes, sem validade fiscal em produção.</p><NfeHomologationPanel tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")} canManageEvents={hasPermission("fiscal.homologation.events")} onWriteBusyChange={setWriteBusy}/></Section>}
- </div></div></AdminDialog>;
+ const scope={organizationId,model,environment,writeBusy,onWriteBusyChange:setWriteBusy};
+ const pane=(id:SettingsSection,children:ReactNode)=><div key={id} hidden={active!==id} className={active===id?"min-w-0":"hidden"} aria-label={settingsSections.find(s=>s.id===id)?.label}>{children}</div>;
+ return <AdminDialog open title="Configurações fiscais" className="w-[calc(100vw-1.5rem)] max-w-6xl h-[min(760px,calc(100dvh-1.5rem))]" bodyClassName="flex flex-col overflow-hidden p-0" minimizable={false} closable={!writeBusy} onClose={close} headerActions={<AdminSelect ariaLabel="Ambiente fiscal" value={environment} disabled={writeBusy} className="h-9 min-h-9 w-[132px] text-xs sm:w-[150px]" options={[{value:1,label:"Produção"},{value:2,label:"Homologação"}]} onValueChange={v=>{if(writeBusy||(v!=="1"&&v!=="2"))return;setFocusedTarget(null);setSection("preparation");setEnvironment(Number(v) as Environment);}}/>} footer={<div className="flex w-full items-center justify-end"><AdminButton variant="secondary" disabled={writeBusy} onClick={close}>Fechar</AdminButton></div>}>
+ <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+  <div className="shrink-0 border-b border-border px-3 py-3 sm:px-5">
+   <AdminSegmentedControl tabs ariaLabel="Modelos fiscais" value={model} disabled={writeBusy} onChange={value=>{if(writeBusy)return;setFocusedTarget(null);setSection("preparation");setModel(value);}} className="grid-cols-3" options={modelTabs.map(([value,label])=>({value,label}))}/>
+  </div>
+  <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+   <div className="shrink-0 border-b border-border p-3 md:hidden">
+    <AdminSelect ariaLabel="Seção das configurações fiscais" value={active} disabled={writeBusy} options={sections.map(s=>({value:s.id,label:s.label}))} onValueChange={v=>{if(!writeBusy&&sections.some(s=>s.id===v))setSection(v as SettingsSection);}}/>
+   </div>
+   <nav aria-label="Seções das configurações fiscais" className="hidden w-56 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border bg-muted/20 p-3 md:flex lg:w-60">
+    {sections.map(({id,label,icon:Icon})=><button key={id} type="button" aria-current={active===id?"page":undefined} disabled={writeBusy} onClick={()=>setSection(id)} className={`flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 disabled:opacity-50 ${active===id?"bg-primary/10 text-primary":"text-muted-foreground hover:bg-muted hover:text-foreground"}`}><Icon size={17} className="shrink-0" aria-hidden="true"/><span className="min-w-0 break-words">{label}</span></button>)}
+   </nav>
+   <div ref={contentRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5" role="region" aria-label={sections.find(s=>s.id===active)?.label}>
+    <div key={organizationId+":"+model+":"+environment} className="min-w-0 [&_.admin-card-surface]:shadow-none [&>div>.admin-card-surface]:rounded-none [&>div>.admin-card-surface]:border-0 [&>div>.admin-card-surface>.admin-card-header]:min-h-12 [&>div>.admin-card-surface>.admin-card-header]:flex-wrap [&>div>.admin-card-surface>.admin-card-header]:bg-transparent [&>div>.admin-card-surface>.admin-card-header]:px-0 [&>div>.admin-card-surface>.admin-card-header]:pt-0 [&>div>.admin-card-surface>.admin-card-header_h3]:text-base [&>div>.admin-card-surface>.admin-card-header_h3]:font-semibold [&>div>.admin-card-surface>.admin-card-header_h3]:normal-case [&>div>.admin-card-surface>.admin-card-header_h3]:tracking-normal [&>div>.admin-card-surface>.admin-card-header_button]:!w-auto [&>div>.admin-card-surface>.admin-card-header_button]:!min-w-0 [&>div>.admin-card-surface>.admin-card-header_button]:!px-3 [&>div>.admin-card-surface>.admin-card-header_button]:!text-xs [&>div>.admin-card-surface>div:last-child]:px-0">
+     {pane("preparation",<FiscalPreparationPanel tenant organizationId={organizationId} fiscalModel={model} environment={environment} writeBusy={writeBusy} onWriteBusyChange={setWriteBusy}/>)}
+     {pane("partner",<FiscalPartnerPanel {...scope}/>)}
+     {pane("preferences",<FiscalEmissionPreferencesPanel {...scope}/>)}
+     {pane("additional",<FiscalAdditionalDefaultsPanel {...scope}/>)}
+     {pane("groups",<FiscalTaxGroupsPanel {...scope}/>)}
+     {pane("readiness",<FiscalCatalogReadinessPanel organizationId={organizationId} model={model} environment={environment} writeBusy={writeBusy} onConfigure={target=>{setFocusedTarget(target);setSection("links");}}/>)}
+     {pane("links",<Section title="Vínculos de perfis" contentClassName="space-y-4"><CatalogLinks key={focusedTarget?.id??"manual"} initialTarget={focusedTarget} organizationId={organizationId} model={model} environment={environment} onWriteBusyChange={setWriteBusy} writeBusy={writeBusy}/></Section>)}
+     {showTests&&pane("tests",<Section title="Testes de NF-e em homologação" contentClassName="space-y-3"><p className="text-sm text-muted-foreground">Ambiente exclusivo para testes, sem validade fiscal em produção.</p><NfeHomologationPanel tenant organizationId={organizationId} canDownload={hasPermission("fiscal.documents.download")} canManageEvents={hasPermission("fiscal.homologation.events")} onWriteBusyChange={setWriteBusy}/></Section>)}
+    </div>
+   </div>
+  </div>
+ </div></AdminDialog>;
 }
 function CatalogLinks({organizationId,model,environment,onWriteBusyChange,writeBusy,initialTarget}:{organizationId:string;model:Model;environment:Environment;onWriteBusyChange:(busy:boolean)=>void;writeBusy:boolean;initialTarget?:Target|null}){
  const qc=useQueryClient();const prefix=["fiscal-workspace",organizationId];const [search,setSearch]=useState(initialTarget?.name??"");const [submitted,setSubmitted]=useState("");const [targetId,setTargetId]=useState(initialTarget?.id??"");const [profileIndex,setProfileIndex]=useState<string|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [notice,setNotice]=useState("");
@@ -71,6 +103,6 @@ function CatalogLinks({organizationId,model,environment,onWriteBusyChange,writeB
  {profiles.isError&&<p role="alert" className="text-sm text-destructive">{profiles.error.message}</p>}{profiles.isSuccess&&!available.length&&<p className="text-sm text-muted-foreground">Nenhum perfil reconhecido para este modelo.</p>}
  <div className="flex flex-wrap items-center justify-between gap-2"><a href="https://www.fiscontrole.com.br/app/" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"><ExternalLink size={14}/> Gerenciar perfis no Fiscontrole</a><AdminButton size="sm" disabled={writeBusy||!targetId||!available.some(p=>profileKey(p)===selectedProfileIndex)||profiles.isFetching||targets.isFetching} onClick={()=>void save()}>{busy?"Processando…":"Salvar vínculo"}</AdminButton></div>
  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm">{notice}</p>}
- <div className="border-t border-border pt-3"><h3 className="mb-2 text-sm font-semibold">Vínculos existentes</h3>{links.isPending?<div className="flex justify-center py-6" role="status" aria-label="Consultando vínculos"><LoaderCircle size={20} className="animate-spin text-primary"/></div>:links.isError?<p role="alert" className="text-sm text-destructive">{links.error.message}</p>:!links.data.length?<p className="py-6 text-center text-sm text-muted-foreground">Nenhum vínculo cadastrado.</p>:<div className="divide-y divide-border rounded-lg border border-border">{links.data.map(l=><div key={l.id} className="flex flex-wrap items-center justify-between gap-2 p-3"><div className="min-w-0"><p className="break-words text-sm font-medium">{l.targetName}</p><p className="break-words text-xs text-muted-foreground">{l.profile_label||String(l.profile_id)} · v{l.profile_version}{l.catalog_code?" · Código "+l.catalog_code:""}</p>{!l.sessionCurrent&&<p className="text-xs text-destructive">Sessão alterada: revise o vínculo.</p>}</div><AdminIconButton ariaLabel="Remover vínculo" title="Remover vínculo" disabled={writeBusy} onClick={()=>void remove(l.target_id)} className="text-destructive hover:text-destructive"><Trash2 size={16}/></AdminIconButton></div>)}</div>}</div>
+ <div className="border-t border-border pt-3"><h3 className="mb-2 text-sm font-semibold">Vínculos existentes</h3>{links.isPending?<div className="flex justify-center py-6" role="status" aria-label="Consultando vínculos"><LoaderCircle size={20} className="animate-spin text-primary"/></div>:links.isError?<p role="alert" className="text-sm text-destructive">{links.error.message}</p>:!links.data.length?<p className="py-6 text-center text-sm text-muted-foreground">Nenhum vínculo cadastrado.</p>:<div className="divide-y divide-border rounded-lg border border-border">{links.data.map(l=><div key={l.id} className="flex items-start justify-between gap-3 px-3 py-3"><div className="min-w-0 flex-1"><p className="break-words text-sm font-medium">{l.targetName}</p><p className="break-words text-xs text-muted-foreground">{l.profile_label||String(l.profile_id)} · v{l.profile_version}{l.catalog_code?" · Código "+l.catalog_code:""}</p>{!l.sessionCurrent&&<p className="text-xs text-destructive">Sessão alterada: revise o vínculo.</p>}</div><AdminIconButton ariaLabel="Remover vínculo" title="Remover vínculo" disabled={writeBusy} onClick={()=>void remove(l.target_id)} className="shrink-0 text-destructive hover:text-destructive"><Trash2 size={16}/></AdminIconButton></div>)}</div>}</div>
  </div>;
 }
