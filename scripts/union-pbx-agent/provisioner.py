@@ -511,7 +511,7 @@ class Provisioner:
         metrics, observed = self.sampler.snapshot([item["organization_id"] for item in self.desired])
         reply = self.api.call({"action": "poll", "idle": idle, "agent_version": self.agent_version(),
                                "asterisk_version": self.sampler.asterisk_version(), "metrics": metrics, "observed": observed,
-                               "desired_hash": self.desired_hash, "release": self.installed_release()})
+                               "desired_hash": self.desired_hash, "release": self.installed_release(), "updater": True})
         if isinstance(reply.get("desired"), list):
             self.desired = [item for item in reply["desired"] if isinstance(item, dict)][:200]
             self.desired_hash = reply.get("desired_hash") if isinstance(reply.get("desired_hash"), str) else None

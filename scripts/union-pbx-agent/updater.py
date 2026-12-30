@@ -159,7 +159,7 @@ class Updater:
         signing.extract(package, document, stage)
         for attempt in range(ATTEMPTS):
             self.wait_window(request)
-            if self.report(request, 'installing'):
+            if self.report(request, 'checking'):
                 raise Cancelled()
             write_json(self.state / 'in-progress.json', {'request': request, 'stage': str(stage)})
             code, lines = self.installer(stage, '', lambda state: self.report(request, state))

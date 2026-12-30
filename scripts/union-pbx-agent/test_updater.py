@@ -124,7 +124,7 @@ class SignedUpdateTest(unittest.TestCase):
         api = Api()
         worker, calls = self.updater('feliz', api)
         self.assertEqual(self.run_request(worker, self.request(self.manifest(5))), 0)
-        self.assertEqual(api.states, ['downloading', 'verifying', 'installing', 'backing_up', 'installing', 'validating', 'validating'])
+        self.assertEqual(api.states, ['downloading', 'verifying', 'checking', 'backing_up', 'installing', 'validating', 'validating'])
         self.assertEqual(calls, [('stage-5', '')])
         self.assertEqual(worker.installed()['sequence'], 5)
         for name, manifest in (('repetida', self.manifest(5)), ('antiga', self.manifest(4)), ('retrocesso', self.manifest(9, version='1.9.0'))):
