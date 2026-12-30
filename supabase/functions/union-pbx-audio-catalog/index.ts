@@ -82,6 +82,10 @@ Deno.serve(async (req) => {
     try { info = inspectPbxWav(raw, category === "musica_espera" ? PBX_MAX_MUSIC_SECONDS : PBX_MAX_NOTICE_SECONDS); }
     catch (error) { return respond({ error: error instanceof Error ? error.message : "Áudio inválido." }, 400); }
     const sha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", raw as BufferSource)), (n) => n.toString(16).padStart(2, "0")).join("");
+    // Limite de armazenamento da empresa: recusa antes de gravar; o registro confere de novo sob trava.
+    const quota = await admin.rpc("pbx_catalog_quota_allows", { p_audio: audioId, p_owner: owner, p_sha256: sha, p_size: info.sizeBytes });
+    if (quota.error) return respond({ error: "Não foi possível conferir o armazenamento." }, 503);
+    if (quota.data !== true) return respond({ error: "Limite de armazenamento de áudios da empresa atingido. Exclua um áudio sem uso ou peça à Union para ampliar o limite." }, 409);
     const storage = admin.storage.from("pbx-audio-catalog");
     const written = await storage.upload(sha + ".wav", raw, { contentType: "audio/wav", upsert: false });
     if (written.error) {

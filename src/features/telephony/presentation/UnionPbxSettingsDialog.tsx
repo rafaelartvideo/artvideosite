@@ -11,8 +11,9 @@ import { UnionPbxInboundPage as Inbound } from "./UnionPbxInboundPage";
 import { UnionPbxTrunksPage as Trunks } from "./UnionPbxTrunksPage";
 import { UnionPbxRecordingsPage as Recordings } from "./UnionPbxRecordingsPage";
 import { UnionPbxHistoryPage as History } from "./UnionPbxHistoryPage";
+import { PbxCompanyAudios } from "./PbxCompanyAudios";
 const sectionTitles:Record<UnionPbxSection,string>={
- telefone:"Chamadas",ramais:"Ramais",filas:"Filas",fluxos:"URA e Horários",troncos:"Troncos SIP",entrada:"Entrada de chamadas",historico:"Histórico de chamadas",gravacoes:"Gravações",
+ telefone:"Chamadas",ramais:"Ramais",filas:"Filas",fluxos:"URA e Horários",troncos:"Troncos SIP",entrada:"Entrada de chamadas",historico:"Histórico de chamadas",gravacoes:"Gravações",audios:"Áudios próprios",
 };
 export function UnionPbxSettingsDialog({section:initialSection,onClose,canManage,canRecordings,canManageInbound,organizationKey}:{
  section:UnionPbxSection|null;onClose:()=>void;canManage:boolean;canRecordings:boolean;canManageInbound:boolean;organizationKey:string;
@@ -31,7 +32,7 @@ export function UnionPbxSettingsDialog({section:initialSection,onClose,canManage
  const [headerTarget,setHeaderTarget]=useState<HTMLDivElement|null>(null);
  const register=useCallback((delta:number)=>setFooterCount(count=>Math.max(0,count+delta)),[]);
  const authorized=section==="historico"||section==="gravacoes"&&canRecordings||
- (section==="entrada"?canManageInbound:section==="ramais"||section==="filas"||section==="fluxos"||section==="troncos")&&canManage;
+ (section==="entrada"?canManageInbound:section==="ramais"||section==="filas"||section==="fluxos"||section==="troncos"||section==="audios")&&canManage;
  const openSection=(next:UnionPbxSection)=>{setPreparing(true);setRecordingsTab(false);setFlowSyncState(null);setFlowEditBlocked(false);setSection(next);};
  return <AdminModalMenu viewKey={section??"closed"} onBack={section==="entrada"&&canManage?()=>openSection("troncos"):undefined} navigationBusy={flowSyncing||blockClose} open={Boolean(initialSection)} onClose={()=>{if(!flowSyncing&&!blockClose)onClose();}}
   headerActions={section==="filas"?<div ref={setHeaderTarget} className="mr-2"/>:undefined}
@@ -50,7 +51,8 @@ export function UnionPbxSettingsDialog({section:initialSection,onClose,canManage
     section==="troncos"?<Trunks key={organizationKey} onBack={onClose} onOpenInbound={canManageInbound?()=>openSection("entrada"):undefined}/>:
     section==="entrada"?<><AdminSubsectionTabs<"lines"|"inbound"> ariaLabel="Troncos SIP" value="inbound" items={[{id:"lines",label:"Linhas SIP",Icon:PhoneCall,disabled:!canManage},{id:"inbound",label:"Entrada FVX",Icon:PhoneCall}]} onChange={value=>{if(value==="lines"&&canManage)openSection("troncos");}}/><Inbound key={organizationKey} onBack={()=>openSection("troncos")}/></>:
     section==="gravacoes"?<Recordings key={organizationKey} onBack={onClose} onRecordingsTabChange={setRecordingsTab}/>:
-    section==="historico"?<History key={organizationKey} onBack={onClose}/>:null
+    section==="historico"?<History key={organizationKey} onBack={onClose}/>:
+    section==="audios"?<PbxCompanyAudios key={organizationKey}/>:null
    ):<p className="text-sm text-muted-foreground">Sem permissão para acessar esta configuração.</p>}
   </PbxSettingsFooterContext.Provider>
   </PbxSettingsHeaderContext.Provider>

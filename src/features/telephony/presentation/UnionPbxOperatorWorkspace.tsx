@@ -356,6 +356,7 @@ export function UnionPbxOperatorWorkspace({
       { label: "Gerenciar ramais", section: "ramais" as const },
       { label: "Configurar filas", section: "filas" as const },
       { label: "URA e horários", section: "fluxos" as const },
+      { label: "Áudios próprios", section: "audios" as const },
       { label: "Troncos SIP", section: "troncos" as const },
     ] : []),
     ...(canManageInbound ? [{ label: "Entrada de chamadas", section: "entrada" as const }] : []),

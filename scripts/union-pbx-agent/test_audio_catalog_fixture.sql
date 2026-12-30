@@ -26,9 +26,9 @@ create table public.profiles (id uuid primary key, full_name text);
 create table public.organization_members (organization_id uuid not null, user_id uuid not null, status text not null default 'active', permissions text[] not null);
 create table public.pbx_agents (organization_id uuid not null, enabled boolean not null default true, last_seen_at timestamptz);
 create table public.pbx_vps_hosts (id uuid primary key default gen_random_uuid(), name text, revoked_at timestamptz);
-create table public.pbx_queues (id uuid primary key, organization_id uuid not null, provisioning_status text not null default 'applied',
+create table public.pbx_queues (id uuid primary key, organization_id uuid not null, name text not null default 'Fila', provisioning_status text not null default 'applied',
   last_error text, updated_at timestamptz not null default now());
-create table public.pbx_call_flows (id uuid primary key, organization_id uuid not null, enabled boolean not null default true,
+create table public.pbx_call_flows (id uuid primary key, organization_id uuid not null, name text not null default 'Atendimento', enabled boolean not null default true,
   config jsonb not null default '{}', provisioning_status text not null default 'applied', last_error text, updated_at timestamptz not null default now());
 
 -- Como em produção: nova versão do fluxo ativo revalida o destino, que precisa estar aplicado.

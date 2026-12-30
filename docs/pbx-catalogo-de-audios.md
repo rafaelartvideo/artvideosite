@@ -21,6 +21,21 @@ A Union publica os áudios de voz e música de espera uma vez, no CRM, e define 
 | Exclusão | Áudio em uso não é excluído; desative-o. |
 | Permissões | Nenhuma chave nova e nenhum cargo alterado. Catálogo e infraestrutura são da administração da plataforma. |
 
+## Áudios próprios e limite por empresa
+
+- A empresa gerencia os próprios áudios em **PABX → Configurações → Áudios próprios**: enviar, editar, substituir o arquivo, ouvir, ativar ou desativar, ver onde é usado e excluir o que não está em uso. Enviar, substituir e editar exigem `pbx.manage` e a liberação da Union; excluir exige `pbx.manage`.
+- A empresa não vê nem altera áudios de outra empresa, e não altera os da Union.
+- A Union define o limite de cada empresa em **Catálogo de áudios → Empresas**, em MB ou GB, ou **Ilimitado**. Sem configuração, não há limite: nenhuma empresa recebeu limite na publicação.
+
+### Como o armazenamento é contado
+
+- Contam só os áudios próprios da empresa. Áudios globais e exclusivos publicados pela Union não contam.
+- Cada arquivo distinto (SHA-256) conta uma vez por empresa, em qualquer versão guardada. **Versões anteriores contam**, porque continuam guardadas e podem estar em uso.
+- Dois áudios com o mesmo arquivo na mesma empresa contam uma vez. O mesmo arquivo em outra empresa conta nas duas: a cota é lógica, mesmo que o arquivo seja físico único.
+- Excluir um áudio sem uso libera o espaço.
+- No limite, só é recusado o que aumenta o consumo. Reduzir o limite abaixo do que já está ocupado não apaga nem desativa nada.
+- O banco confere o limite no registro, sob trava por empresa, para envios simultâneos não o ultrapassarem.
+
 ## Na VPS
 
 - `audio_catalog.py`: cache em `/var/lib/union-pbx-agent/audio-cache` (cópias sem uso há 30 dias são removidas), conferência de SHA-256 e formato antes do uso, gravação atômica.
@@ -91,13 +106,13 @@ Na ordem, para não deixar fila sem aplicação:
 
 ## Limites conhecidos
 
-- Não há cota de áudios próprios por empresa.
+- Arquivo de um áudio excluído continua no bucket até a limpeza de órfãos (ainda não existe).
 - Cada central mantém a própria cópia do arquivo, sem deduplicação em disco entre empresas.
 - Os avisos complementares exclusivos que já existiam para uma empresa continuam definidos no código do agente.
 
 ## Testes
 
 - `scripts/union-pbx-agent/test_audio_catalog.py` e `test_install_provisioner.py`.
-- `scripts/union-pbx-agent/test_audio_catalog_pg.sh` (banco descartável, no CI).
+- `scripts/union-pbx-agent/test_audio_catalog_pg.sh` (banco descartável, no CI; inclui áudios próprios e limite).
 - `src/features/telephony/domain/pbx-audio-catalog.test.mjs`.
 - Chamadas reais, música e avisos precisam ser conferidos em um telefone após a atualização da VPS.

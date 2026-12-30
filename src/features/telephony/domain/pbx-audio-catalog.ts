@@ -84,3 +84,34 @@ export function releaseState(official: { version: string; digest: string }, inst
   if (installed.digest === official.digest) return { tone: "success" as const, label: "Atualizada" };
   return { tone: "waiting" as const, label: "Desatualizada" };
 }
+
+// Armazenamento: o banco decide o que cabe; aqui é só leitura e digitação. `null` = ilimitado.
+export const STORAGE_UNITS = { MB: 1024 ** 2, GB: 1024 ** 3 } as const;
+export type StorageUnit = keyof typeof STORAGE_UNITS;
+export function formatStorage(bytes: number) {
+  const value = Math.max(0, Number(bytes) || 0);
+  const [size, unit] = value >= STORAGE_UNITS.GB ? [value / STORAGE_UNITS.GB, "GB"] : [value / STORAGE_UNITS.MB, "MB"];
+  return size.toLocaleString("pt-BR", { maximumFractionDigits: size > 0 && size < 10 ? 2 : 1 }) + " " + unit;
+}
+/** Sem limite não há percentual nem espaço disponível: não se inventa barra para um teto que não existe. */
+export function storageUsage(used: number, limit: number | null) {
+  if (limit === null) return { percent: null, available: null, full: false };
+  return {
+    percent: limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : used > 0 ? 100 : 0,
+    available: Math.max(0, limit - used),
+    full: used >= limit,
+  };
+}
+export function limitToInput(bytes: number | null): { unlimited: boolean; value: string; unit: StorageUnit } {
+  if (bytes === null) return { unlimited: true, value: "", unit: "MB" };
+  const unit: StorageUnit = bytes >= STORAGE_UNITS.GB && bytes % STORAGE_UNITS.GB === 0 ? "GB" : "MB";
+  return { unlimited: false, value: String(Math.round((bytes / STORAGE_UNITS[unit]) * 100) / 100), unit };
+}
+/** Devolve `undefined` quando o texto não é um limite válido (0 a 1 TB). */
+export function limitFromInput(input: { unlimited: boolean; value: string; unit: StorageUnit }): number | null | undefined {
+  if (input.unlimited) return null;
+  const value = Number(input.value.replace(",", "."));
+  if (!input.value.trim() || !Number.isFinite(value) || value < 0) return undefined;
+  const bytes = Math.round(value * STORAGE_UNITS[input.unit]);
+  return bytes <= 1024 ** 4 ? bytes : undefined;
+}
