@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, ExternalLink, PanelTop, X, ClipboardCopy, ClipboardPaste, Download, Eye, Maximize2, Minimize2, MousePointer2, RefreshCw, Square, TriangleAlert, Upload, Wrench } from "lucide-react";
@@ -33,15 +33,17 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const config = useQuery({ queryKey: ["workstations", organizationId, "screen-config"], queryFn: () => getScreenConfig(organizationId), staleTime: 15_000 });
   const policy = config.data?.screen;
   const [attempt, setAttempt] = useState(0);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const [videoReady, setVideoReady] = useState(false);
+  const [hasSnapshot, setHasSnapshot] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<LiveViewer | null>(null);
   const [status, setStatus] = useState<ViewerStatus>(initialStatus);
   const [monitor, setMonitor] = useState(0);
   const [fps, setFps] = useState(preview ? 30 : 0);
-  const [width, setWidth] = useState(0);
+  const [width, setWidth] = useState(preview ? 1280 : 0);
   const [quality, setQuality] = useState<ViewerProfile>("auto");
   const [zoom, setZoom] = useState("fit");
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -58,12 +60,44 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const moveFrame = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  // Radix monta o conteúdo do portal depois do componente pai. Vincule a mídia no instante em que cada elemento realmente monta.
+  const attachVideoStream = useCallback((video: HTMLVideoElement, stream: MediaStream | null) => {
+    video.muted = true;
+    if (video.srcObject !== stream) { setVideoReady(false); video.srcObject = stream; }
+    if (stream) void video.play().catch(() => undefined);
+  }, []);
+  const bindCanvas = useCallback((node: HTMLCanvasElement | null) => {
+    if (!node) return; // preserve o último quadro em memória até a nova superfície montar
+    const previous = canvasRef.current;
+    if (previous && previous !== node && previous.width && previous.height) {
+      node.width = previous.width; node.height = previous.height;
+      node.getContext("2d")?.drawImage(previous, 0, 0);
+    }
+    canvasRef.current = node;
+  }, []);
+  const bindVideo = useCallback((node: HTMLVideoElement | null) => {
+    const previous = videoRef.current;
+    if (!node && previous && previous.readyState >= 2 && previous.videoWidth && previous.videoHeight && canvasRef.current) {
+      const canvas = canvasRef.current;
+      try {
+        canvas.width = previous.videoWidth; canvas.height = previous.videoHeight;
+        canvas.getContext("2d")?.drawImage(previous, 0, 0);
+        setHasSnapshot(true);
+      } catch { setHasSnapshot(false); }
+    }
+    videoRef.current = node;
+    if (node) { setVideoReady(false); attachVideoStream(node, streamRef.current); }
+  }, [attachVideoStream]);
+
   useEffect(() => {
     let cancelled = false;
-    setTransfers([]); setClipboardText("");
+    setTransfers([]); setClipboardText(""); setStatus(initialStatus);
+    streamRef.current = null; setVideoReady(false); setHasSnapshot(false);
+    if (videoRef.current) attachVideoStream(videoRef.current, null);
+    if (canvasRef.current) { canvasRef.current.width = 0; canvasRef.current.height = 0; }
     const viewer = new LiveViewer(station.id, monitorRef.current, "auto", {
       onStatus: next => { if (!cancelled) setStatus(next); },
-      onStream: stream => { if (cancelled) return; streamRef.current = stream; const video = videoRef.current; if (video && video.srcObject !== stream) video.srcObject = stream; },
+      onStream: stream => { if (cancelled) return; if (streamRef.current !== stream) setHasSnapshot(false); streamRef.current = stream; const video = videoRef.current; if (video) attachVideoStream(video, stream); },
       onFrame: bitmap => {
         const canvas = canvasRef.current;
         if (!canvas || cancelled) { bitmap.close(); return; }
@@ -87,13 +121,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
     const onUnload = () => { void viewer.stop(); };
     window.addEventListener("pagehide", onUnload);
     return () => { cancelled = true; window.removeEventListener("pagehide", onUnload); void viewer.stop(); viewerRef.current = null; };
-  }, [station.id, mode, attempt]);
-
-  // Reattach the same WebRTC stream when the video element moves to another window.
-  useLayoutEffect(() => {
-    const video = videoRef.current;
-    if (video) video.srcObject = streamRef.current;
-  }, [detached, compact]);
+  }, [station.id, mode, attempt, attachVideoStream]);
   useEffect(() => { if (detachError) notifyAdmin(detachError, "error"); }, [detachError]);
 
   const live = status.state === "live";
@@ -196,10 +224,11 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   });
   const maxFps = policy?.live_max_fps ?? 60;
   const maxWidth = Math.min(policy?.live_max_width || 7680, display?.w || 7680);
-  const widthOptions = [{ value: "0", label: "Resolução padrão" }, ...WIDTH_CHOICES.filter(o => o.width <= maxWidth).map(o => ({ value: String(o.width), label: o.label }))];
   const fpsOptions = [{ value: "0", label: "FPS padrão" }, ...[...new Set([...FPS_OPTIONS, maxFps])].filter(n => n <= maxFps).sort((a, b) => a - b).map(n => ({ value: String(n), label: `${n} FPS` }))];
-  const effectiveFps = compact ? Math.min(30, maxFps) : fps <= maxFps ? fps : 0;
-  const effectiveWidth = compact ? Math.min(1280, maxWidth) : width <= maxWidth ? width : 0;
+  // A expansão não muda o alvo inicialmente solicitado pela miniatura, evitando reconfigurar o codificador ao abrir o modal.
+  const effectiveFps = preview && fps > 0 ? Math.min(fps, maxFps) : fps <= maxFps ? fps : 0;
+  const effectiveWidth = preview && width > 0 ? Math.min(width, maxWidth) : width <= maxWidth ? width : 0;
+  const widthOptions = [{ value: "0", label: "Resolução padrão" }, ...WIDTH_CHOICES.filter(o => o.width <= maxWidth).map(o => ({ value: String(o.width), label: o.label })), ...(effectiveWidth && !WIDTH_CHOICES.some(o => o.width === effectiveWidth) ? [{ value: String(effectiveWidth), label: `${effectiveWidth} px` }] : [])];
   const tune = (next: { fps?: number; width?: number; quality?: ViewerProfile }) => {
     const value = { fps: effectiveFps, width: effectiveWidth, quality, ...next };
     setFps(value.fps); setWidth(value.width); setQuality(value.quality);
@@ -231,7 +260,8 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
     "data-remote-surface": true, onPointerMove, onPointerDown: onPointerButton("md"), onPointerUp: onPointerButton("mu"),
     onContextMenu: (event: { preventDefault(): void }) => { if (controlling) event.preventDefault(); }, style: surfaceStyle,
   };
-  const showCanvas = live && status.encoder === "jpeg";
+  const showingSnapshot = live && status.encoder !== "jpeg" && !videoReady && hasSnapshot;
+  const showCanvas = live && (status.encoder === "jpeg" || showingSnapshot);
   const showVideo = live && status.encoder !== "jpeg";
 
   const closeDialog = () => { if (preview && mode === "view") preview.onCollapse(); else onClose(); };
@@ -267,8 +297,8 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
         <div ref={stageRef} data-remote-stage tabIndex={controlling ? 0 : -1} onBlur={() => viewerRef.current?.releaseInput()}
           aria-label={controlling ? `Controle de ${station.name}: o que você digitar aqui é enviado ao computador` : `Tela de ${station.name}`}
           className={`relative flex min-h-0 flex-1 items-center justify-center bg-black outline-none focus-visible:ring-2 focus-visible:ring-primary/60 ${zoom === "fit" ? "overflow-hidden" : "overflow-auto"}`}>
-          <canvas ref={canvasRef} {...surfaceProps} className={`${surfaceClass} ${showCanvas ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name}`} />
-          <video ref={videoRef} autoPlay muted playsInline {...surfaceProps} onResize={event => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
+          <canvas ref={bindCanvas} {...surfaceProps} className={`${surfaceClass} ${showingSnapshot ? "absolute inset-0 z-10 pointer-events-none" : showCanvas ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name}`} />
+          <video ref={bindVideo} autoPlay muted playsInline onPlaying={() => setVideoReady(true)} {...surfaceProps} onResize={event => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
             className={`${surfaceClass} ${showVideo ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name} (vídeo)`} />
           {!live && <p role="status" className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white/80">{status.message ?? (status.state === "ended" ? "Transmissão encerrada." : "Conectando…")}</p>}
         </div>
@@ -297,8 +327,8 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
       </PortalContainerProvider>
     </div>;
   if (compact) return <div className="relative h-full w-full overflow-hidden bg-black">
-    <canvas ref={canvasRef} className={`h-full w-full object-contain ${showCanvas ? "" : "invisible absolute inset-0"}`} aria-label={`Tela de ${station.name}`} />
-    <video ref={videoRef} autoPlay muted playsInline className={`h-full w-full object-contain ${showVideo ? "" : "invisible absolute inset-0"}`} aria-label={`Vídeo de ${station.name}`} />
+    <canvas ref={bindCanvas} className={`h-full w-full object-contain ${showingSnapshot ? "absolute inset-0 z-10 pointer-events-none" : showCanvas ? "" : "invisible absolute inset-0"}`} aria-label={`Tela de ${station.name}`} />
+    <video ref={bindVideo} autoPlay muted playsInline onPlaying={() => setVideoReady(true)} className={`h-full w-full object-contain ${showVideo ? "" : "invisible absolute inset-0"}`} aria-label={`Vídeo de ${station.name}`} />
     <LiveStateBadge state={viewerLiveState(status.state)} className="absolute left-2 top-2" />
     {!live && <p role="status" className="absolute inset-0 grid place-items-center p-8 text-center text-xs text-white/80 pointer-events-none">{status.message ?? "Conectando…"}</p>}
     {live && <span className="absolute bottom-2 left-2 rounded bg-card/90 px-2 py-1 text-xs tabular-nums">{status.fps} FPS{agent?.targetFps ? ` / ${agent.targetFps}` : ""}</span>}
