@@ -14,11 +14,11 @@ import json
 from pathlib import Path
 import sys
 
-VERSION = '2.0.0'
+VERSION = '2.0.1'
 MODULES = (
     'agent.py', 'audio_catalog.py', 'call_flows.py', 'call_history.py', 'call_mode_runtime.py', 'call_modes.py',
     'configure_queue_reception.py', 'extension_presence.py', 'flow_runtime.py', 'inbound_router.py', 'isolation_audit.py',
-    'legacy_trunks.py', 'local_queue_reload.py', 'manager_bootstrap.py', 'outbound_capacity.py', 'outbound_router.py',
+    'legacy_trunks.py', 'local_queue_reload.py', 'managed_migrations.py', 'manager_bootstrap.py', 'outbound_capacity.py', 'outbound_router.py',
     'process_lock.py', 'provisioner.py', 'publish_queue_periodic_previews.py', 'queue_availability.py', 'recording_agi.py',
     'recording_runtime.py', 'recording_upload.py', 'recordings.py', 'release.py', 'sip_accounts_v2.py',
     'sip_trunk_runtime.py', 'sip_trunks.py', 'standard_reception.py', 'tenant_profile.py', 'universal_capacity.py',

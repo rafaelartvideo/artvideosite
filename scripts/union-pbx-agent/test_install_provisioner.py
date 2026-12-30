@@ -34,14 +34,41 @@ exec /usr/bin/install "${args[@]}"
 ''',
 }
 
-VERIFY = '''import os, sys
+# Verificador falso: registra as chamadas e simula um arquivo gerenciado em formato antigo (queues.test).
+VERIFY = '''import os, shutil, sys
 from pathlib import Path
 fake = Path(os.environ['FAKE'])
-if '--idle' in sys.argv:
+arguments = sys.argv[1:]
+with open(fake / 'verify.log', 'a') as log:
+    log.write(' '.join(arguments) + '\\n')
+managed = fake / 'etc/asterisk/queues.test'
+pending = managed.exists() and managed.read_text() == 'antigo'
+value = lambda flag: Path(arguments[arguments.index(flag) + 1])
+if '--idle' in arguments:
     sys.exit(1 if os.environ.get('CALLS_ACTIVE') else 0)
-installed = Path(sys.argv[2])
-if os.environ.get('FAIL_AFTER_INSTALL') and Path(sys.argv[1]).parent == installed and (installed / 'release.json').exists():
+if '--reload-migrated' in arguments:
+    sys.exit(0)
+installed = Path(arguments[1])
+if os.environ.get('FAIL_AFTER_INSTALL') and Path(arguments[0]).parent == installed and (installed / 'release.json').exists():
     sys.exit(1)
+if os.environ.get('BLOCKED'):
+    print('BLOQUEIO: Migration required for managed file: queues.test')
+    if '--plan' in arguments:
+        value('--plan').write_text('0')
+    sys.exit(1)
+if '--plan' in arguments:
+    value('--plan').write_text('1' if pending else '0')
+if '--strict' in arguments and pending:
+    sys.exit(1)
+if '--migrate' in arguments and pending:
+    folder = value('--migrate')
+    copy = folder / 'files' / managed.relative_to(managed.anchor)
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(managed, copy)
+    with open(folder / 'INSTALLED', 'a') as record:
+        record.write('R\\t' + str(managed) + '\\n')
+    (folder / 'MIGRATED').write_text('legacy\\n')
+    managed.write_text('atual')
 '''
 
 
@@ -115,6 +142,64 @@ class InstallerTests(unittest.TestCase):
         # Publicacoes no mesmo segundo compartilham a pasta de backup; o registro cobre as duas.
         undone = self.run_installer('--rollback')
         self.assertEqual(undone.returncode, 0, undone.stdout + undone.stderr)
+        self.assert_untouched()
+
+    def managed(self):
+        path = self.fake / 'etc/asterisk/queues.test'
+        if not path.exists():
+            path.write_text('antigo')
+        return path
+
+    def verify_log(self):
+        return (self.fake / 'verify.log').read_text()
+
+    def test_check_reports_pending_migration_without_applying_it(self):
+        managed = self.managed()
+        result = self.run_installer('--check')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(managed.read_text(), 'antigo')
+        self.assertNotIn('--migrate', self.verify_log())
+        self.assertIn('reiniciados juntos', result.stdout)
+        self.assert_untouched()
+
+    def test_blocked_profile_still_reports_everything_and_alters_nothing(self):
+        result = self.run_installer('--check', BLOCKED='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('BLOQUEIO', result.stdout)
+        self.assertIn('agent.py', result.stdout)
+        self.assert_untouched()
+        refused = self.run_installer(BLOCKED='1')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assert_untouched()
+        self.assertNotRegex(self.log(), r'(?m)^(stop|start) ')
+
+    def test_migration_runs_with_agents_stopped_and_rollback_restores_the_old_file(self):
+        managed = self.managed()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(managed.read_text(), 'atual')
+        self.assertIn('Migrando arquivos', result.stdout)
+        undone = self.run_installer('--rollback')
+        self.assertEqual(undone.returncode, 0, undone.stdout + undone.stderr)
+        self.assertEqual(managed.read_text(), 'antigo')
+        self.assertIn('--reload-migrated', self.verify_log())
+        self.assert_untouched()
+
+    def test_migration_alone_opens_the_coordinated_window(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        managed = self.managed()
+        (self.fake / 'systemctl.log').unlink()
+        result = self.run_installer()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(managed.read_text(), 'atual')
+        self.assertRegex(self.log(), r'(?m)^stop union-pbx-agent\.service')
+
+    def test_failure_after_migration_restores_and_reloads(self):
+        managed = self.managed()
+        result = self.run_installer(FAIL_AFTER_INSTALL='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(managed.read_text(), 'antigo')
+        self.assertIn('--reload-migrated', self.verify_log())
         self.assert_untouched()
 
     def test_failure_after_install_restores_the_previous_files(self):
