@@ -10,10 +10,19 @@ import {buildCancelEvent,buildCteCommercial,buildCteCorrection,buildNfceCommerci
 import {assertSource,listSources,loadSource,sourceAccess} from "./direct-sources.mjs";
 import {buildCtePreparation,buildNfcePreparation,cteFormDefinition,cteSavedFields,directForm,nfceFormDefinition,providerVersion} from "./direct-forms.mjs";
 
-export const directActions=["direct_readiness","direct_preparation","direct_prepare","nfce_csc_save","direct_list","direct_sources","direct_source","direct_preview","direct_create","direct_save","direct_validate","direct_issue","direct_process","direct_check","direct_reconcile","direct_download","direct_discard","direct_event_send","direct_event_process"];
+export const directActions=["direct_readiness","direct_service_status","direct_preparation","direct_prepare","nfce_csc_save","direct_list","direct_sources","direct_source","direct_preview","direct_create","direct_save","direct_validate","direct_issue","direct_process","direct_check","direct_reconcile","direct_download","direct_discard","direct_event_send","direct_event_process"];
 export const directSettingsActions=["direct_preparation","direct_prepare","nfce_csc_save"];
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TABLE="fiscal_direct_documents";
+// O provedor documenta a rota, não o formato da resposta: passam só valores simples
+// (até um nível), sem nada que pareça segredo ou chave.
+export function serviceStatusFields(raw){
+ const plain=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+ if(!plain(raw))return [];
+ const entries=Object.entries(raw).flatMap(([key,value])=>plain(value)?Object.entries(value).map(([sub,v])=>[key+"."+sub,v]):[[key,value]]);
+ return entries.filter(([key,value])=>/^[a-z0-9_.]{1,60}$/i.test(key)&&!/token|secret|password|senha|csc|key|chave|cert|authorization/i.test(key)&&["string","number","boolean"].includes(typeof value))
+  .map(([key,value])=>({key,value:String(value).replace(/[\p{Cc}\p{Cf}]/gu," ").trim().slice(0,300)})).filter(f=>f.value).slice(0,12);
+}
 const fail=code=>{throw Error(code)};
 const rows=r=>{if(r.error)fail("FISCAL_DIRECT_PERSISTENCE_UNAVAILABLE");return r.data};
 const ident=v=>typeof v==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(v)||Number.isSafeInteger(v)&&v>0;
@@ -138,7 +147,7 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
  const docModel=row?.model??model,env=row?.environment??environment;
  if(!["65","57"].includes(docModel))fail("INVALID_MODEL");
  if(![1,2].includes(env))fail("INVALID_FIELD");
- const writes=!["direct_readiness","direct_preparation","direct_list","direct_sources","direct_source","direct_preview","direct_check","direct_download"].includes(action);
+ const writes=!["direct_readiness","direct_service_status","direct_preparation","direct_list","direct_sources","direct_source","direct_preview","direct_check","direct_download"].includes(action);
  if(writes&&env===2&&!allowWrites)fail("NFE_HOMOLOGATION_DISABLED");
  const provider=flags=>session(flags);
  const call=async(operation,payload={},options={},flags)=>(await provider(flags)).emission({operation,company,environment:env,payload,...options});
@@ -180,6 +189,13 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
    correctionFields:(Array.isArray(raw?.correction_fields)?raw.correction_fields:[]).slice(0,100),productionIssueEnabled};
  }
  if(action==="direct_readiness"){await verifyInventory();return readiness();}
+ // Situação do serviço da SEFAZ para o CT-e (a consulta consome cota: só a pedido).
+ if(action==="direct_service_status"){
+  if(docModel!=="57")fail("INVALID_MODEL");
+  await verifyInventory();
+  identity(await call("bootstrap"));
+  return {fields:serviceStatusFields(await call("cte_status")),checkedAt:new Date().toISOString()};
+ }
 
  // Preparação fiscal.
  async function preparationSource(){
