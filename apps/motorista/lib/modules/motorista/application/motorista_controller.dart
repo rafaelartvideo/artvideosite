@@ -859,7 +859,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       }
     }
     bool needsPayment(StopConfirmation item) => !item.stop.isPickup && item.stop.collectPayment;
-    final proofs = [...paymentPhotos, if (paymentPhoto != null) paymentPhoto];
+    final proofs = [...paymentPhotos, ?paymentPhoto];
     if (proofs.isEmpty && items.any((item) => needsPayment(item) && !(item.payment?.requestConfirmation ?? false))) {
       throw StateError('Fotografe o comprovante de pagamento.');
     }

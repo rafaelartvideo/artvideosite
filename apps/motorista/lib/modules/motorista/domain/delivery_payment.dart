@@ -84,7 +84,9 @@ String? paymentError(Stop stop, DeliveryPayment? payment) {
   if (!payment.amount.isFinite || payment.amount <= 0) return 'Informe o valor recebido.';
   if (payment.requestConfirmation) {
     if (!confirmationReasons.containsKey(payment.confirmationReason) ||
-        (payment.confirmationReason == 'other' && payment.confirmationDetail.trim().length < 3)) return 'Informe a justificativa para a conferência.';
+        (payment.confirmationReason == 'other' && payment.confirmationDetail.trim().length < 3)) {
+      return 'Informe a justificativa para a conferência.';
+    }
     if (_cents(payment.amount) > _cents(total)) return 'O valor informado não pode passar do valor a receber.';
     if (payment.installments < 1 || payment.installments > installmentLimit(stop, payment.method, payment.condition)) return 'Quantidade de parcelas não autorizada.';
     return null;
