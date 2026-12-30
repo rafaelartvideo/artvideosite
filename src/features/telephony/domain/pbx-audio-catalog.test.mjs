@@ -85,7 +85,9 @@ test('publicação: autorização do banco antes de gravar e versão só pelo se
   const authorize = upload.indexOf('pbx_catalog_authorize_upload');
   assert.ok(authorize > 0 && authorize < upload.indexOf('storage.upload'));
   assert.ok(upload.indexOf('inspectPbxWav(raw') < upload.indexOf('storage.upload'));
-  assert.ok(upload.includes('upsert: false'));
+  // O objeto tem o nome do hash dos próprios bytes: regravar só repete o mesmo conteúdo.
+  assert.ok(upload.includes('crypto.subtle.digest("SHA-256", raw') && upload.includes('storage.upload(sha + ".wav", raw,'));
+  assert.ok(upload.indexOf('pbx_catalog_orphan_objects') > upload.indexOf('pbx_catalog_register_version'));
   assert.match(migration, /grant execute on function public\.pbx_catalog_register_version\([^)]*\) to service_role;/);
   assert.match(migration, /revoke all on function public\.pbx_catalog_admin[\s\S]*?from public, anon, authenticated, service_role;/);
 });
