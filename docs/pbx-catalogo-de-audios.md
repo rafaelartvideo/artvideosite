@@ -53,7 +53,7 @@ A Union publica os áudios de voz e música de espera uma vez, no CRM, e define 
 python -B scripts/union-pbx-agent/release.py write
 ```
 
-O provisionador informa a versão instalada e os arquivos divergentes; o CRM compara com a oficial. A divergência é mostrada, não corrigida sozinha.
+O provisionador informa a versão instalada e os arquivos divergentes; o CRM compara com a oficial. Divergência de **módulo** é mostrada e se corrige instalando uma publicação assinada; os arquivos gerados do Asterisk têm a conferência descrita adiante.
 
 ### Atualização
 
@@ -93,6 +93,40 @@ Os agentes geram quatro arquivos do Asterisk por perfil (SIP, discagem interna, 
 
 **Relação com o erro 403 (25/12).** O agente de uma empresa só anuncia o perfil isolado quando os arquivos em disco são iguais aos que ele geraria. Após um reinício com código novo, a discagem da fila da Artvideo não tinha a marca de histórico; o agente anunciou protocolo 1 e o backend recusou com 403. Foi corrigido à mão e o PR #428 passou a bloquear a atualização nesses casos, sem ter como migrar. A instalação principal não passa por essa checagem em operação, por isso os arquivos antigos dela nunca deram erro e só apareceram na primeira verificação completa.
 
+## Avisos padrão da empresa (2.2.0)
+
+Os avisos exclusivos da Union (atendentes ocupados, aviso de espera e tempo excedido) vinham de dois pacotes instalados na VPS. Passam para o catálogo, sem mudar o que toca:
+
+1. A central informa o que usa por função e voz; o que ainda vem do pacote é enviado **uma única vez**, byte a byte, pela função `union-pbx-queue-preview` (assinada pelo agente; só a empresa operadora).
+2. O banco registra um áudio exclusivo e o marca como **aviso padrão** (`pbx_audio_org_defaults`, migration `20261231260000`). Repetir o envio não altera nada.
+3. A central baixa o padrão e o usa nas filas sem escolha própria. Como os bytes são os mesmos, o arquivo instalado tem o mesmo nome e a configuração gerada não muda.
+4. O pacote local continua na VPS como reserva; não é apagado.
+
+Publicar uma nova versão do áudio atualiza o padrão e reaplica só as filas que o tocam (mesma voz, recepção ativa e sem escolha própria). Enquanto a central não tiver o aviso vigente, a recepção dessas filas espera; desativações não esperam. Um aviso padrão não pode ser excluído, mudar de voz nem ir para uma categoria incompatível.
+
+**Como comprovar a equivalência em produção:** depois da primeira sincronização, o catálogo mostra os áudios como "Aviso padrão" e nenhuma fila precisa ser reaplicada.
+
+## Disco da VPS (2.2.0)
+
+- **Cópia única:** uma vez por dia, sem chamadas, arquivos de áudio idênticos passam a compartilhar o mesmo conteúdo em disco (`audio_store.py`, por hardlink). Os nomes usados pelo Asterisk não mudam.
+- **Limpeza:** só sai o que ficou **continuamente** sem referência por 30 dias nas configurações, no estado dos agentes e nos backups de instalação. Se alguma referência não puder ser lida, nada é removido.
+- **Reserva para gravações:** abaixo da reserva (padrão 5 GiB, de 1 a 50 GiB, em **Infraestrutura PABX**), só a gravação nova deixa de começar; a ligação segue. O alerta aparece abaixo da reserva, perto dela e com disco acima de 80%.
+
+## Conferência dos arquivos gerados (2.2.0)
+
+A cada 6 horas, sem chamadas, `reconcile.py` confere os quatro arquivos de cada central.
+
+| Situação | O que acontece |
+| --- | --- |
+| Formato antigo conhecido do próprio gerador | Regravado, com cópia em `backups/reconcile-<momento>` e histórico em `reconcile-history.json` |
+| Alterado fora do Union World | Mantido como está; aparece como alerta na infraestrutura |
+| Arquivo ausente ou problema de telefonia | Informado; nada é regravado naquela central |
+| Chamadas em andamento | Adiado |
+
+Desfazer uma correção, na VPS, como root: `python3 /opt/union-pbx-agent/reconcile.py --restore reconcile-<momento>`.
+
+**Central principal:** o perfil sem sufixo entra no inventário da VPS, e o provisionador aceita só **validar** essa empresa, para nunca criar um segundo agente.
+
 ## Ordem de publicação
 
 Banco, funções (`union-pbx-audio-catalog`, `union-pbx-queue-preview`, `union-pbx-agent`, `union-pbx-provisioner`), site e, por último, a VPS. Entre o site e a VPS as telas funcionam como antes e avisam que o agente precisa ser atualizado.
@@ -108,12 +142,13 @@ Na ordem, para não deixar fila sem aplicação:
 
 ## Limites conhecidos
 
-- Cada central mantém a própria cópia do arquivo, sem deduplicação em disco entre empresas.
-- Os avisos complementares exclusivos que já existiam para uma empresa continuam definidos no código do agente.
+- Os pacotes locais dos avisos exclusivos continuam na VPS e o código ainda os reconhece; a retirada espera a equivalência comprovada em produção.
+- A prévia de um aviso padrão recém-publicado aparece depois que a central o baixa.
 
 ## Testes
 
 - `scripts/union-pbx-agent/test_audio_catalog.py` e `test_install_provisioner.py`.
 - `scripts/union-pbx-agent/test_audio_catalog_pg.sh` (banco descartável, no CI; inclui áudios próprios e limite).
-- `src/features/telephony/domain/pbx-audio-catalog.test.mjs`.
+- `src/features/telephony/domain/pbx-audio-catalog.test.mjs` e `central-status.test.mjs`.
+- `test_audio_store.py`, `test_reconcile.py` e os testes de banco `test_vps_storage_database.sql` e `test_audio_defaults_database.sql`.
 - Chamadas reais, música e avisos precisam ser conferidos em um telefone após a atualização da VPS.
