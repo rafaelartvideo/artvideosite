@@ -1,4 +1,5 @@
 import {useState,useRef} from "react";
+import {Check} from "lucide-react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {AdminButton,Section} from "@/shared/ui/admin/AdminLayout";
 import {AdminFieldLabel,AdminSelect} from "@/shared/ui/admin/AdminFormControls";
@@ -27,7 +28,7 @@ export function FiscalEmissionPreferencesPanel({organizationId,model,environment
  <p className="text-xs text-muted-foreground">Escolha um perfil e uma série preferidos entre os autorizados no provedor. O vínculo específico do cadastro tem prioridade. A configuração não reserva numeração nem autoriza transmissão.</p>
  {q.isError?<p role="alert" className="text-xs text-destructive">{q.error.message}</p>:<><div className="grid gap-3 sm:grid-cols-2"><div><AdminFieldLabel label="Perfil padrão"/><AdminSelect ariaLabel="Perfil padrão" value={profile} loading={q.isFetching} disabled={disabled} options={[{value:"",label:"Automático quando único"},...profiles.map(p=>({value:key(p),label:(p.label||String(p.id))+" · v"+p.version}))]} onValueChange={setChoice}/></div><div><AdminFieldLabel label="Série padrão"/><AdminSelect ariaLabel="Série padrão" value={series} loading={q.isFetching} disabled={disabled||!q.data?.ready} options={[{value:"",label:"Automática quando única"},...(q.data?.series??[]).map(v=>({value:v,label:v}))]} onValueChange={setSeriesChoice}/></div></div>
  {q.data?.preference.reviewRequired&&<p className="text-xs text-amber-600 dark:text-amber-400">O padrão anterior não está mais vigente. Revise e salve uma nova preferência.</p>}{q.isSuccess&&!q.data.ready&&<p className="text-xs text-muted-foreground">O provedor não confirmou a emissão deste modelo. A série não pode ser selecionada.</p>}
- <div className="flex justify-end"><AdminButton size="sm" loading={busy} disabled={disabled||choice===null&&seriesChoice===null&&!q.data?.preference.reviewRequired} onClick={()=>void save()}>Salvar padrões</AdminButton></div></>}
+ <div className="flex justify-end"><AdminButton variant="tertiary" size="sm" loading={busy} disabled={disabled||choice===null&&seriesChoice===null&&!q.data?.preference.reviewRequired} onClick={()=>void save()}><Check size={15}/> Salvar padrões</AdminButton></div></>}
  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{message&&<p role="status" className="text-xs text-muted-foreground">{message}</p>}
  </Section>;
 }

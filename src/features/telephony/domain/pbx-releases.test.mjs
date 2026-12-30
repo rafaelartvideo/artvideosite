@@ -23,11 +23,11 @@ async function publisher() {
   const { code } = await transformWithEsbuild(source, 'release.ts', { loader: 'ts' });
   await import(`data:text/javascript;base64,${base64(code)}#${crypto.randomUUID()}`);
   const pack = new TextEncoder().encode('pacote');
-  const send = async ({ sequence = 3, signer = pair.privateKey, tamper = false, content = pack } = {}) => {
+  const send = async ({ sequence = 3, signer = pair.privateKey, tamper = false, content = pack, extra = {} } = {}) => {
     const manifest = JSON.stringify({ product: 'union-pbx', format: 1, key_id: 'k1', sequence, version: '2.1.0', commit: 'abc', notes: [],
       package: { size: pack.length, sha256: Buffer.from(await crypto.subtle.digest('SHA-256', pack)).toString('hex') } });
     const signature = base64(await crypto.subtle.sign('Ed25519', signer, new TextEncoder().encode(manifest)));
-    return handler(new Request('https://x.test', { method: 'POST', body: JSON.stringify({ manifest: tamper ? manifest.replace('2.1.0', '9.9.9') : manifest, signature, package_base64: base64(content) }) }));
+    return handler(new Request('https://x.test', { method: 'POST', body: JSON.stringify({ manifest: tamper ? manifest.replace('2.1.0', '9.9.9') : manifest, signature, package_base64: base64(content), ...extra }) }));
   };
   return { send, stored, removed, published, fail: (upload, rpc) => { uploadError = upload; rpcError = rpc; } };
 }
@@ -42,6 +42,10 @@ test('publicação: só o que foi assinado pela chave confiável, sem sobrescrev
   assert.equal((await api.send({ tamper: true })).status, 401);
   assert.equal((await api.send({ content: new TextEncoder().encode('outro') })).status, 400);
   assert.equal(api.stored.length, 1, 'nada é guardado quando a conferência falha');
+  const check = await api.send({ sequence: 9, extra: { verify_only: true } });
+  assert.deepEqual(await check.json(), { verified: true, key_id: 'k1', version: '2.1.0', sequence: 9 });
+  assert.equal((await api.send({ signer: other.privateKey, extra: { verify_only: true } })).status, 401);
+  assert.deepEqual([api.stored.length, api.published.length], [1, 1], 'somente verificar não grava');
   api.fail(null, { code: '23505' });
   assert.equal((await api.send({ sequence: 2 })).status, 409);
   assert.deepEqual(api.removed, ['2.tar.gz']);

@@ -72,17 +72,58 @@ async function isAnimatedImage(file: File) {
   return false;
 }
 
-async function decodeImage(file: File): Promise<{
-  image: CanvasImageSource; width: number; height: number; release: () => void;
-}> {
+type DecodedImage = {
+  width: number; height: number;
+  draw: (context: CanvasRenderingContext2D, x: number, y: number, width: number, height: number) => void;
+  release: () => void;
+};
+
+async function decodeImage(file: File): Promise<DecodedImage> {
+  // Some mobile decoders ignore EXIF, others apply it automatically. Decode a
+  // temporary JPEG with orientation=1, then transform its pixels exactly once.
+  const exif = await readJpegExifOrientation(file);
+  const orientation = exif?.orientation ?? 1;
+  let source: Blob = file;
+  if (exif && orientation !== 1) {
+    const neutral = new DataView(new ArrayBuffer(2));
+    neutral.setUint16(0, 1, exif.little);
+    source = new Blob([file.slice(0, exif.offset), neutral, file.slice(exif.offset + 2)], { type: file.type });
+  }
+  const decoded = (image: CanvasImageSource, rawWidth: number, rawHeight: number, release: () => void): DecodedImage => {
+    const swapped = orientation >= 5;
+    return {
+      width: swapped ? rawHeight : rawWidth,
+      height: swapped ? rawWidth : rawHeight,
+      release,
+      draw(context, x, y, width, height) {
+        if (orientation === 1) { context.drawImage(image, x, y, width, height); return; }
+        const w = swapped ? height : width;
+        const h = swapped ? width : height;
+        context.save();
+        try {
+          context.translate(x, y);
+          switch (orientation) {
+            case 2: context.transform(-1, 0, 0, 1, w, 0); break;
+            case 3: context.transform(-1, 0, 0, -1, w, h); break;
+            case 4: context.transform(1, 0, 0, -1, 0, h); break;
+            case 5: context.transform(0, 1, 1, 0, 0, 0); break;
+            case 6: context.transform(0, 1, -1, 0, h, 0); break;
+            case 7: context.transform(0, -1, -1, 0, h, w); break;
+            case 8: context.transform(0, -1, 1, 0, 0, w); break;
+          }
+          context.drawImage(image, 0, 0, w, h);
+        } finally { context.restore(); }
+      },
+    };
+  };
   if (typeof createImageBitmap === "function") {
     try {
-      const bitmap = await createImageBitmap(file);
-      return { image: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
+      const bitmap = await createImageBitmap(source);
+      return decoded(bitmap, bitmap.width, bitmap.height, () => bitmap.close());
     } catch { /* Some mobile browsers decode through HTMLImageElement only. */ }
   }
   if (typeof Image === "undefined") throw new Error("Decodificador de imagem indisponível.");
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(source);
   const image = new Image();
   const release = () => {
     image.onload = null; image.onerror = null; image.src = "";
@@ -94,50 +135,54 @@ async function decodeImage(file: File): Promise<{
       image.onerror = () => reject(new Error("Não foi possível abrir a imagem."));
       image.src = url;
     });
-    return { image, width: image.naturalWidth, height: image.naturalHeight, release };
+    return decoded(image, image.naturalWidth, image.naturalHeight, release);
   } catch (error) { release(); throw error; }
 }
 
 // JPEG orientation is stored in TIFF IFD0 inside APP1. Only inspect headers;
-// the browser decoder applies the EXIF transform (including mirrored values).
-export async function jpegExifOrientation(file: Blob): Promise<number> {
-  if (file.type !== "image/jpeg") return 1;
+// keep the value's byte offset so we can neutralize it without altering the original.
+async function readJpegExifOrientation(file: Blob): Promise<{ orientation: number; offset: number; little: boolean } | null> {
+  if (file.type !== "image/jpeg") return null;
   const data = new DataView(await file.slice(0, 512 * 1024).arrayBuffer());
-  if (data.byteLength < 4 || data.getUint16(0) !== 0xffd8) return 1;
+  if (data.byteLength < 4 || data.getUint16(0) !== 0xffd8) return null;
   let offset = 2;
   while (offset + 4 <= data.byteLength) {
-    if (data.getUint8(offset++) !== 0xff) return 1;
+    if (data.getUint8(offset++) !== 0xff) return null;
     while (offset < data.byteLength && data.getUint8(offset) === 0xff) offset++;
-    if (offset + 3 > data.byteLength) return 1;
+    if (offset + 3 > data.byteLength) return null;
     const marker = data.getUint8(offset++);
-    if (marker === 0xda || marker === 0xd9) return 1;
+    if (marker === 0xda || marker === 0xd9) return null;
     const length = data.getUint16(offset);
     const end = offset + length;
-    if (length < 2 || end > data.byteLength) return 1;
+    if (length < 2 || end > data.byteLength) return null;
     const start = offset + 2;
     if (marker === 0xe1 && end - start >= 14 &&
         data.getUint32(start) === 0x45786966 && data.getUint16(start + 4) === 0) {
       const tiff = start + 6;
       const order = data.getUint16(tiff);
-      if (order !== 0x4949 && order !== 0x4d4d) return 1;
+      if (order !== 0x4949 && order !== 0x4d4d) return null;
       const little = order === 0x4949;
-      if (data.getUint16(tiff + 2, little) !== 42) return 1;
+      if (data.getUint16(tiff + 2, little) !== 42) return null;
       const ifd = tiff + data.getUint32(tiff + 4, little);
-      if (ifd + 2 > end) return 1;
+      if (ifd + 2 > end) return null;
       const count = data.getUint16(ifd, little);
       for (let i = 0; i < count; i++) {
         const entry = ifd + 2 + i * 12;
-        if (entry + 12 > end) return 1;
+        if (entry + 12 > end) return null;
         if (data.getUint16(entry, little) === 0x0112 &&
             data.getUint16(entry + 2, little) === 3 && data.getUint32(entry + 4, little) === 1) {
           const value = data.getUint16(entry + 8, little);
-          return value >= 1 && value <= 8 ? value : 1;
+          return value >= 1 && value <= 8 ? { orientation: value, offset: entry + 8, little } : null;
         }
       }
     }
     offset = end;
   }
-  return 1;
+  return null;
+}
+
+export async function jpegExifOrientation(file: Blob): Promise<number> {
+  return (await readJpegExifOrientation(file))?.orientation ?? 1;
 }
 
 // Explicit edits bake the rotation into pixels, without modifying the source.
@@ -152,7 +197,7 @@ export async function rotatePhotoFile(file: File, degrees: number): Promise<File
   const decoded = await decodeImage(file);
   let canvas: HTMLCanvasElement | null = null;
   try {
-    const { image, width, height } = decoded;
+    const { width, height } = decoded;
     const sideways = rotation === 90 || rotation === 270;
     canvas = document.createElement("canvas");
     canvas.width = sideways ? height : width;
@@ -161,7 +206,7 @@ export async function rotatePhotoFile(file: File, degrees: number): Promise<File
     if (!context) throw new Error("Não foi possível preparar a rotação.");
     context.translate(canvas.width / 2, canvas.height / 2);
     context.rotate(rotation * Math.PI / 180);
-    context.drawImage(image, -width / 2, -height / 2, width, height);
+    decoded.draw(context, -width / 2, -height / 2, width, height);
     const blob = await canvasToBlob(canvas, file.type, 0.97);
     if (!blob?.size || !OPTIMIZABLE_IMAGE_TYPES.has(blob.type))
       throw new Error("Não foi possível salvar a imagem girada.");
@@ -216,7 +261,7 @@ async function optimizeImageForUpload(
 
   try {
     decoded = await decodeImage(file);
-    const { image, width: sourceWidth, height: sourceHeight } = decoded;
+    const { width: sourceWidth, height: sourceHeight } = decoded;
     const largestDimension = Math.max(sourceWidth, sourceHeight);
     const scale = Math.min(1, config.maxDimension / Math.max(1, largestDimension));
     const shouldResize = scale < 1;
@@ -234,7 +279,7 @@ async function optimizeImageForUpload(
     const context = canvas.getContext("2d", { alpha: true });
     if (!context) return file;
 
-    context.drawImage(image, 0, 0, width, height);
+    decoded.draw(context, 0, 0, width, height);
 
     if (preset === "whatsapp-image" || preset === "sac-image") {
       // WuzAPI /chat/send/image accepts JPEG or PNG photos (WebP is a

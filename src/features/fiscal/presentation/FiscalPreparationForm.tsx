@@ -1,6 +1,8 @@
-import { useState } from "react";
-import { AdminButton, AdminDialog, AdminSegmentedControl } from "@/shared/ui/admin/AdminLayout";
-import { AdminFieldLabel, AdminSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
+import { useEffect, useRef, useState } from "react";
+import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { FSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
+import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
+import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { fieldOptions, validateGuidedForm, visibleFields } from "../../../../supabase/functions/_shared/fiscal/guided-form.mjs";
 
 type Options = Record<string, string>;
@@ -13,10 +15,11 @@ export class PreparationSaveError extends Error {
 // Ao criar outro perfil, a tributação do produto anterior nunca é reaproveitada.
 const KEPT_ON_NEW_PROFILE = ["operation_kind", "recipient_kind", "final_consumer", "payment_policy"];
 
-export function FiscalPreparationForm({ form, environment, newProfile, onSave, onClose }: {
+export function FiscalPreparationForm({ form, environment, newProfile, onSave, onClose, inline = false }: {
   form: PreparationForm;
   environment: 1 | 2;
   newProfile: boolean;
+  inline?: boolean;
   onSave: (values: Record<string, string | boolean>) => Promise<void>;
   onClose: () => void;
 }) {
@@ -31,6 +34,8 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
+  const inlineRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{if(inline)inlineRef.current?.scrollIntoView({block:"start",behavior:"smooth"});},[inline,step]);
   const visible = visibleFields(definition, values) as GuidedField[];
   const last = definition.steps.length - 1;
   const environmentName = environment === 1 ? "PRODUÇÃO" : "homologação";
@@ -70,17 +75,17 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
   async function save() {
     if (busy) return;
     const found = validateGuidedForm(definition, values, { today: form.today }) as Record<string, string>;
-    if (Object.keys(found).length) { showErrors(found); setFailure("Complete os campos destacados."); return; }
+    if (Object.keys(found).length) { showErrors(found); return; }
     const numbering = values.series ? "\n\nSérie " + values.series + " · próximo número " + values.next_number + "." : "";
     if (!window.confirm("Salvar esta configuração fiscal em " + environmentName + "? Nenhuma nota será emitida." + numbering)) return;
     setBusy(true); setFailure("");
     try { await onSave(values); }
     catch (error) {
-      setFailure(error instanceof Error ? error.message : "Gravação não confirmada. Consulte antes de repetir.");
       if (error instanceof PreparationSaveError) {
         const known = Object.fromEntries(Object.entries(error.fieldMessages).filter(([name]) => definition.fields.some(f => f.name === name)));
-        if (Object.keys(known).length) showErrors(known);
+        if (Object.keys(known).length) { showErrors(known); return; }
       }
+      setFailure(error instanceof Error ? error.message : "Gravação não confirmada. Consulte antes de repetir.");
     } finally { setBusy(false); }
   }
   function close() {
@@ -100,38 +105,37 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
     </div>;
     const value = String(values[field.name] ?? "");
     if (field.type === "select") return <div key={field.name} className={span}>
-      <AdminFieldLabel label={field.label} required={field.required} />
-      <AdminSelect ariaLabel={field.label} value={value} disabled={busy} onValueChange={v => change(field, v)} options={[{ value: "", label: "Selecione" }, ...Object.entries(fieldOptions(field, values) as Options).map(([v, label]) => ({ value: v, label }))]} />
-      {error ? <p role="alert" className="mt-1 text-xs text-destructive">{error}</p> : field.help && <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{field.help}</p>}
+      <FSelect label={field.label} required={field.required} value={value} disabled={busy||field.locked} error={error} onChange={(e:{target:{value:string}})=>change(field,e.target.value)} options={[{value:"",label:"Selecione"},...Object.entries(fieldOptions(field,values) as Options).map(([value,label])=>({value,label}))]}/>
+      {!error&&field.help&&<p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">{field.help}</p>}
     </div>;
     return <div key={field.name} className={span}>
       <FInput id={id} label={field.label} required={field.required} hint={field.help} error={error} type={field.type === "date" ? "date" : "text"} inputMode={field.type === "rate" ? "decimal" : field.inputMode} maxLength={field.maxLength} autoComplete="off" value={value} disabled={busy || field.locked} onChange={(e: { target: { value: string } }) => change(field, e.target.value)} />
     </div>;
   };
 
-  return <AdminDialog open nestedScrollAssist minimizable={false} closable={!busy} onClose={close} className="max-w-3xl h-[min(760px,calc(100dvh-1.5rem))]"
-    title={form.model === "55" ? (newProfile ? "Novo perfil de produto (NF-e)" : "Perfil de produto (NF-e)") : form.model === "65" ? (newProfile ? "Novo perfil de produto (NFC-e)" : "Perfil de produto (NFC-e)") : form.model === "57" ? "Preparação do CT-e" : "Preparação da nota de serviço (NFS-e)"}
-    description={environment === 1 ? "Produção: configuração de notas com validade fiscal." : "Homologação: somente notas de teste."}
-    footer={<div className="flex w-full flex-wrap items-center justify-between gap-2">
-      <AdminButton variant="secondary" disabled={busy} onClick={close}>Cancelar</AdminButton>
-      <div className="flex gap-2">
-        {step > 0 && <AdminButton variant="secondary" disabled={busy} onClick={() => { setStep(step - 1); setErrors({}); }}>Voltar</AdminButton>}
-        {step < last ? <AdminButton disabled={busy} onClick={next}>Continuar</AdminButton> : <AdminButton loading={busy} disabled={busy} onClick={() => void save()}>Salvar configuração</AdminButton>}
-      </div>
-    </div>}>
+  const title=form.model==="55"?(newProfile?"Novo perfil de produto":"Editar preparação da NF-e"):form.model==="65"?"Preparação da NFC-e":form.model==="57"?"Preparação do CT-e":"Preparação da NFS-e";
+  const actions=<div className="flex w-full flex-wrap items-center justify-between gap-2">
+    <AdminButton variant="tertiary" disabled={busy} onClick={close}><X size={16}/> Cancelar</AdminButton>
+    <div className="flex gap-2">
+      {step>0&&<AdminButton variant="tertiary" disabled={busy} onClick={()=>{setStep(step-1);setErrors({});}}><ArrowLeft size={16}/> Voltar</AdminButton>}
+      {step<last?<AdminButton variant="tertiary" disabled={busy} onClick={next}>Continuar <ArrowRight size={16}/></AdminButton>:<AdminButton variant="tertiary" loading={busy} disabled={busy} onClick={()=>void save()}><Check size={16}/> Salvar configuração</AdminButton>}
+    </div>
+  </div>;
+  const body=(
     <div className="space-y-4">
       {/* Em telas estreitas os títulos não cabem lado a lado: a navegação é pelos botões do rodapé. */}
       <p className="text-sm font-semibold sm:hidden">Etapa {step + 1} de {definition.steps.length} · {definition.steps[step]?.title}</p>
       <div className="hidden sm:block">
-        <AdminSegmentedControl tabs ariaLabel="Etapas da preparação" value={String(step)} disabled={busy} onChange={(v: string) => { setStep(Number(v)); setErrors({}); }} className={definition.steps.length === 5 ? "grid-cols-5" : "grid-cols-4"} options={definition.steps.map((s, i) => ({ value: String(i), label: s.title }))} />
+        <AdminSubsectionTabs ariaLabel="Etapas da preparação" value={String(step)} items={definition.steps.map((s,i)=>({id:String(i),label:s.title,disabled:busy||i>step+1}))} onChange={v=>{const target=Number(v);if(target<=step){setStep(target);setErrors({});}else if(target===step+1)next();}}/>
       </div>
-      {definition.steps[step]?.intro && <p className="text-xs text-muted-foreground">{definition.steps[step].intro}</p>}
       {step === 0 && form.warnings.map(warning => <p key={warning} role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{warning}</p>)}
       {groups.map(group => <div key={group} className="space-y-3">
         {group && <h4 className="text-sm font-semibold">{group}</h4>}
-        <div className="grid gap-3 sm:grid-cols-2">{fields.filter(f => (f.group ?? "") === group).map(render)}</div>
+        <div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">{fields.filter(f => (f.group ?? "") === group).map(render)}</div>
       </div>)}
       {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
     </div>
-  </AdminDialog>;
+  );
+  if(inline)return <div ref={inlineRef} className="scroll-mt-4 space-y-4 border-t border-border pt-4"><h3 className="text-base font-semibold">{title}</h3>{body}<div className="border-t border-border pt-4">{actions}</div></div>;
+  return <AdminDialog open nestedScrollAssist minimizable={false} closable={!busy} onClose={close} className="max-w-3xl h-[min(760px,calc(100dvh-1.5rem))]" title={title} description={environment===1?"Produção: configuração de notas com validade fiscal.":"Homologação: somente notas de teste."} footer={actions}>{body}</AdminDialog>;
 }

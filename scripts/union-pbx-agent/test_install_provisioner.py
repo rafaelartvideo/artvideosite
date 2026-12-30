@@ -1,4 +1,6 @@
 """Exercita o instalador unico em uma arvore falsa: publicacao completa, verificacao, falha e rollback."""
+import time
+import sys
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,9 @@ import tempfile
 import unittest
 
 import release
+import release_signing as signing
+import updater
+from test_updater import UPDATE_ID, Api, make_key
 
 HERE = Path(__file__).parent
 OLD_AGENT = b'# versao anterior\n'
@@ -92,15 +97,18 @@ class InstallerTests(unittest.TestCase):
                      'union-pbx-updater.service', 'release-keys.json'):
             (self.stage / name).write_bytes((HERE / name).read_bytes().replace(b'\r\n', b'\n'))
         (self.stage / 'verify-agent-upgrade.py').write_text(VERIFY)
-        source = (HERE / 'install-provisioner.sh').read_text().replace('\r\n', '\n')
-        for prefix in ('/opt/', '/etc/', '/var/lib/', '/root/'):
-            source = source.replace(prefix, str(self.fake) + prefix)
-        source = source.replace('[[ $EUID -eq 0 ]]', 'true')
-        (self.stage / 'install-provisioner.sh').write_text(source)
+        self.redirect(self.stage, (HERE / 'install-provisioner.sh').read_text())
         for name, content in SHIMS.items():
             path = self.binary / name
             path.write_text(content)
             path.chmod(0o755)
+
+    def redirect(self, stage, source):
+        """Aponta o instalador para a arvore falsa."""
+        source = source.replace('\r\n', '\n')
+        for prefix in ('/opt/', '/etc/', '/var/lib/', '/root/'):
+            source = source.replace(prefix, str(self.fake) + prefix)
+        (stage / 'install-provisioner.sh').write_text(source.replace('[[ $EUID -eq 0 ]]', 'true'))
 
     def run_installer(self, *arguments, **env):
         environment = {**os.environ, 'PATH': str(self.binary) + os.pathsep + os.environ['PATH'], 'FAKE': str(self.fake),
@@ -265,6 +273,56 @@ class InstallerTests(unittest.TestCase):
         unit = (HERE / 'union-pbx-updater.service').read_text()
         self.assertNotRegex(unit, r'(?m)^Protect(Home|System)=')
         self.assertRegex(unit, r'(?m)^Restart=on-failure')
+
+    @unittest.skipUnless(shutil.which('openssl'), 'openssl indisponivel')
+    def test_next_signed_release_updates_and_reverts_through_the_updater(self):
+        # Instalacao manual da versao atual, como a ultima que a VPS recebe pelo PowerShell.
+        self.assertEqual(self.run_installer().returncode, 0)
+        current = release.installed_report(self.target)['version']
+
+        # A proxima versao: o mesmo codigo do repositorio com o numero seguinte, assinado por uma chave de teste.
+        following = '.'.join(current.split('.')[:2] + [str(int(current.split('.')[2]) + 1)])
+        source = self.fake / 'proxima'
+        source.mkdir()
+        for name in signing.package_names(HERE):
+            (source / name).write_bytes((HERE / name).read_bytes().replace(b'\r\n', b'\n'))
+        module = source / 'release.py'
+        module.write_text(module.read_text().replace("VERSION = '" + current + "'", "VERSION = '" + following + "'"))
+        subprocess.run([sys.executable, '-B', str(module), 'write'], check=True, capture_output=True)
+        key, public = make_key(self.fake, 'teste')
+        keys = self.fake / 'chaves.json'
+        keys.write_text(json.dumps({'keys': [{'id': 'k1', 'public_key': public}], 'revoked': []}))
+        package, files = signing.build_package(source)
+        manifest = signing.build_manifest(package, files, version=following, sequence=7, commit='abc', key_id='k1')
+
+        api = Api()
+        worker = updater.Updater(api, state=self.fake / 'var/lib/union-pbx-updater', inbox=self.fake / 'inbox', keys=keys,
+                                 target=self.target, origin=Api.url, download=lambda url, origin: package,
+                                 idle=lambda: True, sleep=lambda seconds: None)
+        worker.state.mkdir(parents=True, exist_ok=True)
+        worker.environment.update({'PATH': str(self.binary) + os.pathsep + os.environ['PATH'], 'FAKE': str(self.fake),
+                                   'PYTHONDONTWRITEBYTECODE': '1'})
+
+        def installer(stage, mode, on_state):
+            self.redirect(Path(stage), (source / 'install-provisioner.sh').read_text())
+            (Path(stage) / 'verify-agent-upgrade.py').write_text(VERIFY)
+            return worker._run_installer(stage, mode, on_state)
+
+        worker.installer = installer
+        time.sleep(1.1)  # cada publicacao tem a sua pasta de backup (nome por segundo)
+        request = {'id': UPDATE_ID, 'action': 'install', 'manifest': manifest.decode(), 'signature': signing.sign(manifest, key),
+                   'url': 'x'}
+        updater.write_json(worker.inbox / 'request.json', request)
+        self.assertEqual(worker.run(), 0, updater.read_json(worker.inbox / 'status.json'))
+        self.assertEqual(release.installed_report(self.target), {**release.installed_report(source), 'drift': []})
+        self.assertEqual(release.installed_report(self.target)['version'], following)
+        self.assertEqual(api.states, ['downloading', 'verifying', 'checking', 'backing_up', 'installing', 'validating'])
+
+        updater.write_json(worker.inbox / 'request.json', {'id': UPDATE_ID, 'action': 'rollback'})
+        self.assertEqual(worker.run(), 0, updater.read_json(worker.inbox / 'status.json'))
+        self.assertEqual(release.installed_report(self.target)['version'], current)
+        self.assertEqual(release.installed_report(self.target)['drift'], [])
+        self.assertEqual(api.states[-1], 'rolled_back')
 
     def test_package_that_diverges_from_the_manifest_is_refused(self):
         (self.stage / 'call_flows.py').write_text('# adulterado\n')

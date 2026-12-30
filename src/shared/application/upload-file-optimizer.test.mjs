@@ -11,13 +11,14 @@ afterEach(() => {
   globalThis.Image = originals.Image;
 });
 function browser({ actualType = 'image/webp', bytes = 1000, failDraw = false, transparent = false } = {}) {
-  const state = { closed: 0, decoded: 0, canvas: null, drawnSize: null };
+  const state = { closed: 0, decoded: 0, canvas: null, drawnSize: null, transforms: [], encodedSize: null };
   globalThis.createImageBitmap = async () => { state.decoded++; return { width: 4000, height: 3000, close() { state.closed++; } }; };
   globalThis.document = { createElement() {
     state.canvas = { width: 0, height: 0, getContext() { return {
+      save() {}, restore() {}, translate() {}, transform(...matrix) { state.transforms.push(matrix); },
       drawImage(_image, _x, _y, width, height) { if (failDraw) throw Error('draw failed'); state.drawnSize = [width, height]; },
       getImageData() { return { data: new Uint8ClampedArray([0, 0, 0, transparent ? 100 : 255]) }; },
-    }; }, toBlob(callback, type) { callback(new Blob([new Uint8Array(bytes)], { type: actualType === 'requested' ? type : actualType })); } };
+    }; }, toBlob(callback, type) { state.encodedSize = [state.canvas.width, state.canvas.height]; callback(new Blob([new Uint8Array(bytes)], { type: actualType === 'requested' ? type : actualType })); } };
     return state.canvas;
   } };
   return state;
@@ -169,7 +170,10 @@ test('EXIF orientation is normalized for small CRM photos but not WhatsApp or ge
   const source = new File([bytes], 'portrait.jpg', { type: 'image/jpeg' });
   assert.equal(await jpegExifOrientation(source), 6);
   browser({ actualType: 'requested', bytes: 1000 });
-  globalThis.createImageBitmap = async () => ({ width: 20, height: 40, close() {} });
+  globalThis.createImageBitmap = async (input) => {
+    assert.equal(await jpegExifOrientation(input), 1);
+    return { width: 40, height: 20, close() {} };
+  };
   assert.notEqual(await prepareImageForUpload(source, 'service-photo'), source);
   assert.equal(await prepareImageForUpload(source, 'whatsapp-image'), source);
   assert.equal(await prepareFileForUpload(source, 'document-image'), source);
@@ -232,4 +236,28 @@ test('video encoding maintains audio, duration, dimensions and only replaces sma
   assert.ok(args.includes('aac'));
   assert.ok(!args.includes('-t'));
   assert.ok(args.some(arg=>arg.includes('force_original_aspect_ratio=decrease')));
+});
+
+test('JPEG EXIF transforms all orientations exactly once before WebP encoding', async () => {
+  const matrices = {
+    2: [-1, 0, 0, 1, 40, 0], 3: [-1, 0, 0, -1, 40, 20],
+    4: [1, 0, 0, -1, 0, 20], 5: [0, 1, 1, 0, 0, 0],
+    6: [0, 1, -1, 0, 20, 0], 7: [0, -1, -1, 0, 20, 40],
+    8: [0, -1, 1, 0, 0, 40],
+  };
+  for (const orientation of [2,3,4,5,6,7,8]) {
+    const bytes = Uint8Array.from([255,216,255,225,0,34,69,120,105,102,0,0,73,73,42,0,8,0,0,0,1,0,18,1,3,0,1,0,0,0,orientation,0,0,0,0,0,0,0,255,217]);
+    const source = new File([bytes], 'camera.jpg', { type: 'image/jpeg' });
+    const state = browser({ bytes: 1000 });
+    globalThis.createImageBitmap = async input => {
+      assert.equal(await jpegExifOrientation(input), 1, 'decoder receives neutral metadata');
+      assert.equal(input.size, source.size);
+      return { width: 40, height: 20, close() {} };
+    };
+    const result = await prepareImageForUpload(source, 'service-label');
+    assert.equal(result.type, 'image/webp');
+    assert.deepEqual(state.encodedSize, orientation >= 5 ? [20,40] : [40,20]);
+    assert.deepEqual(state.transforms, [matrices[orientation]]);
+    assert.equal(await jpegExifOrientation(source), orientation, 'original remains unchanged');
+  }
 });
