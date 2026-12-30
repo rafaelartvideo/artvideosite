@@ -1,3 +1,4 @@
+import {fiscalStateLabel} from "../domain/fiscal-labels.mjs";
 import { useState } from "react";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { supabase } from "@/lib/supabase";
@@ -135,7 +136,7 @@ export function NfeHomologationPanel({accountId,organizationId,emitterId,tenant=
         <h5 className="font-medium">Recuperar rascunho existente</h5>
         <p className="text-xs text-muted-foreground">A busca não cria documentos. O vínculo exige conferência integral dos dados comerciais no servidor. A ausência de resultados não prova que o rascunho não existe.</p>
         {!recovery.drafts.length&&<p className="text-muted-foreground">{recovery.recognized?"Nenhum rascunho reconhecido nesta consulta.":"Formato da listagem ainda não reconhecido."}</p>}
-        {recovery.drafts.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2"><div className="min-w-0 text-xs"><p>{d.createdAt?new Date(d.createdAt).toLocaleString("pt-BR"):"Data não informada"} · Série {d.series||"—"} · {d.state}</p><p className="break-all text-muted-foreground">{d.id}</p></div><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Confirmar a conferência e tentativa de vínculo deste rascunho existente?"))void run(()=>linkDraft(d.id));}}>Conferir e vincular</AdminButton></div>)}
+        {recovery.drafts.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2"><div className="min-w-0 text-xs"><p>{d.createdAt?new Date(d.createdAt).toLocaleString("pt-BR"):"Data não informada"} · Série {d.series||"—"} · {fiscalStateLabel(d.state)}</p><p className="break-all text-muted-foreground">{d.id}</p></div><AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Confirmar a conferência e tentativa de vínculo deste rascunho existente?"))void run(()=>linkDraft(d.id));}}>Conferir e vincular</AdminButton></div>)}
         {recovery.retryAllowed&&!recovery.drafts.length&&<AdminButton size="sm" variant="secondary" disabled={busy} onClick={()=>{if(window.confirm("Confirme que verificou TODAS as notas no painel de homologação e não há documento correspondente. Repetir uma única vez esta mesma operação, sem alterar os dados?"))void run(async()=>{setRecovery(null);await step("nfe_recovery_retry",true);});}}>Tentar novamente após conferência</AdminButton>}
         {!!recovery.fields.length&&<details className="text-xs text-muted-foreground"><summary>Campos técnicos da consulta</summary><p className="break-words">{recovery.fields.join(", ")}</p></details>}
       </div>}
