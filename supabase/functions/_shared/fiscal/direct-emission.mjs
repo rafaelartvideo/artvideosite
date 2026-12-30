@@ -1,6 +1,7 @@
 // Ciclo de emissão da NFC-e (65) e do CT-e (57). Cada documento tem registro
 // próprio; a chave de idempotência é gravada antes de transmitir e um resultado
 // incerto nunca é repetido com outra chave.
+import {clientSearchTerm} from "./fiscal-parties.mjs";
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
 import {exactSnapshot,normalizeNfeProfiles} from "./nfe-admin-service.mjs";
 import {safeFiscalValidationMessage} from "./fiscontrole-provider.mjs";
@@ -242,7 +243,9 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
 
  if(action==="direct_list"){
   const page=Number.isSafeInteger(body.page)&&body.page>0&&body.page<=1000?body.page:1;
-  const list=rows(await scoped(table().select("*")).eq("model",docModel).eq("environment",env).eq("external_company_id",company).neq("state","discarded").order("created_at",{ascending:false}).range((page-1)*20,page*20));
+  const client=clientSearchTerm(body.client);
+  const source=client?admin.rpc("fiscal_client_direct",{p_org:b.organization_id,p_term:client}).select("*"):table().select("*");
+  const list=rows(await scoped(source).eq("model",docModel).eq("environment",env).eq("external_company_id",company).neq("state","discarded").order("created_at",{ascending:false}).range((page-1)*20,page*20));
   const full=permitted("fiscal.drafts.manage");
   return {rows:list.slice(0,20).map(r=>presentDirect(r,{full})),hasMore:list.length>20,page};
  }
