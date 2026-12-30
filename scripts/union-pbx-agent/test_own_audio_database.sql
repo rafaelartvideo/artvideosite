@@ -73,7 +73,30 @@ begin
   perform public.pbx_catalog_company_delete(org_b, own);
   assert private.pbx_catalog_storage_bytes(org_b) = used - 80044, 'exclusão não liberou espaço';
 
+  -- Desativação da Union é bloqueio; a da própria empresa não.
+  perform set_config('request.jwt.claim.sub', admin_id, false);
+  perform public.pbx_catalog_set_own_uploads(org_b, true);
+  perform public.pbx_catalog_save(second, 'Segundo', 'promocional', null, null, 'selected', array[org_b], false);
+  perform set_config('request.jwt.claim.sub', user_b, false);
+  denied := false; begin perform public.pbx_catalog_company_save(org_b, second, 'Segundo', 'promocional', null, null, true);
+  exception when check_violation then denied := true; end; assert denied, 'empresa reativou o que a Union bloqueou';
+  perform public.pbx_catalog_company_save(org_b, second, 'Segundo editado', 'promocional', null, null, false);
+  perform set_config('request.jwt.claim.sub', admin_id, false);
+  perform public.pbx_catalog_save(second, 'Segundo editado', 'promocional', null, null, 'selected', array[org_b], true);
+  perform set_config('request.jwt.claim.sub', user_b, false);
+  perform public.pbx_catalog_company_save(org_b, second, 'Segundo editado', 'promocional', null, null, false);
+  perform public.pbx_catalog_company_save(org_b, second, 'Segundo editado', 'promocional', null, null, true);
+
+  -- Órfão só depois de um dia e nunca o que tem versão.
+  insert into storage.objects (bucket_id, name, created_at, updated_at) values
+    ('pbx-audio-catalog', repeat('7', 64) || '.wav', now() - interval '2 days', now() - interval '2 days'),
+    ('pbx-audio-catalog', repeat('8', 64) || '.wav', now() - interval '2 days', now()),
+    ('pbx-audio-catalog', repeat('1', 64) || '.wav', now() - interval '2 days', now() - interval '2 days');
+  assert public.pbx_catalog_orphan_objects(100) = array[repeat('7', 64) || '.wav'], 'órfãos: ' || public.pbx_catalog_orphan_objects(100)::text;
+
   set local role authenticated;
+  denied := false; begin perform public.pbx_catalog_orphan_objects(10); exception when insufficient_privilege then denied := true; end;
+  assert denied, 'órfãos expostos ao CRM';
   denied := false; begin perform public.pbx_catalog_quota_allows(null, org_b, repeat('2', 64), 80044);
   exception when insufficient_privilege then denied := true; end; assert denied, 'conferência exposta ao CRM';
   set local role anon;

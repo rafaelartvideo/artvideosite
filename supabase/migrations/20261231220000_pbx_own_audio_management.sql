@@ -8,11 +8,65 @@
 --   não a reduz, mesmo que fisicamente seja guardado uma vez só.
 -- Sem valor configurado (null) não há limite.
 --
--- Reversão: drop das quatro funções novas, recriar pbx_catalog_register_version e pbx_catalog_admin como em
--- 20261231210000 e `alter table public.pbx_catalog_company_settings drop column storage_limit_bytes`.
+-- Reversão, nesta ordem: (1) voltar o site e a função union-pbx-audio-catalog; (2) recriar
+-- pbx_catalog_register_version, pbx_catalog_admin e private.pbx_catalog_propagate como em 20261231210000;
+-- (3) remover o gatilho pbx_catalog_audio_platform_block, a função private.pbx_catalog_platform_block e as
+-- funções pbx_catalog_storage_bytes, _storage_allows, _quota_allows, _orphan_objects, _company_library,
+-- _company_save, _company_delete e _set_storage_limit; (4) remover as colunas storage_limit_bytes e
+-- platform_blocked (os limites configurados se perdem).
 
 alter table public.pbx_catalog_company_settings add column storage_limit_bytes bigint
   check (storage_limit_bytes is null or storage_limit_bytes between 0 and 1099511627776);
+alter table public.pbx_catalog_audio add column platform_blocked boolean not null default false;
+
+-- Desativação feita pela Union em áudio próprio é bloqueio: só ela reativa.
+create function private.pbx_catalog_platform_block() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if new.owner_organization_id is null or new.active is not distinct from old.active then return new; end if;
+  if private.pbx_is_platform_admin() then new.platform_blocked := not new.active;
+  elsif old.platform_blocked and new.active then
+    raise exception 'A Union desativou este áudio; somente ela pode reativá-lo.' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+create trigger pbx_catalog_audio_platform_block before update on public.pbx_catalog_audio
+  for each row execute function private.pbx_catalog_platform_block();
+
+-- Mesma regra de 20261231210000; um impasse com a troca de escolha na fila também adia só aquele destino,
+-- em vez de abortar a publicação inteira.
+create or replace function private.pbx_catalog_propagate(p_audio uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare s record; v_current uuid; v_count integer := 0; v_deferred integer := 0;
+begin
+  select current_version_id into v_current from public.pbx_catalog_audio where id = p_audio;
+  for s in select * from public.pbx_audio_selections
+    where audio_id = p_audio and version_id is distinct from v_current
+      and private.pbx_catalog_available(p_audio, organization_id)
+    order by target_kind, organization_id, target_id, role loop
+    begin
+      update public.pbx_audio_selections set version_id = v_current, updated_at = now()
+      where target_kind = s.target_kind and target_id = s.target_id and role = s.role;
+      perform private.pbx_catalog_requeue(s.target_kind, s.target_id, s.organization_id);
+      v_count := v_count + 1;
+    exception when check_violation or unique_violation or lock_not_available or deadlock_detected then
+      v_deferred := v_deferred + 1;
+    end;
+  end loop;
+  return jsonb_build_object('requeued', v_count, 'deferred', v_deferred);
+end $$;
+
+-- Arquivos sem nenhuma versão: sobras de exclusão ou de envio recusado. A função de publicação os remove
+-- pela API de Storage. A idade mínima protege um envio em andamento, que renova a data do objeto.
+create function public.pbx_catalog_orphan_objects(p_limit integer) returns text[]
+language sql stable security definer set search_path = '' as $$
+  select coalesce(array_agg(x.name), '{}') from (
+    select o.name from storage.objects o
+    where o.bucket_id = 'pbx-audio-catalog' and coalesce(o.updated_at, o.created_at) < now() - interval '24 hours'
+      and not exists (select 1 from public.pbx_catalog_audio_versions v where v.sha256 || '.wav' = o.name)
+    order by o.created_at limit greatest(0, least(coalesce(p_limit, 20), 100))
+  ) x;
+$$;
 
 -- Bytes ocupados pelos áudios próprios; p_sha256/p_size simulam o arquivo que se pretende incluir.
 create function private.pbx_catalog_storage_bytes(p_org uuid, p_sha256 text default null, p_size integer default null)
@@ -222,8 +276,10 @@ begin
       where o.status = 'active' and private.pbx_org_enabled(o.id)), '[]'::jsonb));
 end $$;
 
-revoke all on function private.pbx_catalog_storage_bytes(uuid, text, integer), private.pbx_catalog_storage_allows(uuid, text, integer)
-  from public, anon, authenticated, service_role;
+revoke all on function private.pbx_catalog_storage_bytes(uuid, text, integer), private.pbx_catalog_storage_allows(uuid, text, integer),
+  private.pbx_catalog_platform_block() from public, anon, authenticated, service_role;
+revoke all on function public.pbx_catalog_orphan_objects(integer) from public, anon, authenticated, service_role;
+grant execute on function public.pbx_catalog_orphan_objects(integer) to service_role;
 revoke all on function public.pbx_catalog_quota_allows(uuid, uuid, text, integer), public.pbx_catalog_company_library(uuid),
   public.pbx_catalog_company_save(uuid, uuid, text, text, text, text, boolean), public.pbx_catalog_company_delete(uuid, uuid),
   public.pbx_catalog_set_storage_limit(uuid, bigint) from public, anon, authenticated, service_role;

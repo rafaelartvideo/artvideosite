@@ -35,6 +35,8 @@ A Union publica os áudios de voz e música de espera uma vez, no CRM, e define 
 - Excluir um áudio sem uso libera o espaço.
 - No limite, só é recusado o que aumenta o consumo. Reduzir o limite abaixo do que já está ocupado não apaga nem desativa nada.
 - O banco confere o limite no registro, sob trava por empresa, para envios simultâneos não o ultrapassarem.
+- Arquivo sem nenhuma versão (áudio excluído ou envio recusado) é removido do bucket um dia depois, na próxima publicação.
+- Um áudio próprio desativado pela Union fica bloqueado: só a Union o reativa.
 
 ## Na VPS
 
@@ -106,7 +108,6 @@ Na ordem, para não deixar fila sem aplicação:
 
 ## Limites conhecidos
 
-- Arquivo de um áudio excluído continua no bucket até a limpeza de órfãos (ainda não existe).
 - Cada central mantém a própria cópia do arquivo, sem deduplicação em disco entre empresas.
 - Os avisos complementares exclusivos que já existiam para uma empresa continuam definidos no código do agente.
 

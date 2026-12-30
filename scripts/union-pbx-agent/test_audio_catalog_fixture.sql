@@ -15,7 +15,7 @@ $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant execute on function auth.uid() to anon, authenticated, service_role;
 
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, created_at timestamptz default now());
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, created_at timestamptz default now(), updated_at timestamptz default now());
 alter table storage.objects enable row level security;
 grant all on storage.objects to anon, authenticated, service_role;
 -- Política ampla de propósito: as restritivas da migration precisam segurar o bucket mesmo assim.

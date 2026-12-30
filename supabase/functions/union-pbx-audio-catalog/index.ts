@@ -87,18 +87,21 @@ Deno.serve(async (req) => {
     if (quota.error) return respond({ error: "Não foi possível conferir o armazenamento." }, 503);
     if (quota.data !== true) return respond({ error: "Limite de armazenamento de áudios da empresa atingido. Exclua um áudio sem uso ou peça à Union para ampliar o limite." }, 409);
     const storage = admin.storage.from("pbx-audio-catalog");
-    const written = await storage.upload(sha + ".wav", raw, { contentType: "audio/wav", upsert: false });
-    if (written.error) {
-      // Mesmo conteúdo já armazenado: confere antes de reaproveitar.
-      const existing = await storage.download(sha + ".wav");
-      if (existing.error || !existing.data || existing.data.size !== raw.length) return respond({ error: "Não foi possível armazenar o áudio." }, 503);
-    }
+    // Objeto nomeado pelo conteúdo: regravar os mesmos bytes é seguro e renova a data, o que protege um
+    // arquivo reaproveitado da limpeza de órfãos.
+    const written = await storage.upload(sha + ".wav", raw, { contentType: "audio/wav", upsert: true });
+    if (written.error) return respond({ error: "Não foi possível armazenar o áudio." }, 503);
     const registered = await admin.rpc("pbx_catalog_register_version", {
       p_actor: session.user.id, p_audio: audioId, p_owner: owner, p_name: String(meta.name || ""), p_category: category,
       p_description: String(meta.description || ""), p_voice: meta.voice === "feminino" || meta.voice === "masculino" ? meta.voice : null,
       p_sha256: sha, p_duration: info.durationSeconds, p_size: info.sizeBytes,
     });
     if (registered.error) return respond({ error: registered.error.code === "23514" ? registered.error.message : "Não foi possível registrar o áudio." }, 400);
+    // Sobras antigas sem versão: a limpeza nunca impede nem atrasa o resultado desta publicação.
+    try {
+      const orphans = await admin.rpc("pbx_catalog_orphan_objects", { p_limit: 20 });
+      if (Array.isArray(orphans.data) && orphans.data.length) await storage.remove(orphans.data);
+    } catch { console.error("PBX audio catalog cleanup unavailable"); }
     return respond(registered.data);
   } catch (error) {
     console.error("PBX audio catalog error", error instanceof Error ? error.name : "unknown");
