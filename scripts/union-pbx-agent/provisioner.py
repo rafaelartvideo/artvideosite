@@ -36,7 +36,15 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-VERSION = "1.0.0"
+try:
+    import fcntl
+except ImportError:  # testes fora do Linux
+    fcntl = None
+
+try:
+    from release import VERSION
+except ImportError:  # instalacao anterior ao manifesto
+    VERSION = "1.0.0"
 URL = "https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-pbx-provisioner"
 AGENT_DIR = Path("/opt/union-pbx-agent")
 AGENT_SCRIPT = AGENT_DIR / "agent.py"
@@ -53,6 +61,8 @@ CONFIG_DIR = Path("/etc/union-pbx-agent/provisioner")
 STATE_DIR = Path("/var/lib/union-pbx-agent/provisioner")
 ASTERISK_FILES = (Path("/etc/asterisk/pjsip.conf"), Path("/etc/asterisk/extensions.conf"), Path("/etc/asterisk/queues.conf"))
 LEGACY_UNIT = "union-pbx-agent.service"
+UPDATER_UNIT = "union-pbx-updater.service"
+UPDATES_DIR = Path("/var/lib/union-pbx-agent/updates")
 
 JOB_KINDS = {"provision", "restart", "validate", "suspend", "resume", "revoke", "rotate_key", "update_agent"}
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
@@ -138,6 +148,9 @@ def validate_argv(argv: list[str]) -> list[str]:
     head = argv[0]
     if head == "systemctl":
         if len(argv) == 2 and argv[1] == "daemon-reload":
+            return argv
+        # A unica operacao sobre o atualizador: inicia-lo, sem argumentos vindos do CRM.
+        if argv == ["systemctl", "start", "--no-block", UPDATER_UNIT]:
             return argv
         if len(argv) >= 3 and argv[1] == "enable" and argv[2] == "--now" and len(argv) == 4 and _UNIT_RE.match(argv[3]):
             return argv
@@ -305,6 +318,11 @@ class Sampler:
             self._version_at = time.monotonic()
         return self._asterisk_version
 
+    def legacy_active(self) -> int:
+        """O perfil principal usa a unit sem sufixo e tambem e um agente em execucao."""
+        _, output = self.runner.run(["systemctl", "is-active", LEGACY_UNIT], check=False)
+        return 1 if output.strip() == "active" else 0
+
     def snapshot(self, desired_orgs=()) -> tuple[dict, list]:
         if time.monotonic() - self._at >= self.interval or not self._cache[0]:
             metrics = self.metrics()
@@ -314,7 +332,7 @@ class Sampler:
             except ProvisionerError:
                 pass
             observed = self.observed(desired_orgs)
-            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active"))
+            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active") + self.legacy_active())
             self._cache, self._at = (metrics, observed), time.monotonic()
         return self._cache
 
@@ -408,9 +426,13 @@ class Api:
         return base64.b64encode(signature).decode()
 
     def _next_sequence(self) -> int:
-        current = int(self.sequence_file.read_text()) if self.sequence_file.exists() else 0
-        current += 1
-        write_atomic(self.sequence_file, str(current).encode())
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.state_dir / "sequence.lock", "a") as lock:
+            if fcntl is not None:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            current = int(self.sequence_file.read_text()) if self.sequence_file.exists() else 0
+            current += 1
+            write_atomic(self.sequence_file, str(current).encode())
         return current
 
     def call(self, body: dict) -> dict:
@@ -439,10 +461,12 @@ class Provisioner:
     def __init__(self, api, runner, sampler, *, tenant_root: Path = TENANT_ROOT, state_dir: Path = STATE_DIR,
                  asterisk_files=ASTERISK_FILES, agent_script: Path = AGENT_SCRIPT, unit_template: Path = UNIT_TEMPLATE,
                  sleep=time.sleep, monotonic=time.monotonic, agent_state_root: Path = AGENT_STATE_ROOT,
+                 updates_dir: Path = UPDATES_DIR,
                  universal_dir: Path = UNIVERSAL_DIR, universal_dropin: Path = UNIVERSAL_DROPIN):
         self.api, self.runner, self.sampler = api, runner, sampler
         self.agent_state_root, self.universal_dir, self.universal_dropin = agent_state_root, universal_dir, universal_dropin
         self.prepare_attempts: dict[str, tuple[float, int]] = {}
+        self.updates_dir = Path(updates_dir)
         self.tenant_root, self.state_dir, self.asterisk_files = tenant_root, state_dir, tuple(asterisk_files)
         self.agent_script, self.unit_template, self.sleep, self.monotonic = agent_script, unit_template, sleep, monotonic
         self.state_file = state_dir / "state.json"
@@ -472,10 +496,7 @@ class Provisioner:
 
     # -- ciclo principal ---------------------------------------------------
     def agent_version(self) -> str:
-        try:
-            return (VERSION + "+" + sha256_file(self.agent_script)[:12])[:40]
-        except OSError:
-            return VERSION
+        return VERSION
 
     def installed_release(self) -> dict | None:
         """Versao realmente instalada (checksum dos arquivos em disco), comparada pelo CRM com a oficial."""
@@ -495,6 +516,9 @@ class Provisioner:
             self.desired = [item for item in reply["desired"] if isinstance(item, dict)][:200]
             self.desired_hash = reply.get("desired_hash") if isinstance(reply.get("desired_hash"), str) else None
             self._save_state()
+        update = reply.get("update")
+        if isinstance(update, dict):
+            self.start_update(update)
         job = reply.get("job")
         if isinstance(job, dict):
             self.execute(job)
@@ -503,6 +527,17 @@ class Provisioner:
         self.prepare_telephony(observed)
         wait = reply.get("next_poll_seconds")
         return int(wait) if isinstance(wait, int) and 2 <= wait <= 120 else 30
+
+    def start_update(self, update: dict) -> None:
+        """Entrega o pedido ao atualizador (unit propria). A assinatura e conferida por ele, nao aqui."""
+        if update.get("action") not in ("install", "rollback") or not UUID_RE.match(str(update.get("id"))):
+            return
+        request = {key: update.get(key) for key in ("id", "action", "manifest", "signature", "url")}
+        try:
+            write_atomic(self.updates_dir / "request.json", json.dumps(request).encode())
+            self.runner.run(["systemctl", "start", "--no-block", UPDATER_UNIT])
+        except (ProvisionerError, OSError) as error:
+            self.rate_limited_log("Atualizacao adiada: " + str(error))
 
     def reconcile(self, observed: list[dict]) -> None:
         """Aproxima o estado real do desejado, somente para centrais provisionadas por este fluxo."""

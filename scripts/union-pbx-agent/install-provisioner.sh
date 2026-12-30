@@ -22,8 +22,12 @@ moh_dir=/etc/asterisk/musiconhold.d
 moh_include='#include "musiconhold.d/uw-union.conf"'
 backup="/root/union-provisioner-install-$(date +%Y%m%d-%H%M%S)"
 installed=()
+busy_exit=75
+progress() { printf 'UNION-STATE:%s\n' "$1"; }
 say() { printf '[provisionador] %s\n' "$*"; }
 die() { printf '[provisionador] ERRO: %s\n' "$*" >&2; exit 1; }
+# Chamada em andamento nao e falha da versao: o atualizador reconhece o codigo e tenta na proxima janela.
+busy() { printf '[provisionador] ERRO: %s\n' "$*" >&2; exit "$busy_exit"; }
 
 [[ $EUID -eq 0 ]] || die "execute como root"
 [[ -n "$stage" && -d "$stage" ]] || die "informe o diretorio com os arquivos"
@@ -190,7 +194,7 @@ if [[ "$mode" == "--rollback" ]]; then
     if [[ -s "$folder/INSTALLED" && ! -e "$folder/ROLLED_BACK" ]]; then last="$folder"; fi
   done
   [[ -n "$last" ]] || die "nenhuma publicacao anterior para desfazer"
-  idle || die "aguarde o fim das chamadas; nenhum arquivo alterado"
+  idle || busy "aguarde o fim das chamadas; nenhum arquivo alterado"
   stop_writers
   restore_from "$last"
   reload_migrated "$last"
@@ -221,6 +225,7 @@ rollback() {
 }
 trap rollback EXIT
 
+progress backing_up
 mkdir -p "$backup"
 install_file() { # origem destino modo [substituir] [grupo] [dono]
   local src="$1" dst="$2" mode_bits="$3" replace="${4:-yes}" group="${5:-root}" owner="${6:-root}" kind=C
@@ -256,19 +261,21 @@ prepare_music() {
 }
 
 if [[ "$runtime_changed" == yes ]]; then
-  idle || die "aguarde o fim das chamadas; nenhum arquivo alterado"
+  idle || busy "aguarde o fim das chamadas; nenhum arquivo alterado"
   if printf '%s\n' "$before" | grep -Eq ' (activating|deactivating|reloading)$'; then die "aguarde os servicos estabilizarem"; fi
   coordinated=yes
   # Pause the writers before rechecking the candidate. Only services originally active are restarted.
   stop_writers
   verify_profiles "$stage/agent.py" --plan "$stage/plan" || die "perfil mudou durante a atualizacao"
-  idle || die "chamadas em andamento"
+  idle || busy "chamadas em andamento"
   if pending_migrations; then
+    progress migrating
     say "Migrando arquivos gerados em formato antigo (backup em $backup)"
     verify_profiles "$stage/agent.py" --migrate "$backup" || die "a migracao falhou e sera desfeita"
-    idle || die "chamadas em andamento"
+    idle || busy "chamadas em andamento"
   fi
 fi
+progress installing
 
 [[ -d "$sounds" ]] || install -d -m 0750 -g asterisk "$sounds"
 prepare_music
@@ -281,6 +288,10 @@ for name in "${modules[@]}"; do install_file "$stage/$name" "$target/$name" 0755
 install_file "$stage/release.json" "$target/release.json" 0644
 install_file "$stage/union-pbx-provisioner.service" "$unit" 0644
 [[ -f /etc/systemd/system/union-pbx-agent@.service ]] || install_file "$stage/union-pbx-agent@.service" /etc/systemd/system/union-pbx-agent@.service 0644 no
+install_file "$stage/union-pbx-updater.service" /etc/systemd/system/union-pbx-updater.service 0644
+# Chaves publicas que autorizam as proximas versoes (rotacao e revogacao chegam so dentro de pacote assinado).
+[[ ! -f "$stage/release-keys.json" ]] || install_file "$stage/release-keys.json" /etc/union-pbx-agent/release-keys.json 0644
+install -d -m 0700 /var/lib/union-pbx-agent/updates
 # O agente grava seus backups em /var/lib/union-pbx-agent/backups (nao em /root, que a unit do provisionador nao grava).
 install -d -m 0700 /etc/union-pbx-agent/provisioner /var/lib/union-pbx-agent/provisioner /var/lib/union-pbx-agent/backups
 chmod 0700 /var/lib/union-pbx-agent/backups
@@ -297,12 +308,14 @@ else
   say "VPS ja cadastrada; mantendo a identidade existente"
 fi
 
+progress validating
 if [[ "$coordinated" == yes ]]; then
   verify_profiles "$target/agent.py" --strict || die "validacao pos-instalacao falhou"
   start_writers
   verify_profiles "$target/agent.py" --strict || die "validacao apos reinicio falhou"
 fi
 systemctl enable --now union-pbx-provisioner
+systemctl enable union-pbx-updater >/dev/null 2>&1 || true
 # `enable --now` nao recarrega um servico que ja estava ativo: reinicia so o provisionador quando ele ou a unit mudaram.
 # Um job em andamento e retomado pelo lease/idempotencia; nenhum agente por empresa e tocado.
 for path in "${installed[@]:-}"; do

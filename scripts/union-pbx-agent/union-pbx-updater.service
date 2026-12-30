@@ -1,0 +1,24 @@
+[Unit]
+Description=Union PABX - atualizacao assinada da VPS pedida pelo CRM
+After=network-online.target asterisk.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 /opt/union-pbx-agent/updater.py
+WorkingDirectory=/opt/union-pbx-agent
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+Nice=10
+# Instala arquivos em /opt, /etc e units: sem ProtectSystem. Nao abre porta e so fala com a ponte do CRM.
+PrivateTmp=true
+ProtectHome=read-only
+TimeoutStartSec=8h
+MemoryMax=192M
+CPUQuota=50%
+
+[Install]
+# No boot, so para desfazer uma instalacao interrompida.
+WantedBy=multi-user.target

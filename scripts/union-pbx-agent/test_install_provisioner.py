@@ -87,7 +87,8 @@ class InstallerTests(unittest.TestCase):
         (self.target / 'agent.py').write_bytes(OLD_AGENT)
         (self.fake / 'etc/asterisk/musiconhold.conf').write_text('[default]\nmode=files\n')
         (self.fake / 'etc/union-pbx-agent/provisioner/vps.json').write_text('{}')
-        for name in (*release.MODULES, 'release.json', 'union-pbx-provisioner.service', 'union-pbx-agent@.service'):
+        for name in (*release.MODULES, 'release.json', 'union-pbx-provisioner.service', 'union-pbx-agent@.service',
+                     'union-pbx-updater.service', 'release-keys.json'):
             (self.stage / name).write_bytes((HERE / name).read_bytes().replace(b'\r\n', b'\n'))
         (self.stage / 'verify-agent-upgrade.py').write_text(VERIFY)
         source = (HERE / 'install-provisioner.sh').read_text().replace('\r\n', '\n')
@@ -129,6 +130,10 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(release.installed_report(self.target)['drift'], [])
         self.assertEqual(release.installed_report(self.target)['version'],
                          json.loads((HERE / 'release.json').read_text())['version'])
+        self.assertTrue((self.fake / 'etc/systemd/system/union-pbx-updater.service').is_file())
+        self.assertTrue((self.fake / 'etc/union-pbx-agent/release-keys.json').is_file())
+        for state in ('backing_up', 'installing', 'validating'):
+            self.assertIn('UNION-STATE:' + state, result.stdout)
         for folder in ('union-pbx-agent.service.d', 'union-pbx-agent@.service.d'):
             self.assertIn('ReadWritePaths', (self.fake / 'etc/systemd/system' / folder / '91-union-audio.conf').read_text())
         self.assertEqual((self.fake / 'etc/asterisk/musiconhold.conf').read_text().splitlines().count(INCLUDE), 1)
@@ -210,7 +215,8 @@ class InstallerTests(unittest.TestCase):
 
     def test_active_calls_block_the_publication(self):
         result = self.run_installer(CALLS_ACTIVE='1')
-        self.assertNotEqual(result.returncode, 0)
+        # Codigo proprio: o atualizador sabe que deve tentar de novo, e nao que a versao falhou.
+        self.assertEqual(result.returncode, 75)
         self.assert_untouched()
         self.assertNotRegex(self.log(), r'(?m)^stop ')
 

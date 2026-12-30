@@ -1,5 +1,5 @@
 {
-  "digest": "927dd10d2e4e03821ac14c2fa3da088db70f75f21ea64ee109e61fc67a981c0a",
+  "digest": "9c3bd78767a5e0f7f4f3d9e28e324080fbb5c393f01420a7d81da00bfb663e2f",
   "files": {
     "agent.py": "68510282feae06e41c604a353dbf040bcf4ac6b180af52bbdb29f5951955e2ea",
     "audio_catalog.py": "1090c0e1fedb2812a7a4469bdd017607055986b6012f143a3cf4d96cb72834c1",
@@ -19,14 +19,15 @@
     "outbound_capacity.py": "5f8f7737495928ba7d05612c631df4aa53f30d63a03756f0254c0662086d8f3a",
     "outbound_router.py": "590dbe456708ebbfdbde6e2e789fb36f3fa927adeaec3efa1dcd5eb21d0ae068",
     "process_lock.py": "8017044b330ec1cd8329f93920eea973cef44f50d55e594ecb9f891f4df00769",
-    "provisioner.py": "269c981d9c34e73a70f5a68bb4bf09afecbf245f9cd292a59c21efeae7228da6",
+    "provisioner.py": "dc49023103288593c30c9f2b81d1e92ba311666d9d354ba22794a59b8e578011",
     "publish_queue_periodic_previews.py": "0dd1c33152c78f45aa20f5dc76ce76e331012334781b63fa53cc031ca8f59425",
     "queue_availability.py": "b9769cab20f046d9988162888993493f95f268382350cc3142a386ddc53336cb",
     "recording_agi.py": "1ab5cf5b5d79702a946e9dbb78ece99ea57dd4ac607ee630c7d1cd811366cb0d",
     "recording_runtime.py": "6a2550ead06e7457d3cb5d7fa0c2fdb91c66e6cff449dd4f7d2610a876e77168",
     "recording_upload.py": "6e042e853674c1c8ab9dd77e65d67927b7b72832208598769cbfd3fff68991b5",
     "recordings.py": "f16a3c84950c9224af91c9cc06b2d9912ec46953796fdbd9a55516ce403f915c",
-    "release.py": "0ec43368e81ee4c540d0e52995da8f07ecd624365efeca751064cf13f6299a1a",
+    "release.py": "0cce12b2195a78596c0ac0523b41596310b72b6d15b80c88e8b3ab306849199d",
+    "release_signing.py": "1af07d6b48a3f2e1f8777f296cd130a511b61439ad754eb68656ed1efb5fd488",
     "sip_accounts_v2.py": "e80a6da69dc564f3d54f157f4622da30d9a2ee4a516044e742462f123c4f7f69",
     "sip_trunk_runtime.py": "d271c5298363b81f3dd569c8fc99ba72efb324b2a03e79c73452a5085a6ecfdc",
     "sip_trunks.py": "d553e602025a7035fc659888fa9eea2f6037795bc260fdd5f09a702704592c38",
@@ -38,7 +39,8 @@
     "universal_observer_service.py": "a7d6b27570b14c2379f613495728d1b1e9355172ae3a03ade973812cf8d2515a",
     "universal_runtime_adapter.py": "3fd489646c1c82ead226587acbf0615c7f6f7274f139992db059d238de954d94",
     "universal_telephony.py": "5d0299acd9657222ef4fe08a8f113b9ff86d0d0158123381c44dcdaf34f1904a",
-    "universal_telephony_runtime.py": "65458bfb7de45c55fc4a6b6c0dc0fd8c0ee9f83d0cba1f8ce93edb0083084316"
+    "universal_telephony_runtime.py": "65458bfb7de45c55fc4a6b6c0dc0fd8c0ee9f83d0cba1f8ce93edb0083084316",
+    "updater.py": "18f71f4fd30f29a829ce5a8f687d28dd0e79105431c8378449f7a659152c89b0"
   },
-  "version": "2.0.1"
+  "version": "2.1.0"
 }
