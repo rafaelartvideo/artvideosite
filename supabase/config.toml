@@ -87,6 +87,10 @@ verify_jwt = false
 [functions.union-pbx-provisioner]
 verify_jwt = false
 
+# Publicação de versões do PABX: autenticada pela assinatura Ed25519 do próprio pacote.
+[functions.union-pbx-release]
+verify_jwt = false
+
 # Pré-OS: valida token temporário em ações públicas e JWT/permissões nas ações internas.
 [functions.order-intake]
 verify_jwt = false

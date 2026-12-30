@@ -83,6 +83,6 @@ Cada VPS tem identidade, capacidade (`max_centrals`) e fila próprias; a empresa
 
 - **Validação em produção**: o provisionamento real (nova empresa, reinício da VPS, reconexão) só pode ser comprovado depois da instalação única na VPS.
 - **Suspensão** para o serviço da empresa e desabilita o agente, mas ramais já instalados continuam funcionando até uma desativação de telefonia separada.
-- **`update_agent`** reinicia a unidade da empresa para carregar a versão instalada; ainda não há canal assinado para distribuir uma versão nova do agente a partir do CRM.
+- **`update_agent`** reinicia a unidade da empresa para carregar a versão instalada. Versões novas do código chegam à VPS pela [atualização assinada](pbx-atualizacao-assinada.md).
 - O provisionamento aguarda zero chamadas ativas porque `agent.py` recusa recarregas com chamadas em andamento.
 - Centrais adotadas dependem do inventário do provisionador para aparecerem vinculadas à VPS.

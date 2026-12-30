@@ -22,8 +22,12 @@ moh_dir=/etc/asterisk/musiconhold.d
 moh_include='#include "musiconhold.d/uw-union.conf"'
 backup="/root/union-provisioner-install-$(date +%Y%m%d-%H%M%S)"
 installed=()
+busy_exit=75
+progress() { printf 'UNION-STATE:%s\n' "$1"; }
 say() { printf '[provisionador] %s\n' "$*"; }
 die() { printf '[provisionador] ERRO: %s\n' "$*" >&2; exit 1; }
+# Chamada em andamento nao e falha da versao: o atualizador reconhece o codigo e tenta na proxima janela.
+busy() { printf '[provisionador] ERRO: %s\n' "$*" >&2; exit "$busy_exit"; }
 
 [[ $EUID -eq 0 ]] || die "execute como root"
 [[ -n "$stage" && -d "$stage" ]] || die "informe o diretorio com os arquivos"
@@ -176,6 +180,8 @@ restore_from() { # diretorio de backup com o registro INSTALLED
   [[ -f "$folder/INSTALLED" ]] || return 0
   while IFS=$'\t' read -r kind path; do
     [[ -n "$path" ]] || continue
+    # A lista de chaves nao volta atras: uma revogacao nao e desfeita por reversao.
+    [[ "$path" != */union-pbx-agent/release-keys.json ]] || continue
     if [[ "$kind" == R ]]; then cp -a "$folder/files$path" "$path"; else rm -f "$path"; fi
   done < "$folder/INSTALLED"
 }
@@ -185,12 +191,31 @@ if [[ "$mode" == "--rollback" ]]; then
   if grep -qs 'uwmoh-' /var/lib/union-pbx-agent/queue-music.json /var/lib/union-pbx-agent/tenants/*/queue-music.json; then
     die "ha filas usando musica do catalogo; volte para a musica padrao no CRM antes de desfazer"
   fi
-  last=""
+  last="" own=""
   for folder in /root/union-provisioner-install-*; do
-    if [[ -s "$folder/INSTALLED" && ! -e "$folder/ROLLED_BACK" ]]; then last="$folder"; fi
+    [[ -d "$folder" && ! -e "$folder/ROLLED_BACK" ]] || continue
+    [[ ! -s "$folder/INSTALLED" ]] || last="$folder"
+    if [[ -f "$folder/STAGE" && "$(cat "$folder/STAGE")" == "$stage" ]]; then own="$folder"; fi
   done
+  # Pedida pelo atualizador: so o que a instalacao DESTE pacote gravou. Uma instalacao interrompida antes de
+  # gravar arquivos nao pode desfazer a versao anterior; apenas religa o que ela parou.
+  if [[ -n "${UNION_SCOPED_ROLLBACK:-}" ]]; then
+    if [[ -z "$own" || ! -s "$own/INSTALLED" ]]; then
+      if [[ -n "$own" && -s "$own/ACTIVE" ]]; then mapfile -t stopped < "$own/ACTIVE"; systemctl start "${stopped[@]}"; fi
+      [[ -z "$own" ]] || : > "$own/ROLLED_BACK"
+      say "Nada para restaurar desta publicacao."
+      exit 0
+    fi
+    [[ "$last" == "$own" ]] || die "houve uma publicacao posterior; reverta manualmente por install-provisioner.ps1 -Rollback"
+  fi
   [[ -n "$last" ]] || die "nenhuma publicacao anterior para desfazer"
-  idle || die "aguarde o fim das chamadas; nenhum arquivo alterado"
+  idle || busy "aguarde o fim das chamadas; nenhum arquivo alterado"
+  # Qualquer erro daqui em diante precisa religar o que for parado.
+  resume_services() {
+    start_writers || true
+    [[ "$provisioner_was_active" != yes ]] || systemctl start union-pbx-provisioner || true
+  }
+  trap resume_services EXIT
   stop_writers
   restore_from "$last"
   reload_migrated "$last"
@@ -198,6 +223,9 @@ if [[ "$mode" == "--rollback" ]]; then
   : > "$last/ROLLED_BACK"
   start_writers
   [[ "$provisioner_was_active" != yes ]] || systemctl start union-pbx-provisioner
+  # Servicos que a propria publicacao tinha parado quando foi interrompida.
+  if [[ -n "${UNION_SCOPED_ROLLBACK:-}" && -s "$last/ACTIVE" ]]; then mapfile -t stopped < "$last/ACTIVE"; systemctl start "${stopped[@]}"; fi
+  trap - EXIT
   verify_profiles "$target/agent.py" || die "arquivos restaurados, mas a verificacao dos perfis falhou; confira journalctl"
   say "Versao anterior restaurada a partir de $last."
   exit 0
@@ -221,7 +249,15 @@ rollback() {
 }
 trap rollback EXIT
 
+progress backing_up
 mkdir -p "$backup"
+# Origem e servicos ativos antes de qualquer parada: a recuperacao de uma interrupcao depende disso.
+printf '%s\n' "$stage" > "$backup/STAGE"
+{
+  [[ ${#active_agents[@]} -eq 0 ]] || printf '%s\n' "${active_agents[@]}"
+  [[ "$observer_was_active" != yes ]] || printf '%s\n' "$observer"
+  [[ "$provisioner_was_active" != yes ]] || printf '%s\n' union-pbx-provisioner
+} > "$backup/ACTIVE"
 install_file() { # origem destino modo [substituir] [grupo] [dono]
   local src="$1" dst="$2" mode_bits="$3" replace="${4:-yes}" group="${5:-root}" owner="${6:-root}" kind=C
   [[ -f "$src" ]] || die "arquivo ausente no pacote: $(basename "$src")"
@@ -256,19 +292,21 @@ prepare_music() {
 }
 
 if [[ "$runtime_changed" == yes ]]; then
-  idle || die "aguarde o fim das chamadas; nenhum arquivo alterado"
+  idle || busy "aguarde o fim das chamadas; nenhum arquivo alterado"
   if printf '%s\n' "$before" | grep -Eq ' (activating|deactivating|reloading)$'; then die "aguarde os servicos estabilizarem"; fi
   coordinated=yes
   # Pause the writers before rechecking the candidate. Only services originally active are restarted.
   stop_writers
   verify_profiles "$stage/agent.py" --plan "$stage/plan" || die "perfil mudou durante a atualizacao"
-  idle || die "chamadas em andamento"
+  idle || busy "chamadas em andamento"
   if pending_migrations; then
+    progress migrating
     say "Migrando arquivos gerados em formato antigo (backup em $backup)"
     verify_profiles "$stage/agent.py" --migrate "$backup" || die "a migracao falhou e sera desfeita"
-    idle || die "chamadas em andamento"
+    idle || busy "chamadas em andamento"
   fi
 fi
+progress installing
 
 [[ -d "$sounds" ]] || install -d -m 0750 -g asterisk "$sounds"
 prepare_music
@@ -281,6 +319,10 @@ for name in "${modules[@]}"; do install_file "$stage/$name" "$target/$name" 0755
 install_file "$stage/release.json" "$target/release.json" 0644
 install_file "$stage/union-pbx-provisioner.service" "$unit" 0644
 [[ -f /etc/systemd/system/union-pbx-agent@.service ]] || install_file "$stage/union-pbx-agent@.service" /etc/systemd/system/union-pbx-agent@.service 0644 no
+install_file "$stage/union-pbx-updater.service" /etc/systemd/system/union-pbx-updater.service 0644
+# Chaves publicas que autorizam as proximas versoes (rotacao e revogacao chegam so dentro de pacote assinado).
+[[ ! -f "$stage/release-keys.json" ]] || install_file "$stage/release-keys.json" /etc/union-pbx-agent/release-keys.json 0644
+install -d -m 0700 /var/lib/union-pbx-agent/updates /var/lib/union-pbx-updater
 # O agente grava seus backups em /var/lib/union-pbx-agent/backups (nao em /root, que a unit do provisionador nao grava).
 install -d -m 0700 /etc/union-pbx-agent/provisioner /var/lib/union-pbx-agent/provisioner /var/lib/union-pbx-agent/backups
 chmod 0700 /var/lib/union-pbx-agent/backups
@@ -297,12 +339,14 @@ else
   say "VPS ja cadastrada; mantendo a identidade existente"
 fi
 
+progress validating
 if [[ "$coordinated" == yes ]]; then
   verify_profiles "$target/agent.py" --strict || die "validacao pos-instalacao falhou"
   start_writers
   verify_profiles "$target/agent.py" --strict || die "validacao apos reinicio falhou"
 fi
 systemctl enable --now union-pbx-provisioner
+systemctl enable union-pbx-updater >/dev/null 2>&1 || true
 # `enable --now` nao recarrega um servico que ja estava ativo: reinicia so o provisionador quando ele ou a unit mudaram.
 # Um job em andamento e retomado pelo lease/idempotencia; nenhum agente por empresa e tocado.
 for path in "${installed[@]:-}"; do

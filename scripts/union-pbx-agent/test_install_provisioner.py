@@ -19,6 +19,7 @@ SHIMS = {
     'systemctl': '''#!/bin/sh
 echo "$@" >> "$FAKE/systemctl.log"
 case "$1" in
+daemon-reload) [ -z "$FAIL_RELOAD" ] || exit 1 ;;
 list-units) echo 'union-pbx-agent.service loaded active running agente' ;;
 is-active) case "$*" in *observer*) exit 3 ;; *) exit 0 ;; esac ;;
 esac
@@ -87,7 +88,8 @@ class InstallerTests(unittest.TestCase):
         (self.target / 'agent.py').write_bytes(OLD_AGENT)
         (self.fake / 'etc/asterisk/musiconhold.conf').write_text('[default]\nmode=files\n')
         (self.fake / 'etc/union-pbx-agent/provisioner/vps.json').write_text('{}')
-        for name in (*release.MODULES, 'release.json', 'union-pbx-provisioner.service', 'union-pbx-agent@.service'):
+        for name in (*release.MODULES, 'release.json', 'union-pbx-provisioner.service', 'union-pbx-agent@.service',
+                     'union-pbx-updater.service', 'release-keys.json'):
             (self.stage / name).write_bytes((HERE / name).read_bytes().replace(b'\r\n', b'\n'))
         (self.stage / 'verify-agent-upgrade.py').write_text(VERIFY)
         source = (HERE / 'install-provisioner.sh').read_text().replace('\r\n', '\n')
@@ -129,6 +131,10 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(release.installed_report(self.target)['drift'], [])
         self.assertEqual(release.installed_report(self.target)['version'],
                          json.loads((HERE / 'release.json').read_text())['version'])
+        self.assertTrue((self.fake / 'etc/systemd/system/union-pbx-updater.service').is_file())
+        self.assertTrue((self.fake / 'etc/union-pbx-agent/release-keys.json').is_file())
+        for state in ('backing_up', 'installing', 'validating'):
+            self.assertIn('UNION-STATE:' + state, result.stdout)
         for folder in ('union-pbx-agent.service.d', 'union-pbx-agent@.service.d'):
             self.assertIn('ReadWritePaths', (self.fake / 'etc/systemd/system' / folder / '91-union-audio.conf').read_text())
         self.assertEqual((self.fake / 'etc/asterisk/musiconhold.conf').read_text().splitlines().count(INCLUDE), 1)
@@ -210,9 +216,55 @@ class InstallerTests(unittest.TestCase):
 
     def test_active_calls_block_the_publication(self):
         result = self.run_installer(CALLS_ACTIVE='1')
-        self.assertNotEqual(result.returncode, 0)
+        # Codigo proprio: o atualizador sabe que deve tentar de novo, e nao que a versao falhou.
+        self.assertEqual(result.returncode, 75)
         self.assert_untouched()
         self.assertNotRegex(self.log(), r'(?m)^stop ')
+
+    def test_updater_rollback_only_undoes_what_that_package_wrote(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        previous = release.installed_report(self.target)
+        # Pacote cuja instalacao foi interrompida antes de gravar arquivos: nada e desfeito.
+        interrupted = self.fake / 'root/union-provisioner-install-99999999-999999'
+        interrupted.mkdir()
+        (interrupted / 'STAGE').write_text(str(self.stage) + '\n')
+        (interrupted / 'ACTIVE').write_text('union-pbx-agent.service\n')
+        for folder in (self.fake / 'root').glob('union-provisioner-install-*'):
+            if folder != interrupted:
+                (folder / 'STAGE').write_text('/outro/pacote\n')
+        (self.fake / 'systemctl.log').unlink()
+        result = self.run_installer('--rollback', UNION_SCOPED_ROLLBACK='1')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Nada para restaurar', result.stdout)
+        self.assertEqual(release.installed_report(self.target), previous)
+        self.assertRegex(self.log(), r'(?m)^start union-pbx-agent\.service')
+        self.assertNotRegex(self.log(), r'(?m)^stop ')
+
+    def test_updater_rollback_restores_its_own_publication(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        result = self.run_installer('--rollback', UNION_SCOPED_ROLLBACK='1')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_untouched()
+
+    def test_failed_rollback_restarts_what_it_stopped(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        (self.fake / 'systemctl.log').unlink()
+        result = self.run_installer('--rollback', FAIL_RELOAD='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(self.log(), r'(?ms)^stop union-pbx-agent\.service.*^start union-pbx-agent\.service')
+
+    def test_rollback_keeps_the_current_key_list(self):
+        keys = self.fake / 'etc/union-pbx-agent/release-keys.json'
+        keys.write_text('{"keys":[],"revoked":["antiga"]}\n')
+        self.assertEqual(self.run_installer().returncode, 0)
+        published = keys.read_bytes()
+        self.assertEqual(self.run_installer('--rollback').returncode, 0)
+        self.assertEqual(keys.read_bytes(), published)
+
+    def test_updater_unit_can_write_backups_and_recovers_when_killed(self):
+        unit = (HERE / 'union-pbx-updater.service').read_text()
+        self.assertNotRegex(unit, r'(?m)^Protect(Home|System)=')
+        self.assertRegex(unit, r'(?m)^Restart=on-failure')
 
     def test_package_that_diverges_from_the_manifest_is_refused(self):
         (self.stage / 'call_flows.py').write_text('# adulterado\n')

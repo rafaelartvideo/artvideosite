@@ -12,4 +12,7 @@ psql -X -q -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_own_au
 psql -X -q -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_recording_limits_fixture.sql
 psql -X -q -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261231230000_pbx_recording_limits.sql
 psql -X -q -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_recording_limits_database.sql
-echo 'catálogo de áudios e gravações: banco ok'
+psql -X -q -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_signed_releases_fixture.sql
+psql -X -q -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/20261231240000_pbx_signed_releases.sql
+psql -X -q -d postgres -v ON_ERROR_STOP=1 -f scripts/union-pbx-agent/test_signed_releases_database.sql
+echo 'catálogo de áudios, gravações e versões: banco ok'

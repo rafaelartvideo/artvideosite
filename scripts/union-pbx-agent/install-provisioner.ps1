@@ -54,7 +54,7 @@ if ($CheckOnly -and $Rollback) { throw 'Use -CheckOnly ou -Rollback, nao os dois
 # O release.json e a lista oficial de modulos: tudo o que roda na VPS vai no mesmo pacote.
 $release = Get-Content (Join-Path $source 'release.json') -Raw | ConvertFrom-Json
 $modules = @($release.files.PSObject.Properties.Name)
-$files = $modules + @('release.json', 'union-pbx-provisioner.service', 'union-pbx-agent@.service', 'install-provisioner.sh', 'verify-agent-upgrade.py')
+$files = $modules + @('release.json', 'union-pbx-provisioner.service', 'union-pbx-agent@.service', 'union-pbx-updater.service', 'release-keys.json', 'install-provisioner.sh', 'verify-agent-upgrade.py')
 foreach ($name in $files) { if (-not (Test-Path (Join-Path $source $name))) { throw "Arquivo ausente no repositorio: $name" } }
 
 # Pacote em diretorio temporario local, com finais de linha LF e manifesto SHA-256.
