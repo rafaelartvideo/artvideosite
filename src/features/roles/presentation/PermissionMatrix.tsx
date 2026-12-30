@@ -24,7 +24,7 @@ const kinds: Array<{ key: PermissionPresentationKind; title: string }> = [
 ];
 const icons: Record<string, ElementType> = {
   "Aplicativos": Smartphone, "Ferramentas": Wrench, "Impressão": Printer, "Impressão / Modelos": Printer, "Atendimentos": WhatsAppBrandIcon,
-  "PABX Union": PhoneCall, "SAC Digital": Headset, "Marketplace Union": Store, "Union Senhas": Ticket, "Union IA": Bot,
+  "PABX Union": PhoneCall, "SAC Digital": Headset, "Marketplace Union": Store, "Union Senhas": Ticket, "Union IA": Bot, "Leitura de documentos com IA": Bot,
   "Anatel": RadioTower, "Ordens de Serviço": ClipboardList, "Monitoramento de OS": ClipboardList, "Painel do Técnico": Wrench,
   "Cadastros": UsersRound, "Cadastros — Acesso ao sistema": UserRoundCog, "Funções e Permissões": ShieldCheck,
   "Financeiro": Wallet, "Fiscal": Receipt, "Notas de serviço": Receipt, "Estoque": Package, "Vendas": ShoppingCart, "PDV": ShoppingCart,

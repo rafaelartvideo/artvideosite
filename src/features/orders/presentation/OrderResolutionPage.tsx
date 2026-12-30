@@ -1,5 +1,5 @@
 import {OrderTechnicalPairEditor} from "./OrderTechnicalCatalogField";
-import {appendTechnicalNote,hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
+import {hasReplacementChange} from "@/features/equipment/domain/technical-catalog-text.mjs";
 import type { Dispatch, SetStateAction } from "react";
 import { requiredAt, type RuleSet } from "../domain/order-rules";
 import { isOrderVideoImage, MAX_ORDER_VIDEOS, ORDER_VIDEO_ACCEPT } from "../domain/order-image";
@@ -13,7 +13,6 @@ import { AdminSectionEmpty,
   Section,
 } from "@/shared/ui/admin/AdminLayout";
 import { FTextarea } from "@/shared/ui/admin/AdminFormControls";
-import { UnionQuoteAiActions, UnionQuoteAiUsage } from "./UnionQuoteAiActions";
 import { InfoRow } from "./OrderDetailsContent";
 import { OrderResolutionCommercialItems } from "./OrderResolutionCommercialItems";
 import {
@@ -83,16 +82,7 @@ export function OrderResolutionPage({
           {(diagnosisVisible||solutionVisible) && <Section title="Diagnóstico e solução">
             <OrderTechnicalPairEditor order={detail} diagnosis={diagnosis} solution={solution} diagnosisRequired={diagnosisRequired} solutionVisible={solutionVisible} solutionLabel="Solução executada" onChange={(diagnosis,solution)=>setSolveDraft(current=>({...current,diagnosis,solution}))}/>
             {hasReplacementChange(solveDraft.approvedSolution,solution)&&<p role="alert" className="text-sm text-destructive">A substituição difere do orçamento aprovado. Revise e aprove o orçamento antes de solucionar.</p>}
-            {diagnosisVisible && detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
-              organizationId={detail.organization_id} orderId={detail.id} field="diagnosis"
-              currentText={diagnosis} diagnosisText={diagnosis}
-              onApply={text => {const value=appendTechnicalNote(diagnosis,text);setSolveDraft(current=>({...current,diagnosis:value}));}} />}
-            {solutionVisible && detail.organization_id && detail.id && <UnionQuoteAiActions context="resolution"
-              organizationId={detail.organization_id} orderId={detail.id} field="proposed_solution"
-              currentText={solution} diagnosisText={diagnosis}
-              onApply={text => {const value=appendTechnicalNote(solution,text);setSolveDraft(current=>({...current,solution:value}));}} />}
           </Section>}
-          {detail.organization_id && <UnionQuoteAiUsage organizationId={detail.organization_id} />}
 
           <OrderResolutionCommercialItems organizationId={String(detail.organization_id || "")} orderId={String(detail.id || "")}/>
 

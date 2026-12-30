@@ -29,6 +29,26 @@ export function fiscalAddressDefaults(customer){
  return {city:address?.city??null,uf:address?.state??null};
 }
 const configuration=["product_gtin","emission_preferences_get","emission_preferences_save","additional_info_default_save",...partnerActions,...groupActions,"catalog_readiness","fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
+// Customer search uses the commercial source, not the fiscal queue page.
+export function pendingCustomerFilter(value,names,documents){
+ if(value===undefined||value==="")return null;
+ if(typeof value!=="string"||value.length>120)fail("INVALID_FILTER");
+ const term=value.trim();
+ if(!term)return null;
+ if(/^\d[\d.\/\s-]*$/.test(term)){
+   const digits=term.replace(/\D/g,"");
+   if(!digits||digits.length>14)fail("INVALID_FILTER");
+   // Full documents match exactly in both canonical and common masked forms.
+   const formatted=digits.length===11?digits.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,"$1.$2.$3-$4"):digits.length===14?digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,"$1.$2.$3/$4-$5"):null;
+   const variants=[...new Set([digits,formatted??term.replace(/\s/g,"")])];
+   return documents.flatMap(field=>variants.map(v=>formatted?field+'.eq."'+v+'"':field+'.ilike."%'+v+'%"')).join(",");
+ }
+ // PostgREST OR filters are raw syntax; reject control characters and quote
+ // names, escaping characters which have pattern or grammar semantics.
+ if(/[\u0000-\u001f\u007f]/.test(term))fail("INVALID_FILTER");
+ const pattern=("%"+term.replace(/[\\%_*]/g,ch=>"\\"+ch)+"%").replace(/\\/g,"\\\\").replace(/"/g,'\\"');
+ return names.map(field=>field+'.ilike."'+pattern+'"').join(",");
+}
 const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_reconcile","nfse_draft_retry_unsent"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
@@ -645,8 +665,9 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const page=body.page??1,limit=body.limit??25;
    if(!Number.isSafeInteger(page)||page<1||page>4000||!Number.isSafeInteger(limit)||limit<1||limit>100)fail("INVALID_FILTER");
    const filters=body.filters??{};
-   if(!filters||typeof filters!=="object"||Array.isArray(filters)||Object.keys(filters).some(k=>!["source","status"].includes(k)))fail("INVALID_FILTER");
+   if(!filters||typeof filters!=="object"||Array.isArray(filters)||Object.keys(filters).some(k=>!["source","status","customer"].includes(k)))fail("INVALID_FILTER");
    const source=filters.source??"all",status=filters.status??"open";
+   pendingCustomerFilter(filters.customer,["name"],["document"]);
    if(!["all","os","sale","standalone"].includes(source)||!["open","all","pending","draft","validated","processing","review","authorized","cancelled","deleted"].includes(status))fail("INVALID_FILTER");
    const sources=["os","sale"].filter(t=>(source==="all"||source===t)&&tenantPermission("fiscal_pending_orders",permitted,t));
    const includeStandalone=(source==="all"||source==="standalone")&&tenantPermission("avulsa_get",permitted);
@@ -662,6 +683,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const scoped=q=>scope(q).eq("account_id",b.account_id).eq("cnpj",b.cnpj);
      for(let p=0;p<20;p++){
        let q=scoped(admin.from("fiscal_standalone_drafts").select("id,model,total_cents,created_at,local_updated_at,discarded_at,name:commercial->customer->>name",{count:"exact"}));
+       const customerFilter=pendingCustomerFilter(filters.customer,["commercial->customer->>name"],["commercial->customer->>tax_id"]);
+       if(customerFilter)q=q.or(customerFilter);
        if(body.dateFrom)q=q.gte("created_at",body.dateFrom+"T00:00:00-03:00");
        if(body.dateTo){const end=new Date(body.dateTo+"T00:00:00Z");end.setUTCDate(end.getUTCDate()+1);q=q.lt("created_at",end.toISOString().slice(0,10)+"T00:00:00-03:00");}
        const fetched=await q.order("created_at",{ascending:false}).order("id",{ascending:false}).range(p*100,p*100+99);
@@ -684,7 +707,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const collect=async type=>{
      const found=[];
      for(let p=1;p<=20;p++){
-       const batch=await handleTenantFiscal({admin,acting,account,binding:b,body:{organizationId:org,action:"fiscal_pending_orders",sourceType:type,page:p,search:body.search,dateFrom:body.dateFrom,dateTo:body.dateTo,filters:{includeAuthorized:["authorized","all","cancelled"].includes(status)}},actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials});
+       const batch=await handleTenantFiscal({admin,acting,account,binding:b,body:{organizationId:org,action:"fiscal_pending_orders",sourceType:type,page:p,search:body.search,dateFrom:body.dateFrom,dateTo:body.dateTo,filters:{includeAuthorized:["authorized","all","cancelled"].includes(status),customer:filters.customer}},actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials});
        for(const order of batch.rows){
          const documents=order.documents.length?order.documents:[{model:null,net:null,state:"review",needsReview:true}];
          for(const document of documents){
@@ -717,6 +740,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return q;
    };
    const customerName=c=>c?.legal_name||c?.full_name||null;
+   const customerTerm=body.filters?.customer;
    if(body.sourceType==="sale"){
      let q=acting.from("sales_orders").select("id,order_number,subtotal,discount_amount,total_amount,fulfilled_at,updated_at,customer_name_snapshot",{count:"exact"})
        .eq("organization_id",org).eq("status","confirmed").eq("payment_status","paid").eq("fulfillment_status","delivered")
@@ -725,6 +749,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        if(typeof body.search!=="string"||!/^\d{1,12}$/.test(body.search))fail("INVALID_FILTER");
        q=q.eq("order_number",body.search);
      }
+     const customerFilter=pendingCustomerFilter(customerTerm,["customer_name_snapshot"],["customer_document_snapshot"]);
+     if(customerFilter)q=q.or(customerFilter);
      q=dateRange(q,"fulfilled_at");
      const fetched=await q.order("fulfilled_at",{ascending:false}).order("id",{ascending:false}).range(start,start+size-1);
      const sales=result(fetched);
@@ -752,7 +778,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      return {rows,page,hasMore:start+sales.length<(fetched.count??0),candidates:fetched.count??0};
    }
    let query=acting.from("service_orders")
-    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,customer:customers(full_name,legal_name),service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
+    .select("id,os_number,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,customer:customers"+(customerTerm?"!inner":"")+"(full_name,legal_name),service_type:service_types!inner(charge_customer,is_disposal)",{count:"exact"})
     .eq("organization_id",org).not("completed_at","is",null).is("cancelled_at",null).is("return_root_id",null).gt("final_total",0)
     .eq("service_type.charge_customer",true).eq("service_type.is_disposal",false)
     .or("closure_outcome.is.null,closure_outcome.not.in.(returned_unrepaired,rejected_quote_return)");
@@ -760,6 +786,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      if(typeof body.search!=="string"||!/^\d{1,12}$/.test(body.search))fail("INVALID_FILTER");
      query=query.eq("os_number",body.search);
    }
+   const customerFilter=pendingCustomerFilter(customerTerm,["full_name","legal_name","trade_name"],["document","cnpj"]);
+   if(customerFilter)query=query.or(customerFilter,{referencedTable:"customer"});
    query=dateRange(query,"completed_at");
    const fetched=await query.order("completed_at",{ascending:false}).order("id",{ascending:false}).range(start,start+size-1);
    const orders=result(fetched);
