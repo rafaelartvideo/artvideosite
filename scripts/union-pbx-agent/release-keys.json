@@ -1,4 +1,10 @@
 {
-  "keys": [],
+  "keys": [
+    {
+      "id": "union-pbx-202612301707",
+      "public_key": "TU64TmhVKUUDGR3bMqEj0se1wMcWvTHW/zQvD5RU7GM=",
+      "slot": "principal"
+    }
+  ],
   "revoked": []
 }

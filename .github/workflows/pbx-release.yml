@@ -15,6 +15,11 @@ on:
         type: choice
         options: [principal, reserva]
         default: principal
+      verify_only:
+        description: Somente verificar a assinatura (nada é publicado)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -40,6 +45,7 @@ jobs:
         env:
           SIGNING_KEY: ${{ inputs.key_slot == 'reserva' && secrets.PBX_RELEASE_SIGNING_KEY_NEXT || secrets.PBX_RELEASE_SIGNING_KEY }}
           NOTES: ${{ inputs.notes }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
           SEQUENCE: ${{ github.run_number }}
           PUBLISH_URL: https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-pbx-release
         run: |
@@ -56,11 +62,15 @@ jobs:
           from pathlib import Path
           folder = Path(sys.argv[1])
           body = json.dumps({'manifest': (folder / 'manifest.json').read_text(), 'signature': (folder / 'manifest.sig').read_text(),
-                             'package_base64': base64.b64encode((folder / 'package.tar.gz').read_bytes()).decode()}).encode()
+                             'package_base64': base64.b64encode((folder / 'package.tar.gz').read_bytes()).decode(),
+                             'verify_only': os.environ['VERIFY_ONLY'] == 'true'}).encode()
           request = urllib.request.Request(os.environ['PUBLISH_URL'], body, method='POST', headers={'Content-Type': 'application/json'})
           try:
               with urllib.request.urlopen(request, timeout=60) as response:
-                  print(response.read().decode())
+                  reply = json.load(response)
+                  if os.environ['VERIFY_ONLY'] == 'true' and reply.get('verified') is not True:
+                      sys.exit('A função não confirmou a verificação: confira se ela está publicada.')
+                  print(json.dumps(reply))
           except urllib.error.HTTPError as error:
               sys.exit('Publicação recusada (HTTP ' + str(error.code) + '): ' + error.read().decode()[:300])
           PY

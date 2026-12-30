@@ -1,5 +1,5 @@
 {
-  "digest": "3b3dcf1a598e6a65ee5c4ef6f51d6f407885da68da6e0ff0a9b1b12d65a77eda",
+  "digest": "a9e98ae33d9328846521d6ae6c82c3708eae24b6cdaf62f31f12b17dbaebef66",
   "files": {
     "agent.py": "68510282feae06e41c604a353dbf040bcf4ac6b180af52bbdb29f5951955e2ea",
     "audio_catalog.py": "1090c0e1fedb2812a7a4469bdd017607055986b6012f143a3cf4d96cb72834c1",
@@ -40,7 +40,7 @@
     "universal_runtime_adapter.py": "3fd489646c1c82ead226587acbf0615c7f6f7274f139992db059d238de954d94",
     "universal_telephony.py": "5d0299acd9657222ef4fe08a8f113b9ff86d0d0158123381c44dcdaf34f1904a",
     "universal_telephony_runtime.py": "65458bfb7de45c55fc4a6b6c0dc0fd8c0ee9f83d0cba1f8ce93edb0083084316",
-    "updater.py": "03a8bac516c0b27511615958df970590113e169cafdd3349e815ed5eb100e677"
+    "updater.py": "b66a2cbe40a85234637cac127e600cbe7ddf19ddfb8aabca64c03eeab4509b67"
   },
   "version": "2.1.0"
 }
