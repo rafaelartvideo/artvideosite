@@ -142,8 +142,8 @@ test("mensagem personalizada só é anunciada no visualizador quando o aviso com
 });
 
  test("miniaturas são independentes, limitadas pela política e não iniciadas automaticamente", () => {
-  assert.ok(live.includes('const noticeMode = config.data?.screen.notice_mode;'));
-  assert.ok(live.includes('live && !config.isError && (noticeMode === "full" || noticeMode === "discreet")'));
+  assert.ok(live.includes('const previewAllowed = live && !config.isError;'));
+  assert.ok(!live.includes('notice_mode'), "o modo de aviso não interfere na disponibilidade da visualização");
   assert.ok(live.includes('watching.length < maxSessions'));
   assert.ok(live.includes('previous.filter(value => value !== id)'));
   assert.ok(dialog.includes('useState(preview ? 30 : 0)') && dialog.includes('Math.min(fps, maxFps)'));
