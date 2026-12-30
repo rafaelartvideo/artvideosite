@@ -77,6 +77,25 @@ export function tableState(cards, now) {
   return { state, people: tabs.length, totalCents, dueCents, since };
 }
 
+/** Comandas em uso primeiro (a que está há mais tempo na frente), depois as livres. Bloqueadas ficam de fora. */
+export function openFirst(cards) {
+  const usable = cards.filter((card) => !card.blocked);
+  return [
+    ...usable.filter((card) => card.tab).sort((a, b) => a.tab.opened_at.localeCompare(b.tab.opened_at)),
+    ...usable.filter((card) => !card.tab).sort((a, b) => a.number - b.number),
+  ];
+}
+
+const PLATES = { plate_weight: "Pesado", plate_buffet: "Buffet livre", plate_child: "Infantil" };
+
+/** O prato já registrado na comanda, para o garçom não lançar de novo. `null` = sem prato. */
+export function plateOf(tab) {
+  const plates = (tab?.items || []).filter((item) => !item.cancelled && item.kind !== "product");
+  if (!plates.length) return null;
+  const fixed = plates.find((item) => item.kind !== "plate_weight");
+  return { label: PLATES[fixed ? fixed.kind : "plate_weight"], totalCents: plates.reduce((sum, item) => sum + item.total_cents, 0) };
+}
+
 export const pixTxid = (cardNumbers) => ("COMANDA" + cardNumbers.join("X")).slice(0, 25);
 
 /**

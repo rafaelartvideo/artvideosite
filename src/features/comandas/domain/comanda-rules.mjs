@@ -3,13 +3,15 @@
 
 export const PLATE_MODES = ["weight", "buffet", "child"];
 
-export function quotePlate({ mode, grams = 0, settings, plateTotalCents = 0, hasFixedPlate = false }) {
+export function quotePlate({ mode, grams = 0, settings, plateTotalCents = 0, hasFixedPlate = false, hasPlate = false }) {
   if (!PLATE_MODES.includes(mode)) return { error: "invalid_mode" };
   if (hasFixedPlate) return { error: "fixed_already_charged" };
   if (mode !== "weight") {
+    // Quem já passou na balança não é cobrado de novo como buffet.
+    if (hasPlate) return { error: "plate_already_weighed" };
     const price = mode === "buffet" ? settings.buffetPriceCents : settings.childPriceCents;
     if (!(price > 0)) return { error: "price_not_configured" };
-    return { totalCents: Math.max(0, price - plateTotalCents), netGrams: null, capped: false };
+    return { totalCents: price, netGrams: null, capped: false };
   }
   if (!(settings.pricePerKgCents > 0)) return { error: "price_not_configured" };
   const netGrams = Math.trunc(grams) - settings.tareGrams;

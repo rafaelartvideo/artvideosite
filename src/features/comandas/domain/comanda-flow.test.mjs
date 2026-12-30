@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   LATE_AFTER_MS, QUEUE_EXPIRES_MS, centsToInput, findCard, isNetworkError, needsReview, nextToSend, parseCardCode,
-  parseMoneyToCents, parseQueue, pixTxid, parseQuantity, stockState, queueAdd, queueBind, queueMark, queueRemove, tabTotals, tableState,
+  parseMoneyToCents, parseQueue, pixTxid, parseQuantity, stockState, openFirst, plateOf, queueAdd, queueBind, queueMark, queueRemove, tabTotals, tableState,
 } from "./comanda-flow.mjs";
 
 const TOKEN = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
@@ -91,3 +91,18 @@ test("estoque: quantidade inteira e aviso de esgotado ou acabando", () => {
   assert.equal(stockState({ quantity: 4, min_quantity: 3 }), "ok");
   assert.equal(stockState({ quantity: 1, min_quantity: 0 }), "ok");
 });
+
+test("comandas abertas vêm primeiro, da mais antiga para a mais nova, sem as bloqueadas", () => {
+  const card = (number, opened, blocked = false) => ({ number, blocked, tab: opened ? { opened_at: opened } : null });
+  const cards = [card(1), card(2, "2026-12-29T13:00:00Z"), card(3, null, true), card(4, "2026-12-29T12:00:00Z"), card(5)];
+  assert.deepEqual(openFirst(cards).map((item) => item.number), [4, 2, 1, 5]);
+});
+
+test("prato já registrado: pesado, buffet ou nenhum", () => {
+  const item = (kind, total_cents, cancelled = false) => ({ kind, total_cents, cancelled });
+  assert.equal(plateOf(null), null);
+  assert.equal(plateOf({ items: [item("product", 700), item("plate_buffet", 5990, true)] }), null);
+  assert.deepEqual(plateOf({ items: [item("plate_weight", 3146), item("plate_weight", 1000)] }), { label: "Pesado", totalCents: 4146 });
+  assert.deepEqual(plateOf({ items: [item("plate_child", 2990)] }), { label: "Infantil", totalCents: 2990 });
+});
+

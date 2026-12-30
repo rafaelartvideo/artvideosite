@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { ArrowLeftRight, ChevronLeft, Minus, Plus, PlusCircle, QrCode, Receipt, ScanLine, Utensils } from "lucide-react";
+import { ArrowLeftRight, Baby, CheckCircle2, ChevronLeft, Minus, Plus, PlusCircle, QrCode, Receipt, ScanLine, Utensils } from "lucide-react";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { errorText } from "../application/useComandas";
-import { formatCents, tabTotals } from "../domain/comanda-flow.mjs";
+import { elapsedLabel, formatCents, openFirst, plateOf, tabTotals } from "../domain/comanda-flow.mjs";
 import { useComandas } from "./context";
 import { CardReader } from "./CardReader";
+import { ConfirmAction } from "./ConfirmAction";
 import { ConsumptionList } from "./ConsumptionList";
 import { PixCharge } from "./PixCharge";
 import { CATEGORIES, CategoryTiles, categoryOf, Empty, IconTabs } from "./ui";
@@ -30,25 +31,39 @@ export function WaiterScreen() {
   // Um carrinho por comanda: trocar de cartão não mistura nem apaga o pedido do outro.
   const [carts, setCarts] = useState<Record<number, Record<string, number>>>({});
   const [sending, setSending] = useState(false);
+  const [fixedMode, setFixedMode] = useState<"buffet" | "child" | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const cart = (cardNumber !== null && carts[cardNumber]) || {};
   const card = board.cards.find((item) => item.number === cardNumber) || null;
 
   const open = (number: number) => { setCardNumber(number); setView("launch"); setCategory(null); };
 
   if (!card || card.blocked) {
-    const inUse = board.cards.filter((item) => item.tab);
+    const list = openFirst(board.cards) as typeof board.cards;
+    const inUse = list.filter((item) => item.tab).length;
     return <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <CardReader onCard={(next) => open(next.number)} />
       {card?.blocked && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm font-bold text-red-700 dark:text-red-300">Comanda {card.number} bloqueada.</p>}
-      <h2 className="text-sm font-bold text-muted-foreground">Comandas abertas ({inUse.length})</h2>
-      {inUse.length === 0 && <Empty icon={ScanLine}>Nenhuma comanda em uso.</Empty>}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-        {inUse.map((item) => <button key={item.number} type="button" onClick={() => open(item.number)}
-          className="motion-press rounded-2xl border border-border bg-card p-3 text-left hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
-          <p className="text-2xl font-black tabular-nums">{item.number}</p>
-          <p className="text-xs text-muted-foreground">{item.tab!.table ? "Mesa " + item.tab!.table : "Sem mesa"}</p>
-          <p className="text-sm font-bold tabular-nums">{formatCents(tabTotals(item.tab).totalCents)}</p>
-        </button>)}
+      <h2 className="text-sm font-bold text-muted-foreground">{inUse} {inUse === 1 ? "comanda aberta" : "comandas abertas"}</h2>
+      {list.length === 0 && <Empty icon={ScanLine}>Nenhuma comanda cadastrada.</Empty>}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+        {list.map((item) => {
+          const plate = plateOf(item.tab);
+          return <button key={item.number} type="button" onClick={() => open(item.number)}
+            className={"motion-press flex min-w-0 flex-col rounded-2xl border-2 p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 "
+              + (item.tab ? "border-emerald-600 bg-emerald-500/15" : "border-border bg-card text-muted-foreground hover:border-primary")}>
+            <span className="text-2xl font-black tabular-nums">{item.number}</span>
+            {item.tab ? <>
+              <span className="text-xs font-semibold">{item.tab.table ? "Mesa " + item.tab.table : "Sem mesa"} · {elapsedLabel(item.tab.opened_at, now)}</span>
+              <span className="text-sm font-black tabular-nums">{formatCents(tabTotals(item.tab).totalCents)}</span>
+              <span className={"text-xs font-bold " + (plate ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>{plate ? plate.label : "Sem prato"}</span>
+            </> : <span className="text-xs">Livre</span>}
+          </button>;
+        })}
       </div>
     </div>;
   }
@@ -88,6 +103,28 @@ export function WaiterScreen() {
     setView("consumption");
   };
 
+  const plate = plateOf(card.tab);
+  const platePending = launches.pending.some((entry) => entry.cardNumber === card.number && entry.kind === "plate");
+  const fixedPrices = { buffet: board.settings.buffet_price_cents || 0, child: board.settings.child_price_cents || 0 };
+  const fixedNames = { buffet: "Buffet livre", child: "Buffet infantil" };
+
+  const launchFixed = async (mode: "buffet" | "child") => {
+    setSending(true);
+    try {
+      const sent = await launches.launch({
+        requestId: crypto.randomUUID(), organizationId, queuedAt: Date.now(), cardNumber: card.number, kind: "plate", mode,
+        grams: null, expectedTabId: card.tab?.id || null, label: fixedNames[mode] + " na comanda " + card.number,
+      });
+      if (sent) notifyAdmin(fixedNames[mode] + " lançado na comanda " + card.number + ".");
+    } catch (error) {
+      notifyAdmin(errorText(error), "error");
+      void refresh();
+    } finally {
+      setSending(false);
+      setFixedMode(null);
+    }
+  };
+
   const act = async (action: () => Promise<unknown>, success: string) => {
     try {
       await action();
@@ -120,6 +157,28 @@ export function WaiterScreen() {
           <p className="text-2xl font-black tabular-nums">{formatCents(totals.totalCents)}</p>
         </div>
       </div>
+      {plate
+        ? <p className="flex items-center gap-2 rounded-xl border border-emerald-600 bg-emerald-500/15 px-3 py-2 text-sm font-bold">
+            <CheckCircle2 size={18} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />
+            <span className="min-w-0 flex-1">Prato já registrado: {plate.label}</span>
+            <span className="tabular-nums">{formatCents(plate.totalCents)}</span>
+          </p>
+        : platePending
+          ? <p role="alert" className="text-sm font-bold text-amber-700 dark:text-amber-300">Prato aguardando envio. Não lance de novo.</p>
+          : <div className="grid grid-cols-2 gap-2">
+              {(["buffet", "child"] as const).map((mode) => <AdminButton key={mode} variant={mode === "buffet" ? "primary" : "secondary"} className="min-h-14 flex-col"
+                disabled={sending || fixedPrices[mode] <= 0} onClick={() => setFixedMode(mode)}>
+                <span className="flex items-center gap-1.5">{mode === "buffet" ? <Utensils size={16} aria-hidden="true" /> : <Baby size={16} aria-hidden="true" />}{fixedNames[mode]}</span>
+                <span className="text-xs tabular-nums opacity-80">{formatCents(fixedPrices[mode])}</span>
+              </AdminButton>)}
+            </div>}
+      {fixedMode && <ConfirmAction
+        title={fixedNames[fixedMode] + " na comanda " + card.number}
+        message={"Lançar " + fixedNames[fixedMode] + " de " + formatCents(fixedPrices[fixedMode]) + " na comanda " + card.number + "?"}
+        confirmLabel="Lançar"
+        onCancel={() => setFixedMode(null)}
+        onConfirm={() => launchFixed(fixedMode)}
+      />}
       <div className="flex items-end gap-2">
         <div className="min-w-0 flex-1">
           <FSelect label="Mesa" value={card.tab?.table ? String(card.tab.table) : "none"}

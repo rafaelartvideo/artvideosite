@@ -21,8 +21,9 @@ test("teto vale sobre a soma dos pratos da comanda", () => {
   assert.equal(quote({ grams: 700, settings: { ...settings, capAtBuffet: false } }).totalCents, 4200);
 });
 
-test("preço fixo cobra só a diferença e não repete", () => {
-  assert.equal(quote({ mode: "buffet", plateTotalCents: 2700 }).totalCents, 800);
+test("preço fixo não entra depois do prato pesado nem repete", () => {
+  assert.equal(quote({ mode: "buffet" }).totalCents, 3500);
+  assert.equal(quote({ mode: "buffet", hasPlate: true, plateTotalCents: 2700 }).error, "plate_already_weighed");
   assert.equal(quote({ mode: "child" }).totalCents, 2000);
   assert.equal(quote({ hasFixedPlate: true }).error, "fixed_already_charged");
 });
