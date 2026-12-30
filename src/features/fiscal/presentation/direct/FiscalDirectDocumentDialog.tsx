@@ -26,7 +26,7 @@ export function FiscalDirectDocumentDialog({ organizationId, document: initial, 
   const [corrections, setCorrections] = useState([{ field: "", value: "" }]);
   const [attest, setAttest] = useState(false);
   const lock = useRef(false);
-  const [label, tone] = directState(doc.state);
+  const [label, tone] = directState(doc.state, doc.model);
 
   const manage = hasPermission("fiscal.drafts.manage");
   const canIssue = manage && hasPermission("fiscal.homologation.issue") && hasPermission(doc.model === "65" ? "fiscal.issue.product" : "fiscal.issue.service");

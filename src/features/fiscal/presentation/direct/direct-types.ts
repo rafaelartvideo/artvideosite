@@ -32,6 +32,11 @@ const STATES: Record<string, [string, StatusTone]> = {
   issuing: ["Transmitindo", "progress"], issue_uncertain: ["Envio inconclusivo", "review"], queued: ["Na fila", "waiting"], processing: ["Processando", "waiting"],
   authorized: ["Autorizada", "success"], rejected: ["Rejeitada", "danger"], cancelled: ["Cancelada", "danger"], discarded: ["Descartada", "neutral"],
 };
-export const directState = (state: string): [string, StatusTone] => STATES[state] ?? ["Em revisão", "review"];
+// CT-e é masculino: os mesmos estados, com a concordância do modelo.
+const CTE_LABELS: Record<string, string> = { validated: "Validado", authorized: "Autorizado", rejected: "Rejeitado", cancelled: "Cancelado", discarded: "Descartado" };
+export const directState = (state: string, model?: string): [string, StatusTone] => {
+  const [label, tone] = STATES[state] ?? ["Em revisão", "review"];
+  return [(model === "57" && CTE_LABELS[state]) || label, tone];
+};
 export const EDITABLE_STATES = ["draft", "validated", "validation_rejected", "validation_unknown", "create_rejected"];
 export const DISCARDABLE_STATES = [...EDITABLE_STATES, "create_uncertain", "edit_uncertain"];
