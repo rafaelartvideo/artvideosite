@@ -27,6 +27,13 @@ export const ROLE_CATEGORIES: Record<AudioRole, readonly AudioCategory[]> = {
   music: ["musica_espera"],
 };
 
+// Avisos padrão: valem para as filas da empresa sem escolha própria. "busy" só existe como padrão.
+export const DEFAULT_ROLE_LABEL = { busy: "Atendentes ocupados", periodic: "Aviso de espera", timeout: "Encerramento após a espera" } as const;
+export type AudioDefault = { organization_id: string; role: keyof typeof DEFAULT_ROLE_LABEL; voice: "feminino" | "masculino" };
+type Used = { usage: readonly { organization_id: string }[]; defaults?: readonly { organization_id: string }[] };
+export const usingCompanies = (audio: Used) => new Set([...audio.usage, ...(audio.defaults ?? [])].map(use => use.organization_id)).size;
+export const isInUse = (audio: Used) => audio.usage.length > 0 || (audio.defaults?.length ?? 0) > 0;
+
 export const ORIGIN_LABEL = { union: "Union", exclusive: "Exclusivo", company: "Próprio" } as const;
 export type AudioOrigin = keyof typeof ORIGIN_LABEL;
 

@@ -85,7 +85,7 @@ def standard_assets(org,voice,group,include_welcome=True,overrides=None):
         timeout=queue_timeout_asset(org,voice)
         if timeout is not None:result['timeout']=store(org,timeout,group)
         for role,data in (overrides or {}).items():
-            if role in ('welcome','wait','periodic','timeout'):result[role]=store(org,wav(data),group)
+            if role in ('welcome','wait','periodic','timeout','busy'):result[role]=store(org,wav(data),group)
         return result
 
 def transfer_asset(org,voice,group):

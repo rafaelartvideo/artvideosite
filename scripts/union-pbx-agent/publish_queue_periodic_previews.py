@@ -25,7 +25,8 @@ def publish(profile, standard=False):
         agent.select_organization(profile)
     config = json.loads(agent.AGENT_CONFIG.read_text())
     agent.validate_profile_config(config)
-    for key, (_source, raw) in audio_catalog.preview_assets(config['organization_id']).items():
+    defaults = audio_catalog.catalog_defaults(agent)
+    for key, (_source, raw) in audio_catalog.preview_assets(config['organization_id'], defaults).items():
         if key.startswith('standard_') is not standard:
             continue
         audio_catalog.publish_preview(agent, config, key, raw)

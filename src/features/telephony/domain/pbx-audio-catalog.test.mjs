@@ -115,9 +115,65 @@ test('agente: áudios e prévias só depois da assinatura; agente antigo não re
   assert.ok(delivery.includes('.eq("organization_id", org)'));
 });
 
+test('avisos padrão: fila só é reaplicada depois que a central tem o aviso vigente', () => {
+  const delivery = read('supabase/functions/_shared/pbx-catalog-delivery.ts');
+  assert.ok(delivery.includes('reported[key]?.origin === "catalog" && reported[key]?.sha === version.sha256'));
+  assert.ok(delivery.includes('const publish = !isPlatform ? [] :'));
+  assert.ok(agentEdge.includes('body.features.includes("audio-defaults-v1")'));
+  assert.ok(agentEdge.includes('if(audioDefaults?.stale)queueJobs=queueJobs.filter(job=>!("reception" in job));'));
+  const agent = read('scripts/union-pbx-agent/agent.py');
+  assert.ok(agent.indexOf('catalog.apply_defaults(') < agent.indexOf('apply_managed_queue_job(queue,'));
+});
+
+test('ponte dos avisos padrão: envia só o que mudou, pede a importação uma vez e segura a fila', async () => {
+  const source = read('supabase/functions/_shared/pbx-catalog-delivery.ts');
+  const { code } = await transformWithEsbuild(source, 'delivery.ts', { loader: 'ts' });
+  const { syncDefaults } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  const sha = 'a'.repeat(64);
+  const admin = (rows, error = null) => ({
+    from(table) {
+      const data = table === 'pbx_audio_org_defaults' ? rows : [{ id: 'v1', sha256: sha, size_bytes: 64044, duration_seconds: 4 }];
+      const query = { select: () => query, eq: () => query, in: () => query, then: resolve => resolve({ data, error }) };
+      return query;
+    },
+    storage: { from: () => ({ createSignedUrl: async path => ({ data: { signedUrl: 'https://x.test/' + path } }) }) },
+  });
+  const row = { role: 'busy', voice: 'feminino', version_id: 'v1' };
+  const local = { busy_feminino: { sha, origin: 'local' }, timeout_feminino: { sha, origin: 'local' } };
+
+  let result = await syncDefaults(admin([]), 'org', true, local);
+  assert.deepEqual(result, { send: {}, publish: ['busy_feminino', 'timeout_feminino'], stale: false });
+  assert.deepEqual((await syncDefaults(admin([]), 'org', false, local)).publish, [], 'só a central da Union importa');
+
+  result = await syncDefaults(admin([row]), 'org', true, local);
+  assert.equal(result.stale, true);
+  assert.equal(result.send.busy_feminino.sha256, sha);
+  assert.deepEqual(result.publish, ['timeout_feminino']);
+
+  result = await syncDefaults(admin([row]), 'org', true, { busy_feminino: { sha, origin: 'catalog' } });
+  assert.deepEqual(result, { send: {}, publish: [], stale: false });
+
+  assert.equal((await syncDefaults(admin([], { code: 'x' }), 'org', true, {})).stale, true);
+  assert.equal((await syncDefaults(admin([]), 'org', true, undefined)).stale, true);
+  assert.equal((await syncDefaults(admin([]), 'org', true, {})).stale, false, 'empresa sem avisos não é segurada');
+});
+
+test('aviso padrão conta como uso: aparece na lista e impede a exclusão', () => {
+  const unused = { usage: [], defaults: [] };
+  const standard = { usage: [{ organization_id: 'a' }], defaults: [{ organization_id: 'a' }, { organization_id: 'b' }] };
+  assert.equal(rules.isInUse(unused), false);
+  assert.equal(rules.isInUse({ usage: [] }), false);
+  assert.equal(rules.isInUse(standard), true);
+  assert.equal(rules.usingCompanies(standard), 2);
+});
+
 test('prévia: barreira contra repetição e nenhum identificador de empresa fixo no CRM', () => {
   assert.ok(queuePreview.includes('.lt("signed_time",signedTime)'));
-  assert.ok(queuePreview.indexOf('signed_time') < queuePreview.indexOf('.upload('));
+  assert.ok(queuePreview.indexOf('.lt("signed_time",signedTime)') < queuePreview.indexOf('from("pbx-queue-previews").upload('));
+  // Aviso padrão: só a central da Union, depois da assinatura; a importação é única no banco.
+  assert.ok(queuePreview.indexOf('crypto.subtle.verify("Ed25519"') < queuePreview.indexOf('if(defaultRole){'));
+  assert.ok(queuePreview.includes('if(notice==="standard"||defaultRole){'));
+  assert.ok(queuePreview.includes('rpc("pbx_catalog_import_default"'));
   const preview = read('src/features/telephony/presentation/PbxPeriodicPreview.tsx');
   assert.ok(preview.includes("from('pbx_preview_publications')"));
   assert.doesNotMatch(preview, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
