@@ -54,6 +54,7 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
       if(name==='pbx_prepare_recording_upload')return recordingAdmitted?{data:recording}:{error:{code:'42501'}};
       if(name==='pbx_finish_recording_upload'||name==='pbx_finish_recording_purge'||name==='pbx_report_recording_policy')return {data:recordingAdmitted};
       if(name==='pbx_claim_recording_purge')return {data:purge};
+      if(name==='pbx_note_recording_cleanup')return {data:null};
       if(name==='pbx_admit_sip_trunk_poll')return {data:sipAdmitted};
       if(name==='pbx_poll_sip_trunks')return {data:[]};
       if(name==='pbx_sip_history_endpoints')return {data:sipHistory};
@@ -312,8 +313,20 @@ test('envio que chegou sem confirmação é conferido e concluído em vez de rep
  }finally{globalThis.fetch=original;}
 });
 
+test('sem espaço autorizado: a ponte informa o bloqueio sem erro e sem criar envio',async()=>{
+ const record={...await recordingRow(wav())};
+ for(const blocked of ['company','platform','revoked']){
+  const b=await bridge({recording:{blocked}});
+  const response=await b.send({action:'report_calls',recording_transfer:{kind:'prepare',record}});
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{accepted:false,blocked});
+  assert.equal(b.storage.length,0);assert.equal(b.calls.some(x=>x.name==='pbx_finish_recording_upload'),false);
+ }
+});
+
 test('recording purge deletes only bounded exact organization claims before acknowledging',async()=>{
  const b=await bridge({purge:[{id:recordingId,storage_path:`${organizationId}/${recordingId}.wav`}]});assert.deepEqual(await (await b.send({action:'report_calls',recording_transfer:{kind:'purge'}})).json(),{accepted:true,acknowledged:1});assert.deepEqual(b.storage[0].paths,[`${organizationId}/${recordingId}.wav`]);
+ assert.deepEqual(b.calls.find(x=>x.name==='pbx_note_recording_cleanup').args,{p_failed:0});
  const bad=await bridge({purge:[{id:recordingId,storage_path:`${agentId}/${recordingId}.wav`}]});assert.equal((await bad.send({action:'report_calls',recording_transfer:{kind:'purge'}})).status,400);assert.equal(bad.storage.length,0);
 });
 

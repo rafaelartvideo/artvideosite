@@ -12,9 +12,12 @@ import { AdminRecordingPlayer } from '@/shared/ui/admin/AdminRecordingPlayer';
 import { downloadBlobFile } from '@/shared/application/download-file';
 import { PbxSettingsSpinner, usePbxSettingsPreparation, PbxSettingsFooter } from './PbxSettingsPreparation';
 import { formatPbxNumber } from '../domain/pbx-display';
+import { PbxRecordingUsagePanel } from './PbxRecordingUsagePanel';
+import { PbxRecordingExpire } from './PbxRecordingExpire';
+import { PbxStorageInput } from './PbxStorageInput';
 import { preparePbxPrompt } from '../application/pbx-prompt-audio';
 import { createPbxCallFlowsApi } from '../application/pbx-call-flows';
-import { createRecordingsApi, newRecordingPolicy, formatRecordingDuration, type RecordingFilters, type RecordingRow, type RecordingPolicy, type RecordingPolicyDraft, type RecordingPrompt, type RecordingScope } from '../application/recordings';
+import { createRecordingsApi, newRecordingPolicy, fitRecordingPolicy, formatRecordingDuration, formatExpiry, DEFAULT_RECORDING_LIMITS, type RecordingUsage, type RecordingFilters, type RecordingRow, type RecordingPolicy, type RecordingPolicyDraft, type RecordingPrompt, type RecordingScope } from '../application/recordings';
 
 type Tab='general'|'recordings';
 const direction:Record<RecordingScope,string>={internal:'Interna',inbound:'Entrada',outbound:'Saída'};
@@ -38,6 +41,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
  useLayoutEffect(()=>{onRecordingsTabChange?.(tab==='recordings');return()=>onRecordingsTabChange?.(false);},[tab,onRecordingsTabChange]);
  const [policy, setPolicy] = useState<RecordingPolicy | null>(null); const [draft, setDraft] = useState<RecordingPolicyDraft>(newRecordingPolicy);
  const [prompts, setPrompts] = useState<RecordingPrompt[]>([]);
+ const [usage, setUsage] = useState<RecordingUsage | null>(null); const [formError, setFormError] = useState('');
  const [acknowledged, setAcknowledged] = useState(false); const [loading, setLoading] = useState(manage); const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [notice, setNotice] = useState(''); const [reload, setReload] = useState(0);
  const [playing,setPlaying]=useState(false);const [playerUrl,setPlayerUrl]=useState(''); const [playerRow,setPlayerRow]=useState<RecordingRow|null>(null);const [mediaBusy,setMediaBusy]=useState('');const [mediaError,setMediaError]=useState('');
  const [search,setSearch]=useState('');const [filter,setFilter]=useState('');const [page,setPage]=useState(1);const [pageSize,setPageSize]=useState(10);
@@ -77,9 +81,11 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
   const api = createRecordingsApi(supabase, organizationId, controller.signal);
   if(manage){
    setLoading(true); setError(''); setAcknowledged(false); setPolicy(null); setPrompts([]); setDraft(newRecordingPolicy());
-   void Promise.all([api.policy(),api.prompts()]).then(([p,a])=>{
+   void Promise.all([api.policy(),api.prompts(),api.usage().catch(()=>null)]).then(([p,a,u])=>{
     if(controller.signal.aborted)return;
-    setPolicy(p);setDraft(p||newRecordingPolicy());setPrompts(a);
+    const saved=p||newRecordingPolicy(),fitted=u?fitRecordingPolicy(saved,u.limits):saved;
+    setPolicy(p);setDraft(fitted);setPrompts(a);setUsage(u);setFormError('');
+    if(p&&JSON.stringify(fitted)!==JSON.stringify(saved))setFormError('Os limites autorizados mudaram. Os campos foram ajustados; salve para aplicar.');
    }).catch(()=>{if(!controller.signal.aborted)setError('Não foi possível carregar a configuração de gravações.');}).finally(()=>{if(!controller.signal.aborted){setLoading(false);setBusy(false);operation.current=false;}});
   }
   return () => { controller.abort(); scope.current = null; if (media) { media.pause(); media.removeAttribute('src'); media.load(); } };
@@ -92,15 +98,21 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
      if (!signal.aborted && !operation.current && next) setPolicy(next);
    }, { canRun: () => !operation.current });
  },[organizationId,manage,policy?.status]);
- const update = <K extends keyof RecordingPolicyDraft>(key: K, value: RecordingPolicyDraft[K]) => { setDraft(d => ({ ...d, [key]: value })); setAcknowledged(false); };
+ const update = <K extends keyof RecordingPolicyDraft>(key: K, value: RecordingPolicyDraft[K]) => { setDraft(d => ({ ...d, [key]: value })); setAcknowledged(false); setFormError(''); };
+ const limits = usage?.limits ?? DEFAULT_RECORDING_LIMITS;
  async function save() {
   const controller = scope.current; if (!manage || !controller || controller.signal.aborted || loading || uploading || operation.current) return;
   operation.current = true; setBusy(true); setError(''); setNotice('');
   try {
-   await createRecordingsApi(supabase, organizationId, controller.signal).save(draft, acknowledged, prompts.map(p => p.id));
+   await createRecordingsApi(supabase, organizationId, controller.signal).save(draft, acknowledged, prompts.map(p => p.id), limits);
    if (controller.signal.aborted) return;
    setNotice('Configuração salva. A aplicação pela central será informada separadamente.'); setReload(n => n + 1);
-  } catch { if (!controller.signal.aborted) { setError('Alteração sem confirmação. Confira os campos e tente novamente após consultar a configuração.'); setPolicy(null); operation.current = false; setBusy(false); } }
+  } catch (reason) { if (!controller.signal.aborted) {
+   // Recusa por limite não perde a configuração carregada: basta ajustar o campo.
+   const message = reason instanceof Error ? reason.message : '';
+   if (/^(Confira os limites|A Union|A retenção|O armazenamento|A duração)/.test(message)) setFormError(message);
+   else { setError('Alteração sem confirmação. Confira os campos e tente novamente após consultar a configuração.'); setPolicy(null); }
+   operation.current = false; setBusy(false); } }
  }
  function changeTab(next:Tab){
   if(next===tab)return;
@@ -160,9 +172,12 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
    {policy?.last_error&&<p role="alert" className="text-sm text-destructive">A central informou falha na aplicação.</p>}
    {error&&<div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><AdminButton variant="secondary" onClick={()=>setReload(n=>n+1)}>Tentar novamente</AdminButton></div>}
    {notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+   {usage&&<PbxRecordingUsagePanel usage={usage}/>}
+   {usage&&usage.unlimited_count>0&&<PbxRecordingExpire count={usage.unlimited_count} apply={(days,confirm)=>createRecordingsApi(supabase,organizationId).expireUnlimited(days,confirm)} onApplied={()=>setReload(n=>n+1)}/>}
+   {!limits.allowed&&<p role="status" className="text-sm text-muted-foreground">A Union não liberou a gravação para esta empresa.</p>}
    {manage && <form id="pbx-recording-policy-form" onSubmit={e => { e.preventDefault(); void save(); }} className="space-y-4">
     <fieldset disabled={busy || !!error || loading || uploading} className="space-y-4">
-     <div className="grid gap-4 md:grid-cols-2 md:items-start"><div className="space-y-2"><h2 className="text-sm font-semibold">Política da empresa</h2><FToggle label="Habilitar gravação automática" checked={draft.enabled} disabled={busy || !!error || (!policy?.runtime_ready && !draft.enabled)} onChange={value=>update('enabled',value)}/></div>
+     <div className="grid gap-4 md:grid-cols-2 md:items-start"><div className="space-y-2"><h2 className="text-sm font-semibold">Política da empresa</h2><FToggle label="Habilitar gravação automática" checked={draft.enabled} disabled={busy || !!error || ((!policy?.runtime_ready || !limits.allowed) && !draft.enabled)} onChange={value=>update('enabled',value)}/></div>
      <fieldset className="flex flex-wrap gap-4"><legend className="mb-2 text-sm font-medium">Tipos de chamada</legend>{scopes.map(([value,label]) => <label key={value} className="flex gap-2 items-center text-sm"><input type="checkbox" checked={draft.scopes.includes(value)} onChange={e => update('scopes', e.target.checked ? [...draft.scopes,value] : draft.scopes.filter(s => s !== value))} />{label}</label>)}</fieldset></div>
      <div className="grid gap-3 md:grid-cols-3"><FInput id="recording-purpose" label="Finalidade" maxLength={1000} value={draft.purpose} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('purpose', e.target.value)} />
      <div><AdminFieldLabel label="Base legal definida pela empresa" /><AdminSelect ariaLabel="Base legal" value={draft.legal_basis || ''} onValueChange={value => update('legal_basis', value as RecordingPolicyDraft['legal_basis'] || null)} options={[{value:'',label:'Selecione'},{value:'consent',label:'Consentimento'},{value:'contract',label:'Execução de contrato'},{value:'legal_obligation',label:'Obrigação legal'},{value:'legitimate_interest',label:'Legítimo interesse'}]} /></div>
@@ -181,11 +196,17 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
       {uploadError&&<p role="alert" className="text-xs text-destructive">{uploadError}</p>}
       <p className="text-xs text-muted-foreground">Até 20 MB e 60 segundos, com conversão para WAV de telefonia.</p>
      </div>}
+     {(limits.retention_max_days === null || limits.storage_max_bytes === null) && <div className="flex flex-wrap gap-x-6 gap-y-2">
+      {limits.retention_max_days === null && <FToggle label="Retenção ilimitada" checked={draft.retention_unlimited} onChange={value=>update('retention_unlimited',value)}/>}
+      {limits.storage_max_bytes === null && <FToggle label="Armazenamento ilimitado" checked={draft.storage_unlimited} onChange={value=>update('storage_unlimited',value)}/>}
+     </div>}
      <div className="grid gap-4 sm:grid-cols-3">
-      <FInput id="recording-retention" label="Retenção (dias)" type="number" min={1} max={90} value={draft.retention_days} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('retention_days', Number(e.target.value))} />
-      <FInput id="recording-quota" label="Espaço (MiB)" type="number" min={64} max={10240} value={draft.quota_bytes / 1048576} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('quota_bytes', Number(e.target.value) * 1048576)} />
-      <FInput id="recording-duration" label="Duração máxima (segundos)" type="number" min={300} max={7200} value={draft.max_duration_seconds} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('max_duration_seconds', Number(e.target.value))} />
+      {!draft.retention_unlimited && <FInput id="recording-retention" label="Retenção (dias)" type="number" min={1} max={limits.retention_max_days ?? 36500} value={draft.retention_days} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('retention_days', Number(e.target.value))} />}
+      {!draft.storage_unlimited && <PbxStorageInput key={policy?.revision ?? 'new'} label="Armazenamento" bytes={draft.quota_bytes} disabled={busy} onChange={value => update('quota_bytes', value)} />}
+      <FInput id="recording-duration" label="Duração máxima (segundos)" type="number" min={300} max={limits.max_duration_seconds} value={draft.max_duration_seconds} onChange={(e: React.ChangeEvent<HTMLInputElement>) => update('max_duration_seconds', Number(e.target.value))} />
      </div>
+     <p className="text-xs text-muted-foreground">Mudar a retenção vale para as próximas gravações. As já guardadas mantêm a data de expiração que receberam; nada é apagado na hora.</p>
+     {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
      {draft.enabled && <label className="flex gap-2 items-start text-sm"><input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} />Confirmo que a empresa definiu base legal, finalidade, transparência, retenção e acesso autorizado às gravações.</label>}
     </fieldset>
     <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||uploading} onClick={onBack}>Cancelar</AdminButton><AdminButton type="submit" form="pbx-recording-policy-form" disabled={busy || loading || uploading || !!error || (draft.enabled && (!policy?.runtime_ready || !acknowledged))} loading={busy} loadingText="Salvando...">Salvar</AdminButton></PbxSettingsFooter>
@@ -213,14 +234,15 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
    {listLoading?<div className="flex min-h-0 flex-1 items-center justify-center"><PbxSettingsSpinner/></div>:recordings.isError?<div className="space-y-2 text-center text-sm text-muted-foreground"><p role="alert">Não foi possível consultar as gravações.</p><AdminButton variant="secondary" onClick={()=>void recordings.refetch()}>Tentar novamente</AdminButton></div>:
    <section aria-label="Gravações da empresa" className={embedded?"flex min-h-0 flex-1 flex-col":"min-h-0"}><AdminCard square className={embedded?"flex min-h-0 flex-1 flex-col":""}>
     <div className={embedded?"min-h-0 flex-1 overflow-auto overscroll-contain":"max-h-[min(65dvh,650px)] overflow-auto"}>
-     <table className="w-full min-w-[760px] text-left text-sm">
-      <thead className="sticky top-0 z-10 border-b border-border bg-muted text-xs text-muted-foreground"><tr>{['Data da gravação','Duração','Tipo','Ramal / Funcionário','Cliente / Número','Ações'].map(label=><th scope="col" key={label} className="whitespace-nowrap px-3 py-3 font-semibold">{label==='Duração'?<div className="flex items-center gap-1"><span>Duração</span><select aria-label="Unidade de duração" className="max-w-20 bg-transparent text-xs" value={durationUnit} onChange={e=>setDurationUnit(e.target.value as typeof durationUnit)}><option value="auto">Auto</option><option value="seconds">s</option><option value="minutes">min</option><option value="hours">h</option></select></div>:label}</th>)}</tr></thead>
+     <table className="w-full min-w-[860px] text-left text-sm">
+      <thead className="sticky top-0 z-10 border-b border-border bg-muted text-xs text-muted-foreground"><tr>{['Data da gravação','Duração','Tipo','Ramal / Funcionário','Cliente / Número','Expira em','Ações'].map(label=><th scope="col" key={label} className="whitespace-nowrap px-3 py-3 font-semibold">{label==='Duração'?<div className="flex items-center gap-1"><span>Duração</span><select aria-label="Unidade de duração" className="max-w-20 bg-transparent text-xs" value={durationUnit} onChange={e=>setDurationUnit(e.target.value as typeof durationUnit)}><option value="auto">Auto</option><option value="seconds">s</option><option value="minutes">min</option><option value="hours">h</option></select></div>:label}</th>)}</tr></thead>
       <tbody>{rows.map(row=><tr key={row.id} className={"border-b border-border/60 last:border-b-0 hover:bg-muted/40 "+(playerRow?.id===row.id?"bg-primary/5":"")}>
        <td className="whitespace-nowrap px-3 py-3">{row.started_at?new Date(row.started_at).toLocaleString('pt-BR'):'—'}</td>
        <td className="whitespace-nowrap px-3 py-3 tabular-nums">{durationText(row.duration_seconds||0)}</td>
        <td className="px-3 py-3"><span className="inline-flex items-center gap-1 whitespace-nowrap">{row.scope==='inbound'?<ArrowDownLeft size={15} className="text-emerald-600"/>:row.scope==='outbound'?<ArrowUpRight size={15} className="text-primary"/>:<Phone size={15} className="text-muted-foreground"/>}{direction[row.scope]||'—'}</span></td>
        <td className="px-3 py-3"><p className="font-medium">{row.extension_number??'—'}{row.extension_name?` · ${row.extension_name}`:''}</p>{row.employee_name&&<p className="text-xs text-muted-foreground">{row.employee_name}</p>}</td>
        <td className="px-3 py-3"><p className="font-medium">{row.contact_name||formatPbxNumber(row.contact_number||'')||'Não identificado'}</p>{row.contact_name&&row.contact_number&&<p className="text-xs text-muted-foreground">{formatPbxNumber(row.contact_number)}</p>}</td>
+       <td className="px-3 py-3 text-xs text-muted-foreground">{formatExpiry(row.expires_at)}</td>
        <td className="px-3 py-3"><div className="flex items-center gap-1">
         <AdminIconButton variant="tertiary" ariaLabel={playerRow?.id===row.id&&playing?"Pausar gravação":"Reproduzir gravação"} title={playerRow?.id===row.id&&playing?"Pausar":"Reproduzir"} disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':play'} onClick={()=>void access(row,'play')}>{playerRow?.id===row.id&&playing?<Pause size={16}/>:<Play size={16}/>}</AdminIconButton>
         <AdminIconButton variant="tertiary" ariaLabel="Baixar gravação" title="Baixar" disabled={Boolean(mediaBusy)||row.status!=='ready'} loading={mediaBusy===row.id+':download'} onClick={()=>void access(row,'download')}><Download size={16}/></AdminIconButton>
@@ -232,7 +254,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
     <div className="shrink-0"><PaginationBar page={page} pageSize={pageSize} totalItems={total} onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size);setPage(1);}} defaultPageSize={10} pageSizeOptions={[10,20,50]} storageKey="union.pbx.recordings.pageSize" showFilteredTotal={false}/></div>
    </AdminCard></section>}
    <div className="shrink-0 space-y-1.5 border-t border-border bg-card pt-2">
-    <div className="min-h-[16px] truncate text-xs font-medium text-muted-foreground">{playerRow?`${playerRow.contact_name||formatPbxNumber(playerRow.contact_number||'')} · ${new Date(playerRow.started_at).toLocaleString('pt-BR')} · ${direction[playerRow.scope]}`:'Reprodução'}</div>
+    <div className="min-h-[16px] truncate text-xs font-medium text-muted-foreground">{playerRow?`${playerRow.contact_name||formatPbxNumber(playerRow.contact_number||'')} · ${new Date(playerRow.started_at).toLocaleString('pt-BR')} · ${direction[playerRow.scope]} · expira em ${formatExpiry(playerRow.expires_at)}`:'Reprodução'}</div>
     <AdminRecordingPlayer src={playerUrl} durationSeconds={playerRow?.duration_seconds??0} audioRef={audio} playOnLoad onPlayingChange={setPlaying} onError={()=>setMediaError('Áudio indisponível. Selecione a gravação novamente.')}/>
     <p className="text-xs text-muted-foreground">As gravações ficam disponíveis após o encerramento e envio do áudio pela central.</p>
    </div>
