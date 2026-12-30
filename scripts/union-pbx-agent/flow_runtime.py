@@ -202,10 +202,17 @@ def apply(agent,state,org):
     flow=state['flow'];flow_id=identity(flow['id'])
     import grp
     group=grp.getgrnam('asterisk').gr_gid
+    # A selecao do catalogo (com URL assinada) nunca entra no estado persistido.
+    audio=state.get('audio')
+    state={key:value for key,value in state.items() if key!='audio'}
     if flow['enabled'] and flow['config'].get('version')==2:
         if flow.get('organization_id')!=org:raise FlowRuntimeError('Fluxo de outra empresa.')
         from standard_reception import native_flow_assets
-        roles,local=native_flow_assets(org,flow['config'],group)
+        chosen={}
+        if audio:
+            import audio_catalog
+            chosen=audio_catalog.overrides(agent,audio,audio_catalog.FLOW_ROLES)
+        roles,local=native_flow_assets(org,flow['config'],group,**({'overrides':chosen} if chosen else {}))
         state={**state,'prompts':list(state['prompts'])+local,'native_assets':roles}
     extensions,queues,prompts=catalog(agent,state,org) if flow['enabled'] else ({},{},{})
     validate_flow(flow,org,extensions,queues,prompts,legacy=agent.PROFILE_ID is None,native_assets=state.get('native_assets'))

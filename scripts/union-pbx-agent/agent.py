@@ -274,6 +274,37 @@ def select_profile(profile_id):
     QUEUE_STATE_DIR=STATE_DIR/'queues'
 
 
+def resolve_organization(value,pending_ok=False):
+    """Onde vive a central de uma organizacao nesta VPS: None = configuracao principal (agent.json,
+    central da plataforma); o proprio UUID = perfil isolado em tenants/<uuid>. Unico ponto de resolucao
+    para quem opera por organizacao. `pending_ok` aceita um perfil isolado ainda sem agent.json."""
+    try:
+        if str(uuid.UUID(value))!=value:raise ValueError()
+    except (ValueError,AttributeError,TypeError):
+        raise AgentError('O perfil exige um UUID canonico de organizacao.') from None
+    def owner(path):
+        if path.is_symlink():raise AgentError('Configuracao de perfil insegura.')
+        if not path.is_file():return None
+        try:return json.loads(path.read_text()).get('organization_id')
+        except (OSError,ValueError,AttributeError):
+            raise AgentError('Configuracao de perfil ilegivel.') from None
+    principal=owner(TENANT_CONFIG_ROOT.parent/'agent.json')
+    isolated=owner(TENANT_CONFIG_ROOT/value/'agent.json')
+    if isolated is not None and principal==value:
+        raise AgentError('Organizacao configurada duas vezes nesta VPS; corrija antes de continuar.')
+    if principal==value:return None
+    if isolated==value:return value
+    if isolated is not None:raise AgentError('A configuracao do perfil pertence a outra organizacao.')
+    if pending_ok:return value
+    raise AgentError('Esta organizacao nao tem central configurada nesta VPS.')
+
+
+def select_organization(value,pending_ok=False):
+    profile=resolve_organization(value,pending_ok)
+    if profile is not None:select_profile(profile)
+    return profile
+
+
 def validate_profile_config(config):
     if not isinstance(config,dict) or (PROFILE_ID is not None and config.get('organization_id')!=PROFILE_ID):
         raise AgentError('A configuracao nao pertence ao perfil selecionado.')
@@ -827,8 +858,20 @@ def guard_timeout_destination(kind,target_id,enabled,number):
             raise Busy('Remova o destino apos espera da fila antes de desativar ou renumerar.')
 
 
+def catalog_support():
+    try:
+        import audio_catalog
+        return audio_catalog
+    except ImportError:
+        if (STATE_DIR/'queue-music.json').exists():
+            raise AgentError('Reinstale o pacote do catalogo de audios antes de modificar as filas.') from None
+        return None
+
+
 def render_queue_configs(overrides=None, recording_override=None):
     states=queue_states(overrides)
+    catalog=catalog_support()
+    music=catalog.music_classes(runtime_api()) if catalog is not None else {}
     queue_lines=["; Filas internas gerenciadas pela Union. Nao modificar manualmente.\n"]
     dial_lines=[
         "; Testes internos das filas; a linha FVX nao e encaminhada aqui.\n",
@@ -860,7 +903,7 @@ def render_queue_configs(overrides=None, recording_override=None):
             "ringinuse=no\n",
             "wrapuptime=5\n",
             "autopause=no\n",
-            "musicclass=default\n",
+            "musicclass="+music.get(queue_id,"default")+"\n",
         ])
         if reception is not None and (reception.get("periodic_sequence") or reception.get("periodic")):
             sequence=reception.get("periodic_sequence") or [reception["periodic"]]
@@ -1197,10 +1240,13 @@ def install_queues():
 def apply_managed_queue_job(job,org_id):
     # No new preference means the pre-existing local queue-reception.json
     # stays untouched. Strip transport-only signed URLs before saving state.
+    audio=job.get('audio')
     if 'reception' not in job:
-        return apply_queue_job(job,org_id)
+        return apply_queue_job({k:v for k,v in job.items() if k!='audio'},org_id)
     queue_id=validate_queue_job(job,org_id)
-    clean={k:v for k,v in job.items() if k!='reception'}
+    clean={k:v for k,v in job.items() if k not in ('reception','audio')}
+    catalog=catalog_support()
+    if audio and catalog is None:raise AgentError('Catalogo de audios indisponivel.')
     config=job['reception']
     if not isinstance(config,dict) or set(config) not in ({'enabled','voice','welcome','interval'},{'enabled','voice','welcome','interval','periodic_enabled','periodic_sequence'},{'enabled','voice','welcome','interval','periodic_enabled','periodic_sequence','timeout_action','timeout_target_id'}) or type(config.get('periodic_enabled',True)) is not bool or type(config['enabled']) is not bool or config['voice'] not in ('feminino','masculino') or type(config['interval']) is not int or not 15<=config['interval']<=120:
         raise AgentError('Recepcao gerenciada invalida.')
@@ -1212,6 +1258,7 @@ def apply_managed_queue_job(job,org_id):
         raise AgentError('Recepcao desabilitada nao aceita avisos.')
     assert_no_calls()
     local={'interval':config['interval']}
+    music=None
     if config['enabled']:
         meta=config['welcome']
         if meta is not None:
@@ -1219,7 +1266,10 @@ def apply_managed_queue_job(job,org_id):
                 raise AgentError('Aviso de outra empresa.')
         from standard_reception import standard_assets
         group=grp.getgrnam('asterisk').gr_gid
-        local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None))
+        chosen=catalog.overrides(runtime_api(),audio,catalog.RECEPTION_ROLES) if audio else {}
+        if 'welcome' in chosen:meta=None
+        local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None,**({'overrides':chosen} if chosen else {})))
+        if audio and 'music' in audio:music=catalog.fetch(runtime_api(),audio['music'],catalog.MAX_MUSIC_SECONDS)
         if config.get('timeout_action','hangup') in ('queue','extension'):
             from standard_reception import transfer_asset
             local.update(timeout_action=config['timeout_action'],timeout_target_id=config['timeout_target_id'],transfer=transfer_asset(org_id,config['voice'],group))
@@ -1243,10 +1293,15 @@ def apply_managed_queue_job(job,org_id):
     if config['enabled']:document[queue_id]=local
     else:document.pop(queue_id,None)
     assert_no_calls()
+    undo_music=None
     try:
+        # Somente agentes com catalogo recebem `audio`; sem ele a musica atual fica como esta.
+        if audio is not None and catalog is not None and (music is not None or queue_id in catalog.music_classes(runtime_api())):
+            undo_music=catalog.install_music(runtime_api(),org_id,queue_id,music,grp.getgrnam('asterisk').gr_gid)
         write_atomic(path,json_bytes(document),0o600)
         apply_queue_job(clean,org_id)
     except BaseException:
+        if undo_music is not None:undo_music()
         if previous is None:path.unlink(missing_ok=True)
         else:write_atomic(path,previous,0o600)
         raise
@@ -1780,7 +1835,23 @@ def cycle(dry_run=False):
                 if len(capabilities["features"])<32:capabilities["features"].append("queue-routing-v1")
         except (ImportError,OSError):
             pass  # Incomplete installation must not interrupt existing calls or login.
+    catalog=None
+    if "queue-reception-v1" in capabilities["features"] and len(capabilities["features"])<32:
+        try:
+            catalog=catalog_support()
+            if catalog is not None and catalog.capability():
+                capabilities["features"].append("audio-catalog-v1")
+                manifest=None if dry_run else catalog.sync_request(config["organization_id"])
+                if manifest is not None:capabilities["audio_sync"]=manifest
+        except Exception as exc:
+            print("Catalogo de audios indisponivel: "+type(exc).__name__,file=sys.stderr)
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
+    if catalog is not None and not dry_run:
+        try:
+            catalog.publish_requested(runtime_api(),config,payload.get("preview_publish"))
+        except Exception as exc:
+            # A previa nunca pode atrapalhar ramais, filas ou login.
+            print("Previa nao publicada: "+type(exc).__name__,file=sys.stderr)
     remember_presence_inventory(config, payload)
     if "universal_report" in capabilities:_mark_report_sent("universal",universal_report_state(capabilities["universal_report"]))
     for kind, field in (('recording', 'recording_report'), ('call_modes', 'call_modes_report')):
@@ -2026,7 +2097,9 @@ def main():
     args=parser.parse_args()
     try:
         if args.profile is not None:
-            select_profile(args.profile)
+            # init/configure criam o perfil isolado; as demais acoes resolvem onde a central ja esta.
+            if args.action in ('init','configure'):select_profile(args.profile)
+            else:select_organization(args.profile,pending_ok=args.action=='public-key')
         if args.action=="public-key":
             print(PUBLIC_KEY.read_text().strip())
         else:

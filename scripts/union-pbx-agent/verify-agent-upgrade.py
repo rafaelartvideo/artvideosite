@@ -5,6 +5,7 @@ Never regenerate a dialplan from an unknown diff: releases with changed output
 must ship an explicit, tested migration before this gate can pass.
 """
 import argparse
+import importlib
 import importlib.util
 import json
 from pathlib import Path
@@ -39,13 +40,22 @@ def profiles(root=ROOT):
 
 
 def load_candidate(candidate, installed):
-    # Resolve auxiliary modules exactly as the installer will: existing runtime
-    # modules are retained; candidate is only the replacement agent.py.
+    # Resolve auxiliary modules exactly as the installer will leave them: the whole
+    # candidate release first, and whatever only exists on the VPS after it.
+    candidate, installed = Path(candidate).resolve(), Path(installed).resolve()
+    staged = candidate.parent != installed
     sys.path.insert(0, str(installed))
+    if staged:
+        sys.path.insert(0, str(candidate.parent))
     spec = importlib.util.spec_from_file_location("agent", candidate)
     module = importlib.util.module_from_spec(spec)
     sys.modules["agent"] = module
     spec.loader.exec_module(module)
+    if staged:
+        # Helper-bundle checks describe the INSTALLED files; the new set is verified again after install.
+        for name in ("recording_runtime", "universal_runtime_adapter"):
+            if (installed / (name + ".py")).is_file() and importlib.util.find_spec(name) is not None:
+                importlib.import_module(name).__file__ = str(installed / (name + ".py"))
     return module
 
 

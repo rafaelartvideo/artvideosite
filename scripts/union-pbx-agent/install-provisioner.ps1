@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Instalacao UNICA do provisionador central Union PABX na VPS (executar no PowerShell, na raiz do repositorio).
+  Publicacao UNICA do codigo do PABX na VPS compartilhada (executar no PowerShell, na raiz do repositorio).
 
 .DESCRIPTION
   Depois desta instalacao, ativar o PABX de qualquer empresa e feito pelo CRM, sem acessar a VPS.
@@ -9,7 +9,7 @@
     2. transfere o pacote para um diretorio temporario da VPS;
     3. executa install-provisioner.sh (idempotente, com backup e validacoes);
     4. valida o codigo compartilhado contra todos os perfis e coordena os agentes ativos numa janela sem chamadas; preserva chaves e configuracoes.
-  Repetir o comando atualiza o provisionador e o agent.py da VPS ja cadastrada, sem novo token.
+  Repetir o comando leva a VPS ja cadastrada para a versao oficial (release.json), sem novo token e para todas as empresas.
 
   O token de instalacao e gerado no CRM (Integracoes > PABX > Infraestrutura > Cadastrar VPS),
   vale por 30 minutos e so pode ser usado uma vez. Ele e lido de forma oculta e enviado ao
@@ -24,7 +24,9 @@
 .PARAMETER KeyFile
   Chave privada SSH opcional.
 .PARAMETER CheckOnly
-  Somente verifica a VPS e o pacote; nao instala nada e nao pede token.
+  Somente verifica a VPS e o pacote (mostra o que mudaria); nao instala nada e nao pede token.
+.PARAMETER Rollback
+  Restaura os arquivos da publicacao anterior, numa janela sem chamadas.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\union-pbx-agent\install-provisioner.ps1 -VpsHost minha-vps.exemplo.com -CheckOnly
@@ -36,7 +38,8 @@ param(
   [string]$User = 'root',
   [int]$Port = 22,
   [string]$KeyFile,
-  [switch]$CheckOnly
+  [switch]$CheckOnly,
+  [switch]$Rollback
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -47,7 +50,11 @@ foreach ($tool in 'ssh', 'scp') {
 if ($VpsHost -notmatch '^[A-Za-z0-9._:-]{1,253}$' -or $User -notmatch '^[a-z_][a-z0-9_-]{0,31}$') { throw 'Host ou usuario invalido.' }
 
 $source = $PSScriptRoot
-$files = 'provisioner.py', 'agent.py', 'process_lock.py', 'tenant_profile.py', 'union-pbx-provisioner.service', 'union-pbx-agent@.service', 'install-provisioner.sh', 'verify-agent-upgrade.py'
+if ($CheckOnly -and $Rollback) { throw 'Use -CheckOnly ou -Rollback, nao os dois.' }
+# O release.json e a lista oficial de modulos: tudo o que roda na VPS vai no mesmo pacote.
+$release = Get-Content (Join-Path $source 'release.json') -Raw | ConvertFrom-Json
+$modules = @($release.files.PSObject.Properties.Name)
+$files = $modules + @('release.json', 'union-pbx-provisioner.service', 'union-pbx-agent@.service', 'install-provisioner.sh', 'verify-agent-upgrade.py')
 foreach ($name in $files) { if (-not (Test-Path (Join-Path $source $name))) { throw "Arquivo ausente no repositorio: $name" } }
 
 # Pacote em diretorio temporario local, com finais de linha LF e manifesto SHA-256.
@@ -80,6 +87,10 @@ try {
     & ssh @sshOptions $remote "bash $remoteDir/install-provisioner.sh $remoteDir --check"
     if ($LASTEXITCODE -ne 0) { throw 'A verificacao encontrou problemas. Nada foi alterado.' }
     Write-Host 'Verificacao concluida. Nenhuma alteracao foi feita na VPS.'
+  } elseif ($Rollback) {
+    & ssh @sshOptions $remote "bash $remoteDir/install-provisioner.sh $remoteDir --rollback"
+    if ($LASTEXITCODE -ne 0) { throw 'Nao foi possivel restaurar a versao anterior.' }
+    Write-Host 'Versao anterior restaurada.'
   } else {
     # VPS ja cadastrada (reinstalacao/atualizacao): a identidade existente e mantida e nenhum token e necessario.
     & ssh @sshOptions $remote 'test -f /etc/union-pbx-agent/provisioner/vps.json'
