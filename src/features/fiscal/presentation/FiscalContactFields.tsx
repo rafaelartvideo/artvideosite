@@ -8,8 +8,8 @@ export const contactsValid=(value:FiscalContacts)=>normalizeContactEmail(value.e
 // Contatos opcionais do tomador de NFS-e, válidos somente para esta nota.
 export function FiscalContactFields({value,onChange,disabled}:{value:FiscalContacts;onChange:(patch:FiscalContacts)=>void;disabled?:boolean}){
  const id=useId(),[touched,setTouched]=useState<{email?:boolean;phone?:boolean}>({});
- return <div className="grid gap-3 sm:grid-cols-2">
-  <div className="min-w-0 sm:col-span-2"><FInput id={id+"email"} label="E-mail (opcional)" type="email" autoComplete="off" maxLength={CONTACT_EMAIL_MAX} value={value.email??""} disabled={disabled}
+ return <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+  <div className="min-w-0"><FInput id={id+"email"} label="E-mail (opcional)" type="email" autoComplete="off" maxLength={CONTACT_EMAIL_MAX} value={value.email??""} disabled={disabled}
    error={touched.email&&normalizeContactEmail(value.email)===null?"Informe um único e-mail válido, ou deixe em branco.":undefined}
    onBlur={()=>setTouched(t=>({...t,email:true}))} onChange={(e:{target:{value:string}})=>onChange({email:e.target.value})}/></div>
   <FInput id={id+"phone"} label="Telefone (opcional)" inputMode="tel" autoComplete="off" placeholder="(00) 0 0000-0000" value={formatPhone(value.phone??"")} disabled={disabled}
