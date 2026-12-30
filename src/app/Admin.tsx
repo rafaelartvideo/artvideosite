@@ -744,6 +744,7 @@ export function AdminDashboard({
               onManageQueues={canManagePbxTool ? () => setPbxModalSection("filas") : undefined}
               onManageTrunks={canManagePbxTool ? () => setPbxModalSection("troncos") : undefined}
               onManageFlows={canManagePbxTool ? () => setPbxModalSection("fluxos") : undefined}
+              onManageAudios={canManagePbxTool ? () => setPbxModalSection("audios") : undefined}
               onManageInbound={canManagePbxTool && isPlatformOperatorOrganization ? () => setPbxModalSection("entrada") : undefined}
               onRecordings={canAccessPbxRecordings ? () => setPbxModalSection("gravacoes") : undefined}
               onHistory={() => setPbxModalSection("historico")}

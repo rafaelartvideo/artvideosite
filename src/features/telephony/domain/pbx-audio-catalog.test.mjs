@@ -85,7 +85,9 @@ test('publicação: autorização do banco antes de gravar e versão só pelo se
   const authorize = upload.indexOf('pbx_catalog_authorize_upload');
   assert.ok(authorize > 0 && authorize < upload.indexOf('storage.upload'));
   assert.ok(upload.indexOf('inspectPbxWav(raw') < upload.indexOf('storage.upload'));
-  assert.ok(upload.includes('upsert: false'));
+  // O objeto tem o nome do hash dos próprios bytes: regravar só repete o mesmo conteúdo.
+  assert.ok(upload.includes('crypto.subtle.digest("SHA-256", raw') && upload.includes('storage.upload(sha + ".wav", raw,'));
+  assert.ok(upload.indexOf('pbx_catalog_orphan_objects') > upload.indexOf('pbx_catalog_register_version'));
   assert.match(migration, /grant execute on function public\.pbx_catalog_register_version\([^)]*\) to service_role;/);
   assert.match(migration, /revoke all on function public\.pbx_catalog_admin[\s\S]*?from public, anon, authenticated, service_role;/);
 });
@@ -130,4 +132,23 @@ test('catálogo e infraestrutura só aparecem para a administração da Union; p
   assert.ok(reception.indexOf('await audio.save(queueId)') < reception.indexOf('pbx_save_queue_reception_v2'));
   // As vozes padrão continuam com os próprios players.
   assert.ok(reception.includes('<PbxStandardVoicePreview'));
+});
+
+test('armazenamento: ilimitado não gera percentual e o limite digitado é validado', () => {
+  assert.deepEqual(rules.storageUsage(500, null), { percent: null, available: null, full: false });
+  assert.deepEqual(rules.storageUsage(50, 200), { percent: 25, available: 150, full: false });
+  assert.deepEqual(rules.storageUsage(300, 200), { percent: 100, available: 0, full: true });
+  assert.equal(rules.limitFromInput({ unlimited: true, value: 'x', unit: 'MB' }), null);
+  assert.equal(rules.limitFromInput({ unlimited: false, value: '1,5', unit: 'GB' }), 1.5 * 1024 ** 3);
+  for (const value of ['', ' ', '-1', 'abc', '2000']) assert.equal(rules.limitFromInput({ unlimited: false, value, unit: 'GB' }), undefined, value);
+  assert.deepEqual(rules.limitToInput(2 * 1024 ** 3), { unlimited: false, value: '2', unit: 'GB' });
+  assert.deepEqual(rules.limitToInput(null), { unlimited: true, value: '', unit: 'MB' });
+  assert.equal(rules.formatStorage(1536 * 1024), '1,5 MB');
+});
+
+test('o limite da empresa é conferido antes de gravar o arquivo e de novo no registro, sob trava', () => {
+  const quota = read('supabase/migrations/20261231220000_pbx_own_audio_management.sql');
+  assert.ok(upload.indexOf('pbx_catalog_quota_allows') > 0 && upload.indexOf('pbx_catalog_quota_allows') < upload.indexOf('storage.upload('));
+  assert.match(quota, /pg_advisory_xact_lock\(pg_catalog\.hashtextextended\('pbx-catalog-quota:'/);
+  assert.match(quota, /grant execute on function public\.pbx_catalog_quota_allows\(uuid, uuid, text, integer\) to service_role;/);
 });

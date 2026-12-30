@@ -15,7 +15,7 @@ $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 grant execute on function auth.uid() to anon, authenticated, service_role;
 
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, created_at timestamptz default now());
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, created_at timestamptz default now(), updated_at timestamptz default now());
 alter table storage.objects enable row level security;
 grant all on storage.objects to anon, authenticated, service_role;
 -- Política ampla de propósito: as restritivas da migration precisam segurar o bucket mesmo assim.
@@ -26,9 +26,9 @@ create table public.profiles (id uuid primary key, full_name text);
 create table public.organization_members (organization_id uuid not null, user_id uuid not null, status text not null default 'active', permissions text[] not null);
 create table public.pbx_agents (organization_id uuid not null, enabled boolean not null default true, last_seen_at timestamptz);
 create table public.pbx_vps_hosts (id uuid primary key default gen_random_uuid(), name text, revoked_at timestamptz);
-create table public.pbx_queues (id uuid primary key, organization_id uuid not null, provisioning_status text not null default 'applied',
+create table public.pbx_queues (id uuid primary key, organization_id uuid not null, name text not null default 'Fila', provisioning_status text not null default 'applied',
   last_error text, updated_at timestamptz not null default now());
-create table public.pbx_call_flows (id uuid primary key, organization_id uuid not null, enabled boolean not null default true,
+create table public.pbx_call_flows (id uuid primary key, organization_id uuid not null, name text not null default 'Atendimento', enabled boolean not null default true,
   config jsonb not null default '{}', provisioning_status text not null default 'applied', last_error text, updated_at timestamptz not null default now());
 
 -- Como em produção: nova versão do fluxo ativo revalida o destino, que precisa estar aplicado.

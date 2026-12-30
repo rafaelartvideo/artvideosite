@@ -9,7 +9,7 @@ import { ConfirmDialog, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import {
   deleteCatalogAudio, fetchCatalogAdmin, fetchCatalogHistory, saveCatalogAudio, setOwnUploads, uploadCatalogAudio,
-  type CatalogAdmin, type CatalogAudio, type CatalogHistory,
+  type CatalogAdmin, type CatalogAudio, type CatalogCompany, type CatalogHistory,
 } from "../application/pbx-audio-catalog";
 import {
   AUDIO_CATEGORIES, AVAILABILITY_LABEL, EMPTY_FILTERS, ROLE_LABEL, audienceLabel, categoryLabel, filterCatalog, formatDuration,
@@ -17,6 +17,7 @@ import {
 } from "../domain/pbx-audio-catalog";
 import { PbxAudioFileField, type PreparedAudio } from "./PbxAudioFileField";
 import { PbxCatalogPlayer } from "./PbxCatalogPlayer";
+import { PbxStorageLimitField } from "./PbxStorageLimitField";
 
 type Tab = "audios" | "companies";
 type Form = {
@@ -189,10 +190,13 @@ export function PbxAudioCatalogDialog({ open, onClose }: { open: boolean; onClos
                 </tr>)}</tbody>
               </table></div>}
           </> : companies.length === 0 ? <AdminSectionEmpty>Nenhuma empresa com o módulo PABX.</AdminSectionEmpty>
-            : <ul className="divide-y divide-border rounded-lg border border-border">{companies.map(company => <li key={company.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
-              <div className="min-w-0"><p className="truncate text-sm font-semibold text-foreground">{company.name}</p>
-                <p className="text-xs text-muted-foreground">{company.ready ? "Central pronta para o catálogo" : "Central aguardando atualização ou desconectada"}</p></div>
-              <FToggle label="Permitir áudios próprios" checked={company.own_uploads} onChange={enabled => void toggleOwnUploads(company.id, enabled)} />
+            : <ul className="divide-y divide-border rounded-lg border border-border">{companies.map((company: CatalogCompany) => <li key={company.id} className="space-y-2 px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0"><p className="truncate text-sm font-semibold text-foreground">{company.name}</p>
+                  <p className="text-xs text-muted-foreground">{company.ready ? "Central pronta para o catálogo" : "Central aguardando atualização ou desconectada"}</p></div>
+                <FToggle label="Permitir áudios próprios" checked={company.own_uploads} onChange={enabled => void toggleOwnUploads(company.id, enabled)} />
+              </div>
+              <PbxStorageLimitField key={company.id + ":" + company.limit_bytes} company={company} onSaved={refresh} />
             </li>)}</ul>}
         </>}
     </div>

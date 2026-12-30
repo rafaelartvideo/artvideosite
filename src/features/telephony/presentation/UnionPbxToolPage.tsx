@@ -75,7 +75,7 @@ type SipSession = CallControlSession & PbxDigitSession & {
   unmute: (options: { audio: boolean }) => void;
 };
 
-export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onManageFlows, onManageTrunks, onManageInbound, onHistory, onRecordings, isPageOpen, allowExternalCalls = false }: { onBack: () => void; onOpen: () => void; onManage?: () => void; onManageQueues?: () => void; onManageFlows?: () => void; onManageTrunks?: () => void; onManageInbound?: () => void; onHistory?: () => void; onRecordings?: () => void; isPageOpen: boolean; allowExternalCalls?: boolean }) {
+export function UnionPbxToolPage({ onBack, onOpen, onManage, onManageQueues, onManageFlows, onManageTrunks, onManageInbound, onManageAudios, onHistory, onRecordings, isPageOpen, allowExternalCalls = false }: { onBack: () => void; onOpen: () => void; onManage?: () => void; onManageQueues?: () => void; onManageFlows?: () => void; onManageTrunks?: () => void; onManageInbound?: () => void; onManageAudios?: () => void; onHistory?: () => void; onRecordings?: () => void; isPageOpen: boolean; allowExternalCalls?: boolean }) {
   const { activeOrganizationId, organizations, user, session: authSession } = useAuth();
   const intentKey = pbxSessionKey(authSession?.access_token, user?.id, activeOrganizationId);
   const isPlatformOperatorOrganization = organizations.find(item => item.organization_id === activeOrganizationId)?.is_platform_operator === true;
@@ -450,6 +450,7 @@ setTestFlowError('');
     else if (section === "fluxos") onManageFlows?.();
     else if (section === "troncos") onManageTrunks?.();
     else if (section === "entrada") onManageInbound?.();
+    else if (section === "audios") onManageAudios?.();
   };
 
   const clearAudio = () => {

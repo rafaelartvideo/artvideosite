@@ -11,7 +11,7 @@ export type CatalogAudio = {
   published_by: string | null; version: number | null; sha256: string | null; duration_seconds: number | null; size_bytes: number | null;
   companies: string[]; versions: CatalogVersion[] | null; usage: CatalogUsage[];
 };
-export type CatalogCompany = { id: string; name: string; own_uploads: boolean; ready: boolean };
+export type CatalogCompany = { id: string; name: string; own_uploads: boolean; ready: boolean; used_bytes: number; limit_bytes: number | null };
 export type CatalogAdmin = { audios: CatalogAudio[]; companies: CatalogCompany[] };
 export type CompanyCatalog = { ready: boolean; own_uploads: boolean; audios: CompanyAudio[] };
 export type CatalogHistory = { action: string; created_at: string; actor: string | null };
@@ -76,3 +76,24 @@ export async function uploadCatalogAudio(blob: Blob, meta: {
   } catch { /* A função pode não ter respondido com JSON. */ }
   return { data: null, error: message };
 }
+
+export type OwnAudio = {
+  id: string; name: string; category: string; description: string | null; voice: "feminino" | "masculino" | null; active: boolean;
+  version: number | null; sha256: string | null; duration_seconds: number | null; updated_at: string; stored_bytes: number; versions: number;
+  usage: { kind: "queue" | "flow"; role: AudioRole; name: string | null; status: string | null }[];
+};
+export type CompanyLibrary = {
+  can_manage: boolean; own_uploads: boolean; ready: boolean; used_bytes: number; limit_bytes: number | null; audios: OwnAudio[];
+};
+export const setStorageLimit = (organizationId: string, bytes: number | null) =>
+  call<null>("pbx_catalog_set_storage_limit", { p_org: organizationId, p_bytes: bytes }, "Não foi possível alterar o limite.");
+export const fetchCompanyLibrary = (organizationId: string, signal?: AbortSignal) =>
+  call<CompanyLibrary>("pbx_catalog_company_library", { p_org: organizationId }, "Não foi possível carregar os áudios.", signal);
+export const saveOwnAudio = (organizationId: string, input: {
+  id: string; name: string; category: string; description: string; voice: string | null; active: boolean;
+}) => call<{ targets_deferred: number }>("pbx_catalog_company_save", {
+  p_org: organizationId, p_audio: input.id, p_name: input.name, p_category: input.category, p_description: input.description,
+  p_voice: input.voice, p_active: input.active,
+}, "Não foi possível salvar o áudio.");
+export const deleteOwnAudio = (organizationId: string, id: string) =>
+  call<null>("pbx_catalog_company_delete", { p_org: organizationId, p_audio: id }, "Não foi possível excluir o áudio.");
