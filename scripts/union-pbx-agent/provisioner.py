@@ -516,6 +516,7 @@ class Provisioner:
             self.desired = [item for item in reply["desired"] if isinstance(item, dict)][:200]
             self.desired_hash = reply.get("desired_hash") if isinstance(reply.get("desired_hash"), str) else None
             self._save_state()
+        self.flush_update_status()
         update = reply.get("update")
         if isinstance(update, dict):
             self.start_update(update)
@@ -527,6 +528,20 @@ class Provisioner:
         self.prepare_telephony(observed)
         wait = reply.get("next_poll_seconds")
         return int(wait) if isinstance(wait, int) and 2 <= wait <= 120 else 30
+
+    def flush_update_status(self) -> None:
+        """Reenvia o resultado final que o atualizador nao conseguiu entregar ao CRM."""
+        path = self.updates_dir / "status.json"
+        try:
+            status = json.loads(path.read_text())
+            if status.get("unsent") is not True or status.get("state") not in ("validating", "failed", "rolled_back", "cancelled") \
+                    or not UUID_RE.match(str(status.get("id"))) or time.time() - int(status.get("at")) < 60:
+                return
+            self.api.call({"action": "update_report", "update_id": status["id"], "state": status["state"],
+                           "detail": status.get("detail")})
+            write_atomic(path, json.dumps({**status, "unsent": False}).encode())
+        except (ProvisionerError, OSError, ValueError, TypeError, AttributeError):
+            return
 
     def start_update(self, update: dict) -> None:
         """Entrega o pedido ao atualizador (unit propria). A assinatura e conferida por ele, nao aqui."""

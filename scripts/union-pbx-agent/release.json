@@ -1,5 +1,5 @@
 {
-  "digest": "684e7522fd4b1b79a8f194d3134d2913f772f86a33b986d6e18e476cf7c5b691",
+  "digest": "3b3dcf1a598e6a65ee5c4ef6f51d6f407885da68da6e0ff0a9b1b12d65a77eda",
   "files": {
     "agent.py": "68510282feae06e41c604a353dbf040bcf4ac6b180af52bbdb29f5951955e2ea",
     "audio_catalog.py": "1090c0e1fedb2812a7a4469bdd017607055986b6012f143a3cf4d96cb72834c1",
@@ -19,7 +19,7 @@
     "outbound_capacity.py": "5f8f7737495928ba7d05612c631df4aa53f30d63a03756f0254c0662086d8f3a",
     "outbound_router.py": "590dbe456708ebbfdbde6e2e789fb36f3fa927adeaec3efa1dcd5eb21d0ae068",
     "process_lock.py": "8017044b330ec1cd8329f93920eea973cef44f50d55e594ecb9f891f4df00769",
-    "provisioner.py": "877258e7924570d1c066f09f279b38531fd78919bcf8ac53e34d2950d577a0d1",
+    "provisioner.py": "2b313d4f68506342af30b23413b16f2957aea141efc90cc319a39fdddffbe808",
     "publish_queue_periodic_previews.py": "0dd1c33152c78f45aa20f5dc76ce76e331012334781b63fa53cc031ca8f59425",
     "queue_availability.py": "b9769cab20f046d9988162888993493f95f268382350cc3142a386ddc53336cb",
     "recording_agi.py": "1ab5cf5b5d79702a946e9dbb78ece99ea57dd4ac607ee630c7d1cd811366cb0d",
@@ -40,7 +40,7 @@
     "universal_runtime_adapter.py": "3fd489646c1c82ead226587acbf0615c7f6f7274f139992db059d238de954d94",
     "universal_telephony.py": "5d0299acd9657222ef4fe08a8f113b9ff86d0d0158123381c44dcdaf34f1904a",
     "universal_telephony_runtime.py": "65458bfb7de45c55fc4a6b6c0dc0fd8c0ee9f83d0cba1f8ce93edb0083084316",
-    "updater.py": "c74acd07c7ca6763795f70a99bbd23b6e9553e7043671d6828198d89c4d3afd1"
+    "updater.py": "03a8bac516c0b27511615958df970590113e169cafdd3349e815ed5eb100e677"
   },
   "version": "2.1.0"
 }

@@ -19,6 +19,7 @@ SHIMS = {
     'systemctl': '''#!/bin/sh
 echo "$@" >> "$FAKE/systemctl.log"
 case "$1" in
+daemon-reload) [ -z "$FAIL_RELOAD" ] || exit 1 ;;
 list-units) echo 'union-pbx-agent.service loaded active running agente' ;;
 is-active) case "$*" in *observer*) exit 3 ;; *) exit 0 ;; esac ;;
 esac
@@ -244,6 +245,21 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--rollback', UNION_SCOPED_ROLLBACK='1')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_untouched()
+
+    def test_failed_rollback_restarts_what_it_stopped(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        (self.fake / 'systemctl.log').unlink()
+        result = self.run_installer('--rollback', FAIL_RELOAD='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(self.log(), r'(?ms)^stop union-pbx-agent\.service.*^start union-pbx-agent\.service')
+
+    def test_rollback_keeps_the_current_key_list(self):
+        keys = self.fake / 'etc/union-pbx-agent/release-keys.json'
+        keys.write_text('{"keys":[],"revoked":["antiga"]}\n')
+        self.assertEqual(self.run_installer().returncode, 0)
+        published = keys.read_bytes()
+        self.assertEqual(self.run_installer('--rollback').returncode, 0)
+        self.assertEqual(keys.read_bytes(), published)
 
     def test_updater_unit_can_write_backups_and_recovers_when_killed(self):
         unit = (HERE / 'union-pbx-updater.service').read_text()

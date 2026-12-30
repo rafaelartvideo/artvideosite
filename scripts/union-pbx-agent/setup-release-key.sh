@@ -4,6 +4,9 @@
 #   bash scripts/union-pbx-agent/setup-release-key.sh            # primeira chave
 #   bash scripts/union-pbx-agent/setup-release-key.sh --rotate   # chave nova, sem tirar a atual
 #
+# Há dois segredos, "principal" (PBX_RELEASE_SIGNING_KEY) e "reserva" (PBX_RELEASE_SIGNING_KEY_NEXT). A troca
+# grava no que NÃO guarda a chave mais nova, então trocas seguidas se alternam sem apagar a chave em uso.
+#
 # A chave privada é gerada numa pasta temporária, enviada direto ao segredo do ambiente "pbx-release" (com
 # aprovação obrigatória) e apagada. Ela não é exibida nem fica no repositório. Só a chave pública é gravada.
 set -euo pipefail
@@ -23,14 +26,18 @@ for tool in openssl gh "${python:-python}"; do command -v "$tool" >/dev/null || 
 [[ -n "$python" ]] || { echo "Python não está funcionando." >&2; exit 1; }
 gh auth status >/dev/null
 
-count="$("$python" -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["keys"]))' "$keys")"
-secret=PBX_RELEASE_SIGNING_KEY
+# Espaço da chave mais nova ainda válida ("" quando não há chave).
+newest="$("$python" -c 'import json,sys
+d = json.load(open(sys.argv[1]))
+valid = [k for k in d["keys"] if k["id"] not in d.get("revoked", [])]
+print(valid[-1].get("slot", "principal") if valid else "")' "$keys" | tr -d '\r')"
 if [[ "$mode" == --rotate ]]; then
-  [[ "$count" -gt 0 ]] || { echo "Não há chave atual; rode sem --rotate." >&2; exit 1; }
-  secret=PBX_RELEASE_SIGNING_KEY_NEXT
+  [[ -n "$newest" ]] || { echo "Não há chave atual; rode sem --rotate." >&2; exit 1; }
 else
-  [[ "$count" == 0 ]] || { echo "Já existe chave. Para trocar, use --rotate." >&2; exit 1; }
+  [[ -z "$newest" ]] || { echo "Já existe chave. Para trocar, use --rotate." >&2; exit 1; }
 fi
+if [[ "$newest" == principal ]]; then slot=reserva; secret=PBX_RELEASE_SIGNING_KEY_NEXT
+else slot=principal; secret=PBX_RELEASE_SIGNING_KEY; fi
 
 umask 077
 folder="$(mktemp -d)"
@@ -46,11 +53,11 @@ printf '{"reviewers":[{"type":"User","id":%s}],"deployment_branch_policy":{"prot
 gh api -X POST "repos/$repo/environments/$environment/deployment-branch-policies" -f name=main >/dev/null 2>&1 || true
 gh secret set "$secret" --env "$environment" --repo "$repo" < "$folder/key.pem"
 
-"$python" - "$keys" "$mirror" "union-pbx-$(date +%Y%m%d%H%M)" "$public" <<'PY'
+"$python" - "$keys" "$mirror" "union-pbx-$(date +%Y%m%d%H%M)" "$public" "$slot" <<'PY'
 import json, sys
-keys_path, mirror_path, key_id, public = sys.argv[1:5]
+keys_path, mirror_path, key_id, public, slot = sys.argv[1:6]
 document = json.load(open(keys_path))
-document['keys'].append({'id': key_id, 'public_key': public})
+document['keys'].append({'id': key_id, 'public_key': public, 'slot': slot})
 text = json.dumps(document, indent=2) + '\n'
 open(keys_path, 'w', newline='\n').write(text)
 source = open(mirror_path, encoding='utf-8').read()
@@ -58,5 +65,5 @@ start = source.index('= {') + 2
 open(mirror_path, 'w', encoding='utf-8', newline='\n').write(source[:start] + text.rstrip('\n') + ';\n')
 print('Chave pública registrada: ' + key_id)
 PY
-echo "Segredo $secret gravado no ambiente $environment."
+echo "Segredo $secret gravado no ambiente $environment (espaço de chave: $slot)."
 echo "Agora: faça commit de $keys e $mirror (só contêm a chave pública) e publique a função union-pbx-release."

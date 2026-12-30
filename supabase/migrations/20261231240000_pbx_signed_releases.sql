@@ -5,7 +5,7 @@
 -- O banco não é a fonte de confiança do pacote: a VPS confere a assinatura Ed25519 com a chave que ela já tem.
 -- Aqui só existem duas operações (instalar uma versão publicada ou reverter), sem comando, caminho ou script.
 --
--- Reversão: revogar as funções novas; as tabelas podem permanecer.
+-- Reversão: revogar as funções novas; tabelas, coluna auto_update, bucket e política podem permanecer.
 
 create table public.pbx_releases (
   id uuid primary key default gen_random_uuid(),
@@ -34,6 +34,7 @@ create table public.pbx_vps_updates (
   automatic boolean not null default false,
   scheduled_for timestamptz not null default now(),
   claimed_at timestamptz,
+  deliveries smallint not null default 0,
   cancel_requested boolean not null default false,
   requested_by uuid,
   created_at timestamptz not null default now(),
@@ -75,8 +76,18 @@ begin
   values (v_sequence, p_release->>'version', p_release->>'manifest', p_release->>'signature', p_release->>'package_sha256',
     (p_release->>'package_size')::integer, p_release->>'key_id', left(p_release->>'commit', 64), coalesce(p_release->'notes', '[]'::jsonb))
   returning id into v_id;
+  perform private.pbx_audit('system', null, null, null, null, 'release.publish',
+    jsonb_build_object('version', p_release->>'version', 'sequence', v_sequence, 'key_id', p_release->>'key_id'));
   return v_id;
 end $$;
+
+-- Operação iniciada e sem retorno há 12 horas não pode segurar a fila da VPS.
+create function private.pbx_expire_updates(p_vps_id uuid) returns void
+language sql security definer set search_path = '' as $$
+  update public.pbx_vps_updates set state = 'failed', detail = 'Sem retorno da VPS. Confira o serviço do atualizador.',
+    updated_at = now(), finished_at = now()
+  where vps_id = p_vps_id and finished_at is null and state <> 'pending' and updated_at < now() - interval '12 hours';
+$$;
 
 -- A cada consulta da VPS: conclui o que foi confirmado, expira o que ficou sem retorno e entrega o que está na hora.
 create function public.pbx_vps_next_update(p_vps_id uuid) returns jsonb
@@ -96,11 +107,7 @@ begin
         updated_at = now(), finished_at = now() where id = u.id;
       return null;
     end if;
-    if u.state <> 'pending' and u.updated_at < now() - interval '12 hours' then
-      update public.pbx_vps_updates set state = 'failed', detail = 'Sem retorno da VPS. Confira o serviço do atualizador.',
-        updated_at = now(), finished_at = now() where id = u.id;
-      return null;
-    end if;
+    perform private.pbx_expire_updates(h.id);
   elsif h.auto_update and v_installed is not null then
     -- Automática: só a versão mais nova, uma tentativa por versão (falha ou reversão não se repete sozinha).
     select * into r from public.pbx_releases where withdrawn_at is null order by sequence desc limit 1;
@@ -122,7 +129,16 @@ begin
 
   -- Entregue uma vez; se o atualizador nunca respondeu, volta a ser entregue depois de 10 minutos.
   if u.state <> 'pending' or u.scheduled_for > now() or u.claimed_at > now() - interval '10 minutes' then return null; end if;
-  update public.pbx_vps_updates set claimed_at = now(), updated_at = now() where id = u.id;
+  if u.deliveries >= 6 then
+    update public.pbx_vps_updates set state = 'failed', detail = 'O atualizador não respondeu. Confira o serviço na VPS.',
+      updated_at = now(), finished_at = now() where id = u.id;
+    return null;
+  end if;
+  -- O instalador para o provisionador: não começa no meio da operação de uma empresa.
+  if exists (select 1 from public.pbx_provisioning_jobs where vps_id = h.id and status = 'running' and lease_expires_at > now()) then
+    return null;
+  end if;
+  update public.pbx_vps_updates set claimed_at = now(), updated_at = now(), deliveries = deliveries + 1 where id = u.id;
   if u.action = 'rollback' then return jsonb_build_object('id', u.id, 'action', 'rollback'); end if;
   return jsonb_build_object('id', u.id, 'action', 'install', 'manifest', r.manifest, 'signature', r.signature, 'sequence', r.sequence);
 end $$;
@@ -133,8 +149,8 @@ declare u public.pbx_vps_updates%rowtype; v_final boolean := p_state in ('failed
 begin
   select * into u from public.pbx_vps_updates where id = p_update_id and vps_id = p_vps_id for update;
   if not found then raise exception 'Atualização inexistente.' using errcode = '42501'; end if;
-  -- Encerrada não é reaberta por um relato atrasado.
-  if u.finished_at is not null then return jsonb_build_object('cancel', u.state = 'cancelled'); end if;
+  -- Encerrada não é reaberta por um relato atrasado, e o atualizador que ainda não instalou deve parar.
+  if u.finished_at is not null then return jsonb_build_object('cancel', true); end if;
   if p_state is null or p_state in ('pending','done') then raise exception 'Estado inválido.' using errcode = '23514'; end if;
   update public.pbx_vps_updates set state = p_state, detail = left(p_detail, 200), updated_at = now(),
     finished_at = case when v_final then now() end where id = u.id;
@@ -180,10 +196,13 @@ begin
   if h.release->>'version' is not null and private.pbx_version_key(r.version) < private.pbx_version_key(h.release->>'version') then
     raise exception 'A VPS já está numa versão mais nova.' using errcode = '23514'; end if;
   if p_scheduled_for > now() + interval '30 days' then raise exception 'Agende para os próximos 30 dias.' using errcode = '23514'; end if;
+  perform private.pbx_expire_updates(h.id);
   if exists (select 1 from public.pbx_vps_updates where vps_id = h.id and finished_at is null) then
     raise exception 'Já existe uma atualização em andamento nesta VPS.' using errcode = '23514'; end if;
   insert into public.pbx_vps_updates (vps_id, release_id, action, scheduled_for, requested_by)
   values (h.id, r.id, 'install', coalesce(p_scheduled_for, now()), (select auth.uid())) returning id into v_id;
+  perform private.pbx_audit('user', (select auth.uid()), h.id, null, null, 'release.update_request',
+    jsonb_build_object('version', r.version, 'scheduled_for', coalesce(p_scheduled_for, now())));
   return v_id;
 end $$;
 
@@ -194,11 +213,13 @@ begin
   perform private.pbx_require_platform_admin();
   perform 1 from public.pbx_vps_hosts where id = p_vps and revoked_at is null for update;
   if not found then raise exception 'VPS inexistente.' using errcode = '23514'; end if;
+  perform private.pbx_expire_updates(p_vps);
   if exists (select 1 from public.pbx_vps_updates where vps_id = p_vps and finished_at is null) then
     raise exception 'Já existe uma atualização em andamento nesta VPS.' using errcode = '23514'; end if;
   if not exists (select 1 from public.pbx_vps_updates where vps_id = p_vps and action = 'install' and state = 'done') then
     raise exception 'Não há atualização feita pelo CRM para reverter nesta VPS.' using errcode = '23514'; end if;
   insert into public.pbx_vps_updates (vps_id, action, requested_by) values (p_vps, 'rollback', (select auth.uid())) returning id into v_id;
+  perform private.pbx_audit('user', (select auth.uid()), p_vps, null, null, 'release.rollback_request');
   return v_id;
 end $$;
 
@@ -209,13 +230,16 @@ begin
   perform private.pbx_require_platform_admin();
   select * into u from public.pbx_vps_updates where id = p_update and finished_at is null for update;
   if not found then raise exception 'Atualização já encerrada.' using errcode = '23514'; end if;
-  if u.state = 'pending' and u.claimed_at is null then
-    update public.pbx_vps_updates set state = 'cancelled', detail = 'Cancelada antes de iniciar.', updated_at = now(), finished_at = now() where id = u.id;
-  elsif u.state in ('pending','waiting_window','downloading','verifying') then
-    update public.pbx_vps_updates set cancel_requested = true, updated_at = now() where id = u.id;
-  else
+  if u.state not in ('pending','waiting_window','downloading','verifying') then
     raise exception 'A instalação já começou e não pode ser cancelada.' using errcode = '23514';
   end if;
+  -- Sem atualizador a caminho, ou mudo há 15 minutos (a espera relata a cada minuto): encerra na hora.
+  if (u.state = 'pending' and u.claimed_at is null) or u.updated_at < now() - interval '15 minutes' then
+    update public.pbx_vps_updates set state = 'cancelled', detail = 'Cancelada antes de instalar.', updated_at = now(), finished_at = now() where id = u.id;
+  else
+    update public.pbx_vps_updates set cancel_requested = true where id = u.id;
+  end if;
+  perform private.pbx_audit('user', (select auth.uid()), u.vps_id, null, null, 'release.cancel');
 end $$;
 
 create function public.pbx_set_vps_auto_update(p_vps uuid, p_enabled boolean) returns void
@@ -224,6 +248,8 @@ begin
   perform private.pbx_require_platform_admin();
   update public.pbx_vps_hosts set auto_update = coalesce(p_enabled, false) where id = p_vps and revoked_at is null;
   if not found then raise exception 'VPS inexistente.' using errcode = '23514'; end if;
+  perform private.pbx_audit('user', (select auth.uid()), p_vps, null, null, 'release.auto_update',
+    jsonb_build_object('enabled', coalesce(p_enabled, false)));
 end $$;
 
 -- Retira uma versão com problema: deixa de ser oferecida e cancela o que ainda não começou.
@@ -233,13 +259,14 @@ begin
   perform private.pbx_require_platform_admin();
   update public.pbx_releases set withdrawn_at = now(), withdrawn_by = (select auth.uid()) where id = p_release and withdrawn_at is null;
   if not found then raise exception 'Versão já retirada ou inexistente.' using errcode = '23514'; end if;
+  perform private.pbx_audit('user', (select auth.uid()), null, null, null, 'release.withdraw', jsonb_build_object('release', p_release));
   update public.pbx_vps_updates set state = 'cancelled', detail = 'Versão retirada.', updated_at = now(), finished_at = now()
   where release_id = p_release and finished_at is null and state = 'pending' and claimed_at is null;
   update public.pbx_vps_updates set cancel_requested = true, updated_at = now()
   where release_id = p_release and finished_at is null and state in ('pending','waiting_window','downloading','verifying');
 end $$;
 
-revoke all on function private.pbx_version_key(text), private.pbx_require_platform_admin() from public, anon, authenticated, service_role;
+revoke all on function private.pbx_version_key(text), private.pbx_require_platform_admin(), private.pbx_expire_updates(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.pbx_release_publish(jsonb), public.pbx_vps_next_update(uuid), public.pbx_vps_report_update(uuid, uuid, text, text),
   public.pbx_release_overview(), public.pbx_request_vps_update(uuid, uuid, timestamptz), public.pbx_request_vps_rollback(uuid),
   public.pbx_cancel_vps_update(uuid), public.pbx_set_vps_auto_update(uuid, boolean), public.pbx_withdraw_release(uuid)

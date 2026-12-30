@@ -96,6 +96,34 @@ begin
   assert public.pbx_vps_next_update(vps) is null, 'entregou pedido cancelado';
   assert (select state = 'cancelled' and finished_at is not null from public.pbx_vps_updates where id = u), 'pedido cancelado ficou preso';
 
+  -- Entrega espera a operação de empresa em andamento e desiste depois de seis tentativas sem resposta.
+  u := public.pbx_request_vps_update(vps, r2, null);
+  insert into public.pbx_provisioning_jobs values (vps, 'running', now() + interval '5 minutes');
+  assert public.pbx_vps_next_update(vps) is null, 'entregou junto com o provisionamento';
+  delete from public.pbx_provisioning_jobs;
+  for i in 1..6 loop
+    assert public.pbx_vps_next_update(vps) is not null, 'entrega ' || i;
+    update public.pbx_vps_updates set claimed_at = now() - interval '11 minutes' where id = u;
+  end loop;
+  assert public.pbx_vps_next_update(vps) is null, 'sétima entrega';
+  assert (select state from public.pbx_vps_updates where id = u) = 'failed', 'reentrega sem fim';
+  assert public.pbx_vps_report_update(vps, u, 'checking', null)->>'cancel' = 'true', 'pedido encerrado foi instalado';
+
+  -- VPS muda: o segundo cancelamento, 15 minutos sem relato, encerra sem depender dela.
+  u := public.pbx_request_vps_update(vps, r2, null);
+  perform public.pbx_vps_next_update(vps);
+  perform public.pbx_vps_report_update(vps, u, 'waiting_window', null);
+  update public.pbx_vps_updates set updated_at = now() - interval '16 minutes' where id = u;
+  perform public.pbx_cancel_vps_update(u);
+  assert (select state = 'cancelled' and finished_at is not null from public.pbx_vps_updates where id = u), 'preso com a VPS muda';
+
+  -- Sem a VPS consultar, um novo pedido libera o que ficou sem retorno.
+  u := public.pbx_request_vps_update(vps, r2, null);
+  update public.pbx_vps_updates set state = 'installing', updated_at = now() - interval '13 hours' where id = u;
+  perform public.pbx_request_vps_update(vps, r2, null);
+  assert (select count(distinct action) from public.pbx_provisioning_audit
+    where action in ('release.publish','release.update_request','release.rollback_request','release.cancel','release.auto_update','release.withdraw')) = 6, 'auditoria';
+
   v := public.pbx_release_overview();
   assert jsonb_array_length(v->'releases') = 3 and jsonb_array_length(v->'hosts') = 1 and jsonb_array_length(v->'history') >= 5, 'visão: ' || v::text;
 

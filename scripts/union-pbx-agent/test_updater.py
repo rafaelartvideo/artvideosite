@@ -129,7 +129,8 @@ class SignedUpdateTest(unittest.TestCase):
         api = Api()
         worker, calls = self.updater('feliz', api)
         self.assertEqual(self.run_request(worker, self.request(self.manifest(5))), 0)
-        self.assertEqual(api.states, ['downloading', 'verifying', 'checking', 'backing_up', 'installing', 'validating', 'validating'])
+        # O "validating" do instalador nao chega ao CRM: so o aviso depois que ele terminou.
+        self.assertEqual(api.states, ['downloading', 'verifying', 'checking', 'backing_up', 'installing', 'validating'])
         self.assertEqual(calls, [('stage-5', '')])
         self.assertEqual(worker.installed()['sequence'], 5)
         for name, manifest in (('repetida', self.manifest(5)), ('antiga', self.manifest(4)), ('retrocesso', self.manifest(9, version='1.9.0'))):
@@ -193,6 +194,50 @@ class SignedUpdateTest(unittest.TestCase):
         self.assertEqual(self.run_request(worker, {'id': UPDATE_ID, 'action': 'rollback'}), 0)
         self.assertEqual((calls, api.states[-1]), ([('stage-5', '')], 'cancelled'))
 
+    def test_without_a_reply_from_the_crm_nothing_is_installed_and_the_result_stays_pending(self):
+        class Offline(Api):
+            def call(self, body):
+                raise OSError('sem rede')
+
+        worker, calls = self.updater('sem-crm', Offline())
+        self.assertEqual(self.run_request(worker, self.request(self.manifest())), 1)
+        status = updater.read_json(worker.inbox / 'status.json')
+        self.assertEqual((calls, status['state'], status['unsent']), ([], 'failed', True))
+
+    def test_reboot_resumes_the_request_and_gives_up_after_repeated_interruptions(self):
+        api = Api()
+        worker, calls = self.updater('retomada', api)
+        worker.idle = lambda: (_ for _ in ()).throw(KeyboardInterrupt())
+        with self.assertRaises(KeyboardInterrupt):
+            updater.write_json(worker.inbox / 'request.json', self.request(self.manifest()))
+            worker.download = lambda url, origin: (_ for _ in ()).throw(KeyboardInterrupt())
+            worker.run()
+        # O pedido continua na caixa (um processo morto nao passa pelo encerramento).
+        stored = self.request(self.manifest())
+        updater.write_json(worker.inbox / 'request.json', {**stored, 'runs': updater.MAX_RUNS})
+        self.assertEqual(worker.run(), 1)
+        self.assertEqual((calls, api.states[-1]), ([], 'failed'))
+        self.assertFalse((worker.inbox / 'request.json').exists())
+
+    def test_resume_after_the_install_finished_reports_it_instead_of_refusing(self):
+        api = Api()
+        worker, calls = self.updater('ja-instalada', api)
+        self.assertEqual(self.run_request(worker, self.request(self.manifest())), 0)
+        self.assertEqual(self.run_request(worker, {**self.request(self.manifest()), 'runs': 1}), 0)
+        self.assertEqual((len(calls), api.states[-1]), (1, 'validating'))
+
+    def test_a_folder_outside_the_updater_state_is_never_executed(self):
+        api = Api()
+        worker, calls = self.updater('forjado', api)
+        outside = self.root / 'forjado-fora'
+        outside.mkdir()
+        updater.write_json(worker.state / 'in-progress.json', {'request': {'id': UPDATE_ID, 'action': 'install'}, 'stage': str(outside)})
+        self.assertEqual(worker.run(), 0)
+        updater.write_json(worker.state / 'installed.json', {'sequence': 1, 'stage': str(outside)})
+        self.assertEqual(self.run_request(worker, {'id': UPDATE_ID, 'action': 'rollback'}), 1)
+        self.assertEqual(calls, [])
+        self.assertNotIn('union-pbx-agent/', updater.STATE.as_posix() + '/')
+
     def test_download_only_from_the_private_release_bucket_of_the_crm(self):
         for url in ('https://evil.example/storage/v1/object/sign/pbx-releases/1.tar.gz',
                     'http://projeto.supabase.co/storage/v1/object/sign/pbx-releases/1.tar.gz',
@@ -225,6 +270,25 @@ class ProvisionerUpdateTest(unittest.TestCase):
             stored = json.loads((Path(folder) / 'updates' / 'request.json').read_text())
             self.assertNotIn('command', stored)
             self.assertEqual(calls, [['systemctl', 'start', '--no-block', provisioner.UPDATER_UNIT]])
+
+    def test_provisioner_resends_a_final_result_the_updater_could_not_deliver(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sent = []
+
+            class Bridge:
+                def call(self, body):
+                    sent.append(body)
+                    return {}
+
+            worker = provisioner.Provisioner(Bridge(), None, None, state_dir=Path(folder), updates_dir=Path(folder))
+            status = Path(folder) / 'status.json'
+            status.write_text(json.dumps({'id': UPDATE_ID, 'state': 'installing', 'at': 0, 'unsent': True}))
+            worker.flush_update_status()
+            self.assertEqual(sent, [], 'andamento nao e reenviado')
+            status.write_text(json.dumps({'id': UPDATE_ID, 'state': 'validating', 'detail': None, 'at': 0, 'unsent': True}))
+            worker.flush_update_status()
+            worker.flush_update_status()
+            self.assertEqual([(item['update_id'], item['state']) for item in sent], [(UPDATE_ID, 'validating')])
 
     def test_one_presented_version(self):
         self.assertEqual(provisioner.VERSION, release.VERSION)

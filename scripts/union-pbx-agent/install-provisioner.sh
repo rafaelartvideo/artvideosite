@@ -180,6 +180,8 @@ restore_from() { # diretorio de backup com o registro INSTALLED
   [[ -f "$folder/INSTALLED" ]] || return 0
   while IFS=$'\t' read -r kind path; do
     [[ -n "$path" ]] || continue
+    # A lista de chaves nao volta atras: uma revogacao nao e desfeita por reversao.
+    [[ "$path" != */union-pbx-agent/release-keys.json ]] || continue
     if [[ "$kind" == R ]]; then cp -a "$folder/files$path" "$path"; else rm -f "$path"; fi
   done < "$folder/INSTALLED"
 }
@@ -208,6 +210,12 @@ if [[ "$mode" == "--rollback" ]]; then
   fi
   [[ -n "$last" ]] || die "nenhuma publicacao anterior para desfazer"
   idle || busy "aguarde o fim das chamadas; nenhum arquivo alterado"
+  # Qualquer erro daqui em diante precisa religar o que for parado.
+  resume_services() {
+    start_writers || true
+    [[ "$provisioner_was_active" != yes ]] || systemctl start union-pbx-provisioner || true
+  }
+  trap resume_services EXIT
   stop_writers
   restore_from "$last"
   reload_migrated "$last"
@@ -217,6 +225,7 @@ if [[ "$mode" == "--rollback" ]]; then
   [[ "$provisioner_was_active" != yes ]] || systemctl start union-pbx-provisioner
   # Servicos que a propria publicacao tinha parado quando foi interrompida.
   if [[ -n "${UNION_SCOPED_ROLLBACK:-}" && -s "$last/ACTIVE" ]]; then mapfile -t stopped < "$last/ACTIVE"; systemctl start "${stopped[@]}"; fi
+  trap - EXIT
   verify_profiles "$target/agent.py" || die "arquivos restaurados, mas a verificacao dos perfis falhou; confira journalctl"
   say "Versao anterior restaurada a partir de $last."
   exit 0
@@ -313,7 +322,7 @@ install_file "$stage/union-pbx-provisioner.service" "$unit" 0644
 install_file "$stage/union-pbx-updater.service" /etc/systemd/system/union-pbx-updater.service 0644
 # Chaves publicas que autorizam as proximas versoes (rotacao e revogacao chegam so dentro de pacote assinado).
 [[ ! -f "$stage/release-keys.json" ]] || install_file "$stage/release-keys.json" /etc/union-pbx-agent/release-keys.json 0644
-install -d -m 0700 /var/lib/union-pbx-agent/updates
+install -d -m 0700 /var/lib/union-pbx-agent/updates /var/lib/union-pbx-updater
 # O agente grava seus backups em /var/lib/union-pbx-agent/backups (nao em /root, que a unit do provisionador nao grava).
 install -d -m 0700 /etc/union-pbx-agent/provisioner /var/lib/union-pbx-agent/provisioner /var/lib/union-pbx-agent/backups
 chmod 0700 /var/lib/union-pbx-agent/backups
