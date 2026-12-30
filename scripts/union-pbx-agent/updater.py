@@ -83,6 +83,8 @@ class Updater:
         self.download = download or _download
         self.installer, self.idle = installer or self._run_installer, idle or self._idle
         self.sleep, self.monotonic = sleep, monotonic
+        # Ambiente fixo do instalador: nada herdado nem vindo do CRM.
+        self.environment = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8', 'UNION_SCOPED_ROLLBACK': '1'}
 
     # -- estado -------------------------------------------------------------
     def installed(self):
@@ -149,8 +151,7 @@ class Updater:
         command = ['bash', str(Path(stage) / 'install-provisioner.sh'), str(stage)] + ([mode] if mode else [])
         lines = []
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8',
-                                        'UNION_SCOPED_ROLLBACK': '1'})
+                                   env=self.environment)
         for raw in process.stdout:
             line = raw.decode(errors='replace').rstrip()
             print(line, flush=True)
