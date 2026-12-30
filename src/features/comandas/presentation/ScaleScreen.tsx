@@ -25,7 +25,7 @@ export function ScaleScreen() {
   const [sending, setSending] = useState(false);
   const card = board.cards.find((item) => item.number === cardNumber) || null;
   const totals = tabTotals(card?.tab);
-  // A balança só pesa; o buffet livre é o garçom que lança.
+  // Aqui só entra o peso; o buffet livre é o garçom que lança.
   const quote = quotePlate({
     mode: "weight",
     grams: Number(grams),

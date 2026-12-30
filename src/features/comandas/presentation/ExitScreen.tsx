@@ -1,11 +1,9 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Ban, CheckCircle2, CircleAlert, XCircle } from "lucide-react";
-import { AdminButton } from "@/shared/ui/admin/AdminLayout";
-import { FInput } from "@/shared/ui/admin/AdminFormControls";
-import { LoadingState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { errorText } from "../application/useComandas";
-import { elapsedLabel, formatCents, tabTotals } from "../domain/comanda-flow.mjs";
+import { elapsedLabel, formatCents, isNetworkError } from "../domain/comanda-flow.mjs";
+import type { ComandaCard, ExitResult } from "../infrastructure/comandas.repository";
 import { useComandas } from "./context";
 import { CardReader } from "./CardReader";
 import { ConsumptionList } from "./ConsumptionList";
@@ -18,69 +16,59 @@ const PANELS = {
   // Quem entra pega a comanda e se serve: sem nada lançado é provável que faltou registrar.
   empty: { tone: AMBER, icon: CircleAlert, title: "Nada lançado · conferir" },
   owes: { tone: RED, icon: XCircle, title: "FALTA PAGAR" },
-  refund: { tone: AMBER, icon: CircleAlert, title: "Pagou a mais · conferir devolução" },
-  check: { tone: AMBER, icon: CircleAlert, title: "Sem prato · conferir antes de liberar" },
+  refund: { tone: AMBER, icon: CircleAlert, title: "Pago a mais · conferir devolução" },
+  check: { tone: AMBER, icon: CircleAlert, title: "Pago, mas sem prato · conferir" },
   blocked: { tone: RED, icon: Ban, title: "COMANDA BLOQUEADA" },
 };
+type Reading = { number: number; tab: ComandaCard["tab"]; result?: ExitResult; error?: string };
 
+/** Sem botão: a leitura confere e, se está paga, o banco já libera o cartão para o próximo cliente. */
 export function ExitScreen() {
-  const { board, organizationId, repository, refresh } = useComandas();
-  const [cardNumber, setCardNumber] = useState<number | null>(null);
-  const [note, setNote] = useState("");
+  const { repository, refresh } = useComandas();
+  const [reading, setReading] = useState<Reading | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Trocar a chave remonta o leitor e devolve o foco a ele para o próximo cliente.
   const [round, setRound] = useState(0);
-  const card = board.cards.find((item) => item.number === cardNumber) || null;
-  const totals = tabTotals(card?.tab);
-  // A situação vem sempre do servidor; o consumo na chave faz a consulta repetir quando algo muda.
-  const status = useQuery({
-    queryKey: ["comandas", "exit", organizationId, cardNumber, card?.blocked, totals.totalCents, totals.paidCents],
-    queryFn: () => repository.exitStatus(cardNumber!),
-    enabled: cardNumber !== null,
-    staleTime: 0,
-    gcTime: 0,
-  });
 
-  const offline = status.fetchStatus === "paused";
-  const [releasing, setReleasing] = useState(false);
-  const next = () => { setCardNumber(null); setNote(""); setRound((value) => value + 1); };
-  const value = offline ? undefined : status.data?.status;
-  const serverDue = (status.data?.total_cents || 0) - (status.data?.paid_cents || 0);
-  const needsNote = value === "check" || value === "refund";
-
-  const release = async () => {
-    setReleasing(true);
+  const read = async (card: ComandaCard) => {
+    setBusy(true);
+    // O consumo é guardado antes: depois de liberada a comanda sai do painel.
+    const base = { number: card.number, tab: card.tab };
+    setReading(base);
     try {
-      await repository.release(cardNumber!, needsNote ? note : null);
-      notifyAdmin("Comanda " + cardNumber + " liberada.");
-      next();
+      setReading({ ...base, result: await repository.exit(card.number) });
       void refresh();
     } catch (error) {
-      notifyAdmin(errorText(error), "error");
-      void refresh();
+      setReading({ ...base, error: isNetworkError(error) ? "Sem internet." : errorText(error) });
     } finally {
-      setReleasing(false);
+      setBusy(false);
+      setRound((value) => value + 1);
     }
   };
 
-  const panel = value ? PANELS[value] : null;
+  const result = reading?.result;
+  const panel = result ? PANELS[result.status] : null;
+  const released = result?.status === "ok" || result?.status === "check" || result?.status === "refund";
+  const total = result?.total_cents || 0;
+  const paid = result?.paid_cents || 0;
+
   return <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
-    <CardReader key={round} disabled={releasing} onCard={(found) => { setCardNumber(found.number); setNote(""); void refresh(); }} />
-    {cardNumber !== null && status.isPending && !offline && <LoadingState text="Conferindo a comanda..." />}
-    {cardNumber !== null && offline && <p role="alert" className={"rounded-xl border-2 p-5 text-center text-sm font-bold " + RED}>Sem internet. Não libere sem conferir.</p>}
-    {cardNumber !== null && status.error && <p role="alert" className={"rounded-xl border-2 p-5 text-center text-sm font-bold " + RED}>{errorText(status.error)} Não libere sem conferir.</p>}
-    {cardNumber !== null && panel && !status.error && <div role="status" className={"flex flex-col items-center gap-2 rounded-2xl border-2 p-8 text-center " + panel.tone}>
+    <CardReader key={round} disabled={busy} onCard={read} />
+    {busy && <LoadingState text="Conferindo a comanda..." />}
+    {reading?.error && <p role="alert" className={"rounded-xl border-2 p-5 text-center text-sm font-bold " + RED}>
+      {reading.error} Não libere sem conferir: leia a comanda {reading.number} de novo.
+    </p>}
+    {reading && result && panel && <div role="status" className={"flex flex-col items-center gap-2 rounded-2xl border-2 p-8 text-center " + panel.tone}>
       <panel.icon size={56} aria-hidden="true" />
       <p className="text-2xl font-black">{panel.title}</p>
-      <p className="text-sm font-semibold">Comanda {cardNumber}{card?.tab?.table ? " · mesa " + card.tab.table : ""}{card?.tab ? " · " + elapsedLabel(card.tab.opened_at, Date.now()) : ""}</p>
-      {value === "ok" && <p className="text-4xl font-black tabular-nums">{formatCents(status.data!.paid_cents || 0)}</p>}
-      {value === "owes" && <p className="text-4xl font-black tabular-nums">{formatCents(serverDue)}</p>}
-      {value === "refund" && <p className="text-2xl font-black tabular-nums">Devolver {formatCents((status.data!.paid_cents || 0) - (status.data!.total_cents || 0))}</p>}
+      <p className="text-sm font-semibold">Comanda {reading.number}{result.table ? " · mesa " + result.table : ""}
+        {result.opened_at ? " · " + elapsedLabel(result.opened_at, result.closed_at ? Date.parse(result.closed_at) : Date.now()) : ""}</p>
+      {result.status === "ok" && <p className="text-4xl font-black tabular-nums">{formatCents(paid)}</p>}
+      {result.status === "owes" && <p className="text-4xl font-black tabular-nums">{formatCents(total - paid)}</p>}
+      {result.status === "refund" && <p className="text-2xl font-black tabular-nums">Devolver {formatCents(paid - total)}</p>}
+      {released && <p className="text-sm font-bold">{result.repeated ? "Já liberada há instantes." : "Comanda liberada para o próximo cliente."}</p>}
     </div>}
-    {cardNumber !== null && !status.error && needsNote && <FInput id="exit-note" label="Anotação da conferência" required value={note} hint="Fica registrada com o seu nome."
-      onChange={(event: React.ChangeEvent<HTMLInputElement>) => setNote(event.target.value)} />}
-    {cardNumber !== null && !status.error && (value === "ok" || needsNote) && <AdminButton size="lg" variant="success" className="min-h-14 text-base"
-      loading={releasing} disabled={needsNote && note.trim().length < 5} onClick={release}>Liberar saída</AdminButton>}
-    {value === "owes" && <p className="rounded-2xl border border-border bg-card p-4 text-center text-sm font-semibold">O pagamento é feito com o garçom ou pelo QR do cartão. Depois leia a comanda de novo.</p>}
-    {card?.tab && <ConsumptionList tab={card.tab} readOnly />}
-    {cardNumber !== null && <AdminButton variant="ghost" disabled={releasing} onClick={next}>Próximo cliente</AdminButton>}
+    {result?.status === "owes" && <p className="rounded-2xl border border-border bg-card p-4 text-center text-sm font-semibold">O pagamento é no caixa, com o garçom (Pix) ou pelo QR do cartão. Depois leia a comanda de novo.</p>}
+    {reading?.tab && result && <ConsumptionList tab={reading.tab} readOnly />}
   </div>;
 }

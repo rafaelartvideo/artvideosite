@@ -10,7 +10,7 @@ import { useComandas } from "./context";
 import { CardReader } from "./CardReader";
 import { ConfirmAction } from "./ConfirmAction";
 import { ConsumptionList } from "./ConsumptionList";
-import { PixCharge } from "./PixCharge";
+import { Payment } from "./Payment";
 import { CATEGORIES, CategoryTiles, categoryOf, Empty, IconTabs } from "./ui";
 
 type View = "launch" | "consumption" | "pay";
@@ -60,7 +60,7 @@ export function WaiterScreen() {
             {item.tab ? <>
               <span className="text-xs font-semibold">{item.tab.table ? "Mesa " + item.tab.table : "Sem mesa"} · {elapsedLabel(item.tab.opened_at, now)}</span>
               <span className="text-sm font-black tabular-nums">{formatCents(tabTotals(item.tab).totalCents)}</span>
-              <span className={"text-xs font-bold " + (plate ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>{plate ? plate.label : "Sem prato"}</span>
+              <span className={"text-xs font-bold " + (plate ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300")}>{plate ? plate.label : "Sem prato"}{tabTotals(item.tab).totalCents > 0 && tabTotals(item.tab).dueCents === 0 ? " · Paga" : ""}</span>
             </> : <span className="text-xs">Livre</span>}
           </button>;
         })}
@@ -254,7 +254,7 @@ export function WaiterScreen() {
       </>}
       {view === "consumption" && <ConsumptionList tab={card.tab} />}
       {view === "pay" && (totals.dueCents > 0
-        ? <PixCharge cardNumbers={[card.number]} dueCents={totals.dueCents} />
+        ? <Payment key={card.number} initial={[card.number]} />
         : <p className="rounded-2xl border border-border bg-card p-6 text-center text-sm font-semibold">{totals.totalCents > 0 ? "Comanda paga." : "Nada a cobrar."}</p>)}
     </div>
   </div>;

@@ -27,16 +27,26 @@ test("a função pública limita a taxa antes de consultar e só ela fala com o 
 
 test("telas protegem o próximo cliente e não cobram duas vezes", () => {
   const screen = (name) => read("src/features/comandas/presentation/" + name + ".tsx");
-  // A balança só pesa (o buffet é do garçom) e a saída só confere: não recebe nem confirma pagamento.
+  // O caixa só pesa o prato (o buffet é do garçom) e a saída não recebe pagamento nem pede confirmação.
   assert.ok(screen("ScaleScreen").includes('kind: "plate", mode: "weight"'));
-  assert.equal(screen("ExitScreen").includes("PixCharge"), false);
+  assert.equal(screen("ExitScreen").includes("<Payment"), false);
   assert.equal(screen("ExitScreen").includes("registerPayment"), false);
-  assert.ok(screen("ExitScreen").includes("<ConsumptionList tab={card.tab} readOnly />"));
+  assert.ok(screen("ExitScreen").includes("repository.exit(card.number)"));
+  assert.equal(screen("ExitScreen").includes("<AdminButton"), false);
+  assert.ok(screen("ExitScreen").includes("<ConsumptionList tab={reading.tab} readOnly />"));
   assert.ok(screen("ScaleScreen").includes("<CardReader key={round} disabled={sending}"));
   assert.ok(screen("WaiterScreen").includes('<IconTabs<View> disabled={sending}'));
   assert.ok(screen("WaiterScreen").includes('if (!waiting) notifyAdmin("Pedido lançado'));
   // A confirmação fica na camada das janelas; o ConfirmDialog de exclusão abria atrás delas.
-  for (const name of ["PixCharge", "ManagerCards", "ComandasApp"]) assert.equal(screen(name).includes("ConfirmDialog"), false, name);
+  for (const name of ["Payment", "ManagerCards", "ComandasApp"]) assert.equal(screen(name).includes("ConfirmDialog"), false, name);
+});
+
+test("dinheiro e cartão só no caixa; garçom e salão cobram por Pix", () => {
+  const screen = (name) => read("src/features/comandas/presentation/" + name + ".tsx");
+  assert.ok(screen("CashierScreen").includes("<Payment cashier />"));
+  for (const name of ["WaiterScreen", "FloorScreen"]) assert.equal(screen(name).includes("<Payment cashier"), false, name);
+  assert.ok(screen("Payment").includes('{cashier && can("receive") && <div className="w-full"><IconTabs<Method>'));
+  assert.ok(screen("Payment").includes('useState<Method>("pix_key")'));
 });
 
 test("as telas gravam só por RPC: nenhuma escrita direta nas tabelas", () => {

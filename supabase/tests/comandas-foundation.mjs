@@ -261,5 +261,52 @@ assert.equal((await call(saida, "select comanda_board_v1($1)", [A])).tables.find
 await assert.rejects(as(gestor, "select comanda_set_seats_v1($1,2,0)", [A]), /de 1 a 50/);
 await assert.rejects(as(garcom, "select comanda_set_seats_v1($1,2,4)", [A]), /Sem permissão/);
 await denied("", "select comanda_set_seats_v1($1,2,4)", [A], /permission denied/, "anon");
+// caixa: dinheiro e cartão só para quem pesa (ou gerencia); o garçom cobra por Pix; várias comandas de uma vez
+const caixa = await user("caixa", ["comandas.view", "comandas.scale", "comandas.receive"]);
+const garcomPix = await user("garcompix", ["comandas.view", "comandas.serve", "comandas.receive"]);
+await as(gestor, "select comanda_setup_v1($1,14,3)", [A]);
+const exitNow = (who, card, org = A) => call(who, "select comanda_exit_v1($1,$2)", [org, card]);
+const tabStatus = (card) => value("select t.status from comanda_tabs t join comanda_cards c on c.id=t.card_id where c.organization_id=$1 and c.number=$2 order by t.opened_at desc limit 1", [A, card]);
+for (const [card, request] of [[8, id(970)], [9, id(971)], [10, id(972)], [11, id(973)]]) await plate(caixa, card, "weight", 450, request);
+for (const method of ["cash", "debit", "credit"]) await assert.rejects(receive(garcomPix, [8], method, 2700), /Sem permissão/);
+await assert.rejects(receive(balanca, [8], "cash", 2700), /Sem permissão/);
+await assert.rejects(receive(caixa, [8], "boleto", 2700), /inválida/);
+await assert.rejects(receive(caixa, [8, 9], "cash", 2700), /consumo mudou/);
+assert.equal((await receive(caixa, [8, 9], "cash", 5400)).received_cents, 5400);
+await assert.rejects(receive(caixa, [8], "debit", 2700), /Nada a receber/);
+assert.equal((await receive(caixa, [10], "debit", 2700)).received_cents, 2700);
+assert.equal((await receive(garcomPix, [11], "pix_key", 2700)).received_cents, 2700);
+
+// saída: paga libera na leitura, leitura repetida não vira "nada lançado", quem deve continua aberto
+const first8 = await exitNow(saida, 8);
+assert.deepEqual([first8.status, first8.repeated, first8.paid_cents], ["ok", false, 2700]);
+assert.equal(await tabStatus(8), "closed");
+assert.deepEqual([(await exitNow(saida, 8)).status, (await exitNow(saida, 8)).repeated], ["ok", true]);
+await plate(caixa, 8, "weight", 300, id(974));
+const owes = await exitNow(saida, 8);
+assert.deepEqual([owes.status, owes.total_cents, owes.paid_cents], ["owes", 1800, 0]);
+assert.equal(await tabStatus(8), "open");
+assert.equal((await exitNow(saida, 12)).status, "empty");
+
+// só bebida: paga libera, com o aviso gravado; tudo cancelado não fecha
+assert.equal(await move(gestor, "in", 5, id(975)), 8);
+await add(garcom, 12, 1, id(976));
+await receive(caixa, [12], "credit", 900);
+assert.equal((await exitNow(saida, 12)).status, "check");
+assert.equal(await value("select close_note from comanda_tabs t join comanda_cards c on c.id=t.card_id where c.organization_id=$1 and c.number=12", [A]), "Saída: sem prato lançado");
+await add(garcom, 13, 1, id(977));
+await as(gestor, "select comanda_cancel_item_v1($1,$2,'pedido errado')", [A, await value("select id from comanda_items where request_id=$1", [id(977)])]);
+assert.equal((await exitNow(saida, 13)).status, "empty");
+assert.equal(await tabStatus(13), "open");
+
+await as(gestor, "select comanda_block_card_v1($1,14)", [A]);
+assert.equal((await exitNow(saida, 14)).status, "blocked");
+await assert.rejects(exitNow(caixa, 9), /Sem permissão/);
+await assert.rejects(exitNow(forasteiro, 9), /Sem permissão/);
+await assert.rejects(exitNow(forasteiro, 9, B), /não encontrada/);
+await denied("", "select comanda_exit_v1($1,9)", [A], /permission denied/, "anon");
+assert.equal(await tabStatus(9), "open");
+const methods = (await call(gestor, "select comanda_report_v1($1,(now() at time zone 'America/Sao_Paulo')::date)", [A])).received.map((r) => r.method);
+for (const method of ["cash", "debit", "credit", "pix_key"]) assert.ok(methods.includes(method), method);
 console.log("Comandas: ok");
 await db.close();

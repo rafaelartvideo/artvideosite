@@ -7,7 +7,7 @@ import { formatCents } from "../domain/comanda-flow.mjs";
 import { useComandas } from "./context";
 import { Stat } from "./ui";
 
-const METHODS: Record<string, string> = { pix_key: "Pix (chave)", pix: "Pix automático", manual: "Por fora" };
+const METHODS: Record<string, string> = { pix_key: "Pix (chave)", pix: "Pix automático", manual: "Por fora", cash: "Dinheiro", debit: "Débito", credit: "Crédito" };
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 
 function Block({ title, empty, rows }: { title: string; empty: string; rows: [string, string, string][] }) {
