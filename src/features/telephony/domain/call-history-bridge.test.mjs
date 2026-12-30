@@ -8,7 +8,7 @@ const agentId = '86aa884f-02c0-4ddd-af77-99391b177287';
 const organizationId = 'ffec0c6c-c18e-4f01-83e8-88dcdac82a8b';
 const managedEndpoint = `uwt-${organizationId.replaceAll('-', '')}-${agentId.replaceAll('-', '')}-ep`;
 
-async function bridge({ fail = false, enabled = true, admitted = true, platform = true, admissionError = false, sipAdmitted = true, sipHistory = [managedEndpoint], recordingAdmitted=true, policy=null, recording=null, purge=[], callModesAdmitted=true, callModes=null, bootstrap=null, bootstrapWithFlows=null, universalAdmitted=true, universalSnapshot=null, universalReportError=null, universalPollError=null } = {}) {
+async function bridge({ fail = false, enabled = true, admitted = true, platform = true, admissionError = false, sipAdmitted = true, sipHistory = [managedEndpoint], recordingAdmitted=true, policy=null, recording=null, purge=[], uploadRefused=false, callModesAdmitted=true, callModes=null, bootstrap=null, bootstrapWithFlows=null, universalAdmitted=true, universalSnapshot=null, universalReportError=null, universalPollError=null } = {}) {
   const pair = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
   const publicKey = Buffer.from(await crypto.subtle.exportKey('raw', pair.publicKey)).toString('base64');
   let handler;
@@ -18,7 +18,7 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
   const filters = [];
   const storage=[];
   const admin = {
-    storage:{from(bucket){return {async createSignedUrl(path,seconds){storage.push({bucket,path,seconds});return {data:{signedUrl:'https://private.test/notice'}};},async createSignedUploadUrl(path,options){storage.push({bucket,path,options});return {data:{signedUrl:'https://private.test/upload'}};},async remove(paths){storage.push({bucket,paths});return {data:[]};}};}},
+    storage:{from(bucket){return {async createSignedUrl(path,seconds){storage.push({bucket,path,seconds});return {data:{signedUrl:'https://private.test/notice'}};},async createSignedUploadUrl(path,options){storage.push({bucket,path,options});return uploadRefused?{error:{message:'The resource already exists'}}:{data:{signedUrl:'https://private.test/upload'}};},async remove(paths){storage.push({bucket,paths});return {data:[]};}};}},
     from(table) {
       const query = {
         select() { return query; }, eq(...args) { filters.push([table, ...args]); return query; }, lt() { return query; },
@@ -284,6 +284,31 @@ test('recording complete streams actual WAV digest, refuses invalid format and d
   }
   const b=await bridge({recording:await recordingRow(),policy:{enabled:true}});globalThis.fetch=async()=>{throw Error('network');};assert.equal((await b.send({action:'report_calls',recording_transfer:{kind:'complete',recording_id:recordingId}})).status,503);assert.equal(b.storage.length,0);
   const stale=await bridge({recording:await recordingRow()});globalThis.fetch=async()=>{assert.fail('stale capability reached Storage');};assert.equal((await stale.send({action:'report_calls',recording_transfer:{kind:'complete',recording_id:recordingId}})).status,400);
+ }finally{globalThis.fetch=original;}
+});
+
+test('envio que chegou sem confirmação é conferido e concluído em vez de repetir 503 para sempre',async()=>{
+ const original=globalThis.fetch;
+ try{
+  const bytes=wav(),recording=await recordingRow(bytes),record={...recording};
+  const prepare=async(options,served)=>{
+   const b=await bridge({recording,uploadRefused:true,...options});
+   globalThis.fetch=served;
+   const response=await b.send({action:'report_calls',recording_transfer:{kind:'prepare',record}});
+   return {b,response,finished:b.calls.some(x=>x.name==='pbx_finish_recording_upload'),removed:b.storage.filter(x=>x.paths).length};
+  };
+  const stored=await prepare({},async()=>new Response(bytes));
+  assert.equal(stored.response.status,200);
+  assert.equal((await stored.response.json()).already_ready,true);
+  assert.equal(stored.finished,true);assert.equal(stored.removed,0);
+  // Objeto corrompido ou incompleto: apaga para o próximo ciclo enviar de novo; nada é confirmado.
+  const corrupted=await prepare({},async()=>new Response(bytes.subarray(0,bytes.length-2)));
+  assert.equal(corrupted.response.status,503);assert.equal(corrupted.finished,false);assert.equal(corrupted.removed,1);
+  // Objeto ausente ou armazenamento fora do ar: nada é apagado.
+  for(const served of [async()=>new Response('',{status:404}),async()=>{throw Error('network');}]){
+   const absent=await prepare({},served);
+   assert.equal(absent.response.status,503);assert.equal(absent.finished,false);assert.equal(absent.removed,0);
+  }
  }finally{globalThis.fetch=original;}
 });
 

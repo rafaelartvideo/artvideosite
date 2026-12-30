@@ -44,6 +44,18 @@ async function verifyRecording(response:Response,r:Recording):Promise<boolean>{
   return false;
 }
 
+// O PUT pode chegar sem que a confirmacao volte ao agente. Como o armazenamento recusa nova URL para um objeto
+// existente, conferimos o que esta guardado: integro, concluimos; corrompido, removemos para o proximo envio.
+// Falha de leitura nao apaga nada.
+async function confirmStoredRecording(admin:AgentAdmin,agentId:string,r:Recording,url:string,key:string):Promise<boolean>{
+  try{
+    const stored=await fetch(`${url.replace(/\/$/,'')}/storage/v1/object/authenticated/pbx-call-recordings/${r.storage_path}`,{headers:{Authorization:`Bearer ${key}`,apikey:key},redirect:'error',signal:AbortSignal.timeout(20000)});
+    if(!await verifyRecording(stored,r)){await admin.storage.from('pbx-call-recordings').remove([r.storage_path]);return false;}
+    const result=await admin.rpc('pbx_finish_recording_upload',{p_agent_id:agentId,p_recording_id:r.id});
+    return !result.error&&result.data===true;
+  }catch{return false;}
+}
+
 async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_id:string},transfer:Record<string,unknown>,url:string,key:string,isPlatform=false){
   const reject=()=>respond({error:'Gravação não confirmada'},400);
   if(transfer.kind==='prepare'){
@@ -54,7 +66,11 @@ async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_
     if(r.status==='ready')return respond({accepted:true,already_ready:true,id:r.id,event_id:r.event_id,scope:r.scope});
     if(r.status!=='uploading'||Date.parse(r.expires_at)<=Date.now())return reject();
     const signed=await admin.storage.from('pbx-call-recordings').createSignedUploadUrl(r.storage_path,{upsert:false});
-    if(signed.error||!signed.data?.signedUrl)return respond({error:'Envio indisponível'},503);
+    if(signed.error||!signed.data?.signedUrl){
+      if(await confirmStoredRecording(admin,agent.id,r,url,key))return respond({accepted:true,already_ready:true,id:r.id,event_id:r.event_id,scope:r.scope});
+      console.error('PBX recording upload unavailable');
+      return respond({error:'Envio indisponível'},503);
+    }
     return respond({accepted:true,id:r.id,path:r.storage_path,signed_url:signed.data.signedUrl,event_id:r.event_id,scope:r.scope,sha256:r.sha256,size_bytes:r.size_bytes});
   }
   if(transfer.kind==='complete'){
@@ -497,6 +513,7 @@ Deno.serve(async request=>{
             const hash=!expiredReportProof&&hashValid(body.universal_hash)?body.universal_hash:null;
             const result=await admin.rpc('pbx_poll_universal_telephony',{p_agent_id:agent.id,p_applied_revision:revision,p_applied_hash:hash});
             const snapshot=result.data,now=Date.now()/1000;
+            if(result.error)throw Error('Universal poll refused '+String(result.error.code||'').slice(0,12));
             if(result.error||!snapshot||snapshot.schema_version!==1||snapshot.organization_id!==agent.organization_id||snapshot.agent_id!==agent.id||!Number.isSafeInteger(snapshot.revision)||snapshot.revision<1||typeof snapshot.issued_at!=='number'||typeof snapshot.expires_at!=='number'||!Number.isFinite(snapshot.issued_at)||!Number.isFinite(snapshot.expires_at)||snapshot.issued_at<now-100||snapshot.issued_at>now+5||snapshot.expires_at<=now||snapshot.expires_at>now+100||snapshot.expires_at<=snapshot.issued_at||snapshot.expires_at-snapshot.issued_at>100)throw Error('Invalid universal envelope');
             const envelope={schema_version:1,organization_id:agent.organization_id,agent_id:agent.id,revision:snapshot.revision,issued_at:snapshot.issued_at,expires_at:snapshot.expires_at,hash:snapshot.hash};
             if(snapshot.unchanged===true){
@@ -515,7 +532,10 @@ Deno.serve(async request=>{
               universalTelephony={...envelope,document:snapshot.document,extensions,credentials};
             }
           }
-        }catch{console.error('PBX universal configuration unavailable');}
+        }catch(failure){
+          // As mensagens lancadas aqui sao fixas; nunca incluem o catalogo nem credenciais.
+          console.error('PBX universal configuration unavailable',agent.organization_id,failure instanceof Error?failure.message.slice(0,80):'unknown');
+        }
       }
       let callModes:unknown=undefined;
       if(((isPlatform&&body.protocol_version===2)||(!isPlatform&&body.protocol_version===3))&&Array.isArray(body.features)&&body.features.length<=32&&body.features.every(feature=>typeof feature==='string')&&body.features.includes('call_modes_v2')){
