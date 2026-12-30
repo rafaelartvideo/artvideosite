@@ -82,7 +82,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
   const rows = list.data?.rows ?? [];
   const who = (doc: DirectDocument) => doc.commercial.customer?.name || "Não informado";
   const when = (doc: DirectDocument) => new Date(doc.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-  const badge = (doc: DirectDocument) => { const [label, tone] = directState(doc.state); return <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${STATUS_TONE_CLASSES[tone].badge}`}>{label}</span>; };
+  const badge = (doc: DirectDocument) => { const [label, tone] = directState(doc.state, doc.model); return <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${STATUS_TONE_CLASSES[tone].badge}`}>{label}</span>; };
   const open = (doc: DirectDocument) => { if (canOpen) setSelected(doc); };
   const keyOpen = (doc: DirectDocument) => (event: { key: string; preventDefault: () => void }) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(doc); } };
 
@@ -106,7 +106,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {readiness.isError && <p role="alert" className="text-sm text-destructive">{readiness.error.message}</p>}
     {readiness.data && !readiness.data.ready && <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
-      <p className="font-semibold">{name} ainda não está liberada neste ambiente.</p>
+      <p className="font-semibold">{model === "57" ? "O CT-e ainda não está liberado" : "A NFC-e ainda não está liberada"} neste ambiente.</p>
       {readiness.data.issues.length ? <ul className="mt-1 list-disc pl-4">{readiness.data.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
         : <p className="mt-1">{model === "65" ? "Cadastre o CSC, confira o credenciamento na SEFAZ e salve o perfil fiscal." : "Confira o credenciamento na SEFAZ e salve a preparação fiscal do CT-e."}</p>}
     </div>}
