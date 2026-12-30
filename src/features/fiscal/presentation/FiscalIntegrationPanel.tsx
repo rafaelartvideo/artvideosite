@@ -197,6 +197,12 @@ function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;
   revoke:name=>"Revogar a chave do Union World em "+name+"? A gestão fiscal deste ambiente para até uma nova autorização.",
   replace:name=>"O Fiscontrole tem uma chave Union World ativa em "+name+" que o CRM não guarda. Criar outra e revogar essa depois de validar a nova?"
  };
+ const dialog:Record<PartnerConfirm["kind"],{title:string;confirmLabel:string;tone:"danger"|"primary"}>={
+  authorize:{title:"Autorizar gestão fiscal",confirmLabel:"Autorizar",tone:"primary"},
+  renew:{title:"Renovar autorização",confirmLabel:"Renovar",tone:"primary"},
+  revoke:{title:"Revogar autorização",confirmLabel:"Revogar",tone:"danger"},
+  replace:{title:"Substituir chave sem registro",confirmLabel:"Substituir",tone:"primary"}
+ };
  return <Section title="Gestão fiscal integrada" contentClassName="space-y-3" actions={<AdminButton size="sm" variant="secondary" disabled={overview.isFetching||busy!==null} onClick={()=>void overview.refetch()}>Atualizar</AdminButton>}>
   <p className="text-xs text-muted-foreground">Autorizações de catálogo, perfis e rascunhos, sem emissão nem cancelamento. Valem 90 dias e são renovadas sozinhas 15 dias antes do vencimento.</p>
   {overview.isPending?<p className="text-sm text-muted-foreground">Consultando situação…</p>:overview.isError?<p role="alert" className="text-sm text-muted-foreground">{overview.error.message}</p>:<>
@@ -228,7 +234,7 @@ function PartnerAuthorizationPanel({accountId,organizationId}:{accountId:string;
    </div>
   </details>
   {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-  {confirm&&<ConfirmDialog message={messages[confirm.kind](environmentName(confirm.environment))} onConfirm={()=>{void apply(confirm);}} onCancel={()=>setConfirm(null)}/>}
+  {confirm&&<ConfirmDialog {...dialog[confirm.kind]} message={messages[confirm.kind](environmentName(confirm.environment))} onConfirm={()=>{void apply(confirm);}} onCancel={()=>setConfirm(null)}/>}
  </Section>;
 }
 function ManifestationServicePanel({accountId,organizationId}:{accountId:string;organizationId:string}){

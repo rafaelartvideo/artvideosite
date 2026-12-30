@@ -100,3 +100,10 @@ test('wizard: conteúdo rola, carregamento é centralizado sem desmontar o edito
   assert.match(universal, /loading&&<PbxSettingsSpinner\/>/);
   assert.doesNotMatch(universal, /Carregando cadastro/);
 });
+
+test('a queue and SIP line can finish setup without an unnecessary flow',()=>{
+ const counts={...none,pbx_extensions:2,pbx_queues:1,pbx_sip_trunk_configs:1};
+ assert.equal(m.canFinishSetup(counts,['fluxos']),true);
+ assert.match(ui,/Continuar sem fluxo/);
+ assert.match(m.SETUP_STEPS.find(s=>s.section==='fluxos').summary,/fila pode receber chamadas diretamente/);
+});

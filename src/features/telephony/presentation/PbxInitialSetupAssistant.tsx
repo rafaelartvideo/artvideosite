@@ -146,7 +146,7 @@ export function PbxInitialSetupAssistant({ organizationId, canManage, autoOpen, 
     <div className={"flex min-w-0 flex-wrap items-center justify-end gap-2 " + (showEditorFooter ? "col-span-2" : "")}>
       <div ref={setFooterTarget} className={preparing ? "hidden" : "contents"} />
       {!showEditorFooter && <>
-        {!step.required && state === "pending" && <AdminButton variant="secondary" disabled={navBlocked||preparing||!countsReady} onClick={() => skipStep(step)}>Pular etapa</AdminButton>}
+        {!step.required && state === "pending" && <AdminButton variant="secondary" disabled={navBlocked||preparing||!countsReady} onClick={() => skipStep(step)}>{step.section==="fluxos"?"Continuar sem fluxo":"Pular etapa"}</AdminButton>}
         {last
           ? needsSetup
             ? <AdminButton loading={finishing} disabled={!canFinish||navBlocked||preparing||!countsReady} onClick={() => void finish()}>Concluir configuração</AdminButton>

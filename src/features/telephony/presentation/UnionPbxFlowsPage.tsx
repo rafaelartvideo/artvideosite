@@ -337,7 +337,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
     </>}
   </div>;
   return <div className="min-w-0 space-y-3 text-foreground">
-    {!embedded&&<PageHeader title="Atendimentos e avisos" subtitle="Configure horários, menus e destinos das chamadas." />}
+    {!embedded&&<PageHeader title="Fluxos, URA e horários" subtitle="Configure horários, menus e destinos das chamadas." />}
     {(!embedded||error)&&<div className="flex gap-2">{!embedded&&<AdminButton variant="ghost" onClick={onBack}>Voltar</AdminButton>}{error&&<AdminButton variant="secondary" disabled={busy||loading} onClick={refresh}>Tentar novamente</AdminButton>}</div>}
     {error && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">{error}</div>}
     {notice && <p role="status" className={syncSuccess?"flex items-center gap-2 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400":"rounded-lg bg-muted p-3 text-sm"}>{syncSuccess&&<CheckCircle2 size={17} aria-hidden="true"/>}{notice}</p>}
@@ -360,6 +360,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
         <div><AdminFieldLabel label="Tipo de atendimento"/><AdminSelect ariaLabel="Tipo de atendimento" value={form.config.mode} disabled={!writable} options={[{value:'direct',label:'Sem menu (encaminhamento direto)'},{value:'menu',label:'Menu de opções (URA)'}]} onValueChange={mode => updateConfig({ mode: mode as 'direct' | 'menu', prompt_id: null, closed_prompt_id:null, welcome_id:null, phrases:{}, options: [] })} /></div></div>
 
 
+        {form.config.mode==='direct'&&!form.config.schedule_enabled&&<p className="text-xs text-muted-foreground">Se não houver menu nem horário de atendimento, a linha SIP também pode encaminhar diretamente para uma fila ou um ramal.</p>}
         {(form.config.mode==='menu'||form.config.schedule_enabled)&&<section className="space-y-2 border-t border-border pt-3"><div><AdminFieldLabel label="Voz padrão"/><AdminSelect ariaLabel="Voz padrão" value={form.config.voice||'feminino'} disabled={!writable} options={[{value:'feminino',label:'Feminina'},{value:'masculino',label:'Masculina'}]} onValueChange={value=>updateConfig({voice:value as Voice})}/></div><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>}
         {form.config.mode === 'menu' && <div className="space-y-3">
           <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={form.config.welcome_id||''} disabled={!writable} options={greetingOptions} onValueChange={v=>updateConfig({welcome_id:v||null})}/><p className="text-xs text-muted-foreground">O Asterisk monta a locução usando a voz, a frase e a tecla selecionadas. Saudações personalizadas são liberadas pela Union.</p></div>
@@ -396,7 +397,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
       {!editorOpen&&<section className="space-y-3">
         <h2 className="text-sm font-semibold">Fluxos</h2>
         <PbxSettingsFooter><AdminButton disabled={!writable} onClick={()=>{setPreview(null);beginNewFlow();}}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
-        {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado.</AdminSectionEmpty>}
+        {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado. Para atendimento direto, vincule a linha SIP à fila ou ao ramal.</AdminSectionEmpty>}
         {flows.length>0&&<AdminCard square><div className="overflow-x-auto"><table className="w-full min-w-[800px] border-collapse text-left text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs"><tr>{['Fluxo','Número de entrada','Dentro do horário','Fora do horário','Situação','Ações'].map(label=><th key={label} scope="col" className="border-b border-border px-2.5 py-3 font-semibold whitespace-nowrap">{label}</th>)}</tr></thead>
           <tbody>{flows.map(flow=>{const numbers=linkedNumbers(flow.id);const status=flow.provisioning_status==='failed'||(numbers.length>0&&telephony?.status==='failed')?'failed':flow.provisioning_status==='pending'||(numbers.length>0&&telephony?.status!=='applied')?'pending':'applied';return <tr key={flow.id} className="border-b border-border/60 last:border-b-0 align-middle">
@@ -408,7 +409,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
             <td className="px-2.5 py-3"><div className="flex flex-wrap items-center gap-1.5">{canManage&&<><AdminButton variant="tertiary" size="sm" disabled={!writable||!telephony||(numbers.length>0&&routePending)||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow)}><Pencil size={14}/> Editar</AdminButton><AdminButton variant={flow.enabled?'quaternary':'success'} size="sm" disabled={!writable||!telephony||(numbers.length>0&&routePending)||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow,flow.enabled?'deactivate':'activate')}><Power size={14}/> {flow.enabled?'Desativar':'Ativar'}</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>retryFlow(flow.id,flow.enabled)}>Tentar novamente</AdminButton>}</>}</div>{flow.last_error&&<p role="alert" className="mt-1 text-destructive">{flow.last_error}</p>}</td>
           </tr>;})}</tbody></table></div></AdminCard>}
       </section>}
-      {!editorOpen&&<div className="space-y-3 border-t border-border pt-4"><h2 className="text-sm font-semibold">Áudios</h2>
+      {!editorOpen&&<div className="space-y-3 border-t border-border pt-4"><h2 className="text-sm font-semibold">Áudios</h2><p className="text-xs text-muted-foreground">Biblioteca de saudações para fluxos e filas.</p>
       <section className="space-y-3"><h2 className="text-sm font-semibold">Vozes padrão</h2><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>
       <section className="space-y-3 border-t border-border pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Saudações personalizadas</h2>{canPublishReception&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>setUploadOpen(value=>!value)}><Plus size={16}/> Novo áudio personalizado</AdminButton>}</div>

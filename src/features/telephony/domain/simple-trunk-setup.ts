@@ -1,7 +1,7 @@
 import type { UniversalDocument, UniversalEntity } from '../application/universal-telephony';
 
 export class SimpleTrunkSetupError extends Error {}
-export type SimpleTrunkInput={name?:string;host:string;username:string;extensionIds:string[];contractLimit:number|null;port?:number;transport?:'udp'|'tcp'|'tls';referenceConnectionId?:string;optionalInbound?:boolean;outbound?:boolean;authMode?:'registration'|'ip';realm?:string;providerName?:string;providerOptions?:Record<string,unknown>};
+export type SimpleTrunkInput={name?:string;host:string;username:string;extensionIds:string[];contractLimit:number|null;port?:number;transport?:'udp'|'tcp'|'tls';referenceConnectionId?:string;optionalInbound?:boolean;outbound?:boolean;authMode?:'registration'|'ip';realm?:string;providerName?:string;providerNameAliases?:string[];providerOptions?:Record<string,unknown>};
 const HOST=/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/,USERNAME=/^[A-Za-z0-9_.+-]{1,128}$/,REALM=/^(?:\*|[A-Za-z0-9.-]{1,253})$/;
 const INVALID_ACCESS='Confira o nome, o servidor e o usuário SIP. Informe somente o endereço do servidor, sem prefixos ou parâmetros.';
 function newIds(document:UniversalDocument,makeId:()=>string){
@@ -18,8 +18,11 @@ export function prepareSimpleTrunk(current:UniversalDocument,organizationId:stri
  const limit=input.contractLimit;if(limit!==null&&(!Number.isInteger(limit)||limit<1||limit>10000))throw new SimpleTrunkSetupError('Informe um limite contratado inteiro entre 1 e 10000, ou deixe em branco.');
  const port=input.port??5060,transport=input.transport??'udp';if(!Number.isInteger(port)||port<1||port>65535||!['udp','tcp','tls'].includes(transport))throw new SimpleTrunkSetupError('Confira a porta e o transporte SIP.');
  if(current.connections.some(row=>String(row.host).toLowerCase()===host&&String(row.username||'').toLowerCase()===username.toLowerCase()))throw new SimpleTrunkSetupError('Este acesso SIP já está cadastrado. Use Editar na linha existente.');
- const matching=current.connections.filter(row=>String(row.host).toLowerCase()===host);
+ const providerNames=new Set([input.providerName,...(input.providerNameAliases??[])].filter(Boolean).map(value=>value!.trim().toLowerCase()));
+ const matching=current.connections.filter(row=>String(row.host).toLowerCase()===host&&
+  (!providerNames.size||providerNames.has(String(current.providers.find(provider=>provider.id===row.provider_id)?.name||'').trim().toLowerCase())));
  let reference=input.referenceConnectionId?current.connections.find(row=>row.id===input.referenceConnectionId):undefined;
+ if(reference&&providerNames.size&&!providerNames.has(String(current.providers.find(provider=>provider.id===reference?.provider_id)?.name||'').trim().toLowerCase()))throw new SimpleTrunkSetupError('Selecione um contrato da mesma operadora.');
  if(input.referenceConnectionId&&!reference)throw new SimpleTrunkSetupError('Contrato de referência indisponível. Atualize o cadastro.');
  if(!reference&&matching.length){if(new Set(matching.map(row=>row.contract_id)).size!==1)throw new SimpleTrunkSetupError('Há mais de um contrato nesse servidor. Escolha a linha de referência em Configurações avançadas.');reference=matching[0];}
  const document=structuredClone(current),id=newIds(current,makeId);

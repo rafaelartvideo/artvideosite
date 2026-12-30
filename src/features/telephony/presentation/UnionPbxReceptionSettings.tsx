@@ -91,7 +91,7 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
     <div><AdminFieldLabel label="Voz padrão"/><AdminSelect ariaLabel="Voz padrão" value={data.voice} options={[{value:'feminino',label:'Feminina'},{value:'masculino',label:'Masculina'}]} disabled={saving} onValueChange={v=>setData(d=>({...d,voice:v as Setting['voice']}))}/></div>
     <div className="sm:col-span-2"><PbxStandardVoicePreview key={organizationId}/></div>
     <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={data.welcome_id||''} options={options} disabled={saving} onValueChange={v=>setData(d=>({...d,welcome_id:v||null}))}/>
-    <p className="text-xs text-muted-foreground">Saudação personalizada: solicite à Union World.</p></div>
+    <p className="text-xs text-muted-foreground">A saudação é usada na entrada direta da fila. Quando a URA já reproduziu a saudação, a central segue com os avisos de espera.</p></div>
     <div className="sm:col-span-2 space-y-2 border-t border-border pt-3">
      <div className="flex flex-wrap items-center justify-between gap-2"><FToggle label="Aviso periódico durante a espera" checked={data.periodic_enabled} disabled={saving||!periodicReady} onChange={periodic_enabled=>setData(d=>({...d,periodic_enabled}))}/></div>
      {!periodicReady&&<p className="text-xs text-muted-foreground">Aguardando atualização do agente para alterar o aviso.</p>}
