@@ -62,6 +62,8 @@ async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_
     const record=transfer.record as Record<string,unknown>;
     if(!record||typeof record!=='object'||Array.isArray(record)||typeof record.event_id!=='string'||record.event_id.length>240||!uuid.test(String(record.policy_revision))||!['internal','inbound','outbound'].includes(String(record.scope))||!Number.isSafeInteger(record.size_bytes)||Number(record.size_bytes)<44||Number(record.size_bytes)>128000044||!/^[a-f0-9]{64}$/.test(String(record.sha256))||typeof record.duration_seconds!=='number'||!Number.isFinite(record.duration_seconds)||record.duration_seconds<=0)return reject();
     const {data:r,error}=await admin.rpc('pbx_prepare_recording_upload',{p_agent_id:agent.id,p_record:{event_id:record.event_id,policy_revision:record.policy_revision,scope:record.scope,size_bytes:record.size_bytes,sha256:record.sha256,duration_seconds:record.duration_seconds}});
+    // Sem espaço autorizado: não é falha. O arquivo continua na central e o envio é tentado depois.
+    if(!error&&r&&(r.blocked==='company'||r.blocked==='platform'))return respond({accepted:false,blocked:r.blocked});
     if(error||!ownRecording(r,agent))return reject();
     if(r.status==='ready')return respond({accepted:true,already_ready:true,id:r.id,event_id:r.event_id,scope:r.scope});
     if(r.status!=='uploading'||Date.parse(r.expires_at)<=Date.now())return reject();
@@ -103,6 +105,7 @@ async function recordingTransfer(admin:AgentAdmin,agent:{id:string;organization_
     for(const r of claim.data){const removed=await admin.storage.from('pbx-call-recordings').remove([r.storage_path]);if(removed.error)continue;
       const done=await admin.rpc('pbx_finish_recording_purge',{p_agent_id:agent.id,p_recording_id:r.id});if(!done.error&&done.data===true)acknowledged++;
     }
+    await admin.rpc('pbx_note_recording_cleanup',{p_failed:claim.data.length-acknowledged});
     return respond({accepted:true,acknowledged});
   }
   return reject();

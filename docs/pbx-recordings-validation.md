@@ -54,3 +54,40 @@ adiado por decisão do proprietário.
 
 Commit, publicação HostGator e implantação efetiva devem ser conferidos em
 separado; a presença deste documento no Git não comprova implantação.
+
+## Limites administrativos (migration `20261231230000_pbx_recording_limits.sql`)
+
+A Union define os limites de cada empresa em **Integrações → PABX → Limites de
+gravação**. A empresa escolhe os próprios valores em **PABX → Gravações**, sem
+ultrapassar esses limites e sem poder alterá-los.
+
+| Limite | Valores | Sem configuração da Union |
+| --- | --- | --- |
+| Gravação liberada | sim ou não | sim |
+| Retenção máxima | 1 a 36.500 dias ou ilimitada | 90 dias |
+| Armazenamento | a partir de 64 MiB, ilimitado ou o do plano (`pbx_recording_storage_bytes`) | 10 GiB |
+| Duração por gravação | 5 a 120 minutos | 120 minutos |
+| Alerta de uso | 50% a 99% | 80% |
+
+- Publicar a migration não habilita gravação, não muda política nem expiração.
+- **Retenção ilimitada** grava `expires_at = 'infinity'`. O histórico da chamada é
+  mantido depois que um áudio expira.
+- **Mudança de retenção** vale para as próximas gravações. As já guardadas mantêm
+  a data calculada; não há exclusão retroativa.
+- **Sem espaço** (limite da empresa ou teto da plataforma, 100 GiB por padrão): o
+  envio novo é recusado sem erro na ponte, nada é apagado para abrir espaço, a
+  ligação não é afetada e a empresa vê o aviso. O arquivo temporário continua na
+  VPS para nova tentativa por até 90 dias (prazo local) e dentro da quota local.
+- A VPS atual continua recebendo valores de no máximo 90 dias e 10 GiB, usados só
+  no armazenamento temporário. O prazo e a quota reais são decididos no banco,
+  por isso os limites ampliados não exigem atualizar a VPS.
+- Exclusões por prazo entram em `pbx_recording_audit`; a tela da Union mostra a
+  última limpeza, falhas, arquivos sem registro e envios ou exclusões parados.
+
+### Implantação e reversão
+
+Ordem: migration, funções `union-pbx-agent` e `union-pbx-recording-access`, site.
+Para reverter, republique a versão anterior das funções e do site. A migration é
+só aditiva; as definições anteriores das funções SQL estão em
+`20261218150000_production_baseline.sql`, e só
+devem voltar se nenhuma empresa tiver usado limite acima dos tetos antigos.

@@ -9,6 +9,7 @@ import { UnionPbxAgentPanel, PBX_OPEN_SETUP_EVENT } from "@/features/telephony/p
 import { PbxCentralActivationDialog } from "@/features/telephony/presentation/PbxCentralActivationDialog";
 import { PbxInfrastructureDialog } from "@/features/telephony/presentation/PbxInfrastructureDialog";
 import { PbxAudioCatalogDialog } from "@/features/telephony/presentation/PbxAudioCatalogDialog";
+import { PbxRecordingLimitsDialog } from "@/features/telephony/presentation/PbxRecordingLimitsDialog";
 import { CentralStatusBadge } from "@/features/telephony/presentation/PbxCentralSteps";
 import { fetchInfrastructure } from "@/features/telephony/application/pbx-central";
 import type { CentralStatus } from "@/features/telephony/domain/central-status";
@@ -41,6 +42,7 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
   const [activatingCompany, setActivatingCompany] = useState<PartnerRow | null>(null);
   const [infrastructureOpen, setInfrastructureOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [recordingLimitsOpen, setRecordingLimitsOpen] = useState(false);
   const [centralStatuses, setCentralStatuses] = useState<Record<string, CentralStatus>>({});
   const [centralRevision, setCentralRevision] = useState(0);
   const [fiscalCompany,setFiscalCompany]=useState<PartnerRow|null>(null);
@@ -180,6 +182,7 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
           {selected === "olx" && <AdminButton variant="secondary" onClick={() => setShowOlxGuide(true)}>Requisitos da OLX</AdminButton>}
           {selected === "pbx" && canAdministerPbx && activeOrganizationId && <AdminButton variant="secondary" onClick={() => setPbxCompany({id:activeOrganizationId,name:"Union World",status:"active"})}>Central da Union</AdminButton>}
           {selected === "pbx" && canAdministerPbx && <AdminButton variant="secondary" onClick={() => setCatalogOpen(true)}>Catálogo de áudios</AdminButton>}
+          {selected === "pbx" && canAdministerPbx && <AdminButton variant="secondary" onClick={() => setRecordingLimitsOpen(true)}>Limites de gravação</AdminButton>}
           {selected === "pbx" && canAdministerPbx && <AdminButton variant="secondary" onClick={() => setInfrastructureOpen(true)}>Infraestrutura PABX</AdminButton>}
           {selected === "whatsapp" && hasPermission("platform.management.manage") && <AdminButton variant="secondary" onClick={() => setShowEngine(true)}>Gerenciar motor WuzAPI</AdminButton>}
           {relatedTool && canOpenRelatedTool && <AdminButton variant="secondary" onClick={() => onOpenTool(relatedTool)}>{selected === "whatsapp" ? "Atendimentos da Union" : "Abrir módulo"}</AdminButton>}
@@ -247,6 +250,7 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
       onClose={() => { setActivatingCompany(null); setCentralRevision(value => value + 1); }} onFinished={() => setCentralRevision(value => value + 1)}
       onOpenAssistant={activatingCompany.id === activeOrganizationId ? () => { window.dispatchEvent(new CustomEvent(PBX_OPEN_SETUP_EVENT, { detail: { organizationId: activatingCompany.id } })); onOpenTool("union-pbx"); } : undefined} />}
     {catalogOpen && canAdministerPbx && <PbxAudioCatalogDialog open onClose={() => setCatalogOpen(false)} />}
+    {recordingLimitsOpen && canAdministerPbx && <PbxRecordingLimitsDialog open onClose={() => setRecordingLimitsOpen(false)} />}
     {infrastructureOpen && canAdministerPbx && <PbxInfrastructureDialog open onClose={() => { setInfrastructureOpen(false); setCentralRevision(value => value + 1); }} />}
     {confirmDisable && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4" role="presentation">
       <div role="dialog" aria-modal="true" aria-labelledby="disable-integration-title" className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl">
