@@ -170,8 +170,30 @@ export type DiagnosticHost = { id: string; name: string; enabled: boolean; revok
 export type DiagnosticCentral = { organization_id: string; organization_name: string; status: string; error: string | null };
 export type Diagnostic = { level: "danger" | "warning"; text: string };
 
+export type VpsReconcile = {
+  checked_at: number;
+  profiles: { profile: string; status: "ok" | "waiting" | "repaired" | "attention"; items: { class: string; file: string | null }[]; repaired: string[] }[];
+};
+const RECONCILE_TEXT: Record<string, (file: string) => string> = {
+  unknown_change: file => `${file} foi alterado fora do Union World e foi mantido como está`,
+  missing: file => `${file} está ausente`,
+  known_format: file => `${file} está em formato antigo e aguarda a revisão dos outros itens`,
+  runtime: () => "a conferência da telefonia não foi concluída",
+};
+
+/** Divergências que a VPS preservou e que precisam de uma pessoa; o que ela corrigiu sozinha não é alerta. */
+export function reconcileDiagnostics(host: string, report: VpsReconcile | null | undefined, centrals: DiagnosticCentral[]): Diagnostic[] {
+  return (report?.profiles ?? []).filter(profile => profile.status === "attention").map(profile => {
+    const central = profile.profile === "legacy" ? "central principal"
+      : centrals.find(item => item.organization_id === profile.profile)?.organization_name ?? "central sem nome";
+    const reasons = profile.items.map(item => (RECONCILE_TEXT[item.class] ?? RECONCILE_TEXT.runtime)(item.file ?? "um arquivo"));
+    return { level: "warning" as const, text: `${host}, ${central}: ${[...new Set(reasons)].join("; ") || RECONCILE_TEXT.runtime("")}.` };
+  });
+}
+
 /** Resumo de erros e riscos para o administrador geral (somente leitura do que o servidor informou). */
-export function infraDiagnostics(hosts: DiagnosticHost[], centrals: DiagnosticCentral[], reserves: Record<string, number> = {}): Diagnostic[] {
+export function infraDiagnostics(hosts: DiagnosticHost[], centrals: DiagnosticCentral[], reserves: Record<string, number> = {},
+  reconciles: Record<string, VpsReconcile | null> = {}): Diagnostic[] {
   const found: Diagnostic[] = [];
   for (const host of hosts) {
     if (host.revoked) continue;
@@ -186,6 +208,7 @@ export function infraDiagnostics(hosts: DiagnosticHost[], centrals: DiagnosticCe
     if (reserve && free !== null && free < reserve) found.push({ level: "danger", text: `${host.name}: espaço livre abaixo da reserva; gravações novas não começam (as ligações seguem).` });
     else if (reserve && free !== null && free < reserve * 1.5) found.push({ level: "warning", text: `${host.name}: espaço livre próximo da reserva para gravações.` });
     if (num("disk_total_gb") > 0 && num("disk_used_gb") / num("disk_total_gb") >= 0.8) found.push({ level: "warning", text: `${host.name}: disco acima de 80%.` });
+    found.push(...reconcileDiagnostics(host.name, reconciles[host.id], centrals));
   }
   for (const central of centrals) {
     if (central.status === "failed") found.push({ level: "danger", text: `${central.organization_name}: falha na configuração${central.error ? " — " + central.error : ""}` });

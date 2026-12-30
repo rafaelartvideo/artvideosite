@@ -8,8 +8,9 @@
 -- Reversão, nesta ordem: (1) voltar as funções union-pbx-agent e union-pbx-queue-preview; (2) recriar
 -- private.pbx_catalog_propagate, public.pbx_catalog_admin (20261231220000), public.pbx_catalog_save,
 -- public.pbx_catalog_delete e private.pbx_catalog_role_accepts (20261231210000); (3) remover
--- public.pbx_catalog_import_default e a tabela public.pbx_audio_org_defaults. A central volta a usar o
--- pacote local, que não é apagado.
+-- public.pbx_catalog_import_default e a tabela public.pbx_audio_org_defaults; (4) na VPS, renomear
+-- audio-defaults.json no diretório de estado da central, que guarda o último aviso recebido, e reaplicar as
+-- filas com recepção ativa. Só então a central volta a usar o pacote local, que nunca é apagado.
 
 create table public.pbx_audio_org_defaults (
   organization_id uuid not null references public.organizations(id) on delete cascade,
@@ -76,11 +77,13 @@ begin
   return jsonb_build_object('imported', true, 'audio_id', v_audio);
 end $$;
 
--- Mesma regra de 20261231220000 para as escolhas; acrescenta os avisos padrão, reaplicando as filas com
--- recepção ativa da empresa.
+-- Mesma regra de 20261231220000 para as escolhas; acrescenta os avisos padrão. Reaplica só as filas que
+-- tocam o aviso (mesma voz e sem escolha própria para a função). Versão e reaplicações do mesmo padrão são
+-- um bloco só: se uma fila não puder ser reaplicada agora, o padrão fica na versão anterior e é tentado de
+-- novo na próxima gravação do áudio.
 create or replace function private.pbx_catalog_propagate(p_audio uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare s record; d record; q record; v_current uuid; v_count integer := 0; v_deferred integer := 0;
+declare s record; d record; q record; v_current uuid; v_count integer := 0; v_deferred integer := 0; v_queues integer;
 begin
   select current_version_id into v_current from public.pbx_catalog_audio where id = p_audio;
   for s in select * from public.pbx_audio_selections
@@ -96,23 +99,30 @@ begin
       v_deferred := v_deferred + 1;
     end;
   end loop;
-  for d in select distinct organization_id from public.pbx_audio_org_defaults
+  for d in select organization_id, role, voice from public.pbx_audio_org_defaults
     where audio_id = p_audio and version_id is distinct from v_current
       and private.pbx_catalog_available(p_audio, organization_id)
-    order by organization_id loop
-    update public.pbx_audio_org_defaults set version_id = v_current, updated_at = now()
-    where audio_id = p_audio and organization_id = d.organization_id;
-    for q in select p.id from public.pbx_queues p
-      where p.organization_id = d.organization_id and exists (select 1 from public.pbx_queue_reception r
-        where r.queue_id = p.id and r.organization_id = p.organization_id and r.enabled)
-      order by p.id loop
-      begin
+    order by organization_id, role, voice loop
+    begin
+      -- Mesma ordem de travas de pbx_save_audio_selection: áudio e depois a empresa.
+      perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pbx-routing:' || d.organization_id::text, 0));
+      update public.pbx_audio_org_defaults set version_id = v_current, updated_at = now()
+      where organization_id = d.organization_id and role = d.role and voice = d.voice;
+      v_queues := 0;
+      for q in select p.id from public.pbx_queues p
+        where p.organization_id = d.organization_id
+          and exists (select 1 from public.pbx_queue_reception r where r.queue_id = p.id
+            and r.organization_id = p.organization_id and r.enabled and r.voice = d.voice)
+          and not exists (select 1 from public.pbx_audio_selections x
+            where x.target_kind = 'queue' and x.target_id = p.id and x.role = d.role)
+        order by p.id loop
         perform private.pbx_catalog_requeue('queue', q.id, d.organization_id);
-        v_count := v_count + 1;
-      exception when check_violation or unique_violation or lock_not_available or deadlock_detected then
-        v_deferred := v_deferred + 1;
-      end;
-    end loop;
+        v_queues := v_queues + 1;
+      end loop;
+      v_count := v_count + v_queues;
+    exception when check_violation or unique_violation or lock_not_available or deadlock_detected then
+      v_deferred := v_deferred + 1;
+    end;
   end loop;
   return jsonb_build_object('requeued', v_count, 'deferred', v_deferred);
 end $$;

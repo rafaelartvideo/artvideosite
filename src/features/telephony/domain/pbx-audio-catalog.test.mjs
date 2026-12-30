@@ -120,7 +120,9 @@ test('avisos padrão: fila só é reaplicada depois que a central tem o aviso vi
   assert.ok(delivery.includes('reported[key]?.origin === "catalog" && reported[key]?.sha === version.sha256'));
   assert.ok(delivery.includes('const publish = !isPlatform ? [] :'));
   assert.ok(agentEdge.includes('body.features.includes("audio-defaults-v1")'));
-  assert.ok(agentEdge.includes('if(audioDefaults?.stale)queueJobs=queueJobs.filter(job=>!("reception" in job));'));
+  assert.ok(agentEdge.includes('job.enabled===false||(job.reception as {enabled?:boolean}|undefined)?.enabled!==true'));
+  // Publicação no meio do ciclo: os padrões são conferidos depois de ler as filas.
+  assert.ok(agentEdge.indexOf('queueJobs=await attachQueueReception(') < agentEdge.indexOf('audioDefaults=await syncDefaults('));
   const agent = read('scripts/union-pbx-agent/agent.py');
   assert.ok(agent.indexOf('catalog.apply_defaults(') < agent.indexOf('apply_managed_queue_job(queue,'));
 });

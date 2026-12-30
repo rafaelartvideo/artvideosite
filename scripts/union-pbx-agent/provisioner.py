@@ -48,6 +48,8 @@ except ImportError:  # instalacao anterior ao manifesto
 URL = "https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-pbx-provisioner"
 AGENT_DIR = Path("/opt/union-pbx-agent")
 AGENT_SCRIPT = AGENT_DIR / "agent.py"
+RECONCILE_SCRIPT = AGENT_DIR / "reconcile.py"
+RECONCILE_REPORT = Path("/var/lib/union-pbx-agent/reconcile.json")
 UNIT_TEMPLATE = Path("/etc/systemd/system/union-pbx-agent@.service")
 TENANT_ROOT = Path("/etc/union-pbx-agent/tenants")
 AGENT_STATE_ROOT = Path("/var/lib/union-pbx-agent/tenants")
@@ -178,6 +180,9 @@ def validate_argv(argv: list[str]) -> list[str]:
             return argv
         raise ProvisionerError("Comando openssl nao permitido.")
     if head == "python3":
+        # Conferencia dos arquivos gerenciados: argumentos fixos, nada vindo do CRM.
+        if argv == ["python3", str(RECONCILE_SCRIPT), "--report", str(RECONCILE_REPORT)]:
+            return argv
         # python3 <agent.py> --profile <uuid> <acao> [id empresa]
         if len(argv) >= 5 and argv[1] == str(AGENT_SCRIPT) and argv[2] == "--profile" and argv[4] in _AGENT_ACTIONS:
             canonical_org(argv[3])
@@ -490,6 +495,7 @@ class Provisioner:
         self.prepare_attempts: dict[str, tuple[float, int]] = {}
         self.updates_dir, self.host_settings = Path(updates_dir), Path(host_settings)
         self.sounds, self._next_audio, self._audio_report = Path(sounds), 0.0, {}
+        self._next_reconcile, self._reconcile = 0.0, None
         self.tenant_root, self.state_dir, self.asterisk_files = tenant_root, state_dir, tuple(asterisk_files)
         self.agent_script, self.unit_template, self.sleep, self.monotonic = agent_script, unit_template, sleep, monotonic
         self.state_file = state_dir / "state.json"
@@ -533,9 +539,11 @@ class Provisioner:
         """Um ciclo: batimento, trabalho (se houver) e reconciliacao. Devolve a espera sugerida."""
         metrics, observed = self.sampler.snapshot([item["organization_id"] for item in self.desired])
         metrics = {**metrics, **self.maintain_audio(metrics)}
+        reconcile = self.reconcile_files(metrics)
         reply = self.api.call({"action": "poll", "idle": idle, "agent_version": self.agent_version(),
                                "asterisk_version": self.sampler.asterisk_version(), "metrics": metrics, "observed": observed,
-                               "desired_hash": self.desired_hash, "release": self.installed_release(), "updater": True})
+                               "desired_hash": self.desired_hash, "release": self.installed_release(), "updater": True,
+                               **({"reconcile": reconcile} if reconcile else {})})
         if isinstance(reply.get("desired"), list):
             self.desired = [item for item in reply["desired"] if isinstance(item, dict)][:200]
             self.desired_hash = reply.get("desired_hash") if isinstance(reply.get("desired_hash"), str) else None
@@ -580,6 +588,23 @@ class Provisioner:
             except (ImportError, OSError, ValueError) as error:
                 self.rate_limited_log("Manutencao dos audios adiada: " + type(error).__name__)
         return self._audio_report
+
+    def reconcile_files(self, metrics: dict) -> dict | None:
+        """A cada 6 horas, sem chamadas: confere os arquivos gerenciados e corrige so formatos conhecidos."""
+        if self.monotonic() >= self._next_reconcile and metrics.get("active_calls") == 0 \
+                and (self.agent_script.parent / RECONCILE_SCRIPT.name).is_file():
+            self._next_reconcile = self.monotonic() + 6 * 3600
+            try:
+                self.runner.run(["python3", str(RECONCILE_SCRIPT), "--report", str(RECONCILE_REPORT)], timeout=900)
+                report = json.loads(RECONCILE_REPORT.read_text())
+                if isinstance(report, dict) and isinstance(report.get("profiles"), list):
+                    self._reconcile = report
+                    for item in report["profiles"]:
+                        if item.get("status") in ("repaired", "attention"):
+                            log("Conferencia de arquivos " + str(item.get("profile")) + ": " + str(item.get("status")))
+            except (ProvisionerError, OSError, ValueError, AttributeError) as error:
+                self.rate_limited_log("Conferencia de arquivos adiada: " + type(error).__name__)
+        return self._reconcile
 
     def _report_audio(self, report: dict) -> None:
         self._audio_report = {"audio_mb": round(report["physical_bytes"] / 1e6, 2),

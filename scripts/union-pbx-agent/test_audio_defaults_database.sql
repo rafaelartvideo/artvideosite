@@ -8,11 +8,13 @@ declare
   user_a constant text := '20000000-0000-4000-8000-000000000002';
   queue_on constant uuid := '30000000-0000-4000-8000-0000000000a1';
   queue_off constant uuid := '30000000-0000-4000-8000-0000000000a2';
+  queue_other_voice constant uuid := '30000000-0000-4000-8000-0000000000a3';
   busy_sha constant text := repeat('1', 64);
   v jsonb; audio uuid; n integer; denied boolean;
 begin
-  insert into public.pbx_queues (id, organization_id) values (queue_on, union_org), (queue_off, union_org);
-  insert into public.pbx_queue_reception (queue_id, organization_id, enabled) values (queue_on, union_org, true), (queue_off, union_org, false);
+  insert into public.pbx_queues (id, organization_id) values (queue_on, union_org), (queue_off, union_org), (queue_other_voice, union_org);
+  insert into public.pbx_queue_reception (queue_id, organization_id, enabled, voice) values
+    (queue_on, union_org, true, 'feminino'), (queue_off, union_org, false, 'feminino'), (queue_other_voice, union_org, true, 'masculino');
   assert (select count(*) from public.pbx_audio_org_defaults) = 0, 'a migration criou aviso padrão';
 
   denied := false; begin perform public.pbx_catalog_import_default(org_a, 'busy', 'feminino', busy_sha, 4, 64044);
@@ -40,11 +42,20 @@ begin
   denied := false; begin perform public.pbx_catalog_save(audio, 'x1', 'aviso_especial', null, 'masculino', 'selected', array[union_org], true);
   exception when check_violation then denied := true; end; assert denied, 'voz trocada';
 
-  -- Nova versão: o padrão acompanha e só a fila com recepção ativa é reaplicada.
+  -- Fila que não pode ser reaplicada agora: o padrão continua na versão anterior e é tentado de novo.
+  insert into public.fixture_blocked_queue values (queue_on);
+  v := public.pbx_catalog_register_version(admin_id::uuid, audio, null, null, null, null, null, repeat('5', 64), 4, 64044);
+  assert v ->> 'targets_requeued' = '0' and v ->> 'targets_deferred' = '1', 'adiamento: ' || v::text;
+  assert (select h.sha256 from public.pbx_audio_org_defaults d join public.pbx_catalog_audio_versions h on h.id = d.version_id
+    where d.audio_id = audio) = busy_sha, 'padrão avançou sem reaplicar a fila';
+  delete from public.fixture_blocked_queue;
+
+  -- Nova versão: o padrão acompanha e só a fila que toca o aviso (mesma voz, recepção ativa) é reaplicada.
   v := public.pbx_catalog_register_version(admin_id::uuid, audio, null, null, null, null, null, repeat('3', 64), 4, 64044);
   assert v ->> 'targets_requeued' = '1', 'reaplicação: ' || v::text;
   assert (select provisioning_status from public.pbx_queues where id = queue_on) = 'pending', 'fila ativa não reaplicada';
   assert (select provisioning_status from public.pbx_queues where id = queue_off) = 'applied', 'fila sem recepção reaplicada';
+  assert (select provisioning_status from public.pbx_queues where id = queue_other_voice) = 'applied', 'fila de outra voz reaplicada';
   assert (select d.version_id = a.current_version_id from public.pbx_audio_org_defaults d join public.pbx_catalog_audio a on a.id = d.audio_id
     where d.audio_id = audio), 'padrão não acompanhou a versão';
 

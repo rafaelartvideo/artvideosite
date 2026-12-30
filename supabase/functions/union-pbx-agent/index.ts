@@ -272,17 +272,12 @@ Deno.serve(async request=>{
       // Catálogo de áudios: só agentes atualizados declaram a capacidade e sincronizam prévias.
       const catalogReady=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("audio-catalog-v1");
       let previewPublish:string[]|undefined;
-      let audioDefaults:Awaited<ReturnType<typeof syncDefaults>>|undefined;
       if(catalogReady){
         const ready=await admin.from("pbx_agents").update({audio_catalog_ready_at:new Date().toISOString()}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
         if(ready.error)console.error("PBX audio catalog capability unavailable");
         if(body.audio_sync!==undefined){
           try{previewPublish=await syncPreviews(admin,agent.organization_id,isPlatform,body.audio_sync);}
           catch{console.error("PBX preview sync unavailable");}
-        }
-        if(Array.isArray(body.features)&&body.features.includes("audio-defaults-v1")){
-          try{audioDefaults=await syncDefaults(admin,agent.organization_id,isPlatform,body.audio_defaults);}
-          catch{audioDefaults={send:{},publish:[],stale:true};console.error("PBX audio defaults unavailable");}
         }
       }
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
@@ -598,8 +593,16 @@ Deno.serve(async request=>{
         queueJobs=await attachCatalogAudio(admin,agent.organization_id,"queue",queueJobs,job=>String(job.id),catalogReady);
         flowJobs=await attachCatalogAudio(admin,agent.organization_id,"flow",flowJobs as {flow:{id:string}}[],job=>job.flow.id,catalogReady);
       }catch{queueJobs=[];flowJobs=[];console.error("PBX catalog audio unavailable");}
-      // Aviso padrão ainda não baixado pela central: a recepção espera o próximo ciclo.
-      if(audioDefaults?.stale)queueJobs=queueJobs.filter(job=>!("reception" in job));
+      // Conferido depois de ler as filas: uma publicação feita no meio do ciclo aparece aqui como pendente
+      // ou a versão da fila já lida fica antiga e a confirmação é recusada.
+      let audioDefaults:Awaited<ReturnType<typeof syncDefaults>>|undefined;
+      if(catalogReady&&Array.isArray(body.features)&&body.features.includes("audio-defaults-v1")){
+        try{audioDefaults=await syncDefaults(admin,agent.organization_id,isPlatform,body.audio_defaults);}
+        catch{audioDefaults={send:{},publish:[],stale:true};console.error("PBX audio defaults unavailable");}
+      }
+      // Aviso padrão ainda não baixado: só o que vai tocá-lo espera; desativações seguem normalmente.
+      if(audioDefaults?.stale)queueJobs=queueJobs.filter(job=>
+        job.enabled===false||(job.reception as {enabled?:boolean}|undefined)?.enabled!==true);
       return respond({jobs:data||[],login_requests:loginRequests||[],queue_jobs:queueJobs,
         ...(audioDefaults&&Object.keys(audioDefaults.send).length?{audio_defaults:audioDefaults.send}:{}),
         ...(audioDefaults?.publish.length?{audio_defaults_publish:audioDefaults.publish}:{}),

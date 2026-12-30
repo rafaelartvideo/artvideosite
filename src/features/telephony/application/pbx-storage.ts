@@ -1,7 +1,9 @@
 // Reserva de disco da VPS para gravações (somente administração da Union; o banco confere).
 import { supabase } from "@/lib/supabase";
 
-export type VpsStorage = { id: string; recording_min_free_bytes: number };
+import type { VpsReconcile } from "../domain/central-status";
+
+export type VpsStorage = { id: string; recording_min_free_bytes: number; reconcile?: VpsReconcile | null; reconcile_at?: string | null };
 
 export async function fetchVpsStorage() {
   const { data, error } = await supabase.rpc("pbx_vps_storage_settings", {});

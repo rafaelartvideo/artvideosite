@@ -302,6 +302,32 @@ class ProvisionerUpdateTest(unittest.TestCase):
             worker.apply_host_settings({'recording_min_free_bytes': 10737418240, 'command': 'id'})
             self.assertEqual(json.loads(target.read_text()), {'recording_min_free_bytes': 10737418240})
 
+    def test_managed_files_are_checked_every_six_hours_only_without_calls(self):
+        report = {'checked_at': 1, 'profiles': [{'profile': 'legacy', 'status': 'repaired'}]}
+        target = Path(tempfile.mkdtemp()) / 'reconcile.json'
+        self.addCleanup(shutil.rmtree, target.parent)
+        calls, clock = [], [1.0]
+
+        class Runner:
+            def run(self, argv, timeout=60, **_):
+                provisioner.validate_argv(argv)
+                calls.append(argv)
+                target.write_text(json.dumps(report))
+                return 0, ''
+
+        with patch.object(provisioner, 'RECONCILE_REPORT', target):
+            worker = provisioner.Provisioner(None, Runner(), None, monotonic=lambda: clock[0],
+                                             agent_script=target.parent / 'agent.py')
+            self.assertIsNone(worker.reconcile_files({'active_calls': 0.0}), 'instalacao sem o conferidor')
+            (target.parent / 'reconcile.py').write_text('')
+            self.assertIsNone(worker.reconcile_files({'active_calls': 1.0}))
+            self.assertEqual(worker.reconcile_files({'active_calls': 0.0}), report)
+            self.assertEqual(worker.reconcile_files({'active_calls': 0.0}), report)
+            self.assertEqual(len(calls), 1)
+            clock[0] += 6 * 3600
+            worker.reconcile_files({'active_calls': 0.0})
+        self.assertEqual(len(calls), 2)
+
     def test_audio_maintenance_runs_once_a_day_only_without_calls(self):
         with tempfile.TemporaryDirectory() as folder:
             clock = [100.0]
