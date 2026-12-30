@@ -189,3 +189,29 @@ test('connection test never reports calls or registration without evidence',asyn
  assert.deepEqual(inactive.map(check=>check.status),['off','off','waiting','waiting','waiting']);
 });
 
+
+test('commercial carrier is distinct from the technical SIP model, including legacy FVX lines',async()=>{
+ const m=await model(),o=await operatorModel(),ids=idFactory();
+ const legacy=m.prepareSimpleTrunk(empty(),org,{...input(),host:'sip2.fvx.com.br',providerName:'sip2.fvx.com.br',providerOptions:{did_source:'registered_account'}},[extension],ids);
+ const linha={...fvxOperator(),name:'Linha Virtual',technical_profile:'FVX'};
+ const peer={...linha,id:'peer',name:'Outra operadora'};
+ const choices=o.operatorChoices([peer,linha],legacy.document);
+ assert.equal(o.choiceForLine(choices,legacy.document,legacy.connectionId),'catalog:f');
+ assert.equal(choices.find(c=>c.key==='catalog:f').profile.technicalProfile,'FVX');
+ assert.equal(choices.find(c=>c.key==='catalog:peer').referenceConnectionId,undefined);
+ const added=m.prepareSimpleTrunk(legacy.document,org,{...input(),host:linha.host,username:'102',providerName:linha.name,providerNameAliases:o.operatorProviderNames(choices.find(c=>c.key==='catalog:f').profile)},[extension],ids);
+ assert.equal(added.document.providers.length,1);
+ const other=m.prepareSimpleTrunk(added.document,org,{...input(),host:peer.host,username:'103',providerName:peer.name,providerNameAliases:o.operatorProviderNames(choices.find(c=>c.key==='catalog:peer').profile)},[extension],ids);
+ assert.equal(other.document.providers.length,2);
+ assert.equal(other.document.contracts.length,2);
+ assert.throws(()=>m.prepareSimpleTrunk(legacy.document,org,{...input(),host:peer.host,username:'104',providerName:peer.name,referenceConnectionId:legacy.connectionId},[extension],ids),/mesma operadora/);
+});
+
+test('incoming SIP may target a queue directly without a flow',async()=>{
+ const m=await model(),ids=idFactory();
+ const made=m.prepareSimpleTrunk(empty(),org,input(),[extension],ids);
+ const queue='77777777-7777-4777-8777-777777777777';
+ const doc=m.configureSimpleInbound(made.document,made.connectionId,{enabled:true,numbers:'7930000000',networks:'208.89.105.205/32',source:'registered_account',destinationKind:'queue',destinationId:queue},[{id:queue,kind:'queue',label:'Fila Geral'}],ids);
+ assert.equal(doc.dids[0].destination_kind,'queue');
+ assert.equal(doc.dids[0].destination_id,queue);
+});

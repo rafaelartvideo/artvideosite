@@ -3,7 +3,7 @@ import { pbxRequest } from './pbx-request';
 import type { ConnectionEvidence, SipOperator } from '../domain/operator-setup';
 
 export type SipOperatorCatalog={platformAdmin:boolean;sharedSignalingReady:boolean;operators:SipOperator[]};
-export type SipOperatorInput=Pick<SipOperator,'name'|'host'|'port'|'transport'|'auth_mode'|'realm'|'signaling_cidrs'|'options'|'shared_signaling'|'status'>;
+export type SipOperatorInput=Pick<SipOperator,'name'|'technical_profile'|'host'|'port'|'transport'|'auth_mode'|'realm'|'signaling_cidrs'|'options'|'shared_signaling'|'status'>;
 
 export class SipOperatorError extends Error {}
 

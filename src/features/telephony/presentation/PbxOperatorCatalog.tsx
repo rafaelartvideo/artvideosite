@@ -9,12 +9,12 @@ import type { DidSource, SipOperator, SipTransport } from '../domain/operator-se
 import { PbxSettingsFooter, usePbxWizardNavigationLock } from './PbxSettingsPreparation';
 
 const statusLabel={draft:'Rascunho',homologated:'Homologada',disabled:'Desativada'} as const;
-type Draft={target:SipOperator|null;name:string;host:string;port:string;transport:SipTransport;auth_mode:'registration'|'ip';realm:string;networks:string;didSource:DidSource;shared:boolean;status:SipOperator['status']};
-const draftFrom=(operator:SipOperator|null):Draft=>({target:operator,name:operator?.name??'',host:operator?.host??'',port:String(operator?.port??5060),transport:operator?.transport??'udp',auth_mode:operator?.auth_mode??'registration',realm:operator?.realm??'*',networks:(operator?.signaling_cidrs??[]).join(', '),didSource:operator?.options?.did_source??'request_uri',shared:operator?.shared_signaling??false,status:operator?.status??'draft'});
+type Draft={providerOptions:Record<string,any>;target:SipOperator|null;name:string;technicalProfile:string;host:string;port:string;transport:SipTransport;auth_mode:'registration'|'ip';realm:string;networks:string;didSource:DidSource;shared:boolean;status:SipOperator['status']};
+const draftFrom=(operator:SipOperator|null):Draft=>({providerOptions:operator?.options??{},target:operator,name:operator?.name??'',technicalProfile:operator?.technical_profile??'',host:operator?.host??'',port:String(operator?.port??5060),transport:operator?.transport??'udp',auth_mode:operator?.auth_mode??'registration',realm:operator?.realm??'*',networks:(operator?.signaling_cidrs??[]).join(', '),didSource:operator?.options?.did_source??'request_uri',shared:operator?.shared_signaling??false,status:operator?.status??'draft'});
 export function operatorInput(draft:Draft):SipOperatorInput{
  const networks=draft.networks.split(/[,;\s]+/).filter(Boolean).map(value=>value.includes('/')?value:value+(value.includes(':')?'/128':'/32'));
- return {name:draft.name.trim(),host:draft.host.trim().toLowerCase(),port:Number(draft.port),transport:draft.transport,auth_mode:draft.auth_mode,realm:draft.realm.trim()||'*',signaling_cidrs:networks,
-  options:{...(draft.target?.options??{}),did_source:draft.didSource},shared_signaling:draft.auth_mode==='registration'&&networks.length>0&&draft.shared,status:draft.status};
+ return {name:draft.name.trim(),technical_profile:draft.technicalProfile.trim()||null,host:draft.host.trim().toLowerCase(),port:Number(draft.port),transport:draft.transport,auth_mode:draft.auth_mode,realm:draft.realm.trim()||'*',signaling_cidrs:networks,
+  options:{...draft.providerOptions,did_source:draft.didSource},shared_signaling:draft.auth_mode==='registration'&&networks.length>0&&draft.shared,status:draft.status};
 }
 
 function Field({label,help,htmlFor,required,wide,children}:{label:string;help?:ReactNode;htmlFor?:string;required?:boolean;wide?:boolean;children:ReactNode}){
@@ -30,7 +30,7 @@ export function PbxOperatorCatalog({operators,onSaved}:{operators:SipOperator[];
  const saving=useRef(false);
  usePbxWizardNavigationLock(pending||Boolean(draft));
  const update=(patch:Partial<Draft>)=>setDraft(current=>current?{...current,...patch}:current);
- const input=(id:string,current:string,key:'name'|'host'|'port'|'realm'|'networks',extra:Record<string,unknown>={})=><FInput id={id} autoComplete="off" disabled={pending} value={current} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>update({[key]:event.target.value})} {...extra}/>;
+ const input=(id:string,current:string,key:'name'|'technicalProfile'|'host'|'port'|'realm'|'networks',extra:Record<string,unknown>={})=><FInput id={id} autoComplete="off" disabled={pending} value={current} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>update({[key]:event.target.value})} {...extra}/>;
  async function submit(){
   if(!draft||saving.current)return;
   saving.current=true;setPending(true);setError('');
@@ -41,13 +41,15 @@ export function PbxOperatorCatalog({operators,onSaved}:{operators:SipOperator[];
  if(!draft)return <section className="space-y-3">
   <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Operadoras da plataforma</h3><AdminButton type="button" onClick={()=>{setError('');setDraft(draftFrom(null));}}><Plus size={16}/> Nova operadora</AdminButton></div>
   <p className="text-xs text-muted-foreground">Alterar o catálogo não muda as linhas já cadastradas nas empresas.</p>
-  <ul className="divide-y divide-border rounded-lg border border-border bg-card">{operators.map(operator=><li key={operator.id} className="flex flex-wrap items-center justify-between gap-2 p-4"><div className="min-w-0"><p className="break-words text-sm font-semibold">{operator.name}</p><p className="break-all text-xs text-muted-foreground">{statusLabel[operator.status]} · {operator.host}:{operator.port} · {operator.transport.toUpperCase()}</p></div><AdminButton type="button" variant="ghost" aria-label={'Editar operadora '+operator.name} onClick={()=>{setError('');setDraft(draftFrom(operator));}}><Pencil size={14}/> Editar</AdminButton></li>)}{!operators.length&&<li className="p-4 text-sm text-muted-foreground">Nenhuma operadora cadastrada.</li>}</ul>
+  <ul className="divide-y divide-border rounded-lg border border-border bg-card">{operators.map(operator=><li key={operator.id} className="flex flex-wrap items-center justify-between gap-2 p-4"><div className="min-w-0"><p className="break-words text-sm font-semibold">{operator.name}</p><p className="break-all text-xs text-muted-foreground">{operator.technical_profile&&<>{operator.technical_profile} · </>}{statusLabel[operator.status]} · {operator.host}:{operator.port} · {operator.transport.toUpperCase()}</p></div><AdminButton type="button" variant="ghost" aria-label={'Editar operadora '+operator.name} onClick={()=>{setError('');setDraft(draftFrom(operator));}}><Pencil size={14}/> Editar</AdminButton></li>)}{!operators.length&&<li className="p-4 text-sm text-muted-foreground">Nenhuma operadora cadastrada.</li>}</ul>
  </section>;
  return <form id={formId} className="space-y-4" onSubmit={event=>{event.preventDefault();void submit();}}>
   <h3 className="text-base font-semibold">{draft.target?'Editar operadora':'Nova operadora'}</h3>
   <fieldset disabled={pending} className="grid gap-4 sm:grid-cols-2">
-   <Field label="Nome da operadora" htmlFor="operator-name" required>{input('operator-name',draft.name,'name',{required:true,maxLength:60})}</Field>
+   <Field label="Nome comercial da operadora" htmlFor="operator-name" required>{input('operator-name',draft.name,'name',{required:true,maxLength:60})}</Field>
    <Field label="Situação" help="Somente operadoras homologadas aparecem para as empresas."><AdminSelect ariaLabel="Situação" disabled={pending} value={draft.status} onValueChange={status=>update({status:status as Draft['status']})} options={Object.entries(statusLabel).map(([value,label])=>({value,label}))}/></Field>
+   {!draft.target&&operators.length>0&&<Field label="Reaproveitar modelo técnico" wide><AdminSelect ariaLabel="Reaproveitar modelo técnico" value="" disabled={pending} onValueChange={id=>{const source=operators.find(item=>item.id===id);if(!source)return;const model=draftFrom(source);setDraft(previous=>previous?{...model,target:null,name:previous.name,technicalProfile:model.technicalProfile||source.name,status:'draft',shared:false}:previous);}} options={[{value:'',label:'Selecionar modelo (opcional)'},...operators.map(item=>({value:item.id,label:(item.technical_profile||item.name)+' · '+item.host}))]}/></Field>}
+   <Field label="Modelo técnico SIP" htmlFor="operator-profile" wide help="Nome da infraestrutura ou perfil técnico usado pela operadora, sem credenciais.">{input('operator-profile',draft.technicalProfile,'technicalProfile',{maxLength:60,placeholder:'Ex.: FVX'})}</Field>
    <Field label="Servidor SIP" htmlFor="operator-host" required>{input('operator-host',draft.host,'host',{required:true})}</Field>
    <Field label="Autenticação"><AdminSelect ariaLabel="Autenticação" disabled={pending} value={draft.auth_mode} onValueChange={value=>update({auth_mode:value as Draft['auth_mode']})} options={[{value:'registration',label:'Registro SIP (usuário e senha)'},{value:'ip',label:'IP fixo autorizado'}]}/></Field>
    <Field label="Porta SIP" htmlFor="operator-port" required>{input('operator-port',draft.port,'port',{required:true,type:'number',min:1,max:65535})}</Field>

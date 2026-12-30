@@ -2,27 +2,37 @@ import type { UniversalDocument, UniversalEnvelope } from '../application/univer
 
 export type SipTransport='udp'|'tcp'|'tls';
 export type DidSource='request_uri'|'to_header'|'registered_account';
-export type SipOperator={id:string;name:string;host:string;port:number;transport:SipTransport;auth_mode:'registration'|'ip';realm:string;signaling_cidrs:string[];options:Record<string,any>;shared_signaling:boolean;status:'draft'|'homologated'|'disabled';revision:number};
+export type SipOperator={id:string;name:string;technical_profile?:string|null;host:string;port:number;transport:SipTransport;auth_mode:'registration'|'ip';realm:string;signaling_cidrs:string[];options:Record<string,any>;shared_signaling:boolean;status:'draft'|'homologated'|'disabled';revision:number};
 export type ConnectionEvidence={connection_id:string;inbound_answered_at:string|null;outbound_answered_at:string|null};
 
 export const MANUAL_OPERATOR='manual';
-export type OperatorProfile={name:string;host:string;port:number;transport:SipTransport;authMode:'registration'|'ip';realm:string;networks:string[];options:Record<string,any>};
+export type OperatorProfile={name:string;technicalProfile?:string|null;host:string;port:number;transport:SipTransport;authMode:'registration'|'ip';realm:string;networks:string[];options:Record<string,any>};
 export type OperatorChoice={key:string;label:string;source:'catalog'|'company'|'manual';profile:OperatorProfile|null;referenceConnectionId?:string};
 
-const sameHost=(left:unknown,right:unknown)=>String(left).toLowerCase()===String(right).toLowerCase();
+const normalized=(value:unknown)=>String(value??'').trim().toLowerCase();
+const sameHost=(left:unknown,right:unknown)=>normalized(left)===normalized(right);
+const carrierNames=(profile:OperatorProfile):string[]=>[
+ profile.name,
+ // Only this confirmed legacy catalog entry used the infrastructure/hostname as its name.
+ ...(normalized(profile.name)==='linha virtual'&&normalized(profile.technicalProfile)==='fvx'&&normalized(profile.host)==='sip2.fvx.com.br'?['FVX','sip2.fvx.com.br']:[])
+];
+const matchesProfile=(profile:OperatorProfile,document:UniversalDocument,row:UniversalDocument['connections'][number])=>
+ sameHost(row.host,profile.host)&&Number(row.port)===profile.port&&row.transport===profile.transport&&row.auth_mode===profile.authMode&&
+ carrierNames(profile).some(name=>normalized(name)===normalized(document.providers.find(item=>item.id===row.provider_id)?.name));
+export function operatorProviderNames(profile:OperatorProfile):string[]{return carrierNames(profile);}
 
-/** Homologated operators, then this company's own settings, then manual entry. */
+/** Catalog names identify commercial providers, not servers shared by different carriers. */
 export function operatorChoices(catalog:SipOperator[],document:UniversalDocument):OperatorChoice[]{
  const homologated=catalog.filter(operator=>operator.status==='homologated');
  const choices:OperatorChoice[]=homologated.map(operator=>{
-  const existing=document.connections.find(row=>sameHost(row.host,operator.host));
-  return {key:'catalog:'+operator.id,label:operator.name,source:'catalog',referenceConnectionId:existing?.id,profile:{name:operator.name,host:operator.host,port:operator.port,transport:operator.transport,authMode:operator.auth_mode,realm:operator.realm,
-   networks:operator.signaling_cidrs.length?operator.signaling_cidrs:[...(existing?.inbound_cidrs??[])],options:operator.options}};
+  const profile:OperatorProfile={name:operator.name,technicalProfile:operator.technical_profile,host:operator.host,port:operator.port,transport:operator.transport,authMode:operator.auth_mode,realm:operator.realm,networks:operator.signaling_cidrs,options:operator.options};
+  const existing=document.connections.find(row=>matchesProfile(profile,document,row));
+  return {key:'catalog:'+operator.id,label:operator.name,source:'catalog',referenceConnectionId:existing?.id,profile:{...profile,networks:profile.networks.length?profile.networks:[...(existing?.inbound_cidrs??[])]}};
  });
  const seen=new Set<string>();
  for(const row of document.connections){
-  const key=String(row.host).toLowerCase();
-  if(seen.has(key)||row.auth_mode==='digest'||homologated.some(operator=>sameHost(operator.host,key)))continue;
+  const key=[row.provider_id,normalized(row.host),row.port,row.transport,row.auth_mode].join(':');
+  if(seen.has(key)||row.auth_mode==='digest'||choices.some(choice=>choice.source==='catalog'&&matchesProfile(choice.profile!,document,row)))continue;
   seen.add(key);
   const provider=document.providers.find(item=>item.id===row.provider_id);
   const name=String(provider?.name||row.host);
@@ -32,11 +42,11 @@ export function operatorChoices(catalog:SipOperator[],document:UniversalDocument
  return choices;
 }
 
-/** Operator shown for an existing line. */
+/** Operator shown for an existing line. Never infer it from a shared hostname alone. */
 export function choiceForLine(choices:OperatorChoice[],document:UniversalDocument,connectionId:string):string{
  const row=document.connections.find(item=>item.id===connectionId);
  if(!row)return MANUAL_OPERATOR;
- return choices.find(choice=>choice.profile&&sameHost(choice.profile.host,row.host))?.key??MANUAL_OPERATOR;
+ return choices.find(choice=>choice.profile&&matchesProfile(choice.profile,document,row))?.key??MANUAL_OPERATOR;
 }
 
 export type CheckStatus='ok'|'fail'|'waiting'|'off';

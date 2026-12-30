@@ -7,7 +7,7 @@ import { AdminSelect, FInput, FToggle } from '@/shared/ui/admin/AdminFormControl
 import { CrmFieldHeading } from '@/features/customers/presentation/CrmUi';
 import type { UniversalDocument } from '../application/universal-telephony';
 import { prepareSimpleTrunk, prepareSimpleTrunkEdit, applyOutboundAccess, lineExtensions, SimpleTrunkSetupError, configureSimpleInbound, simpleInboundTemplate } from '../domain/simple-trunk-setup';
-import { MANUAL_OPERATOR, operatorChoices, choiceForLine, type SipOperator, type SipTransport, type DidSource, type OperatorChoice } from '../domain/operator-setup';
+import { MANUAL_OPERATOR, operatorChoices, choiceForLine, operatorProviderNames, type SipOperator, type SipTransport, type DidSource, type OperatorChoice } from '../domain/operator-setup';
 
 type Props={organizationId:string;document:UniversalDocument;extensions:{id:string;label:string}[];destinations?:{id:string;kind:string;label:string}[];observations?:TrunkObservation[];operators?:SipOperator[];disabled:boolean;operationalLocked?:boolean;onCapacity?:()=>void;configurationStatus?:string;optionalInbound?:boolean;renderConnectionTest?:(connectionId:string)=>ReactNode;onSave:(document:UniversalDocument,secrets:Record<string,string>)=>Promise<boolean>;onAdvanced:()=>void};
 
@@ -62,7 +62,10 @@ export function UnionPbxSimpleTrunkSetup({organizationId,document,extensions,des
  const showLimit=!editingId&&(!optionalInbound||outbound);
  const needsNetworks=inbound&&!manual&&!technical.networks.trim();
  usePbxWizardNavigationLock(pending||Boolean(showForm&&(editingId||name||username||password||number||selected.length||Object.keys(edited).length)));
- const template=simpleInboundTemplate(document,technical.host,reference||undefined);
+ const providerNames=choice?.profile?operatorProviderNames(choice.profile):[operatorName];
+ const matchingReferences=document.connections.filter(row=>providerNames.some(name=>name.trim().toLowerCase()===String(document.providers.find(provider=>provider.id===row.provider_id)?.name||'').trim().toLowerCase()));
+ const templateReference=reference||choice?.referenceConnectionId;
+ const template=templateReference&&matchingReferences.some(row=>row.id===templateReference)?simpleInboundTemplate(document,technical.host,templateReference):null;
  const locked=disabled||pending;
 
  function resetForm(open=false){
@@ -94,7 +97,7 @@ export function UnionPbxSimpleTrunkSetup({organizationId,document,extensions,des
    const credentials={name,host:technical.host,username,port:Number(technical.port),transport:technical.transport,realm:technical.realm};
    const eligible=extensions.map(row=>row.id);
    const prepared=editingId?prepareSimpleTrunkEdit(document,editingId,credentials):prepareSimpleTrunk(document,organizationId,{...credentials,authMode:technical.authMode,outbound,
-    providerName:manual?operatorName:choice.profile!.name,providerOptions:choice.profile?.options,extensionIds:selected,contractLimit:showLimit&&limit!==''?Number(limit):null,referenceConnectionId:reference||undefined,optionalInbound},eligible);
+    providerName:manual?operatorName:choice.profile!.name,providerNameAliases:choice.profile?operatorProviderNames(choice.profile):[],providerOptions:choice.profile?.options,extensionIds:selected,contractLimit:showLimit&&limit!==''?Number(limit):null,referenceConnectionId:reference||undefined,optionalInbound},eligible);
    if(!ip&&!password&&(!editingId||('identityChanged' in prepared&&prepared.identityChanged)))throw new SimpleTrunkSetupError('Informe a senha SIP fornecida pela operadora.');
    prepared.document.connections.find(row=>row.id===prepared.connectionId)!.outbound_enabled=outbound;
    const allowed=editingId&&outbound?applyOutboundAccess(prepared.document,prepared.connectionId,selected,eligible):prepared.document;
@@ -133,7 +136,7 @@ export function UnionPbxSimpleTrunkSetup({organizationId,document,extensions,des
   </div>{renderConnectionTest?.(row.id)}</article>})}</div></section>}
  {showForm&&<form id={formId} className="space-y-5" onSubmit={event=>{event.preventDefault();void submit();}}><div className="flex items-center gap-2"><h3 className="text-base font-semibold">{editingId?"Editar linha SIP":"Nova linha SIP"}</h3>{editingId&&<PbxTrunkStatus state={configurationStatus==='pending'?'pending':configurationStatus==='failed'?'failed':document.routing_enabled?freshObservation(observations.find(row=>row.connection_id===editingId),now)?.state||'unknown':'disabled'}/>}</div>
  <fieldset disabled={locked} className="grid gap-4 sm:grid-cols-2">
-  <Field label="Operadora" required wide help="Operadoras homologadas já vêm configuradas. Para as demais, use “Configurar manualmente”."><AdminSelect ariaLabel="Operadora" disabled={locked||Boolean(editingId)} value={operatorKey} onValueChange={selectOperator} options={[...(operatorKey?[]:[{value:'',label:'Selecione a operadora'}]),...choices.map(item=>({value:item.key,label:item.label}))]}/></Field>
+  <Field label="Operadora" required wide help="Selecione o serviço contratado. O modelo técnico é preenchido automaticamente nas operadoras homologadas."><AdminSelect ariaLabel="Operadora" disabled={locked||Boolean(editingId)} value={operatorKey} onValueChange={selectOperator} options={[...(operatorKey?[]:[{value:'',label:'Selecione a operadora'}]),...choices.map(item=>({value:item.key,label:item.label}))]}/></Field>
  </fieldset>
  {choice&&<div key={operatorKey} className={`space-y-5 ${reveal}`}>
  {manual&&<fieldset disabled={locked} className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2"><legend className="mb-2 text-sm font-semibold">Dados da operadora</legend>
@@ -148,17 +151,17 @@ export function UnionPbxSimpleTrunkSetup({organizationId,document,extensions,des
  </fieldset>
  <fieldset disabled={locked} className="space-y-3 border-t border-border pt-4"><legend className="mb-2 text-sm font-semibold">Chamadas permitidas</legend><div className="grid grid-cols-1 gap-4 sm:grid-cols-2"><FToggle label="Receber chamadas" checked={inbound} disabled={locked} onChange={setReceive}/><FToggle label="Realizar chamadas" checked={outbound} disabled={locked} onChange={setOutbound}/></div></fieldset>
  {inbound&&<fieldset disabled={locked} className={`space-y-3 border-t border-border pt-4 ${reveal}`}><legend className="mb-2 text-sm font-semibold">Destino das chamadas recebidas</legend>
-  <AdminSelect ariaLabel="Destino das chamadas recebidas" required disabled={locked} value={destination} onValueChange={setDestination} options={[...(destination?[]:[{value:'',label:'Selecione fila, ramal ou URA'}]),...destinations.map(row=>({value:row.kind+':'+row.id,label:row.label}))]}/>
+  <AdminSelect ariaLabel="Destino das chamadas recebidas" required disabled={locked} value={destination} onValueChange={setDestination} options={[...(destination?[]:[{value:'',label:'Selecione fila, ramal ou fluxo'}]),...destinations.map(row=>({value:row.kind+':'+row.id,label:row.label}))]}/>
   {template&&<AdminButton type="button" variant="ghost" onClick={()=>{setNumber(template.numbers);change({networks:template.networks,didSource:template.source});setDestination(template.destinationKind+':'+template.destinationId);}}>Usar configuração de entrada já cadastrada</AdminButton>}
  </fieldset>}
  {outbound&&<fieldset disabled={locked} className={`space-y-2 border-t border-border pt-4 ${reveal}`}><legend className="mb-2 text-sm font-semibold">Ramais autorizados a realizar chamadas</legend>{extensions.length?extensions.map(row=><FToggle key={row.id} label={row.label} disabled={locked} checked={selected.includes(row.id)} onChange={checked=>setSelected(current=>checked?[...current,row.id]:current.filter(id=>id!==row.id))}/>):<p className="text-sm text-muted-foreground">Cadastre e habilite um ramal desta empresa antes de configurar a saída.</p>}{editingId&&<p className="text-xs text-muted-foreground">A autorização vale para todas as linhas do mesmo grupo de saída.</p>}</fieldset>}
  {showLimit&&<fieldset disabled={locked} className="grid gap-4 border-t border-border pt-4 sm:grid-cols-2"><Field label={optionalInbound?"Saídas simultâneas":"Chamadas simultâneas"} htmlFor="simple-sip-limit" help="Quantas chamadas a operadora permite ao mesmo tempo. Sem essa informação as linhas não podem ser ativadas; dá para informar depois em Capacidade.">{text('simple-sip-limit',limit,setLimit,{type:'number',min:1,max:10000,step:1,placeholder:'Limite contratado na operadora'})}</Field></fieldset>}
  <details className="border-t border-border pt-4" open={advancedOpen||needsNetworks} onToggle={event=>setAdvancedOpen(event.currentTarget.open)}><summary className="cursor-pointer text-sm font-medium">Configurações avançadas</summary><fieldset disabled={locked} className="mt-3 grid gap-4 sm:grid-cols-2">
   {needsNetworks&&<p role="note" className="text-xs text-muted-foreground sm:col-span-2">Esta operadora ainda não tem IPs de sinalização cadastrados. Informe os endereços confirmados por ela.</p>}
-  {!manual&&<>{connectionFields}{inboundFields}</>}
+  {!manual&&<>{choice.profile?.technicalProfile&&<div className="sm:col-span-2 text-xs text-muted-foreground">Modelo técnico SIP: <span className="font-medium text-foreground">{choice.profile.technicalProfile}</span></div>}{connectionFields}{inboundFields}</>}
   <Field label="Realm" htmlFor="simple-sip-realm" help="Mantenha * a menos que a operadora exija um realm específico.">{text('simple-sip-realm',technical.realm,realm=>change({realm}))}</Field>
-  {!editingId&&document.connections.length>0&&<Field label="Contrato de referência" wide help="Contas do mesmo contrato dividem os limites. Adicionar uma conta nunca aumenta um limite existente."><AdminSelect ariaLabel="Contrato de referência" disabled={locked} value={reference} onValueChange={setReference} options={[{value:'',label:'Automático pelo servidor'},...document.connections.map(row=>({value:row.id,label:'Mesmo contrato de '+row.name}))]}/></Field>}
-  {inbound&&!ip&&document.connections.some(row=>row.id!==editingId&&String(row.host).toLowerCase()===technical.host.trim().toLowerCase()&&row.enabled)&&<div className="sm:col-span-2"><FToggle label="Usar a mesma entrada nas contas do contrato" checked={applyToContract} disabled={locked} onChange={setApplyToContract}/></div>}
+  {!editingId&&document.connections.length>0&&<Field label="Contrato de referência" wide help="Contas do mesmo contrato dividem os limites. Adicionar uma conta nunca aumenta um limite existente."><AdminSelect ariaLabel="Contrato de referência" disabled={locked} value={reference} onValueChange={setReference} options={[{value:'',label:'Automático pelo servidor'},...matchingReferences.map(row=>({value:row.id,label:'Mesmo contrato de '+row.name}))]}/></Field>}
+  {inbound&&!ip&&matchingReferences.some(row=>row.id!==editingId&&String(row.host).toLowerCase()===technical.host.trim().toLowerCase()&&row.enabled)&&<div className="sm:col-span-2"><FToggle label="Usar a mesma entrada nas contas do contrato" checked={applyToContract} disabled={locked} onChange={setApplyToContract}/></div>}
  </fieldset><div className="mt-3"><AdminButton type="button" variant="ghost" disabled={locked} onClick={()=>{setPassword('');setShowPassword(false);onAdvanced();}}>Revisar conexões especiais</AdminButton></div></details>
  </div>}
  {error&&<p ref={node=>node?.scrollIntoView?.({block:'nearest'})} role="alert" className="text-sm text-destructive">{error}</p>}<PbxSettingsFooter><AdminButton type="button" variant="secondary" disabled={locked} onClick={()=>resetForm(document.connections.length===0)}>{document.connections.length?"Voltar":"Limpar formulário"}</AdminButton><AdminButton type="submit" form={formId} disabled={locked||!choice}>{pending?'Salvando…':editingId?'Salvar alterações':'Salvar linha'}</AdminButton></PbxSettingsFooter>
