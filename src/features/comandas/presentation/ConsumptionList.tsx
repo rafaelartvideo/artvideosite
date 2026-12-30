@@ -7,7 +7,7 @@ import { formatCents, tabTotals } from "../domain/comanda-flow.mjs";
 import type { ComandaTab } from "../infrastructure/comandas.repository";
 import { useComandas } from "./context";
 
-export function ConsumptionList({ tab }: { tab: ComandaTab | null }) {
+export function ConsumptionList({ tab, readOnly = false }: { tab: ComandaTab | null; readOnly?: boolean }) {
   const { repository, refresh, can } = useComandas();
   const [cancelling, setCancelling] = useState<{ id: string; description: string; total_cents: number } | null>(null);
   const [reason, setReason] = useState("");
@@ -36,7 +36,7 @@ export function ConsumptionList({ tab }: { tab: ComandaTab | null }) {
           </p>
         </div>
         <span className={"text-sm font-bold tabular-nums" + (item.cancelled ? " text-muted-foreground line-through" : "")}>{formatCents(item.total_cents)}</span>
-        {can("manage") && !item.cancelled && <AdminButton variant="ghost" size="sm" onClick={() => { setReason(""); setCancelling(item); }}>Cancelar</AdminButton>}
+        {!readOnly && can("manage") && !item.cancelled && <AdminButton variant="ghost" size="sm" onClick={() => { setReason(""); setCancelling(item); }}>Cancelar</AdminButton>}
       </li>)}
     </ul>
     <dl className="grid gap-1 border-t border-border px-4 py-3 text-sm">

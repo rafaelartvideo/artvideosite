@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { BellRing, Clock, PackageX, ReceiptText, ScanLine, type LucideIcon } from "lucide-react";
-import { elapsedLabel, formatCents, LATE_AFTER_MS, tabTotals } from "../domain/comanda-flow.mjs";
+import { elapsedLabel, formatCents, LATE_AFTER_MS, openFirst, tabTotals } from "../domain/comanda-flow.mjs";
 import { useComandas } from "./context";
 import { Empty, Stat } from "./ui";
 
@@ -14,7 +14,7 @@ export function HomeScreen({ tiles, onOpen, onOpenCard }: { tiles: HomeTile[]; o
     return () => clearInterval(timer);
   }, []);
 
-  const open = board.cards.filter((card) => card.tab).map((card) => {
+  const open = (openFirst(board.cards) as typeof board.cards).filter((card) => card.tab).map((card) => {
     const totals = tabTotals(card.tab);
     const paid = totals.totalCents > 0 && totals.dueCents === 0;
     const late = !paid && now - Date.parse(card.tab!.opened_at) > LATE_AFTER_MS;
@@ -50,10 +50,10 @@ export function HomeScreen({ tiles, onOpen, onOpenCard }: { tiles: HomeTile[]; o
         <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
           {open.map(({ card, totals, paid, late, status }) => <li key={card.number}>
             <button type="button" disabled={!onOpenCard} onClick={() => onOpenCard?.(card.number)}
-              className="motion-press flex w-full items-center gap-3 rounded-2xl border border-border bg-card p-3 text-left enabled:hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+              className="motion-press flex w-full items-center gap-3 rounded-2xl border border-emerald-600 bg-emerald-500/10 p-3 text-left enabled:hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-base font-black tabular-nums">{card.number}</span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-bold">{card.tab!.table ? "Mesa " + card.tab!.table : "Sem mesa"}</span>
+                <span className="block truncate text-sm font-bold">{card.tab!.table ? "Mesa " + card.tab!.table : "Sem mesa"} · {elapsedLabel(card.tab!.opened_at, now)}</span>
                 <span className={"block text-xs font-semibold " + (paid ? "text-emerald-700 dark:text-emerald-300" : late || card.tab!.bill_requested_at ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground")}>{status}</span>
               </span>
               <span className="text-sm font-black tabular-nums">{formatCents(totals.totalCents)}</span>

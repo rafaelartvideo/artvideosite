@@ -51,6 +51,7 @@ export const comandasRepository = (organizationId: string) => {
     board: () => rpc<ComandaBoard>("comanda_board_v1", org),
     saveSettings: (settings: ComandaSettings) => rpc<void>("comanda_save_settings_v1", { ...org, p_settings: settings }),
     setup: (cards: number, tables: number) => rpc<void>("comanda_setup_v1", { ...org, p_cards: cards, p_tables: tables }),
+    setSeats: (table: number, seats: number) => rpc<void>("comanda_set_seats_v1", { ...org, p_table_number: table, p_seats: seats }),
     stock: () => rpc<Stock>("comanda_stock_v1", org),
     saveStockItem: (item: StockItemInput) => rpc<string>("comanda_save_stock_item_v1", {
       ...org, p_product_id: item.id, p_name: item.name, p_category: item.category, p_price_cents: item.price_cents,

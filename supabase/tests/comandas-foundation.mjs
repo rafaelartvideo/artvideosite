@@ -248,5 +248,18 @@ await assert.rejects(resend(6, id(932), null, 30), /atendimento desta comanda mu
 await assert.rejects(resend(6, id(933), id(999), 30), /atendimento desta comanda mudou/);
 assert.equal((await resend(6, id(930), id(999), 30)).tab_id, first.tab_id);
 assert.ok((await resend(4, id(934), null, 30)).tab_id);
+// garçom lança o buffet; quem já pesou não é cobrado de novo; só o gerente muda os lugares
+const fixed = (who, card, mode, request) => plate(who, card, mode, null, request);
+assert.equal((await fixed(garcom, 3, "buffet", id(960))).total_cents, 3500);
+await assert.rejects(plate(balanca, 3, "weight", 300, id(961)), /já tem buffet livre/);
+await plate(balanca, 1, "weight", 300, id(962));
+await assert.rejects(fixed(garcom, 1, "buffet", id(963)), /já tem prato pesado/);
+await assert.rejects(fixed(saida, 5, "child", id(964)), /Sem permissão/);
+await assert.rejects(fixed(forasteiro, 2, "buffet", id(965)), /Sem permissão/);
+await as(gestor, "select comanda_set_seats_v1($1,2,6)", [A]);
+assert.equal((await call(saida, "select comanda_board_v1($1)", [A])).tables.find((t) => t.number === 2).seats, 6);
+await assert.rejects(as(gestor, "select comanda_set_seats_v1($1,2,0)", [A]), /de 1 a 50/);
+await assert.rejects(as(garcom, "select comanda_set_seats_v1($1,2,4)", [A]), /Sem permissão/);
+await denied("", "select comanda_set_seats_v1($1,2,4)", [A], /permission denied/, "anon");
 console.log("Comandas: ok");
 await db.close();
