@@ -1,4 +1,6 @@
 import io
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
@@ -59,6 +61,30 @@ class RecordingAgiTests(unittest.TestCase):
             with self.assertRaises(recording_agi.CaptureError):
                 recording_agi.capture('notice', 'org', 'revision', 'internal', {}, agi)
             manifest.assert_called_once_with('org', 'revision', 'inbound', require_lease=False)
+
+    def test_disk_reserve_uses_the_platform_value_only_when_trustworthy(self):
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder).resolve() / 'union-host.json'
+            with patch.object(recording_agi, 'HOST_SETTINGS', settings):
+                self.assertEqual(recording_agi.min_free_bytes(), recording_agi.MIN_FREE_DEFAULT, 'sem arquivo')
+                settings.write_text('{"recording_min_free_bytes": 10737418240}')
+                real = settings.stat()
+                for uid, mode, expected in ((0, 0o100644, 10737418240), (1000, 0o100644, recording_agi.MIN_FREE_DEFAULT),
+                                            (0, 0o100666, recording_agi.MIN_FREE_DEFAULT)):
+                    info = Mock(st_uid=uid, st_mode=mode, st_size=real.st_size)
+                    with patch.object(recording_agi, 'safe_path'), patch.object(Path, 'stat', return_value=info):
+                        self.assertEqual(recording_agi.min_free_bytes(), expected, (uid, oct(mode)))
+                with patch.object(recording_agi, 'safe_path'), patch.object(Path, 'stat', return_value=Mock(st_uid=0, st_mode=0o100644, st_size=40)):
+                    settings.write_text('{"recording_min_free_bytes": 0}')
+                    self.assertEqual(recording_agi.min_free_bytes(), recording_agi.MIN_FREE_DEFAULT, 'fora da faixa')
+
+
+class DiskReserveCaptureTests(unittest.TestCase):
+    def test_low_disk_blocks_only_the_recording_and_the_call_continues(self):
+        with patch.object(recording_agi, 'capture', side_effect=recording_agi.CaptureError('Recording disk reserve')), \
+                patch.object(recording_agi, 'read_environment', return_value={}), patch.object(recording_agi, 'Agi') as agi:
+            self.assertEqual(recording_agi.main(['start', 'org', 'revision', 'inbound']), 0)
+        agi.return_value.request.assert_called_once_with('SET VARIABLE UW_REC_STATE unavailable')
 
 
 if __name__ == '__main__':

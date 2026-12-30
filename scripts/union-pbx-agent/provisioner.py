@@ -63,6 +63,10 @@ ASTERISK_FILES = (Path("/etc/asterisk/pjsip.conf"), Path("/etc/asterisk/extensio
 LEGACY_UNIT = "union-pbx-agent.service"
 UPDATER_UNIT = "union-pbx-updater.service"
 UPDATES_DIR = Path("/var/lib/union-pbx-agent/updates")
+HOST_SETTINGS = Path("/etc/asterisk/union-host.json")
+# Onde o PABX consome disco, para o painel da infraestrutura.
+STORAGE_PATHS = {"spool_gb": ("/var/spool/asterisk/union-recordings",), "cache_gb": ("/var/lib/union-pbx-agent/audio-cache",),
+                 "backups_gb": ("/var/lib/union-pbx-agent/backups", "/root/union-provisioner-install-*")}
 
 JOB_KINDS = {"provision", "restart", "validate", "suspend", "resume", "revoke", "rotate_key", "update_agent"}
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
@@ -256,6 +260,20 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def directory_bytes(pattern: str) -> int:
+    """Soma dos arquivos de cada pasta que casa o padrao; links nao sao seguidos."""
+    path = Path(pattern)
+    total = 0
+    for folder in ([path] if "*" not in pattern else path.parent.glob(path.name)):
+        for root, _, names in os.walk(folder):
+            for name in names:
+                try:
+                    total += os.lstat(os.path.join(root, name)).st_size
+                except OSError:
+                    pass
+    return total
+
+
 class Sampler:
     """Coleta barata de metricas (a cada 60 s) e inventario dos perfis da VPS."""
 
@@ -302,6 +320,9 @@ class Sampler:
             metrics["uptime_s"] = float((self.proc_root / "uptime").read_text().split()[0])
             usage = shutil.disk_usage("/")
             metrics["disk_total_gb"], metrics["disk_used_gb"] = round(usage.total / 1e9, 1), round(usage.used / 1e9, 1)
+            metrics["disk_free_gb"] = round(usage.free / 1e9, 2)
+            for name, patterns in STORAGE_PATHS.items():
+                metrics[name] = round(sum(directory_bytes(pattern) for pattern in patterns) / 1e9, 2)
             metrics["load1"] = round(os.getloadavg()[0], 2)
         except (OSError, ValueError, IndexError, AttributeError):
             pass
@@ -461,12 +482,12 @@ class Provisioner:
     def __init__(self, api, runner, sampler, *, tenant_root: Path = TENANT_ROOT, state_dir: Path = STATE_DIR,
                  asterisk_files=ASTERISK_FILES, agent_script: Path = AGENT_SCRIPT, unit_template: Path = UNIT_TEMPLATE,
                  sleep=time.sleep, monotonic=time.monotonic, agent_state_root: Path = AGENT_STATE_ROOT,
-                 updates_dir: Path = UPDATES_DIR,
+                 updates_dir: Path = UPDATES_DIR, host_settings: Path = HOST_SETTINGS,
                  universal_dir: Path = UNIVERSAL_DIR, universal_dropin: Path = UNIVERSAL_DROPIN):
         self.api, self.runner, self.sampler = api, runner, sampler
         self.agent_state_root, self.universal_dir, self.universal_dropin = agent_state_root, universal_dir, universal_dropin
         self.prepare_attempts: dict[str, tuple[float, int]] = {}
-        self.updates_dir = Path(updates_dir)
+        self.updates_dir, self.host_settings = Path(updates_dir), Path(host_settings)
         self.tenant_root, self.state_dir, self.asterisk_files = tenant_root, state_dir, tuple(asterisk_files)
         self.agent_script, self.unit_template, self.sleep, self.monotonic = agent_script, unit_template, sleep, monotonic
         self.state_file = state_dir / "state.json"
@@ -516,6 +537,7 @@ class Provisioner:
             self.desired = [item for item in reply["desired"] if isinstance(item, dict)][:200]
             self.desired_hash = reply.get("desired_hash") if isinstance(reply.get("desired_hash"), str) else None
             self._save_state()
+        self.apply_host_settings(reply.get("settings"))
         self.flush_update_status()
         update = reply.get("update")
         if isinstance(update, dict):
@@ -528,6 +550,20 @@ class Provisioner:
         self.prepare_telephony(observed)
         wait = reply.get("next_poll_seconds")
         return int(wait) if isinstance(wait, int) and 2 <= wait <= 120 else 30
+
+    def apply_host_settings(self, settings) -> None:
+        """Grava para a captura (que roda como asterisk) a reserva de disco definida no CRM."""
+        value = settings.get("recording_min_free_bytes") if isinstance(settings, dict) else None
+        if type(value) is not int or not 1024 ** 3 <= value <= 50 * 1024 ** 3:
+            return
+        content = json.dumps({"recording_min_free_bytes": value}).encode()
+        try:
+            if self.host_settings.is_file() and self.host_settings.read_bytes() == content:
+                return
+            write_atomic(self.host_settings, content, 0o644)
+            os.chmod(self.host_settings, 0o644)
+        except OSError:
+            self.rate_limited_log("Reserva de disco nao gravada.")
 
     def flush_update_status(self) -> None:
         """Reenvia o resultado final que o atualizador nao conseguiu entregar ao CRM."""

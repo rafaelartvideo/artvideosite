@@ -145,6 +145,15 @@ export function hostSummary(metrics: Record<string, unknown> | null | undefined)
   };
 }
 
+/** Consumo de disco informado pela VPS; versões antigas do provisionador não enviam estes valores. */
+export function storageRows(metrics: Record<string, unknown> | null | undefined) {
+  const size = (name: string) => (typeof metrics?.[name] === "number" ? (metrics[name] as number).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " GB" : "—");
+  return [
+    { label: "Espaço livre", value: size("disk_free_gb") }, { label: "Gravações temporárias", value: size("spool_gb") },
+    { label: "Cache de áudios", value: size("cache_gb") }, { label: "Backups", value: size("backups_gb") },
+  ];
+}
+
 /** Mensagem segura e curta para erros do servidor (sem detalhes internos). */
 export function friendlyCentralError(error: { message?: string; code?: string } | null | undefined): string {
   const message = error?.message ?? "";
@@ -160,7 +169,7 @@ export type DiagnosticCentral = { organization_id: string; organization_name: st
 export type Diagnostic = { level: "danger" | "warning"; text: string };
 
 /** Resumo de erros e riscos para o administrador geral (somente leitura do que o servidor informou). */
-export function infraDiagnostics(hosts: DiagnosticHost[], centrals: DiagnosticCentral[]): Diagnostic[] {
+export function infraDiagnostics(hosts: DiagnosticHost[], centrals: DiagnosticCentral[], reserves: Record<string, number> = {}): Diagnostic[] {
   const found: Diagnostic[] = [];
   for (const host of hosts) {
     if (host.revoked) continue;
@@ -170,7 +179,11 @@ export function infraDiagnostics(hosts: DiagnosticHost[], centrals: DiagnosticCe
     const num = (name: string) => (typeof host.metrics[name] === "number" ? (host.metrics[name] as number) : 0);
     if (num("cpu_percent") >= 85) found.push({ level: "warning", text: `${host.name}: uso de CPU alto (${Math.round(num("cpu_percent"))}%).` });
     if (num("mem_total_mb") > 0 && num("mem_used_mb") / num("mem_total_mb") >= 0.9) found.push({ level: "warning", text: `${host.name}: memória acima de 90%.` });
-    if (num("disk_total_gb") > 0 && num("disk_used_gb") / num("disk_total_gb") >= 0.9) found.push({ level: "warning", text: `${host.name}: disco acima de 90%.` });
+    // O provisionador mede em GB decimais; a reserva é gravada em bytes.
+    const reserve = (reserves[host.id] ?? 0) / 1e9, free = typeof host.metrics.disk_free_gb === "number" ? host.metrics.disk_free_gb : null;
+    if (reserve && free !== null && free < reserve) found.push({ level: "danger", text: `${host.name}: espaço livre abaixo da reserva; gravações novas não começam (as ligações seguem).` });
+    else if (reserve && free !== null && free < reserve * 1.5) found.push({ level: "warning", text: `${host.name}: espaço livre próximo da reserva para gravações.` });
+    if (num("disk_total_gb") > 0 && num("disk_used_gb") / num("disk_total_gb") >= 0.8) found.push({ level: "warning", text: `${host.name}: disco acima de 80%.` });
   }
   for (const central of centrals) {
     if (central.status === "failed") found.push({ level: "danger", text: `${central.organization_name}: falha na configuração${central.error ? " — " + central.error : ""}` });

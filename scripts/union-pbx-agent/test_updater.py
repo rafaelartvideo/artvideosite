@@ -290,6 +290,16 @@ class ProvisionerUpdateTest(unittest.TestCase):
             worker.flush_update_status()
             self.assertEqual([(item['update_id'], item['state']) for item in sent], [(UPDATE_ID, 'validating')])
 
+    def test_provisioner_writes_the_disk_reserve_only_when_valid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'union-host.json'
+            worker = provisioner.Provisioner(None, None, None, state_dir=Path(folder), host_settings=target)
+            for value in (None, {}, {'recording_min_free_bytes': 10}, {'recording_min_free_bytes': '10737418240'}):
+                worker.apply_host_settings(value)
+            self.assertFalse(target.exists())
+            worker.apply_host_settings({'recording_min_free_bytes': 10737418240, 'command': 'id'})
+            self.assertEqual(json.loads(target.read_text()), {'recording_min_free_bytes': 10737418240})
+
     def test_one_presented_version(self):
         self.assertEqual(provisioner.VERSION, release.VERSION)
 

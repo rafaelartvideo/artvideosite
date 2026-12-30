@@ -66,6 +66,12 @@ test('métricas, diagnóstico e estado da VPS não inventam valores', () => {
   assert.equal(m.hostState({ ...host, enrolled: false }).label, 'Aguardando instalação');
   assert.equal(m.hostState({ ...host, online: true }).label, 'Conectada');
   assert.deepEqual(m.infraDiagnostics([{ ...host, revoked: true }], []), []);
+  const disk = free => m.infraDiagnostics([{ ...host, online: true, metrics: { disk_free_gb: free } }], [], { h: 5 * 1024 ** 3 });
+  assert.equal(disk(4)[0].level, 'danger');
+  assert.ok(disk(4)[0].text.includes('as ligações seguem'));
+  assert.equal(disk(7)[0].level, 'warning');
+  assert.deepEqual(disk(40), []);
+  assert.deepEqual(m.storageRows({ disk_free_gb: 40 }).map(row => row.value), ['40 GB', '—', '—', '—']);
   assert.equal(m.infraRefreshMs([{ status: 'running' }], false), 5000);
   assert.equal(m.infraRefreshMs([], false), 30000);
   assert.equal(m.infraRefreshMs([{ status: 'running' }], true), 60000);
