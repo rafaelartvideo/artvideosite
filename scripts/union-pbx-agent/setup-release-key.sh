@@ -14,8 +14,13 @@ mirror=supabase/functions/_shared/pbx-release-keys.ts
 mode="${1:-}"
 [[ -z "$mode" || "$mode" == --rotate ]] || { echo "uso: $0 [--rotate]" >&2; exit 2; }
 [[ -f "$keys" && -f "$mirror" ]] || { echo "Rode na raiz do repositório." >&2; exit 1; }
-python="$(command -v python3 || command -v python)"
-for tool in openssl gh "$python"; do command -v "$tool" >/dev/null || { echo "Ferramenta ausente: $tool" >&2; exit 1; }; done
+# No Windows, "python3" pode ser o atalho da Microsoft Store: vale o primeiro que de fato executa.
+python=""
+for candidate in python3 python; do
+  if "$candidate" -c 'import json' >/dev/null 2>&1; then python="$candidate"; break; fi
+done
+for tool in openssl gh "${python:-python}"; do command -v "$tool" >/dev/null || { echo "Ferramenta ausente: $tool" >&2; exit 1; }; done
+[[ -n "$python" ]] || { echo "Python não está funcionando." >&2; exit 1; }
 gh auth status >/dev/null
 
 count="$("$python" -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["keys"]))' "$keys")"

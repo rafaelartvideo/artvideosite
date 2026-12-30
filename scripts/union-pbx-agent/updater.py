@@ -187,7 +187,8 @@ class Updater:
         if not stage or not Path(stage).is_dir():
             raise UpdateError('Nao ha versao instalada pelo CRM para reverter nesta VPS.')
         self.wait_window(request)
-        self.report(request, 'rolling_back')
+        if self.report(request, 'rolling_back'):
+            raise Cancelled()
         code, lines = self.installer(Path(stage), '--rollback', lambda state: None)
         if code != 0:
             self.report(request, 'failed', (lines[-1] if lines else 'A reversao falhou.')[-200:])

@@ -87,6 +87,15 @@ begin
   perform public.pbx_vps_next_update(vps);
   assert (select state from public.pbx_vps_updates where id = u) = 'failed', 'ficou presa';
 
+  -- Cancelada depois de entregue e sem resposta do atualizador: não é entregue de novo e acaba encerrada.
+  u := public.pbx_request_vps_update(vps, r2, null);
+  perform public.pbx_vps_next_update(vps);
+  perform public.pbx_cancel_vps_update(u);
+  assert public.pbx_vps_next_update(vps) is null and (select finished_at is null from public.pbx_vps_updates where id = u), 'encerrou cedo';
+  update public.pbx_vps_updates set claimed_at = now() - interval '11 minutes' where id = u;
+  assert public.pbx_vps_next_update(vps) is null, 'entregou pedido cancelado';
+  assert (select state = 'cancelled' and finished_at is not null from public.pbx_vps_updates where id = u), 'pedido cancelado ficou preso';
+
   v := public.pbx_release_overview();
   assert jsonb_array_length(v->'releases') = 3 and jsonb_array_length(v->'hosts') = 1 and jsonb_array_length(v->'history') >= 5, 'visão: ' || v::text;
 

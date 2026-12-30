@@ -111,6 +111,15 @@ begin
     return null;
   end if;
 
+  -- Cancelamento pedido depois da entrega: não é entregue de novo e, sem resposta do atualizador, é encerrado.
+  if u.state = 'pending' and u.cancel_requested then
+    if u.claimed_at is null or u.claimed_at <= now() - interval '10 minutes' then
+      update public.pbx_vps_updates set state = 'cancelled', detail = 'Cancelada; o atualizador não respondeu.',
+        updated_at = now(), finished_at = now() where id = u.id;
+    end if;
+    return null;
+  end if;
+
   -- Entregue uma vez; se o atualizador nunca respondeu, volta a ser entregue depois de 10 minutos.
   if u.state <> 'pending' or u.scheduled_for > now() or u.claimed_at > now() - interval '10 minutes' then return null; end if;
   update public.pbx_vps_updates set claimed_at = now(), updated_at = now() where id = u.id;

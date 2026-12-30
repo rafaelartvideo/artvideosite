@@ -185,6 +185,14 @@ class SignedUpdateTest(unittest.TestCase):
         self.assertEqual(api.states[-1], 'rolled_back')
         self.assertEqual(self.run_request(worker, self.request(self.manifest(5))), 0, 'a mesma versao revertida pode voltar')
 
+    def test_cancelled_rollback_never_reaches_the_installer(self):
+        api = Api()
+        worker, calls = self.updater('sem-reverter', api)
+        self.assertEqual(self.run_request(worker, self.request(self.manifest())), 0)
+        api.cancel_on = 'rolling_back'
+        self.assertEqual(self.run_request(worker, {'id': UPDATE_ID, 'action': 'rollback'}), 0)
+        self.assertEqual((calls, api.states[-1]), ([('stage-5', '')], 'cancelled'))
+
     def test_download_only_from_the_private_release_bucket_of_the_crm(self):
         for url in ('https://evil.example/storage/v1/object/sign/pbx-releases/1.tar.gz',
                     'http://projeto.supabase.co/storage/v1/object/sign/pbx-releases/1.tar.gz',
