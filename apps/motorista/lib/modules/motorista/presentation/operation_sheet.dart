@@ -65,6 +65,9 @@ class _OperationSheetState extends State<OperationSheet> {
   PaymentCondition _condition = PaymentCondition.normal;
   int _installments = 1;
   bool _amountEdited = false;
+  bool _requestConfirmation = false;
+  String _confirmationReason = '';
+  final _confirmationDetail = TextEditingController();
 
   List<PaymentMethod> get _methods => _c.journey?.paymentMethods ?? const [];
   PaymentMethod? get _method => _methods.where((m) => m.id == _methodId).firstOrNull;
@@ -80,7 +83,10 @@ class _OperationSheetState extends State<OperationSheet> {
     if (method == null) return null;
     return DeliveryPayment(
       method: method,
-      amount: deliveryReceivedAmount(_stop, method, _condition, parseBrl(_amount.text) ?? 0),
+      amount: _requestConfirmation ? (parseBrl(_amount.text) ?? 0) : deliveryReceivedAmount(_stop, method, _condition, parseBrl(_amount.text) ?? 0),
+      requestConfirmation: _requestConfirmation,
+      confirmationReason: _confirmationReason,
+      confirmationDetail: _confirmationDetail.text,
       condition: _condition,
       installments: _installments.clamp(1, installmentLimit(_stop, method, _condition)),
     );
@@ -89,7 +95,7 @@ class _OperationSheetState extends State<OperationSheet> {
   String get _paymentProblem {
     final problem = paymentError(_stop, _paymentInfo);
     if (problem != null) return problem;
-    return _payment.isEmpty ? 'Anexe o comprovante de pagamento.' : '';
+    return !_requestConfirmation && _payment.isEmpty ? 'Anexe o comprovante de pagamento.' : '';
   }
 
   /// Aplica uma escolha do card e guarda o rascunho.
@@ -121,8 +127,11 @@ class _OperationSheetState extends State<OperationSheet> {
       if (draft.methodId.isNotEmpty) _methodId = draft.methodId;
       _condition = draft.condition == 'cash' && _stop.paymentCashAmount != null ? PaymentCondition.cash : PaymentCondition.normal;
       _installments = draft.installments;
+      _requestConfirmation = draft.requestConfirmation && _stop.paymentAmount != null;
+      _confirmationReason = confirmationReasons.containsKey(draft.confirmationReason) ? draft.confirmationReason : '';
+      _confirmationDetail.text = draft.confirmationDetail;
       _suggestAmount();
-      if (draft.amountText != null && _condition == PaymentCondition.normal && !(_method?.allowsInstallments ?? false)) {
+      if (draft.amountText != null && (_requestConfirmation || (_condition == PaymentCondition.normal && !(_method?.allowsInstallments ?? false)))) {
         _amount.text = draft.amountText!;
         _amountEdited = true;
       }
@@ -138,6 +147,9 @@ class _OperationSheetState extends State<OperationSheet> {
     condition: _condition.name,
     installments: _installments,
     amountText: _amountEdited ? _amount.text : null,
+    requestConfirmation: _requestConfirmation,
+    confirmationReason: _confirmationReason,
+    confirmationDetail: _confirmationDetail.text,
   );
 
   void _save() {
@@ -158,6 +170,7 @@ class _OperationSheetState extends State<OperationSheet> {
     _save();
     _recipient.dispose();
     _amount.dispose();
+    _confirmationDetail.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -172,6 +185,9 @@ class _OperationSheetState extends State<OperationSheet> {
       _notes.clear();
       _evidences.clear();
       _payment.clear();
+      _requestConfirmation = false;
+      _confirmationReason = '';
+      _confirmationDetail.clear();
       _methodId = _methods.length == 1 ? _methods.single.id : '';
       _condition = PaymentCondition.normal;
       _installments = 1;
@@ -253,7 +269,7 @@ class _OperationSheetState extends State<OperationSheet> {
     final error = await _c.confirmOperations(
       [StopConfirmation(_stop, recipient: _recipient.text, notes: _notes.text, payment: _paymentInfo)],
       [for (final a in _evidences) a.path],
-      paymentPhoto: _payment.isEmpty ? null : _payment.first.path,
+      paymentPhotos: [for (final a in _payment) a.path],
     );
     if (error != null) {
       // Mantém o preenchimento e os arquivos para tentar de novo.
@@ -388,14 +404,24 @@ class _OperationSheetState extends State<OperationSheet> {
               _amountEdited = true;
               _typed(value);
             },
+            requestConfirmation: _requestConfirmation,
+            confirmationReason: _confirmationReason,
+            confirmationDetail: _confirmationDetail,
+            onRequestConfirmation: (value) => _choose(() {
+              _requestConfirmation = value;
+              if (!value) _suggestAmount();
+            }),
+            onConfirmationReason: (value) => _choose(() => _confirmationReason = value),
+            onConfirmationDetail: _typed,
             error: _tried ? _paymentProblem : '',
+
             proof: _payment.isEmpty
                 ? Row(
                     children: [
                       Expanded(
                         child: ActionButton(
                           style: ActionStyle.outlined,
-                          onPressed: _picking ? null : () => _add(_payment, 1, camera: true),
+                          onPressed: _picking ? null : () => _add(_payment, maxEvidences, camera: true),
                           icon: Icons.photo_camera_outlined,
                           label: 'Tirar foto',
                         ),
@@ -404,7 +430,7 @@ class _OperationSheetState extends State<OperationSheet> {
                       Expanded(
                         child: ActionButton(
                           style: ActionStyle.outlined,
-                          onPressed: _picking ? null : () => _add(_payment, 1, camera: false),
+                          onPressed: _picking ? null : () => _add(_payment, maxEvidences, camera: false),
                           icon: Icons.attach_file_rounded,
                           label: 'Anexar',
                         ),
@@ -415,9 +441,9 @@ class _OperationSheetState extends State<OperationSheet> {
                     label: 'Comprovante de pagamento',
                     addLabel: 'Adicionar comprovante',
                     items: _payment,
-                    max: 1,
+                    max: maxEvidences,
                     busy: _picking,
-                    onAdd: () => _add(_payment, 1),
+                    onAdd: () => _add(_payment, maxEvidences),
                     onRemove: (a) => _remove(_payment, a),
                   ),
           ),

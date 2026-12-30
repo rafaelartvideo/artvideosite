@@ -3,6 +3,11 @@
 Cada versão publicada precisa ter uma seção `## <versão do pubspec.yaml>`. Os itens (`- texto`)
 aparecem no aviso de atualização, em "Sobre o aplicativo" e no módulo Aplicativos do CRM.
 
+## 1.10.1
+
+- Solicitar confirmação financeira pela assistência com justificativa, sem exigir comprovante do motorista.
+- Informar valor renegociado e anexar vários comprovantes sem perder a evidência da entrega.
+
 ## 1.10.0
 
 - Novo "Meus ganhos" no Perfil: hoje, semana, mês e total, o que aguarda aprovação, o que há a receber e o que já foi pago, com o detalhe de cada jornada e os pagamentos.

@@ -89,8 +89,8 @@ export function DeliveryPaymentStatus({ job }: { job: LogisticsJob }) {
         <div key={String(label)}><p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p><p className="text-sm font-medium text-foreground">{value == null ? "Não informado" : money(Number(value))}</p></div>)}
       <div><p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Máximo de parcelas</p><p className="text-sm font-medium">{job.payment_max_installments ?? 1}x</p></div>
     </div>
-    {received && <p className="break-words text-foreground">Recebido pelo motorista: <strong>{money(Number(received.amount))}</strong> · {received.method_name} · {received.installments}x · {received.condition === "cash" ? "valor à vista" : "valor normal"}</p>}
-    {received?.conflict && <p role="alert" className="font-semibold text-destructive">{received.late ? "Informado depois do encerramento da entrega." : "Não confere com as condições atuais."} Confira na conclusão da OS.</p>}
+    {received && <p className="break-words text-foreground">{received.confirmation_pending?"Pendente de confirmação na assistência:":"Recebido pelo motorista:"} <strong>{money(Number(received.amount))}</strong> · {received.method_name} · {received.installments}x · {received.condition === "cash" ? "valor à vista" : "valor normal"}</p>}
+    {received?.conflict && !received.confirmation_pending && <p role="alert" className="font-semibold text-destructive">{received.late ? "Informado depois do encerramento da entrega." : "Não confere com as condições atuais."} Confira na conclusão da OS.</p>}
   </div>;
 }
 

@@ -18,14 +18,28 @@ class PaymentMethod {
 
 enum PaymentCondition { normal, cash }
 
+const confirmationReasons = <String, String>{
+  'remote': 'Pagamento realizado remotamente',
+  'office': 'Pagamento realizado diretamente na assistência',
+  'no_proof': 'Comprovante indisponível',
+  'third_party': 'Pagamento realizado por terceiro',
+  'renegotiated': 'Valor renegociado com a assistência',
+  'divergence': 'Divergência nas informações do pagamento',
+  'equipment_failure': 'Falha no equipamento de pagamento',
+  'other': 'Outro motivo',
+};
+
 /// O que o motorista informa sobre o valor recebido. Os valores autorizados vêm da parada.
 class DeliveryPayment {
-  const DeliveryPayment({required this.method, required this.amount, this.condition = PaymentCondition.normal, this.installments = 1});
+  const DeliveryPayment({required this.method, required this.amount, this.condition = PaymentCondition.normal, this.installments = 1, this.requestConfirmation = false, this.confirmationReason = '', this.confirmationDetail = ''});
 
   final PaymentMethod method;
   final double amount;
   final PaymentCondition condition;
   final int installments;
+  final bool requestConfirmation;
+  final String confirmationReason;
+  final String confirmationDetail;
 
   /// Leva junto as condições vistas no aparelho: se o CRM mudou depois, o servidor marca para conferência.
   Json toPayload(Stop stop) => {
@@ -36,6 +50,8 @@ class DeliveryPayment {
     'seen_amount': stop.paymentAmount,
     'seen_cash': stop.paymentCashAmount,
     'seen_max': stop.paymentMaxInstallments,
+    if (requestConfirmation) 'confirmation_reason': confirmationReason,
+    if (requestConfirmation) 'confirmation_detail': confirmationDetail.trim(),
   };
 }
 
@@ -65,7 +81,14 @@ String? paymentError(Stop stop, DeliveryPayment? payment) {
   final total = stop.paymentAmount;
   if (total == null) return null;
   if (payment == null) return 'Informe a forma de pagamento e o valor recebido.';
-  if (payment.amount <= 0) return 'Informe o valor recebido.';
+  if (!payment.amount.isFinite || payment.amount <= 0) return 'Informe o valor recebido.';
+  if (payment.requestConfirmation) {
+    if (!confirmationReasons.containsKey(payment.confirmationReason) ||
+        (payment.confirmationReason == 'other' && payment.confirmationDetail.trim().length < 3)) return 'Informe a justificativa para a conferência.';
+    if (_cents(payment.amount) > _cents(total)) return 'O valor informado não pode passar do valor a receber.';
+    if (payment.installments < 1 || payment.installments > installmentLimit(stop, payment.method, payment.condition)) return 'Quantidade de parcelas não autorizada.';
+    return null;
+  }
   if (payment.condition == PaymentCondition.cash) {
     final cash = stop.paymentCashAmount;
     if (cash == null || _cents(payment.amount) != _cents(cash)) return 'O valor à vista precisa ser recebido por inteiro.';

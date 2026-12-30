@@ -840,7 +840,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
 
   /// Confirmação única de coleta/entrega com evidência fotográfica. Devolve a mensagem de
   /// erro, ou `null` quando o registro foi guardado para envio.
-  Future<String?> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto}) => _action(() async {
+  Future<String?> confirmOperations(List<StopConfirmation> items, List<String> photoPaths, {String? paymentPhoto, List<String> paymentPhotos = const []}) => _action(() async {
     final current = journey;
     if (current == null || items.isEmpty) return;
     if (photoPaths.isEmpty && items.any((i) => i.stop.requiresEvidence)) {
@@ -859,14 +859,15 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
       }
     }
     bool needsPayment(StopConfirmation item) => !item.stop.isPickup && item.stop.collectPayment;
-    if (paymentPhoto == null && items.any(needsPayment)) {
+    final proofs = [...paymentPhotos, if (paymentPhoto != null) paymentPhoto];
+    if (proofs.isEmpty && items.any((item) => needsPayment(item) && !(item.payment?.requestConfirmation ?? false))) {
       throw StateError('Fotografe o comprovante de pagamento.');
     }
     final fix = await _requireFix();
     for (final item in items) {
       final id = engine.newId();
       final saved = await _keepPhotos(id, photoPaths);
-      final payment = needsPayment(item) ? await _keepPayment(id, paymentPhoto!) : null;
+      final payments = needsPayment(item) ? [for (final (index, path) in proofs.indexed) await _keepPayment(id, path, index: index)] : <String>[];
       await engine.enqueue(
         _op(
           OpKind.confirm,
@@ -878,13 +879,14 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
             'recipient': item.recipient.trim(),
             'notes': item.notes.trim(),
             'photos': saved,
-            'payment': ?payment,
+            if (payments.isNotEmpty) 'payment': payments.first,
+            if (payments.isNotEmpty) 'payments': payments,
             if (needsPayment(item) && item.stop.paymentAmount != null) 'payment_info': item.payment!.toPayload(item.stop),
           },
         ),
       );
     }
-    await discardTemporaryPhotos([...photoPaths, ?paymentPhoto]);
+    await discardTemporaryPhotos([...photoPaths, ...proofs]);
     // Registrado na fila: o rascunho não tem mais o que recuperar.
     for (final item in items) {
       await discardDraft(item.stop);
@@ -954,7 +956,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
   /// Devolve ao rascunho uma confirmação recusada por falta do recebimento, para o motorista
   /// informar o pagamento sem refazer as fotos.
   Future<String?> reopenForPayment(Stop stop, PendingOp op) => _action(() async {
-    final payment = op.paymentPath;
+    final payments = op.paymentPaths;
     await drafts.save(
       userId,
       org,
@@ -963,7 +965,7 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
         recipient: str(op.payload['recipient']),
         notes: str(op.payload['notes']),
         evidences: [for (final path in op.evidencePaths) DraftFile(drafts.keep(stop.id, path))],
-        payment: [if (payment != null) DraftFile(drafts.keep(stop.id, payment))],
+        payment: [for (final payment in payments) DraftFile(drafts.keep(stop.id, payment))],
       ),
     );
     await engine.discard(op.id);
@@ -1050,10 +1052,10 @@ class MotoristaController extends ChangeNotifier implements MessageSource {
     return saved;
   }
 
-  Future<String> _keepPayment(String opId, String temp) async {
+  Future<String> _keepPayment(String opId, String temp, {int index = 0}) async {
     final dir = engine.store.photoDir(opId);
     await dir.create(recursive: true);
-    final target = '${dir.path}${Platform.pathSeparator}payment.${photoExtension(temp)}';
+    final target = '${dir.path}${Platform.pathSeparator}payment${index == 0 ? '' : '-$index'}.${photoExtension(temp)}';
     await File(temp).copy(target);
     return target;
   }

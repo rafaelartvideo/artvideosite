@@ -41,6 +41,8 @@ class ConfirmDrafts {
       evidences: draft.evidences.where(exists).toList(),
       payment: draft.payment.where(exists).toList(),
       savedAt: saved,
+      methodId: draft.methodId, condition: draft.condition, installments: draft.installments, amountText: draft.amountText,
+      requestConfirmation: draft.requestConfirmation, confirmationReason: draft.confirmationReason, confirmationDetail: draft.confirmationDetail,
     );
   });
 

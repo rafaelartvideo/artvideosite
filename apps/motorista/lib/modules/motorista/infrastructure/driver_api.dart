@@ -314,11 +314,11 @@ class DriverApi implements DriverBackend {
         await _advance(op, 'arrived');
       case OpKind.confirm:
         final photos = op.evidencePaths;
-        final payment = op.paymentPath;
-        if (payment != null && await File(payment).exists()) {
+        for (final (index, payment) in op.paymentPaths.indexed) {
+          if (!await File(payment).exists()) continue;
           final ext = photoExtension(payment);
           await _uploadPhoto(
-            evidencePath(org, op.jobId!, user, op.id, photos.length, kind: 'payment', ext: ext),
+            evidencePath(org, op.jobId!, user, op.id, photos.length + index, kind: 'payment', ext: ext),
             await File(payment).readAsBytes(),
             ext: ext,
           );
@@ -327,7 +327,8 @@ class DriverApi implements DriverBackend {
         // o aparelho estava sem internet, o dinheiro recebido ainda chega ao CRM. Repetir não duplica.
         final info = op.paymentInfo;
         if (info != null) {
-          await _rpc('driver_record_delivery_payment_v1', {
+          final request = info['confirmation_reason'] != null;
+          await _rpc(request ? 'driver_request_payment_confirmation_v1' : 'driver_record_delivery_payment_v1', {
             'p_org': org,
             'p_job': op.jobId,
             'p_op': op.id,
@@ -339,6 +340,8 @@ class DriverApi implements DriverBackend {
             'p_seen_cash': info['seen_cash'],
             'p_seen_max': info['seen_max'],
             'p_at': op.payload['at'],
+            if (request) 'p_reason': info['confirmation_reason'],
+            if (request) 'p_detail': info['confirmation_detail'],
           });
         }
         for (final (index, path) in photos.indexed) {
