@@ -322,7 +322,12 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
    const applied=detail.revision>row.remote_revision;
    return presentDirect(await move(row,{state:"draft",remote_revision:detail.revision,pending_commercial:null,error_code:null,...(applied&&row.pending_commercial?{commercial:row.pending_commercial}:{})}));
   }
-  return presentDirect(await sync(row));
+  // Chamada interrompida no meio: vira resultado incerto e volta a poder ser tratada.
+  const stale=Date.parse(row.updated_at)<now().getTime()-120000;
+  const interrupted={creating:{state:"create_uncertain"},validating:{state:"validation_unknown"},issuing:{state:"issue_uncertain"}}[row.state];
+  let current=row;
+  if(stale&&(interrupted||row.event_state==="sending"))current=await move(row,{...interrupted,...(row.event_state==="sending"?{event_state:"uncertain"}:{}),error_code:"FISCAL_RESULT_UNCERTAIN"});
+  return presentDirect(await sync(current));
  }
 
  if(action==="direct_reconcile"){

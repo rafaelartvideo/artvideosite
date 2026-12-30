@@ -5,7 +5,7 @@ import { fieldOptions, validateGuidedForm, visibleFields } from "../../../../sup
 
 type Options = Record<string, string>;
 export type GuidedField = { name: string; label: string; type: "text" | "select" | "rate" | "date" | "checkbox"; step: number; group?: string; required?: boolean; help?: string; maxLength?: number; inputMode?: "numeric"; wide?: boolean; locked?: boolean; options?: Options; optionsBy?: { field: string; map: Record<string, Options>; fallback?: Options }; suggestFrom?: string };
-export type PreparationForm = { model: "55" | "NFSE"; version: number; definition: { steps: { title: string; intro: string }[]; derived: unknown[]; fields: GuidedField[] }; values: Record<string, string | boolean>; today: string | null; warnings: string[] };
+export type PreparationForm = { model: "55" | "65" | "57" | "NFSE"; version: number; definition: { steps: { title: string; intro: string }[]; derived: unknown[]; fields: GuidedField[] }; values: Record<string, string | boolean>; today: string | null; warnings: string[] };
 export class PreparationSaveError extends Error {
   constructor(message: string, readonly fieldMessages: Record<string, string> = {}) { super(message); }
 }
@@ -110,7 +110,7 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
   };
 
   return <AdminDialog open nestedScrollAssist minimizable={false} closable={!busy} onClose={close} className="max-w-3xl h-[min(760px,calc(100dvh-1.5rem))]"
-    title={form.model === "55" ? (newProfile ? "Novo perfil de produto (NF-e)" : "Perfil de produto (NF-e)") : "Preparação da nota de serviço (NFS-e)"}
+    title={form.model === "55" ? (newProfile ? "Novo perfil de produto (NF-e)" : "Perfil de produto (NF-e)") : form.model === "65" ? (newProfile ? "Novo perfil de produto (NFC-e)" : "Perfil de produto (NFC-e)") : form.model === "57" ? "Preparação do CT-e" : "Preparação da nota de serviço (NFS-e)"}
     description={environment === 1 ? "Produção: configuração de notas com validade fiscal." : "Homologação: somente notas de teste."}
     footer={<div className="flex w-full flex-wrap items-center justify-between gap-2">
       <AdminButton variant="secondary" disabled={busy} onClick={close}>Cancelar</AdminButton>

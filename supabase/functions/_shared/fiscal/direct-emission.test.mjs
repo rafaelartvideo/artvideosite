@@ -334,6 +334,19 @@ test("venda do PDV preenche a NFC-e e é conferida antes de emitir",async()=>{
  await assert.rejects(blind.run("direct_source",{sourceKind:"pdv",sourceId:sale}),/FISCAL_ACCESS_DENIED/);
 });
 
+test("operação interrompida vira resultado incerto depois de dois minutos",async()=>{
+ const h=harness();
+ const draft=await created(h);
+ await h.run("direct_validate",{documentId:draft.id});
+ const row=h.db.tables.fiscal_direct_documents[0];
+ Object.assign(row,{state:"issuing",issue_requested_at:TODAY+"T11:59:00Z",updated_at:TODAY+"T11:59:30Z"});
+ assert.equal((await h.run("direct_check",{documentId:draft.id})).state,"issuing");
+ row.updated_at=TODAY+"T11:00:00Z";
+ assert.equal((await h.run("direct_check",{documentId:draft.id})).state,"issue_uncertain");
+ await h.run("direct_issue",{documentId:draft.id,confirm:true});
+ assert.equal(h.provider.calls.find(c=>c.operation==="issue").key,row.issue_key);
+});
+
 test("autorização exige chave e protocolo e nunca é rebaixada",()=>{
  const row={remote_id:REMOTE,environment:1,model:"65",state:"queued",issue_requested_at:"x",remote_revision:1,access_key:null};
  const partial=projectDirectDetail({id:REMOTE,state:"authorized",number:1},row,2541);
