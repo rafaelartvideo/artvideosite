@@ -65,7 +65,7 @@ powershell -ExecutionPolicy Bypass -File scripts\union-pbx-agent\install-provisi
 powershell -ExecutionPolicy Bypass -File scripts\union-pbx-agent\install-provisioner.ps1 -VpsHost <endereco-da-vps>
 ```
 
-O instalador é idempotente, faz backup, confere a integridade (SHA-256), não altera Asterisk, `pjsip`, filas ou chaves; ao atualizar o agente compartilhado coordena os serviços ativos e confere que as unidades das empresas retornam ao mesmo estado. Depois disso nenhuma outra visita à VPS é necessária.
+O instalador é idempotente, faz backup, confere a integridade (SHA-256), não altera Asterisk, `pjsip`, filas ou chaves; ao atualizar o agente compartilhado coordena os serviços ativos e confere que as unidades das empresas retornam ao mesmo estado. O cadastro não precisa ser repetido. Atualizações de módulos usam o mesmo instalador, que troca todos de uma vez e aceita `-Rollback` (ver [Catálogo central de áudios](pbx-catalogo-de-audios.md)).
 
 ## Várias VPS
 
