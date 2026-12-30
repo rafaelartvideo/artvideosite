@@ -61,12 +61,19 @@ export function FiscalNfceWizard({ organizationId, environment, readiness, initi
     try {
       const data = await fiscalWorkspaceCall<{ sourceId: string; customer: DirectParty | null; items: { catalog_code: string; profile_id: string | number | null; description: string; quantity: string; unit_price: string; discount: string }[]; payments: Payment[]; alerts: string[] }>("direct_source", organizationId, { model: "65", environment, sourceKind, sourceId: id });
       setSource({ kind: sourceKind, id: data.sourceId });
-      if (data.customer) setCustomer({ ...emptyParty(), ...data.customer, address: { ...emptyAddress(), ...data.customer.address } });
+      setCustomer(data.customer ? { ...emptyParty(), ...data.customer, address: { ...emptyAddress(), ...data.customer.address } } : emptyParty());
       setItems(data.items.map(i => ({ ...blankItem(), profileKey: i.catalog_code ? JSON.stringify([i.profile_id, i.catalog_code]) : "", description: i.description, quantity: i.quantity, unit_price: i.unit_price, discount: Number(i.discount) ? i.discount : "" })));
       setPayments(data.payments.length ? data.payments : [{ type: "", amount: "" }]);
       setAlerts(data.alerts); touch();
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível importar a venda."); }
     finally { setBusy(false); }
+  }
+
+  // Trocar a origem descarta o que veio da venda: os dados nunca ficam sem o vínculo.
+  function changeSourceKind(kind: "" | "pdv" | "sale") {
+    setSourceKind(kind);
+    if (!source) return;
+    setSource(null); setCustomer(emptyParty()); setItems([blankItem()]); setPayments([{ type: "", amount: "" }]); setAlerts([]); touch();
   }
 
   const commercial = () => ({
@@ -110,7 +117,7 @@ export function FiscalNfceWizard({ organizationId, environment, readiness, initi
     {step === 0 && <div className="space-y-3">
       {!initial && sources.length > 0 && <div className="grid gap-3 sm:grid-cols-2">
         <div className="min-w-0"><AdminFieldLabel label="Importar de uma venda" />
-          <AdminSelect ariaLabel="Origem da venda" disabled={busy} value={sourceKind} onValueChange={v => { setSourceKind(v as "" | "pdv" | "sale"); setSource(null); }} options={[{ value: "", label: "Não importar" }, ...sources]} /></div>
+          <AdminSelect ariaLabel="Origem da venda" disabled={busy} value={sourceKind} onValueChange={v => changeSourceKind(v as "" | "pdv" | "sale")} options={[{ value: "", label: "Não importar" }, ...sources]} /></div>
         {sourceKind && <div className="min-w-0"><AdminFieldLabel label="Venda" />
           <AdminSelect ariaLabel="Venda" loading={sourceList.isFetching} disabled={busy} value={source?.id ?? ""} onValueChange={v => void importSource(v)} options={[{ value: "", label: "Selecione" }, ...(sourceList.data?.rows ?? []).map(r => ({ value: r.id, label: "Nº " + r.number + " · " + brl(r.totalCents) + (r.customer ? " · " + r.customer : "") }))]} /></div>}
       </div>}

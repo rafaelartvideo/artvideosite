@@ -2,7 +2,8 @@
 // próprio; a chave de idempotência é gravada antes de transmitir e um resultado
 // incerto nunca é repetido com outra chave.
 import {summarizeEmissionBootstrap} from "./emission-diagnostics.mjs";
-import {normalizeNfeProfiles} from "./nfe-admin-service.mjs";
+import {exactSnapshot,normalizeNfeProfiles} from "./nfe-admin-service.mjs";
+import {safeFiscalValidationMessage} from "./fiscontrole-provider.mjs";
 import {verifiedFiscalFile,readStoredEmission} from "./fiscal-api-contract.mjs";
 import {fiscalEventPermission} from "./granular-permissions.mjs";
 import {buildCancelEvent,buildCteCommercial,buildCteCorrection,buildNfceCommercial} from "./direct-payloads.mjs";
@@ -19,30 +20,57 @@ const ident=v=>typeof v==="string"&&/^[A-Za-z0-9_.-]{1,80}$/.test(v)||Number.isS
 const unwrap=raw=>raw?.document??raw?.note??raw?.data?.document??raw?.data??raw;
 const unassigned=v=>v===null||v===undefined||v===""||v===0;
 const EDITABLE=["draft","validated","validation_rejected","validation_unknown","create_rejected"];
-const DISCARDABLE=["draft","validated","validation_rejected","validation_unknown","create_rejected","create_uncertain"];
+// Descartar é local: nunca transmite, por isso serve de saída para uma alteração incerta.
+const DISCARDABLE=["draft","validated","validation_rejected","validation_unknown","create_rejected","create_uncertain","edit_uncertain"];
 
+// A alteração entrou? Pelo conteúdo; sem ele, pela revisão que avançou.
+function editApplied(detail,commercial,revision){
+ if(detail.commercial!==null)return exactSnapshot(commercial,detail.commercial);
+ return detail.revision!==null&&revision!==null&&detail.revision>revision;
+}
 export function directIssuePermission(model){return model==="65"?"fiscal.issue.product":"fiscal.issue.service";}
 
 // Só o que a tela precisa: nada de chaves de idempotência nem escopo interno.
-export function presentDirect(row){
- return {id:row.id,model:row.model,environment:row.environment,state:row.state,series:row.series,commercial:row.commercial,totalCents:Number(row.total_cents),
+// Sem permissão de rascunho a lista traz só o nome: nada de documento, endereço ou contato.
+export function presentDirect(row,{full=true}={}){
+ const payload=row.event_payload?.event;
+ return {id:row.id,model:row.model,environment:row.environment,state:row.state,series:row.series,commercial:full?row.commercial:{customer:{name:row.commercial?.customer?.name??null}},totalCents:Number(row.total_cents),
   profileId:row.profile_id,profileVersion:row.profile_version,number:row.official_number??null,accessKey:row.access_key??null,protocol:row.protocol??null,
-  errorCode:row.error_code??null,message:row.provider_message??null,event:row.event_kind?{kind:row.event_kind,state:row.event_state}:null,
+  errorCode:row.error_code??null,message:row.provider_message??null,event:row.event_kind?{kind:row.event_kind,state:row.event_state,text:full?payload?.text??payload?.corrections?.map(c=>c.field+": "+c.value).join("; ")??null:null}:null,
   authorizedAt:row.authorized_at??null,createdAt:row.created_at,updatedAt:row.updated_at,sourceType:row.source_type??null,sourceId:row.source_id??null};
 }
 
-// Lê a situação oficial. Autorizada exige protocolo e chave de 44 dígitos.
+// A chave precisa ser do próprio documento: CNPJ, modelo, série, número e dígito.
+function keyMatches(key,row,number){
+ if(!/^\d{44}$/.test(key)||key.slice(6,20)!==row.cnpj||key.slice(20,22)!==row.model||Number(key.slice(22,25))!==Number(row.series))return false;
+ const rem=[...key.slice(0,43)].reverse().reduce((sum,v,i)=>sum+Number(v)*(2+i%8),0)%11;
+ return Number(key[43])===(rem<2?0:11-rem)&&Number(key.slice(25,34))>0&&(number===null||Number(number)===Number(key.slice(25,34)));
+}
+
+// Lê a situação oficial. Autorizada exige protocolo e a chave do documento.
 export function projectDirectDetail(raw,row,company){
  const d=unwrap(raw);
- if(!d||typeof d!=="object"||d.id!==undefined&&d.id!==row.remote_id)return null;
- if(d.company_id!==undefined&&Number(d.company_id)!==company||d.environment!==undefined&&Number(d.environment)!==row.environment||d.model!==undefined&&String(d.model)!==row.model)return null;
+ if(!d||typeof d!=="object")return null;
+ // A consulta da NFC-e identifica o documento por completo; a do CT-e pode omitir.
+ const same=(value,expected)=>value===undefined?row.model==="57":String(value)===String(expected);
+ if(!same(d.id,row.remote_id)||!same(d.company_id,company)||!same(d.environment,row.environment)||!same(d.model,row.model))return null;
  const state=String(d.state??""),key=String(d.access_key??d.key??"").replace(/^(?:NFe|CTe)/,""),protocol=String(d.protocol??"");
  const number=unassigned(d.number)?null:String(d.number);
- const proven=/^\d{44}$/.test(key)&&/^\d{10,30}$/.test(protocol)&&!!number;
+ const proven=/^\d{10,30}$/.test(protocol)&&keyMatches(key,row,number);
  const message=typeof d.answer?.message==="string"?d.answer.message:typeof d.answer==="string"?d.answer:null;
- return {state,revision:Number.isSafeInteger(d.revision)?d.revision:null,number,accessKey:proven?key:null,protocol:proven?protocol:null,proven,
-  events:Array.isArray(d.events)?d.events:[],message:message?message.replace(/[\p{Cc}\p{Cf}]/gu," ").slice(0,300):null,
+ return {state,revision:Number.isSafeInteger(d.revision)?d.revision:null,number:proven?String(Number(key.slice(25,34))):number,accessKey:proven?key:null,protocol:proven?protocol:null,proven,
+  commercial:d.commercial&&typeof d.commercial==="object"?d.commercial:null,series:d.series??null,profileId:d.profile_id??null,profileVersion:d.profile_version??null,
+  events:Array.isArray(d.events)?d.events:[],message:message?safeFiscalValidationMessage({error:message},{},null):null,
   unnumbered:["protocol","access_key","key"].every(k=>unassigned(d[k]))&&(state!=="draft"||unassigned(d.number))};
+}
+
+// O rascunho remoto é o que o CRM mostra? O conteúdo é a prova; quando o CT-e
+// não o devolve, resta a revisão.
+export function sameDraft(detail,row,{profile=false}={}){
+ if(detail.series!==null&&Number(detail.series)!==Number(row.series))return false;
+ if(profile&&(detail.profileId!==null&&String(detail.profileId)!==String(row.profile_id)||detail.profileVersion!==null&&String(detail.profileVersion)!==String(row.profile_version)))return false;
+ if(detail.commercial!==null)return exactSnapshot(row.commercial,detail.commercial);
+ return row.model==="57"&&(detail.revision===null||row.remote_revision===null||detail.revision===row.remote_revision);
 }
 
 // Traduz a situação remota sem nunca rebaixar uma autorização confirmada.
@@ -58,26 +86,36 @@ export function nextDirectState(row,detail){
   Object.assign(patch,{state:"cancelled",official_number:row.official_number??detail.number,access_key:row.access_key??detail.accessKey,protocol:row.protocol??detail.protocol,error_code:null});
  }else if(row.state==="authorized")return null;
  else if(detail.state==="rejected")Object.assign(patch,{state:"rejected",provider_message:detail.message});
+ else if(detail.state==="validation_rejected"&&!row.issue_requested_at&&["validating","validation_unknown"].includes(row.state))Object.assign(patch,{state:"validation_rejected",error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED",provider_message:detail.message});
  else if(row.issue_requested_at){
   const map={queued:"queued",processing:"processing",pending:"processing",sending:"processing",uncertain:"issue_uncertain"};
   if(map[detail.state])patch.state=map[detail.state];
- }else if(detail.state==="validated"&&["validating","validation_unknown","draft"].includes(row.state)&&detail.revision===row.remote_revision)Object.assign(patch,{state:"validated",error_code:null});
+ }else if(detail.state==="validated"&&["validating","validation_unknown","draft"].includes(row.state)&&sameDraft(detail,row,{profile:true}))Object.assign(patch,{state:"validated",error_code:null,...(detail.revision===null?{}:{remote_revision:detail.revision})});
  return Object.keys(patch).length?patch:null;
 }
 
 function eventOutcome(row,detail){
  if(!row.event_kind||!["sending","queued","uncertain"].includes(row.event_state))return null;
- const matches=detail.events.filter(e=>e?.kind===row.event_kind);
- const event=matches.find(e=>e.idempotency_key===row.event_key)??matches.sort((a,b)=>Number(b.sequence??0)-Number(a.sequence??0))[0];
- if(!event||!["authorized","rejected"].includes(event.state))return null;
- // Um evento anterior autorizado não confirma o pedido novo.
- if(event.idempotency_key===undefined&&row.event_kind==="correct"&&matches.filter(e=>e.state==="authorized").length<=Number(row.event_payload?.previousAuthorized??0)&&event.state==="authorized")return null;
- return {event_state:event.state,...(event.state==="authorized"&&row.event_kind==="cancel"?{state:"cancelled"}:{})};
+ // Cancelamento confirmado no próprio documento encerra o pedido.
+ if(row.event_kind==="cancel"&&detail.state==="cancelled"&&(row.access_key||detail.proven))return {event_state:"authorized"};
+ const sameKind=detail.events.filter(e=>e?.kind===row.event_kind);
+ let matches=sameKind.filter(e=>e.idempotency_key===row.event_key);
+ // Sem chave no retorno, só vale o registro que não existia quando o pedido saiu.
+ if(!matches.length){
+  const known=row.event_payload?.knownSequences??[];
+  matches=sameKind.filter(e=>e.idempotency_key===undefined&&Number.isSafeInteger(Number(e.sequence))&&!known.includes(Number(e.sequence)));
+ }
+ if(matches.length!==1)return null;
+ const [event]=matches;
+ if(event.state==="rejected")return {event_state:"rejected"};
+ // O documento só muda para cancelado pela situação dele, nunca pelo evento.
+ if(event.state!=="authorized"||!/^\d{10,30}$/.test(String(event.protocol??""))||!/^\d{1,8}$/.test(String(event.official_code??event.code??"")))return null;
+ return {event_state:"authorized"};
 }
 
-export async function handleDirectEmission({admin,acting,binding:b,account,body,actorId,permitted,allowWrites,session,partner,resolveLinks,now=()=>new Date()}){
+export async function handleDirectEmission({admin,acting,binding:b,account,body,actorId,permitted,allowWrites,allowProduction=false,session,partner,resolveLinks,now=()=>new Date()}){
  const action=body.action,model=String(body.model??""),environment=body.environment;
- const issuer=rows(await admin.from("fiscal_homologation_issuers").select("external_company_id,session_revision").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle());
+ const issuer=rows(await admin.from("fiscal_homologation_issuers").select("external_company_id,session_revision,identity_source").eq("binding_id",b.id).eq("organization_id",b.organization_id).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle());
  const company=Number(issuer?.external_company_id);
  if(!issuer||issuer.session_revision!==account.session_revision||!Number.isSafeInteger(company)||company<1)fail("EMITTER_BINDING_REQUIRED");
  const scope={organization_id:b.organization_id,binding_id:b.id,account_id:b.account_id,cnpj:b.cnpj};
@@ -87,9 +125,12 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
 
  let row=null;
  if(body.documentId!==undefined){
+  if(directSettingsActions.includes(action))fail("INVALID_FIELD");
   if(!UUID.test(body.documentId))fail("OPERATION_NOT_AVAILABLE");
   row=rows(await scoped(table().select("*")).eq("id",body.documentId).maybeSingle());
-  if(!row||row.external_company_id!==company||row.session_revision!==account.session_revision)fail("OPERATION_NOT_AVAILABLE");
+  if(!row||row.external_company_id!==company)fail("OPERATION_NOT_AVAILABLE");
+  // Sessão renovada: o transmitido segue consultável; rascunho antigo não é alterado nem transmitido.
+  if(row.session_revision!==account.session_revision&&!row.issue_requested_at&&["direct_save","direct_validate","direct_issue"].includes(action))fail("OPERATION_NOT_AVAILABLE");
  }
  const docModel=row?.model??model,env=row?.environment??environment;
  if(!["65","57"].includes(docModel))fail("INVALID_MODEL");
@@ -101,28 +142,37 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
  const verifyInventory=async()=>{
   const inventory=await (await provider()).listCompanies();
   if(!Array.isArray(inventory?.empresas)||inventory.empresas.filter(c=>String(c?.cnpj??"").replace(/\D/g,"")===b.cnpj).length!==1)fail("CNPJ_NOT_AUTHORIZED_BY_PROVIDER");
+  // Emitente confirmado pelo painel só vale em conta de uma única empresa.
+  if(issuer.identity_source==="single_company_panel"&&(inventory.empresas.length!==1||rows(await admin.from("fiscal_account_cnpjs").select("cnpj").eq("account_id",b.account_id)).length!==1))fail("EMITTER_IDENTITY_UNVERIFIED");
  };
+ const identity=raw=>{
+  const diag=summarizeEmissionBootstrap(raw,b.cnpj,company);
+  if(diag.identity==="mismatch")fail("EMITTER_ID_MISMATCH");
+  if(diag.identity!=="confirmed"&&issuer.identity_source!=="single_company_panel")fail("EMITTER_IDENTITY_UNVERIFIED");
+  return diag;
+ };
+ const productionIssueEnabled=env!==1||allowProduction===true;
 
  // Prontidão: o que o provedor libera agora para esta empresa e ambiente.
  async function readiness(){
   if(docModel==="65"){
    const raw=await call("bootstrap");
-   const diag=summarizeEmissionBootstrap(raw,b.cnpj,company);
-   if(diag.identity==="mismatch")fail("EMITTER_ID_MISMATCH");
+   const diag=identity(raw);
    const diagnosis=diag.models?.["65"]??diag.models?.nfce??null;
    const series=(diagnosis?.series??[]).map(s=>String(s?.series??"")).filter(s=>/^\d{1,3}$/.test(s));
    const profiles=normalizeNfeProfiles(raw?.catalog?.profiles,"65").map(p=>({id:p.id,version:p.version,catalogCode:p.catalogCode,label:p.label||p.description||p.catalogCode}));
    const ready=diagnosis?.available===true&&diagnosis?.status==="ready"&&profiles.length>0&&series.length===1;
    const issues=(Array.isArray(diagnosis?.issues)?diagnosis.issues:[]).map(i=>typeof i==="string"?i:i?.message??i?.label).filter(v=>typeof v==="string").slice(0,20);
-   return {ready,issues,series,profiles,treatments:[],correctionFields:[]};
+   return {ready,issues,series,profiles,treatments:[],correctionFields:[],productionIssueEnabled};
   }
+  identity(await call("bootstrap"));
   const raw=await call("cte_start");
   const profile=raw?.profile&&ident(raw.profile.id)&&ident(raw.profile.version)?raw.profile:null;
   const treatments=(Array.isArray(profile?.treatments)?profile.treatments:[]).filter(t=>ident(t?.id)).map(t=>({id:String(t.id),label:String(t.label??t.id).slice(0,80),appliesTo:t.applies_to??"any",cst:t.cst??null,rate:t.rate??null}));
   const issues=(Array.isArray(raw?.issues)?raw.issues:[]).map(i=>typeof i==="string"?i:i?.message??i?.label).filter(v=>typeof v==="string").slice(0,20);
   const ready=raw?.ready===true&&!!profile&&treatments.length>0&&/^\d{1,3}$/.test(String(profile.series));
   return {ready,issues,series:profile?[String(profile.series)]:[],profiles:profile?[{id:profile.id,version:profile.version,catalogCode:null,label:"Preparação do CT-e"}]:[],treatments,
-   correctionFields:(Array.isArray(raw?.correction_fields)?raw.correction_fields:[]).slice(0,100)};
+   correctionFields:(Array.isArray(raw?.correction_fields)?raw.correction_fields:[]).slice(0,100),productionIssueEnabled};
  }
  if(action==="direct_readiness"){await verifyInventory();return readiness();}
 
@@ -172,13 +222,14 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
  if(action==="direct_list"){
   const page=Number.isSafeInteger(body.page)&&body.page>0&&body.page<=1000?body.page:1;
   const list=rows(await scoped(table().select("*")).eq("model",docModel).eq("environment",env).eq("external_company_id",company).neq("state","discarded").order("created_at",{ascending:false}).range((page-1)*20,page*20));
-  return {rows:list.slice(0,20).map(presentDirect),hasMore:list.length>20,page};
+  const full=permitted("fiscal.drafts.manage");
+  return {rows:list.slice(0,20).map(r=>presentDirect(r,{full})),hasMore:list.length>20,page};
  }
 
  if(action==="direct_sources"||action==="direct_source"){
   if(docModel!=="65")fail("INVALID_MODEL");
   const type=sourceAccess(body.sourceKind,permitted);
-  if(action==="direct_sources")return listSources({acting,organizationId:b.organization_id,type,search:body.search});
+  if(action==="direct_sources")return listSources({acting,admin,organizationId:b.organization_id,type,search:body.search});
   return loadSource({acting,admin,organizationId:b.organization_id,type,id:body.sourceId,resolveLinks,environment:env});
  }
  const prepared=()=>docModel==="65"?buildNfceCommercial(body.commercial):buildCteCommercial(body.commercial);
@@ -192,12 +243,12 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
   return {data,profile,series:data.series[0]};
  }
  // A venda de origem é conferida de novo a cada gravação e antes de transmitir.
- async function checkedSale(totalCents){
+ async function checkedSale(totalCents,commercial){
   const type=row?row.source_type:body.sourceKind,id=row?row.source_id:body.sourceId;
   if(!type&&!id)return {type:null,id:null};
   if(docModel!=="65")fail("FISCAL_SALE_REVIEW_REQUIRED");
   sourceAccess(type,permitted);
-  return {type,id:await assertSource({acting,admin,organizationId:b.organization_id,type,id,totalCents})};
+  return {type,id:await assertSource({acting,admin,organizationId:b.organization_id,type,id,totalCents,items:commercial.items})};
  }
  const fingerprint=async parts=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(parts)))),x=>x.toString(16).padStart(2,"0")).join("");
 
@@ -237,12 +288,12 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
   const {commercial,totalCents}=prepared();
   await verifyInventory();
   const selection=await checkedSelection(commercial);
-  const source=await checkedSale(totalCents);
+  const source=await checkedSale(totalCents,commercial);
   const requestKey=await fingerprint([body.draftId,docModel,env,commercial,selection.profile.id,selection.profile.version,selection.series,source.id]);
   if(action==="direct_preview")return {commercial,totalCents,series:selection.series,fingerprint:requestKey};
   if(body.confirm!==true||body.requestKey!==requestKey)fail("CONFIRMATION_REQUIRED");
   const insert=await table().insert({...scope,external_company_id:company,session_revision:account.session_revision,environment:env,model:docModel,source_type:source.type,source_id:source.id,series:selection.series,commercial,total_cents:totalCents,profile_id:selection.profile.id,profile_version:selection.profile.version,request_key:requestKey,state:"creating",created_by:actorId,updated_by:actorId}).select("*").single();
-  if(insert.error?.code==="23505")fail("FISCAL_DRAFT_ALREADY_LINKED");
+  if(insert.error?.code==="23505")fail(String(insert.error.message??"").includes("FISCAL_SALE_ALREADY_INVOICED")?"FISCAL_SALE_ALREADY_INVOICED":"FISCAL_DRAFT_ALREADY_LINKED");
   return presentDirect(await createRemote(rows(insert)));
  }
  if(!row)fail("OPERATION_NOT_AVAILABLE");
@@ -254,7 +305,7 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
   const {commercial,totalCents}=prepared();
   await verifyInventory();
   const selection=await checkedSelection(commercial);
-  await checkedSale(totalCents);
+  await checkedSale(totalCents,commercial);
   const next={commercial,total_cents:totalCents,profile_id:selection.profile.id,profile_version:selection.profile.version};
   if(!row.remote_id){
    if(row.state!=="create_rejected")fail("FISCAL_DRAFT_EDIT_UNAVAILABLE");
@@ -262,11 +313,12 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
   }
   if(selection.series!==row.series)fail("PROFILE_OR_SERIES_UNVERIFIED");
   const before=await detailOf(row);
-  if(!before||!before.unnumbered||!["draft","validated"].includes(before.state)||before.revision!==row.remote_revision)fail("FISCAL_DRAFT_EDIT_CONFLICT");
-  const claim=await move(row,{state:"editing",pending_commercial:commercial,error_code:null});
-  try{await call("save",{id:row.remote_id,revision:row.remote_revision,commercial},{},{write:true});}catch{/* A releitura decide. */}
+  if(!before||!before.unnumbered||!["draft","validated","validation_rejected"].includes(before.state)||!sameDraft(before,row))fail("FISCAL_DRAFT_EDIT_CONFLICT");
+  const revision=before.revision??row.remote_revision;
+  const claim=await move(row,{state:"editing",pending_commercial:next,error_code:null});
+  try{await call("save",{id:row.remote_id,revision,commercial},{},{write:true});}catch{/* A releitura decide. */}
   let after=null;try{after=await detailOf(claim);}catch{/* fica incerto */}
-  if(after&&after.revision!==null&&after.revision>row.remote_revision)return presentDirect(await move(claim,{...next,state:"draft",pending_commercial:null,remote_revision:after.revision,provider_message:null}));
+  if(after&&editApplied(after,commercial,revision))return presentDirect(await move(claim,{...next,state:"draft",pending_commercial:null,remote_revision:after.revision??revision,provider_message:null}));
   return presentDirect(await move(claim,{state:"edit_uncertain",error_code:"FISCAL_DRAFT_EDIT_UNCERTAIN"}));
  }
 
@@ -274,31 +326,42 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
   if(!["draft","validation_rejected","validation_unknown"].includes(row.state))fail("OPERATION_CONFLICT");
   await verifyInventory();
   await checkedSelection(row.commercial);
+  await checkedSale(Number(row.total_cents),row.commercial);
+  const before=await detailOf(row);
+  if(!before||!before.unnumbered||!["draft","validated","validation_rejected"].includes(before.state)||!sameDraft(before,row))fail("FISCAL_DRAFT_EDIT_CONFLICT");
   const claim=await move(row,{state:"validating",error_code:null,provider_message:null});
   try{await call("validate",{id:row.remote_id,profile_id:row.profile_id,profile_version:row.profile_version},{},{write:true});}
   catch(error){
    return presentDirect(await move(claim,providerFailure(error)&&error.status===422?{state:"validation_rejected",error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED",provider_message:messageOf(error)}:{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"}));
   }
   const detail=await detailOf(claim).catch(()=>null);
-  if(detail?.state==="validated"&&detail.unnumbered)return presentDirect(await move(claim,{state:"validated",remote_revision:detail.revision}));
+  // A validação pode avançar a revisão; o conteúdo e o perfil precisam ser os mesmos.
+  if(detail?.state==="validated"&&detail.unnumbered&&sameDraft({...detail,revision:null},claim,{profile:true}))return presentDirect(await move(claim,{state:"validated",remote_revision:detail.revision??claim.remote_revision}));
   return presentDirect(await move(claim,{state:"validation_unknown",error_code:"VALIDATION_RESPONSE_UNRECOGNIZED"}));
  }
 
  if(action==="direct_issue"){
   if(!permitted(directIssuePermission(docModel)))fail("FISCAL_ACCESS_DENIED");
   if(body.confirm!==true)fail("CONFIRMATION_REQUIRED");
+  if(env===1&&allowProduction!==true)fail("FISCAL_DIRECT_PRODUCTION_DISABLED");
   if(!["validated","issue_uncertain"].includes(row.state))fail("OPERATION_CONFLICT");
+  // Confirma o que foi exibido: outra gravação no meio invalida a confirmação.
+  if(body.expectedUpdatedAt!==row.updated_at)fail("OPERATION_CONFLICT");
   await verifyInventory();
   const first=row.state==="validated";
-  if(first){
-   await checkedSelection(row.commercial);
-   await checkedSale(Number(row.total_cents));
-   const detail=await detailOf(row);
-   if(!detail||detail.state!=="validated"||!detail.unnumbered||detail.revision!==row.remote_revision)fail("FISCAL_DRAFT_EDIT_CONFLICT");
+  let current=row;
+  if(first)await checkedSelection(row.commercial);
+  else{
+   // Resultado incerto: consulta antes e só repete se nada andou no provedor.
+   current=await sync(row);
+   if(current.state!=="issue_uncertain")return presentDirect(current);
   }
+  await checkedSale(Number(current.total_cents),current.commercial);
+  const detail=await detailOf(current);
+  if(!detail||detail.state!=="validated"||!detail.unnumbered||!sameDraft(detail,current,{profile:true}))fail("FISCAL_DRAFT_EDIT_CONFLICT");
   // A marca de transmissão e a chave ficam gravadas antes da chamada.
-  const claim=await move(row,{state:"issuing",issue_requested_at:row.issue_requested_at??now().toISOString(),error_code:null});
-  try{await call("issue",{id:row.remote_id},{confirm:true,key:row.issue_key},{write:true});}
+  const claim=await move(current,{state:"issuing",issue_requested_at:current.issue_requested_at??now().toISOString(),error_code:null});
+  try{await call("issue",{id:current.remote_id},{confirm:true,key:current.issue_key},{write:true});}
   catch(error){
    if(first&&providerFailure(error)&&error.status>=400&&error.status<500&&![408,409,429].includes(error.status))return presentDirect(await move(claim,{state:"validated",issue_requested_at:null,error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED",provider_message:messageOf(error)}));
    return presentDirect(await move(claim,{state:"issue_uncertain",error_code:"FISCAL_RESULT_UNCERTAIN"}));
@@ -316,14 +379,17 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
  }
 
  if(action==="direct_check"){
+  const stale=Date.parse(row.updated_at)<now().getTime()-120000;
   if(row.state==="edit_uncertain"||row.state==="editing"){
+   if(row.state==="editing"&&!stale)return presentDirect(row);
    const detail=await detailOf(row);
-   if(!detail||detail.revision===null)fail("FISCAL_DIRECT_DOCUMENT_UNVERIFIED");
-   const applied=detail.revision>row.remote_revision;
-   return presentDirect(await move(row,{state:"draft",remote_revision:detail.revision,pending_commercial:null,error_code:null,...(applied&&row.pending_commercial?{commercial:row.pending_commercial}:{})}));
+   if(!detail)fail("FISCAL_DIRECT_DOCUMENT_UNVERIFIED");
+   const next=row.pending_commercial;
+   if(next&&editApplied(detail,next.commercial,row.remote_revision))return presentDirect(await move(row,{...next,state:"draft",remote_revision:detail.revision??row.remote_revision,pending_commercial:null,error_code:null}));
+   // Sem prova de que a alteração entrou, continua incerto: ela ainda pode chegar.
+   return presentDirect(await move(row,{state:"edit_uncertain",error_code:"FISCAL_DRAFT_EDIT_UNCERTAIN"}));
   }
   // Chamada interrompida no meio: vira resultado incerto e volta a poder ser tratada.
-  const stale=Date.parse(row.updated_at)<now().getTime()-120000;
   const interrupted={creating:{state:"create_uncertain"},validating:{state:"validation_unknown"},issuing:{state:"issue_uncertain"}}[row.state];
   let current=row;
   if(stale&&(interrupted||row.event_state==="sending"))current=await move(row,{...interrupted,...(row.event_state==="sending"?{event_state:"uncertain"}:{}),error_code:"FISCAL_RESULT_UNCERTAIN"});
@@ -331,6 +397,7 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
  }
 
  if(action==="direct_reconcile"){
+  if(!permitted(directIssuePermission(docModel)))fail("FISCAL_ACCESS_DENIED");
   if(docModel!=="57"||body.confirm!==true||row.state!=="issue_uncertain")fail("OPERATION_CONFLICT");
   await verifyInventory();
   // Consulta a chave já gerada; não cria nem transmite outro documento.
@@ -376,12 +443,13 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
    // O CT-e só pode ser cancelado em até 7 dias e sem carta de correção.
    if(docModel==="57"&&kind==="cancel"&&(corrected||row.authorized_at&&now()-new Date(row.authorized_at)>7*86400000))fail("FISCAL_EVENT_NOT_AVAILABLE");
    const event=kind==="cancel"?buildCancelEvent(body):buildCteCorrection(body,(await readiness()).correctionFields);
-   stored={event,previousAuthorized:corrected};
+   stored={event,knownSequences:detail.events.map(e=>Number(e?.sequence)).filter(Number.isSafeInteger)};
   }
   const claim=await move(row,{event_kind:kind,event_payload:stored,event_state:"sending",event_key:retrying?row.event_key:crypto.randomUUID()});
   try{await call(docModel==="57"?"cte_event":"event",{id:row.remote_id,kind,event:stored.event},{confirm:true,key:claim.event_key},{write:true});}
   catch(error){
-   return presentDirect(await move(claim,providerFailure(error)&&error.status>=400&&error.status<500&&![408,409,429].includes(error.status)?{event_state:"rejected",provider_message:messageOf(error)}:{event_state:"uncertain"}));
+   // No reenvio um 4xx não desmente o primeiro envio: segue incerto.
+   return presentDirect(await move(claim,!retrying&&providerFailure(error)&&error.status>=400&&error.status<500&&![408,409,429].includes(error.status)?{event_state:"rejected",provider_message:messageOf(error)}:{event_state:"uncertain"}));
   }
   return presentDirect(await move(claim,{event_state:"queued"}));
  }

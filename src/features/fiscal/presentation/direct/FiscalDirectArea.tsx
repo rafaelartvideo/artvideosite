@@ -54,7 +54,9 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
   const [error, setError] = useState("");
   const name = modelName(model);
   const canSettings = hasPermission("fiscal.settings.manage");
-  const canCreate = hasPermission("fiscal.drafts.manage") && hasPermission("fiscal.drafts.create");
+  // Sem permissão de rascunho a lista vem resumida e o documento não abre.
+  const canOpen = hasPermission("fiscal.drafts.manage");
+  const canCreate = canOpen && hasPermission("fiscal.drafts.create");
 
   const readiness = useQuery({
     queryKey: ["fiscal-workspace", organizationId, "direct-readiness", model, environment], retry: false, staleTime: 60000,
@@ -81,7 +83,8 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
   const who = (doc: DirectDocument) => doc.commercial.customer?.name || "Não informado";
   const when = (doc: DirectDocument) => new Date(doc.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const badge = (doc: DirectDocument) => { const [label, tone] = directState(doc.state); return <span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${STATUS_TONE_CLASSES[tone].badge}`}>{label}</span>; };
-  const keyOpen = (doc: DirectDocument) => (event: { key: string; preventDefault: () => void }) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelected(doc); } };
+  const open = (doc: DirectDocument) => { if (canOpen) setSelected(doc); };
+  const keyOpen = (doc: DirectDocument) => (event: { key: string; preventDefault: () => void }) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(doc); } };
 
   return <section className="min-w-0 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -108,6 +111,8 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
         : <p className="mt-1">{model === "65" ? "Cadastre o CSC, confira o credenciamento na SEFAZ e salve o perfil fiscal." : "Confira o credenciamento na SEFAZ e salve a preparação fiscal do CT-e."}</p>}
     </div>}
 
+    {environment === 1 && readiness.data?.ready && !readiness.data.productionIssueEnabled && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">A transmissão de {name} em produção está desligada até as pendências fiscais da empresa serem resolvidas. Rascunhos e validação continuam disponíveis.</p>}
+
     <AdminCard square>
       <AdminCardHeader><h2 className="text-xs font-semibold">{model === "65" ? "Notas de consumidor emitidas pelo CRM" : "CT-e emitidos pelo CRM"}</h2></AdminCardHeader>
       {list.isPending ? <AdminWorkspaceSkeleton searchFields={0} rows={4} columns={5} variant="table" />
@@ -116,7 +121,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
         : <>
           <div className="hidden overflow-x-auto md:block"><table className="w-full text-left">
             <thead><tr>{["Número", model === "65" ? "Destinatário" : "Tomador", "Criado em", "Valor", "Status"].map(h => <th key={h} className={"whitespace-nowrap " + (h === "Valor" ? "text-right" : "")}>{h}</th>)}</tr></thead>
-            <tbody className="divide-y divide-border">{rows.map(doc => <tr key={doc.id} role="button" tabIndex={0} aria-label={"Abrir " + name + " de " + who(doc)} className="cursor-pointer hover:bg-muted/45" onClick={() => setSelected(doc)} onKeyDown={keyOpen(doc)}>
+            <tbody className="divide-y divide-border">{rows.map(doc => <tr key={doc.id} {...(canOpen ? { role: "button", tabIndex: 0, "aria-label": "Abrir " + name + " de " + who(doc), className: "cursor-pointer hover:bg-muted/45", onClick: () => open(doc), onKeyDown: keyOpen(doc) } : {})}>
               <td className="text-xs font-semibold">{doc.number ?? "—"}</td>
               <td className="min-w-[160px] break-words text-xs font-semibold">{who(doc)}</td>
               <td className="whitespace-nowrap text-xs text-muted-foreground">{when(doc)}</td>
@@ -124,7 +129,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
               <td>{badge(doc)}</td>
             </tr>)}</tbody>
           </table></div>
-          <div className="divide-y divide-border md:hidden">{rows.map(doc => <button key={doc.id} type="button" className="block w-full space-y-1 p-3 text-left" onClick={() => setSelected(doc)}>
+          <div className="divide-y divide-border md:hidden">{rows.map(doc => <button key={doc.id} type="button" className="block w-full space-y-1 p-3 text-left" disabled={!canOpen} onClick={() => open(doc)}>
             <span className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{doc.number ? "Nº " + doc.number : "Sem número"}</span>{badge(doc)}</span>
             <span className="block text-xs">{who(doc)}</span>
             <span className="flex justify-between text-xs text-muted-foreground"><span>{when(doc)}</span><span className="tabular-nums">{brl(doc.totalCents)}</span></span>

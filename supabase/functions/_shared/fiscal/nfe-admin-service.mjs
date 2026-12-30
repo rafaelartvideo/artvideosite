@@ -249,7 +249,7 @@ export function describePreparationOptions(raw){
   }
   return inspect(raw);
 }
-function exactSnapshot(expected,actual){
+export function exactSnapshot(expected,actual){
   if(expected===null||typeof expected!=="object")return expected===actual;
   if(Array.isArray(expected))return Array.isArray(actual)&&actual.length===expected.length&&expected.every((x,i)=>exactSnapshot(x,actual[i]));
   if(!actual||typeof actual!=="object"||Array.isArray(actual))return false;

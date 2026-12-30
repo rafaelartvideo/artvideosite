@@ -5,7 +5,7 @@ export type DirectAddress = { street: string; number: string; district: string; 
 export type DirectDocument = {
   id: string; model: DirectModel; environment: 1 | 2; state: string; series: string; commercial: any; totalCents: number;
   profileId: string | number; profileVersion: string | number; number: string | null; accessKey: string | null; protocol: string | null;
-  errorCode: string | null; message: string | null; event: { kind: "cancel" | "correct"; state: string } | null;
+  errorCode: string | null; message: string | null; event: { kind: "cancel" | "correct"; state: string; text: string | null } | null;
   authorizedAt: string | null; createdAt: string; updatedAt: string; sourceType: "pdv" | "sale" | null; sourceId: string | null;
 };
 export type DirectReadiness = {
@@ -13,6 +13,7 @@ export type DirectReadiness = {
   profiles: { id: string | number; version: string | number; catalogCode: string | null; label: string }[];
   treatments: { id: string; label: string; appliesTo: string; cst: string | null; rate: string | null }[];
   correctionFields: unknown[];
+  productionIssueEnabled: boolean;
 };
 
 export const emptyAddress = (): DirectAddress => ({ street: "", number: "", district: "", city: "", uf: "", municipality: "", postal_code: "" });
@@ -33,4 +34,4 @@ const STATES: Record<string, [string, StatusTone]> = {
 };
 export const directState = (state: string): [string, StatusTone] => STATES[state] ?? ["Em revisão", "review"];
 export const EDITABLE_STATES = ["draft", "validated", "validation_rejected", "validation_unknown", "create_rejected"];
-export const DISCARDABLE_STATES = [...EDITABLE_STATES, "create_uncertain"];
+export const DISCARDABLE_STATES = [...EDITABLE_STATES, "create_uncertain", "edit_uncertain"];

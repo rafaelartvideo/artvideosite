@@ -17,14 +17,15 @@ export function sourceAccess(type,permitted){
 }
 
 // Situação que permite emitir: paga, não cancelada e sem acréscimo.
+// Pedido segue as condições da NF-e: pago e entregue (a devolução é conferida à parte).
 export function eligibleSource(type,sale){
  if(!sale||sale.cancelled_at)return false;
  if(type==="pdv")return sale.status==="completed"&&moneyCents(sale.surcharge_amount)===0;
- return sale.status==="confirmed"&&sale.payment_status==="paid";
+ return sale.status==="confirmed"&&sale.payment_status==="paid"&&sale.fulfillment_status==="delivered"&&!!sale.fulfilled_at;
 }
 const header=type=>type==="pdv"
  ?{table:"pdv_sales",columns:"id,organization_id,sale_number,status,customer_id,subtotal,discount_amount,surcharge_amount,total_amount,sold_at,cancelled_at",date:"sold_at",number:"sale_number"}
- :{table:"sales_orders",columns:"id,organization_id,order_number,status,payment_status,customer_id,subtotal,discount_amount,total_amount,financial_entry_id,updated_at,cancelled_at",date:"updated_at",number:"order_number"};
+ :{table:"sales_orders",columns:"id,organization_id,order_number,status,payment_status,fulfillment_status,fulfilled_at,customer_id,subtotal,discount_amount,total_amount,financial_entry_id,updated_at,cancelled_at",date:"updated_at",number:"order_number"};
 
 async function readSale(acting,organizationId,type,id){
  if(!UUID.test(id??""))fail("FISCAL_SALE_REVIEW_REQUIRED");
@@ -34,24 +35,41 @@ async function readSale(acting,organizationId,type,id){
  return sale;
 }
 
-export async function assertSource({acting,admin,organizationId,type,id,totalCents}){
+async function returnedSales(admin,organizationId,ids){
+ if(!ids.length)return new Set();
+ return new Set(rows(await admin.from("sales_order_returns").select("order_id").eq("organization_id",organizationId).in("order_id",ids)).map(r=>r.order_id));
+}
+// NFC-e de produção que já ocupa o pedido: impede uma NF-e da mesma venda.
+export async function activeSaleNfce({admin,organizationId,saleIds}){
+ if(!saleIds.length)return [];
+ const found=rows(await admin.from("fiscal_direct_documents").select("source_id,state").eq("organization_id",organizationId).eq("source_type","sale").eq("environment",1).in("source_id",saleIds));
+ return found.filter(d=>!["discarded","cancelled","rejected"].includes(d.state));
+}
+const lineSignature=list=>list.map(x=>Number(x.quantity)+":"+moneyCents(x.unit_price)).sort().join("|");
+
+export async function assertSource({acting,admin,organizationId,type,id,totalCents,items}){
  const sale=await readSale(acting,organizationId,type,id);
  if(!eligibleSource(type,sale)||moneyCents(sale.total_amount)!==totalCents)fail("FISCAL_SALE_REVIEW_REQUIRED");
+ // Os itens do documento precisam ser os da venda, não só o total.
+ const lines=rows(await acting.from(type==="pdv"?"pdv_sale_items":"sales_order_items").select("quantity,unit_price").eq("organization_id",organizationId).eq(type==="pdv"?"sale_id":"order_id",id).limit(11));
+ if(!items||lineSignature(lines)!==lineSignature(items))fail("FISCAL_SALE_REVIEW_REQUIRED");
  if(type==="sale"){
-  const goods=rows(await admin.from("fiscal_goods_production_operations").select("id,state").eq("organization_id",organizationId).eq("sales_order_id",id).limit(5));
-  if(goods.some(g=>!["discarded","deleted"].includes(g.state)))fail("FISCAL_SALE_ALREADY_INVOICED");
+  if((await returnedSales(admin,organizationId,[id])).size)fail("FISCAL_SALE_REVIEW_REQUIRED");
+  const goods=rows(await admin.from("fiscal_goods_production_operations").select("id,state").eq("organization_id",organizationId).eq("sales_order_id",id).limit(20));
+  if(goods.some(g=>!["discarded","deleted","cancelled"].includes(g.state)))fail("FISCAL_SALE_ALREADY_INVOICED");
  }
  return sale.id;
 }
 
-export async function listSources({acting,organizationId,type,search}){
+export async function listSources({acting,admin,organizationId,type,search}){
  const spec=header(type);
  let query=acting.from(spec.table).select(spec.columns+",customer:customers(full_name,legal_name)").eq("organization_id",organizationId).is("cancelled_at",null);
- query=type==="pdv"?query.eq("status","completed"):query.eq("status","confirmed").eq("payment_status","paid");
+ query=type==="pdv"?query.eq("status","completed"):query.eq("status","confirmed").eq("payment_status","paid").eq("fulfillment_status","delivered");
  const number=String(search??"").trim();
  if(/^\d{1,12}$/.test(number))query=query.eq(spec.number,Number(number));
  const list=rows(await query.order(spec.date,{ascending:false}).limit(30));
- return {rows:list.filter(s=>eligibleSource(type,s)).map(s=>({id:s.id,number:String(s[spec.number]??""),date:s[spec.date]??null,totalCents:moneyCents(s.total_amount),customer:s.customer?.legal_name||s.customer?.full_name||null}))};
+ const returned=type==="sale"?await returnedSales(admin,organizationId,list.map(s=>s.id)):new Set();
+ return {rows:list.filter(s=>eligibleSource(type,s)&&!returned.has(s.id)).map(s=>({id:s.id,number:String(s[spec.number]??""),date:s[spec.date]??null,totalCents:moneyCents(s.total_amount),customer:s.customer?.legal_name||s.customer?.full_name||null}))};
 }
 
 export function sourceRecipient(customer){
@@ -84,7 +102,7 @@ export function sourceItems(type,lines,discountCents,links){
 
 export async function loadSource({acting,admin,organizationId,type,id,resolveLinks,environment}){
  const sale=await readSale(acting,organizationId,type,id);
- if(!eligibleSource(type,sale))fail("FISCAL_SALE_REVIEW_REQUIRED");
+ if(!eligibleSource(type,sale)||type==="sale"&&(await returnedSales(admin,organizationId,[id])).size)fail("FISCAL_SALE_REVIEW_REQUIRED");
  const lines=rows(type==="pdv"
   ?await acting.from("pdv_sale_items").select("id,inventory_item_id,product_name_snapshot,quantity,unit_price,line_subtotal,discount_amount,line_total").eq("organization_id",organizationId).eq("sale_id",id).order("id").limit(11)
   :await acting.from("sales_order_items").select("id,inventory_item_id,product_name_snapshot,quantity,unit_price,line_total").eq("organization_id",organizationId).eq("order_id",id).order("id").limit(11));

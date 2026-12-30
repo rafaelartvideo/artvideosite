@@ -35,6 +35,12 @@ export function FiscalDirectDocumentDialog({ organizationId, document: initial, 
   const where = doc.environment === 1 ? "PRODUÇÃO, com validade fiscal" : "homologação";
   const open = !["authorized", "cancelled", "discarded", "rejected"].includes(doc.state);
   const pendingEvent = doc.event && ["sending", "queued", "uncertain"].includes(doc.event.state) ? doc.event : null;
+  const productionOff = doc.environment === 1 && readiness?.productionIssueEnabled === false;
+  const resendEvent = () => {
+    if (!pendingEvent) return;
+    const what = pendingEvent.kind === "cancel" ? "cancelamento" : "carta de correção";
+    setConfirm({ title: "Reenviar " + what, message: "O mesmo pedido é reenviado com a mesma chave" + (pendingEvent.text ? ": " + pendingEvent.text : "."), label: "Reenviar", action: "direct_event_send", extra: { kind: pendingEvent.kind, attest: true }, tone: "primary" });
+  };
 
   async function run(action: string, extra: Record<string, unknown> = {}) {
     if (lock.current) return false;
@@ -75,13 +81,14 @@ export function FiscalDirectDocumentDialog({ organizationId, document: initial, 
       </div>
       <div className="flex flex-wrap justify-end gap-2">
         {EDITABLE_STATES.includes(doc.state) && hasPermission("fiscal.drafts.edit") && button("Editar", "edit", () => onEdit(doc))}
-        {open && !["draft", "create_rejected", "validation_rejected"].includes(doc.state) && manage && button("Consultar situação", "direct_check", () => void run("direct_check"))}
+        {(pendingEvent || open && !["draft", "create_rejected", "validation_rejected"].includes(doc.state)) && manage && button("Consultar situação", "direct_check", () => void run("direct_check"))}
         {["draft", "validation_rejected", "validation_unknown"].includes(doc.state) && manage && button("Validar", "direct_validate", () => void run("direct_validate"), "primary")}
-        {["validated", "issue_uncertain"].includes(doc.state) && canIssue && button(doc.state === "validated" ? "Transmitir" : "Reenviar com a mesma chave", "direct_issue",
-          () => setConfirm({ title: "Transmitir " + modelName(doc.model), message: "Transmitir em " + where + " no valor de " + brl(doc.totalCents) + "?", label: "Transmitir", action: "direct_issue", tone: "primary" }), "primary")}
+        {["validated", "issue_uncertain"].includes(doc.state) && canIssue && !productionOff && button(doc.state === "validated" ? "Transmitir" : "Reenviar com a mesma chave", "direct_issue",
+          () => setConfirm({ title: "Transmitir " + modelName(doc.model), message: "Transmitir em " + where + " no valor de " + brl(doc.totalCents) + "?", label: "Transmitir", action: "direct_issue", extra: { expectedUpdatedAt: doc.updatedAt }, tone: "primary" }), "primary")}
         {doc.model === "57" && doc.state === "issue_uncertain" && canIssue && hasPermission("fiscal.recovery.manage") && button("Reconciliar", "direct_reconcile", () => void run("direct_reconcile", { confirm: true }))}
         {["queued", "processing", "issue_uncertain"].includes(doc.state) && canIssue && button("Processar envio", "direct_process", () => void run("direct_process", { confirm: true }), "primary")}
-        {pendingEvent && canEvent(pendingEvent.kind) && button("Processar " + (pendingEvent.kind === "cancel" ? "cancelamento" : "correção"), "direct_event_process", () => void run("direct_event_process", { confirm: true }), "primary")}
+        {pendingEvent?.state === "uncertain" && canEvent(pendingEvent.kind) && button("Reenviar com a mesma chave", "direct_event_send", resendEvent)}
+        {pendingEvent && pendingEvent.state !== "sending" && canEvent(pendingEvent.kind) && button("Processar " + (pendingEvent.kind === "cancel" ? "cancelamento" : "correção"), "direct_event_process", () => void run("direct_event_process", { confirm: true }), "primary")}
         {doc.state === "authorized" && !pendingEvent && doc.model === "57" && canEvent("correct") && button("Carta de correção", "correct-event", () => { setEventKind("correct"); setAttest(false); setError(""); })}
       </div>
     </div>}>
@@ -97,6 +104,7 @@ export function FiscalDirectDocumentDialog({ organizationId, document: initial, 
       {doc.message && <p role="alert" className="break-words text-destructive">{doc.message}</p>}
       {!doc.message && doc.errorCode && <p role="alert" className="text-destructive">{draftErrorLabel(doc.errorCode)}</p>}
       {["issue_uncertain", "create_uncertain", "edit_uncertain"].includes(doc.state) && <p className="text-muted-foreground">O provedor não confirmou o resultado. Consulte a situação antes de repetir e não crie outro documento para a mesma operação.</p>}
+      {productionOff && ["validated", "issue_uncertain"].includes(doc.state) && <p role="status" className="text-muted-foreground">A transmissão em produção está desligada até as pendências fiscais da empresa serem resolvidas.</p>}
       {pendingEvent && <p role="status" className="text-muted-foreground">{pendingEvent.kind === "cancel" ? "Cancelamento" : "Carta de correção"} aguardando confirmação oficial. O documento continua válido até lá.</p>}
       {error && <p role="alert" className="text-destructive">{error}</p>}
 

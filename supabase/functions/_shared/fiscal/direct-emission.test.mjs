@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {handleDirectEmission,projectDirectDetail,nextDirectState} from "./direct-emission.mjs";
+import {activeSaleNfce} from "./direct-sources.mjs";
 import {buildCteCommercial,buildCteCorrection,buildCancelEvent,buildNfceCommercial} from "./direct-payloads.mjs";
 import {buildCtePreparation,buildNfcePreparation,cteFormDefinition,directForm,nfceFormDefinition} from "./direct-forms.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
@@ -11,7 +12,14 @@ import {productRaw} from "./preparation-forms.fixtures.mjs";
 
 const ORG="11111111-1111-4111-8111-111111111111",OTHER_ORG="99999999-9999-4999-8999-999999999999";
 const REMOTE="22222222-2222-4222-8222-222222222222",ACTOR="33333333-3333-4333-8333-333333333333";
-const CNPJ="12345678000199",KEY="1".repeat(44),TODAY="2026-12-30";
+const CNPJ="12345678000199",TODAY="2026-12-30";
+// Chave no leiaute oficial: UF, AAMM, CNPJ, modelo, série, número, tipo, código e dígito.
+function keyFor(model,number=10,cnpj=CNPJ){
+ const head="28"+"2612"+cnpj+model+"001"+String(number).padStart(9,"0")+"1"+"12345678";
+ const rem=[...head].reverse().reduce((s,v,i)=>s+Number(v)*(2+i%8),0)%11;
+ return head+(rem<2?0:11-rem);
+}
+const KEY=keyFor("65");
 const binding={id:"44444444-4444-4444-8444-444444444444",organization_id:ORG,account_id:"55555555-5555-4555-8555-555555555555",cnpj:CNPJ};
 const account={id:binding.account_id,session_revision:3};
 const uuid=()=>crypto.randomUUID();
@@ -68,18 +76,20 @@ function fakeProvider({fail={}}={}){
   if(operation==="cte_preparation_options")return reply({version:state.versions["57"],fields:{}});
   if(operation==="cte_prepare"){state.versions["57"]++;return reply({saved:true});}
   if(operation==="company_csc")return reply({company:2541,csc:{environment:body.environment,csc_id:p.csc_id}});
-  if(operation==="create")return reply({id:REMOTE,revision:1});
-  if(operation==="save"){state.detail={...state.detail,state:"draft",revision:state.detail.revision+1};return reply({id:REMOTE});}
-  if(operation==="validate"){state.detail={...state.detail,state:"validated"};return reply({id:REMOTE});}
+  if(operation==="create"){state.detail={...state.detail,id:REMOTE,company_id:2541,environment:body.environment,model:p.model,series:p.series,commercial:p.commercial};return reply({id:REMOTE,revision:1});}
+  if(operation==="save"){state.detail={...state.detail,state:"draft",revision:state.detail.revision+1,commercial:p.commercial};return reply({id:REMOTE});}
+  if(operation==="validate"){state.detail={...state.detail,state:"validated",profile_id:p.profile_id,profile_version:p.profile_version};return reply({id:REMOTE});}
   if(operation==="issue"){state.detail={...state.detail,state:"queued",number:10};return reply({id:REMOTE});}
   if(operation==="process_pending"){
    const pending=state.detail.events.find(e=>e.state==="queued");
-   if(pending)pending.state="authorized";
-   else if(state.detail.state==="queued")state.detail={...state.detail,state:"authorized",number:10,access_key:KEY,protocol:"123456789012345"};
+   if(pending){Object.assign(pending,{state:"authorized",protocol:"223456789012345",official_code:"135"});if(pending.kind==="cancel")state.detail={...state.detail,state:"cancelled"};}
+   else if(state.detail.state==="queued")state.detail={...state.detail,state:"authorized",number:10,access_key:keyFor(state.detail.model??"65"),protocol:"123456789012345"};
    return reply({processed:true});
   }
   if(operation==="cte_reconcile")return reply({id:REMOTE});
-  if(operation==="detail"||operation==="cte_detail")return reply(state.detail);
+  if(operation==="detail")return reply(state.detail);
+  // O CT-e devolve só o que o contrato documenta: sem conteúdo, identidade nem revisão.
+  if(operation==="cte_detail"){const d=state.detail;return reply({state:d.state,number:d.number,series:d.series,key:d.access_key,protocol:d.protocol,events:d.events});}
   if(operation==="event"||operation==="cte_event"){state.detail.events.push({kind:p.kind,state:"queued",sequence:state.detail.events.length+1,idempotency_key:init.headers["Idempotency-Key"]});return reply({id:REMOTE});}
   throw Error("sem resposta simulada: "+operation);
  };
@@ -96,8 +106,10 @@ const cte={type:"0",service:"0",modal:"01",taker_role:"0",origin:{uf:"SE",munici
  treatment:"t-int",cargo:{value:"5000.00",product:"Moveis",measures:[{unit:"01",kind:"PESO BRUTO",quantity:"1250.5"}]},documents:{kind:"nfe",items:[{key:"2".repeat(44)}]}};
 
 const all=()=>true;
-function harness({model="65",permitted=all,allowWrites=false,db=fakeDb(),provider=fakeProvider(),links=[]}={}){
- const run=(action,extra={})=>handleDirectEmission({admin:db,acting:db,account,binding,actorId:ACTOR,permitted,allowWrites,session:provider.session,partner:provider.partner,resolveLinks:async()=>links,now:()=>new Date(TODAY+"T12:00:00Z"),body:{action,model,environment:1,organizationId:ORG,...extra}});
+function harness({model="65",permitted=all,allowWrites=false,allowProduction=true,db=fakeDb(),provider=fakeProvider(),links=[]}={}){
+ // A tela confirma sempre a versão que está mostrando.
+ const shown=(action,extra)=>action==="direct_issue"?{expectedUpdatedAt:db.tables.fiscal_direct_documents.find(r=>r.id===extra.documentId)?.updated_at}:{};
+ const run=(action,extra={})=>handleDirectEmission({admin:db,acting:db,account,binding,actorId:ACTOR,permitted,allowWrites,allowProduction,session:provider.session,partner:provider.partner,resolveLinks:async()=>links,now:()=>new Date(TODAY+"T12:00:00Z"),body:{action,model,environment:1,organizationId:ORG,...shown(action,extra),...extra}});
  return {run,db,provider};
 }
 const selection=(model)=>model==="65"?{profileId:"p65",profileVersion:2,commercial:nfce}:{profileId:"p57",profileVersion:1,commercial:cte};
@@ -170,14 +182,15 @@ test("clique repetido não cria outro rascunho; venda igual em outra tela cria",
  assert.equal(h.provider.count("create"),2);
 });
 
-test("edição confere a revisão do provedor e a versão lida pela tela",async()=>{
+test("edição confere o conteúdo do provedor e a versão lida pela tela",async()=>{
  const h=harness();
  const draft=await created(h);
  await assert.rejects(h.run("direct_save",{documentId:draft.id,confirm:true,expectedUpdatedAt:"antigo",commercial:nfce}),/OPERATION_CONFLICT/);
  const changed={...nfce,payments:[{type:"17",amount:"19.00"}]};
  const saved=await h.run("direct_save",{documentId:draft.id,confirm:true,expectedUpdatedAt:draft.updatedAt,commercial:changed});
  assert.equal(saved.state,"draft");assert.equal(saved.commercial.payments[0].type,"17");
- h.provider.state.detail.revision=9;
+ // Conteúdo alterado fora do CRM: a edição não sobrescreve sem conferência.
+ h.provider.state.detail={...h.provider.state.detail,revision:9,commercial:{...h.provider.state.detail.commercial,payments:[{type:"03",amount:"19.00"}]}};
  await assert.rejects(h.run("direct_save",{documentId:draft.id,confirm:true,expectedUpdatedAt:saved.updatedAt,commercial:nfce}),/FISCAL_DRAFT_EDIT_CONFLICT/);
 });
 
@@ -326,8 +339,8 @@ test("venda do PDV preenche a NFC-e e é conferida antes de emitir",async()=>{
  assert.equal(source.customer.tax_id,"12345678909");
  const draft=await created(h,"65",{sourceKind:"pdv",sourceId:sale,commercial:{...nfce,payments:[{type:"17",amount:"19.00"}]}});
  assert.equal(draft.sourceType,"pdv");
- db.tables.pdv_sales[0].cancelled_at=TODAY;
  await h.run("direct_validate",{documentId:draft.id});
+ db.tables.pdv_sales[0].cancelled_at=TODAY;
  await assert.rejects(h.run("direct_issue",{documentId:draft.id,confirm:true}),/FISCAL_SALE_REVIEW_REQUIRED/);
  assert.equal(h.provider.count("issue"),0);
  const blind=harness({db,permitted:k=>k!=="pdv.view"});
@@ -348,12 +361,17 @@ test("operação interrompida vira resultado incerto depois de dois minutos",asy
 });
 
 test("autorização exige chave e protocolo e nunca é rebaixada",()=>{
- const row={remote_id:REMOTE,environment:1,model:"65",state:"queued",issue_requested_at:"x",remote_revision:1,access_key:null};
- const partial=projectDirectDetail({id:REMOTE,state:"authorized",number:1},row,2541);
+ const row={remote_id:REMOTE,environment:1,model:"65",series:"1",cnpj:CNPJ,state:"queued",issue_requested_at:"x",remote_revision:1,access_key:null};
+ const base={id:REMOTE,company_id:2541,environment:1,model:"65",state:"authorized",number:10,protocol:"123456789012345"};
+ assert.equal(projectDirectDetail({...base,access_key:KEY},row,2541).proven,true);
+ // Chave de outro emitente, de outro modelo ou de outro número não prova nada.
+ for(const wrong of [keyFor("65",10,"99999999000199"),keyFor("57"),keyFor("65",11),"1".repeat(44)])assert.equal(projectDirectDetail({...base,access_key:wrong},row,2541).proven,false,wrong);
+ const partial=projectDirectDetail({...base,protocol:undefined},row,2541);
  assert.equal(nextDirectState(row,partial),null);
  assert.equal(nextDirectState({...row,state:"authorized",access_key:KEY},{state:"processing"}),null);
- assert.equal(projectDirectDetail({id:uuid(),state:"authorized"},row,2541),null);
- assert.equal(projectDirectDetail({id:REMOTE,company_id:1,state:"draft"},row,2541),null);
+ assert.equal(projectDirectDetail({...base,id:uuid()},row,2541),null);
+ assert.equal(projectDirectDetail({...base,company_id:1},row,2541),null);
+ assert.equal(projectDirectDetail({id:REMOTE,state:"draft"},row,2541),null,"NFC-e sem identidade não é aceita");
 });
 
 test("as escritas novas continuam bloqueadas fora do fluxo próprio",async()=>{
@@ -371,4 +389,96 @@ test("tabela nova é privada e a função aceita os campos usados",()=>{
  assert.equal(/create policy|drop table|delete from/i.test(sql),false);
  const read=readFileSync("supabase/functions/fiscal-read/index.ts","utf8");
  for(const key of ["sourceKind","sourceId","cscId","csc","corrections","draftId","documentId","expectedUpdatedAt"])assert.ok(read.includes('"'+key+'"'),key);
+});
+
+test("produção da NFC-e e do CT-e fica bloqueada até ser habilitada",async()=>{
+ const h=harness({allowProduction:false});
+ const draft=await created(h);
+ await h.run("direct_validate",{documentId:draft.id});
+ await assert.rejects(h.run("direct_issue",{documentId:draft.id,confirm:true}),/FISCAL_DIRECT_PRODUCTION_DISABLED/);
+ assert.equal(h.provider.count("issue"),0);
+ assert.equal((await h.run("direct_readiness")).productionIssueEnabled,false);
+});
+
+test("transmite somente o que o CRM mostra e que foi confirmado",async()=>{
+ const h=harness();
+ const draft=await created(h);
+ await h.run("direct_validate",{documentId:draft.id});
+ await assert.rejects(h.run("direct_issue",{documentId:draft.id,confirm:true,expectedUpdatedAt:"antigo"}),/OPERATION_CONFLICT/);
+ // Alteração feita no portal do provedor.
+ h.provider.state.detail.commercial={...h.provider.state.detail.commercial,payments:[{type:"17",amount:"19.00"}]};
+ await assert.rejects(h.run("direct_issue",{documentId:draft.id,confirm:true}),/FISCAL_DRAFT_EDIT_CONFLICT/);
+ assert.equal(h.provider.count("issue"),0);
+});
+
+test("alteração sem resposta continua incerta até aparecer no provedor",async()=>{
+ const fail={save:"network"};
+ const h=harness({provider:fakeProvider({fail})});
+ const draft=await created(h);
+ const changed={...nfce,items:[{...nfce.items[0],quantity:"3"}],payments:[{type:"01",amount:"29.00"}]};
+ const saved=await h.run("direct_save",{documentId:draft.id,confirm:true,expectedUpdatedAt:draft.updatedAt,commercial:changed});
+ assert.equal(saved.state,"edit_uncertain");assert.equal(saved.totalCents,1900);
+ assert.equal((await h.run("direct_check",{documentId:draft.id})).state,"edit_uncertain","não volta a rascunho só porque nada mudou ainda");
+ const pending=h.db.tables.fiscal_direct_documents[0].pending_commercial;
+ h.provider.state.detail={...h.provider.state.detail,revision:2,commercial:pending.commercial};
+ const done=await h.run("direct_check",{documentId:draft.id});
+ assert.equal(done.state,"draft");assert.equal(done.totalCents,2900,"o total acompanha o conteúdo aplicado");
+});
+
+test("carta de correção perdida não é confirmada pela anterior",async()=>{
+ const fail={};
+ const h=harness({model:"57",provider:fakeProvider({fail})});
+ const done=await authorized(h,"57");
+ const send=value=>h.run("direct_event_send",{documentId:done.id,kind:"correct",corrections:[{field:"obs",value}],attest:true,confirm:true});
+ await send("Primeira correção registrada");
+ assert.equal((await h.run("direct_event_process",{documentId:done.id,confirm:true})).event.state,"authorized");
+ fail.cte_event="network";
+ assert.equal((await send("Segunda correção perdida")).event.state,"uncertain");
+ assert.equal((await h.run("direct_check",{documentId:done.id})).event.state,"uncertain");
+ // O reenvio recusado não desmente o primeiro envio.
+ fail.cte_event=422;
+ assert.equal((await send("Segunda correção perdida")).event.state,"uncertain");
+});
+
+test("evento sem protocolo não conclui e o documento só cancela pela própria situação",async()=>{
+ const h=harness();
+ const done=await authorized(h);
+ await h.run("direct_event_send",{documentId:done.id,kind:"cancel",eventText:"Venda desfeita pelo cliente",attest:true,confirm:true});
+ h.provider.state.detail.events[0].state="authorized";
+ let doc=await h.run("direct_check",{documentId:done.id});
+ assert.equal(doc.event.state,"queued");assert.equal(doc.state,"authorized");
+ Object.assign(h.provider.state.detail.events[0],{protocol:"223456789012345",official_code:"135"});
+ doc=await h.run("direct_check",{documentId:done.id});
+ assert.equal(doc.event.state,"authorized");assert.equal(doc.state,"authorized","falta o documento confirmar");
+});
+
+test("lista sem permissão de rascunho não expõe documento, endereço nem contato",async()=>{
+ const h=harness();
+ await created(h);
+ const viewer=harness({db:h.db,permitted:k=>k==="fiscal.documents.view"});
+ const {rows:[row]}=await viewer.run("direct_list");
+ assert.deepEqual(row.commercial,{customer:{name:"Cliente Teste"}});
+ assert.equal(JSON.stringify(row).includes("12345678909"),false);
+});
+
+test("pedido devolvido ou não entregue não gera NFC-e",async()=>{
+ const sale=uuid();
+ const order={id:sale,organization_id:ORG,order_number:5,status:"confirmed",payment_status:"paid",fulfillment_status:"delivered",fulfilled_at:TODAY,customer_id:null,total_amount:"19.00",cancelled_at:null};
+ const returned=harness({db:fakeDb({sales_orders:[order],sales_order_returns:[{organization_id:ORG,order_id:sale}]})});
+ await assert.rejects(returned.run("direct_source",{sourceKind:"sale",sourceId:sale}),/FISCAL_SALE_REVIEW_REQUIRED/);
+ const pending=harness({db:fakeDb({sales_orders:[{...order,fulfillment_status:"pending",fulfilled_at:null}]})});
+ await assert.rejects(pending.run("direct_source",{sourceKind:"sale",sourceId:sale}),/FISCAL_SALE_REVIEW_REQUIRED/);
+});
+
+test("NF-e e NFC-e da mesma venda se excluem no servidor e no banco",async()=>{
+ const sale=uuid();
+ const row={organization_id:ORG,source_type:"sale",source_id:sale,environment:1,state:"authorized"};
+ const query=db=>activeSaleNfce({admin:db,organizationId:ORG,saleIds:[sale]});
+ assert.equal((await query(fakeDb({fiscal_direct_documents:[row]}))).length,1);
+ for(const other of [{state:"discarded"},{state:"cancelled"},{environment:2},{organization_id:OTHER_ORG}])assert.equal((await query(fakeDb({fiscal_direct_documents:[{...row,...other}]}))).length,0,JSON.stringify(other));
+ assert.match(readFileSync("supabase/functions/_shared/fiscal/tenant-workspace.mjs","utf8"),/activeSaleNfce\(\{admin,organizationId:org,saleIds:\[sale\.id\]\}\)\)\.length\)fail\("FISCAL_SALE_ALREADY_INVOICED"\)/);
+ const sql=readFileSync("supabase/migrations/20261231180000_fiscal_direct_documents.sql","utf8");
+ assert.equal(sql.match(/pg_advisory_xact_lock/g).length,2);
+ assert.match(sql,/before insert on public\.fiscal_goods_production_operations/);
+ assert.match(sql,/access_key is not null/);
 });
