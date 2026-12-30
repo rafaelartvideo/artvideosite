@@ -12,10 +12,13 @@ WorkingDirectory=/opt/union-pbx-agent
 Environment=PYTHONUNBUFFERED=1
 UMask=0077
 Nice=10
-# Instala arquivos em /opt, /etc e units: sem ProtectSystem. Nao abre porta e so fala com a ponte do CRM.
+# Instala arquivos em /opt, /etc e units e grava os backups em /root: sem ProtectSystem nem ProtectHome.
+# Nao abre porta e so fala com a ponte do CRM.
 PrivateTmp=true
-ProtectHome=read-only
 TimeoutStartSec=8h
+# Morto no meio da instalacao (memoria, tempo): volta para desfazer, sem esperar um reinicio da VPS.
+Restart=on-failure
+RestartSec=30
 MemoryMax=192M
 CPUQuota=50%
 

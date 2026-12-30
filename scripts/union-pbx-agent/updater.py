@@ -134,7 +134,8 @@ class Updater:
         command = ['bash', str(Path(stage) / 'install-provisioner.sh'), str(stage)] + ([mode] if mode else [])
         lines = []
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8'})
+                                   env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8',
+                                        'UNION_SCOPED_ROLLBACK': '1'})
         for raw in process.stdout:
             line = raw.decode(errors='replace').rstrip()
             print(line, flush=True)
@@ -206,7 +207,12 @@ class Updater:
         request, stage = marker.get('request') or {}, Path(str(marker.get('stage', '')))
         if stage.is_dir() and _UUID.match(str(request.get('id'))):
             self.report(request, 'rolling_back', 'Instalacao interrompida; restaurando.')
-            code, _ = self.installer(stage, '--rollback', lambda state: None)
+            # No boot o Asterisk pode ainda nao responder, ou haver chamada: insiste antes de desistir.
+            for attempt in range(ATTEMPTS):
+                code, _ = self.installer(stage, '--rollback', lambda state: None)
+                if code == 0:
+                    break
+                self.sleep(30)
             self.report(request, 'rolled_back' if code == 0 else 'failed',
                         'Instalacao interrompida foi desfeita.' if code == 0 else 'Confira a VPS: a reversao falhou.')
         (self.state / 'in-progress.json').unlink(missing_ok=True)

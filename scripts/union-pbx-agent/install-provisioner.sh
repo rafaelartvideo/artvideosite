@@ -189,10 +189,23 @@ if [[ "$mode" == "--rollback" ]]; then
   if grep -qs 'uwmoh-' /var/lib/union-pbx-agent/queue-music.json /var/lib/union-pbx-agent/tenants/*/queue-music.json; then
     die "ha filas usando musica do catalogo; volte para a musica padrao no CRM antes de desfazer"
   fi
-  last=""
+  last="" own=""
   for folder in /root/union-provisioner-install-*; do
-    if [[ -s "$folder/INSTALLED" && ! -e "$folder/ROLLED_BACK" ]]; then last="$folder"; fi
+    [[ -d "$folder" && ! -e "$folder/ROLLED_BACK" ]] || continue
+    [[ ! -s "$folder/INSTALLED" ]] || last="$folder"
+    if [[ -f "$folder/STAGE" && "$(cat "$folder/STAGE")" == "$stage" ]]; then own="$folder"; fi
   done
+  # Pedida pelo atualizador: so o que a instalacao DESTE pacote gravou. Uma instalacao interrompida antes de
+  # gravar arquivos nao pode desfazer a versao anterior; apenas religa o que ela parou.
+  if [[ -n "${UNION_SCOPED_ROLLBACK:-}" ]]; then
+    if [[ -z "$own" || ! -s "$own/INSTALLED" ]]; then
+      if [[ -n "$own" && -s "$own/ACTIVE" ]]; then mapfile -t stopped < "$own/ACTIVE"; systemctl start "${stopped[@]}"; fi
+      [[ -z "$own" ]] || : > "$own/ROLLED_BACK"
+      say "Nada para restaurar desta publicacao."
+      exit 0
+    fi
+    [[ "$last" == "$own" ]] || die "houve uma publicacao posterior; reverta manualmente por install-provisioner.ps1 -Rollback"
+  fi
   [[ -n "$last" ]] || die "nenhuma publicacao anterior para desfazer"
   idle || busy "aguarde o fim das chamadas; nenhum arquivo alterado"
   stop_writers
@@ -202,6 +215,8 @@ if [[ "$mode" == "--rollback" ]]; then
   : > "$last/ROLLED_BACK"
   start_writers
   [[ "$provisioner_was_active" != yes ]] || systemctl start union-pbx-provisioner
+  # Servicos que a propria publicacao tinha parado quando foi interrompida.
+  if [[ -n "${UNION_SCOPED_ROLLBACK:-}" && -s "$last/ACTIVE" ]]; then mapfile -t stopped < "$last/ACTIVE"; systemctl start "${stopped[@]}"; fi
   verify_profiles "$target/agent.py" || die "arquivos restaurados, mas a verificacao dos perfis falhou; confira journalctl"
   say "Versao anterior restaurada a partir de $last."
   exit 0
@@ -227,6 +242,13 @@ trap rollback EXIT
 
 progress backing_up
 mkdir -p "$backup"
+# Origem e servicos ativos antes de qualquer parada: a recuperacao de uma interrupcao depende disso.
+printf '%s\n' "$stage" > "$backup/STAGE"
+{
+  [[ ${#active_agents[@]} -eq 0 ]] || printf '%s\n' "${active_agents[@]}"
+  [[ "$observer_was_active" != yes ]] || printf '%s\n' "$observer"
+  [[ "$provisioner_was_active" != yes ]] || printf '%s\n' union-pbx-provisioner
+} > "$backup/ACTIVE"
 install_file() { # origem destino modo [substituir] [grupo] [dono]
   local src="$1" dst="$2" mode_bits="$3" replace="${4:-yes}" group="${5:-root}" owner="${6:-root}" kind=C
   [[ -f "$src" ]] || die "arquivo ausente no pacote: $(basename "$src")"

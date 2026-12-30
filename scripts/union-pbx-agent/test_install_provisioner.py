@@ -220,6 +220,36 @@ class InstallerTests(unittest.TestCase):
         self.assert_untouched()
         self.assertNotRegex(self.log(), r'(?m)^stop ')
 
+    def test_updater_rollback_only_undoes_what_that_package_wrote(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        previous = release.installed_report(self.target)
+        # Pacote cuja instalacao foi interrompida antes de gravar arquivos: nada e desfeito.
+        interrupted = self.fake / 'root/union-provisioner-install-99999999-999999'
+        interrupted.mkdir()
+        (interrupted / 'STAGE').write_text(str(self.stage) + '\n')
+        (interrupted / 'ACTIVE').write_text('union-pbx-agent.service\n')
+        for folder in (self.fake / 'root').glob('union-provisioner-install-*'):
+            if folder != interrupted:
+                (folder / 'STAGE').write_text('/outro/pacote\n')
+        (self.fake / 'systemctl.log').unlink()
+        result = self.run_installer('--rollback', UNION_SCOPED_ROLLBACK='1')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Nada para restaurar', result.stdout)
+        self.assertEqual(release.installed_report(self.target), previous)
+        self.assertRegex(self.log(), r'(?m)^start union-pbx-agent\.service')
+        self.assertNotRegex(self.log(), r'(?m)^stop ')
+
+    def test_updater_rollback_restores_its_own_publication(self):
+        self.assertEqual(self.run_installer().returncode, 0)
+        result = self.run_installer('--rollback', UNION_SCOPED_ROLLBACK='1')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_untouched()
+
+    def test_updater_unit_can_write_backups_and_recovers_when_killed(self):
+        unit = (HERE / 'union-pbx-updater.service').read_text()
+        self.assertNotRegex(unit, r'(?m)^Protect(Home|System)=')
+        self.assertRegex(unit, r'(?m)^Restart=on-failure')
+
     def test_package_that_diverges_from_the_manifest_is_refused(self):
         (self.stage / 'call_flows.py').write_text('# adulterado\n')
         result = self.run_installer()
