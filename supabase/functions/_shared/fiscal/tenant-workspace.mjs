@@ -1,4 +1,5 @@
 import {partitionNfseBatch} from "./nfse-batch.mjs";
+import {withCustomerContacts,registryContacts} from "./customer-contacts.mjs";
 import {remoteDraftActions,handleRemoteDraft} from "./remote-draft-actions.mjs";
 import {syncPendingStatus} from "./pending-status-sync.mjs";
 import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
@@ -419,7 +420,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      // The original source is immutable for audit. Present the confirmed
      // remote commercial snapshot, not an unconfirmed pending_save_payload.
      const address=payload?.commercial?.customer?.address;
-     const customer=payload?.commercial?.customer?{...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:row.model==="NFSE"&&address?{...address,city:address.city??row.commercial.customer.address.city,complement:address.complement??""}:{...row.commercial.customer.address,...address}}:row.commercial.customer;
+     const customer=payload?.commercial?.customer?withCustomerContacts({...row.commercial.customer,name:payload.commercial.customer.name,tax_id:payload.commercial.customer.tax_id,address:row.model==="NFSE"&&address?{...address,city:address.city??row.commercial.customer.address.city,complement:address.complement??""}:{...row.commercial.customer.address,...address}},payload.commercial.customer,row.model):row.commercial.customer;
      if(op&&row.model==="NFSE"){
        operation.canConsolidateServices=["draft","validation_rejected"].includes(op.state)&&payload?.commercial?.items?.length>1;
        operation.fiscalDescription=payload?.commercial?.items?.length===1?payload.commercial.items[0].description:null;
@@ -448,7 +449,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const digits=(v,re)=>{const val=txt(v,40).replace(/\D/g,"");if(!re.test(val))fail("INVALID_FIELD");return val;};
      const address=input?.customer?.address;
      const uf=txt(address?.uf,2).toUpperCase();if(!validFiscalMunicipality(uf,String(address?.municipality??"")))fail("INVALID_FIELD");
-     const customer={name:txt(input?.customer?.name,120),tax_id:digits(input?.customer?.tax_id,/^(?:\d{11}|\d{14})$/),address:{street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),city:txt(address?.city,80),uf,municipality:digits(address?.municipality,/^\d{7}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)}};
+     const customer=withCustomerContacts({name:txt(input?.customer?.name,120),tax_id:digits(input?.customer?.tax_id,/^(?:\d{11}|\d{14})$/),address:{street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),city:txt(address?.city,80),uf,municipality:digits(address?.municipality,/^\d{7}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)}},input?.customer,body.model);
      if(!Array.isArray(input?.items)||!input.items.length||input.items.length>10)fail("INVALID_FIELD");
      let total=0;
      const items=input.items.map(i=>{
@@ -548,7 +549,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const uf=txt(address?.uf,2).toUpperCase();if(!validFiscalMunicipality(uf,String(address?.municipality??"")))fail("INVALID_FIELD");
      const baseAddress={street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),uf,municipality:digits(address?.municipality,/^\d{7}$/),postal_code:digits(address?.postal_code,/^\d{8}$/)};
      const city=txt(address?.city,80);
-     const customer={name:txt(input?.name,120),tax_id:digits(input?.tax_id,/^(?:\d{11}|\d{14})$/),address:nfse?{...baseAddress,complement:""}:{...baseAddress,city}};
+     const customer=withCustomerContacts({name:txt(input?.name,120),tax_id:digits(input?.tax_id,/^(?:\d{11}|\d{14})$/),address:nfse?{...baseAddress,complement:""}:{...baseAddress,city}},input,row.model);
      // Only recipient corrections are permitted by the existing safe save
      // contract. Monetary items, payments, profile, series stay identical.
      const currentInformation=op?.payload?.commercial?.additional_information??(op?.payload?.commercial?undefined:row.commercial.additional_information);
@@ -778,7 +779,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!uuid.test(body.draftId||""))fail("FISCAL_DRAFT_NOT_FOUND");
    const draft=result(await scope(admin.from("fiscal_order_drafts").select(draftFields)).eq("id",body.draftId).eq("model","NFSE").eq("state","review").maybeSingle());
    if(!draft)fail("FISCAL_DRAFT_NOT_FOUND");
-   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,addresses:customer_addresses(street,number,complement,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
+   const order=result(await acting.from("service_orders").select("id,organization_id,completed_at,closure_outcome,return_root_id,service_price,parts_total,warranty_amount,subtotal,discount_amount,final_total,updated_at,service_type:service_types(charge_customer,is_disposal),customer:customers(customer_type,full_name,legal_name,document,cnpj,email,phone,whatsapp,addresses:customer_addresses(street,number,complement,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",draft.service_order_id).maybeSingle());
    if(!order||order.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    if(["nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download"].includes(action))return providerCall(action,{eventText:body.eventText,reasonCode:body.reasonCode,attest:body.attest,municipalRequirementsConfirmed:body.municipalRequirementsConfirmed,operationNotCompleted:body.operationNotCompleted,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
    if(["nfse_recovery_list","nfse_recovery_link"].includes(action))return providerCall(action,{remoteId:body.remoteId,confirm:body.confirm},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at});
@@ -827,7 +828,7 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
      const date=new Date(order.completed_at);
      const parts=Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-CA",{timeZone:"America/Maceio",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date):[];
      const part=k=>parts.find(p=>p.type===k)?.value;
-     return {city:address?.city??null,uf:address?.state??null,competence:parts.length?[part("year"),part("month"),part("day")].join("-"):null,requiresExplicitProfile:true,linkedProfile,servicePlan,requiresSplit:servicePlan.length>1,availableProfiles,preferredProfile:linkedProfile||servicePlan.length>1?null:(await suggestedPreference("NFSE",{profiles:availableProfiles})).profile};
+     return {contacts:registryContacts(order.customer),city:address?.city??null,uf:address?.state??null,competence:parts.length?[part("year"),part("month"),part("day")].join("-"):null,requiresExplicitProfile:true,linkedProfile,servicePlan,requiresSplit:servicePlan.length>1,availableProfiles,preferredProfile:linkedProfile||servicePlan.length>1?null:(await suggestedPreference("NFSE",{profiles:availableProfiles})).profile};
    }
    if(!uuid.test(body.serviceProfileId||"")||typeof body.serviceProfileVersion!=="string"||!/^\d+$/.test(body.serviceProfileVersion))fail("FISCAL_PROFILE_LINK_REQUIRED");
    if(linkedProfile&&(String(linkedProfile.id)!==body.serviceProfileId||String(linkedProfile.version)!==body.serviceProfileVersion))fail("FISCAL_GOODS_PROFILE_CONFLICT");
@@ -840,8 +841,12 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!/^(?:\d{11}|\d{14})$/.test(taxId)||!/^\d{8}$/.test(postal)||!validFiscalMunicipality(uf,body.municipality))fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");
    const date=typeof body.competence==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.competence)?body.competence:null;
    if(!date||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
-   const commercial={items:commercialItems,customer:{name:txt(customer.customer_type==="PJ"?customer.legal_name:customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},competence:date};
-   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial:withAdditionalInformation(commercial,body.additionalInformation,"NFSE"),issuePermitted:serviceIssuePermission,selectedServiceProfile});
+   // Contatos valem só para esta nota e só quando vieram da tela: nada é
+   // acrescentado sem o operador ver (a sugestão do cadastro vai nos padrões).
+   const contacts=body.customerContacts===undefined?{}:body.customerContacts;
+   if(!contacts||typeof contacts!=="object"||Array.isArray(contacts)||Object.keys(contacts).some(k=>!["email","phone"].includes(k)))fail("INVALID_FIELD");
+   const commercial={items:commercialItems,customer:withCustomerContacts({name:txt(customer.customer_type==="PJ"?customer.legal_name:customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},contacts,"NFSE"),competence:date};
+   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial:withAdditionalInformation(commercial,body.additionalInformation,"NFSE"),contactsOmitted:body.customerContacts===undefined,issuePermitted:serviceIssuePermission,selectedServiceProfile});
  }
  if(body.sourceType==="sale"&&(goodsDraftActions.includes(action)||goodsEventActions.includes(action))){
    if(!uuid.test(body.draftId||""))fail("INVALID_ORDER_ID");

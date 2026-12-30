@@ -1,5 +1,6 @@
 import {consolidateNfseItems} from "./nfse-consolidation.mjs";
 import {withAdditionalInformation} from "./additional-information.mjs";
+import {alignContacts} from "./customer-contacts.mjs";
 // Read-only stored-document fallback. Never use panel results to authorize
 // a new issue, process_pending, or an event. No credentials or raw errors escape.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,7 +99,7 @@ export function matchProductionRecovery(raw,row,remoteId,company){
  if(!doc||!UUID.test(remoteId||"")||doc.id!==remoteId||Number(doc.company_id??doc.company)!==company||Number(doc.environment)!==1||String(doc.model).toUpperCase()!==row.payload.model||String(doc.series)!==String(row.payload.series)||!["draft","created"].includes(doc.state??doc.status)||!Number.isSafeInteger(doc.revision)||doc.revision<0)return null;
  if(!["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(doc,k)&&(doc[k]==null||doc[k]===""||doc[k]===0)))return null;
  if(doc.profile_id!=null&&String(doc.profile_id)!==String(row.profile_id)||doc.profile_version!=null&&String(doc.profile_version)!==String(row.profile_version))return null;
- if(!recoverySnapshot(row.payload.commercial,doc.commercial))return null;
+ if(!recoverySnapshot(...alignContacts(row.payload.commercial,doc.commercial)))return null;
  const candidates=productionRecoveryCandidates([doc],row,company);
  if(!candidates.candidates.some(x=>x.id===remoteId))return null;
  if(!Array.isArray(doc.events)||doc.events.length)return null;
@@ -119,7 +120,7 @@ export function inspectEditableDraft(raw,row,company,payload=row.payload){
  if(!["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(doc,k)&&(doc[k]==null||doc[k]===""||doc[k]===0)))return null;
  if(!Array.isArray(doc.events)||doc.events.length)return null;
  if(doc.profile_id!=null&&String(doc.profile_id)!==String(row.profile_id)||doc.profile_version!=null&&String(doc.profile_version)!==String(row.profile_version))return null;
- return recoverySnapshot(payload.commercial,doc.commercial)?{revision:doc.revision}:null;
+ return recoverySnapshot(...alignContacts(payload.commercial,doc.commercial))?{revision:doc.revision}:null;
 }
 export function buildNfseDescriptionRepair(row,input){
  const old=row?.payload?.commercial;
