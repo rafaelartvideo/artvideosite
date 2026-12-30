@@ -328,6 +328,36 @@ class ProvisionerUpdateTest(unittest.TestCase):
             worker.reconcile_files({'active_calls': 0.0})
         self.assertEqual(len(calls), 2)
 
+    def test_main_profile_is_inventoried_but_never_provisioned_again(self):
+        org = '00000000-0000-4000-8000-0000000000c3'
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / 'tenants').mkdir()
+        (root / 'agent.json').write_text(json.dumps({'organization_id': org}))
+        calls = []
+
+        class Runner:
+            def run(self, argv, timeout=60, **_):
+                calls.append(argv)
+                return 0, 'active\n'
+
+        sampler = provisioner.Sampler(Runner(), tenant_root=root / 'tenants', proc_root=root)
+        self.assertEqual(sampler.observed([org]), [{'organization_id': org, 'service': 'active'}])
+        finished = []
+        worker = provisioner.Provisioner(None, Runner(), sampler, tenant_root=root / 'tenants')
+        with patch.object(worker, 'finish', side_effect=lambda job, ok, error=None, retry=False: finished.append((ok, error))):
+            calls.clear()
+            for kind in ('provision', 'rotate_key', 'revoke', 'suspend'):
+                worker.execute({'id': '10000000-0000-4000-8000-000000000001', 'kind': kind, 'organization_id': org})
+        self.assertEqual([ok for ok, _ in finished], [False] * 4)
+        self.assertIn('somente a validacao', finished[0][1])
+        self.assertEqual(calls, [], 'nenhum comando na VPS para a central principal')
+        # Com perfil isolado, a empresa segue o fluxo normal e nao aparece duas vezes.
+        (root / 'tenants' / org).mkdir()
+        (root / 'tenants' / org / 'agent.json').write_text('{}')
+        self.assertIsNone(provisioner.legacy_organization(root / 'tenants'))
+        self.assertEqual(len(sampler.observed([org])), 1)
+
     def test_audio_maintenance_runs_once_a_day_only_without_calls(self):
         with tempfile.TemporaryDirectory() as folder:
             clock = [100.0]

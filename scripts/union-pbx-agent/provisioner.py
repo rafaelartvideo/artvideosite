@@ -137,6 +137,17 @@ def tenant_dir(org: str, root: Path = TENANT_ROOT) -> Path:
     return root / canonical_org(org)
 
 
+def legacy_organization(tenant_root: Path = TENANT_ROOT) -> str | None:
+    """Empresa do perfil principal (unit sem sufixo); nula se ela tambem tiver perfil isolado."""
+    try:
+        org = json.loads((tenant_root.parent / "agent.json").read_text()).get("organization_id")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(org, str) or not UUID_RE.match(org) or (tenant_root / org / "agent.json").is_file():
+        return None
+    return org
+
+
 def context_name(org: str) -> str:
     return "uwi-" + uuid.UUID(canonical_org(org)).hex
 
@@ -300,6 +311,9 @@ class Sampler:
                 found.append(child.name)
         return found[:200]
 
+    def legacy_organization(self) -> str | None:
+        return legacy_organization(self.tenant_root)
+
     def observed(self, desired_orgs=()) -> list[dict]:
         orgs = self.tenants()
         states = {}
@@ -309,8 +323,11 @@ class Sampler:
             for org, state in zip(orgs, lines):
                 states[org] = "active" if state == "active" else "inactive"
         result = [{"organization_id": org, "service": states.get(org, "inactive")} for org in orgs]
+        legacy = self.legacy_organization()
+        if legacy:
+            result.append({"organization_id": legacy, "service": "active" if self.legacy_active() else "inactive"})
         for org in desired_orgs:
-            if org not in states and UUID_RE.match(str(org)):
+            if org not in states and org != legacy and UUID_RE.match(str(org)):
                 result.append({"organization_id": org, "service": "missing"})
         return result[:200]
 
@@ -359,7 +376,9 @@ class Sampler:
             except ProvisionerError:
                 pass
             observed = self.observed(desired_orgs)
-            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active") + self.legacy_active())
+            # O perfil principal ja esta no inventario quando a empresa dele e conhecida.
+            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active")
+                                              + (0 if self.legacy_organization() else self.legacy_active()))
             self._cache, self._at = (metrics, observed), time.monotonic()
         return self._cache
 
@@ -768,6 +787,12 @@ class Provisioner:
             if isinstance(job.get("id"), str):
                 self.finish(job, False, str(error), False)
             return
+        if org == legacy_organization(self.tenant_root):
+            # A central principal usa a unit sem sufixo: criar um perfil para ela duplicaria o agente.
+            if kind != "validate":
+                self.finish(job, False, "A central principal desta VPS e gerenciada fora deste fluxo; somente a validacao e aceita.", False)
+                return
+            job = {**job, "is_platform": True}
         log("Operacao " + kind + " iniciada (" + org[:8] + ", tentativa " + str(job.get("attempt")) + ")")
         handlers = {"provision": self.job_provision, "restart": self.job_restart, "validate": self.job_validate,
                     "suspend": self.job_suspend, "resume": self.job_resume, "revoke": self.job_revoke,
