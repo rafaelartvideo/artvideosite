@@ -1,5 +1,6 @@
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { FiscalClassificationField } from "@/features/fiscal/presentation/FiscalClassificationField";
+import { FiscalGtinField } from "@/features/fiscal/presentation/FiscalGtinField";
 import { initialPageSize, ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS } from "@/shared/domain/pagination-preferences";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
@@ -895,6 +896,11 @@ export function TabProducts({
       normalizeIdentifier(product[key]) === normalized));
     if (conflict) identifierConflicts[kind] = label + " já cadastrado em " + conflict.name + ".";
   }
+  const newBarcode = normalizeIdentifier(form.barcode);
+  const barcodeOwner = newBarcode && newBarcode !== normalizeIdentifier(editItem?.barcode)
+    ? otherProducts.find((product: any) => ["barcode", "manufacturer_code", "internal_barcode"].some(key => normalizeIdentifier(product[key]) === newBarcode))
+    : undefined;
+  const barcodeConflict = barcodeOwner ? "GTIN já cadastrado em " + barcodeOwner.name + "." : undefined;
   // Um modelo pode pertencer a outras categorias/marcas; versões herdam o modelo principal.
   const modelChanged = !editItem || normalizeIdentifier(form.model) !== normalizeIdentifier(editItem.model)
     || (form.brand_id || "") !== (editItem.brand_id || "")
@@ -911,6 +917,11 @@ export function TabProducts({
     if (modelConflict || Object.keys(identifierConflicts).length) {
       setEditorTab("general");
       setToast({ msg: modelConflict || Object.values(identifierConflicts)[0] || "Código já cadastrado.", type: "error" });
+      return false;
+    }
+    if (barcodeConflict) {
+      setEditorTab("commercial");
+      setToast({ msg: barcodeConflict, type: "error" });
       return false;
     }
     const errors: ProductFieldErrors = {};
@@ -2231,6 +2242,7 @@ export function TabProducts({
 
             {activeOrganizationId && hasPermission("fiscal.documents.view") && hasPermission("fiscal.settings.manage") && <Section title="Classificação fiscal" description="Selecione os códigos correspondentes ao produto. A tributação continua vinculada à preparação fiscal aprovada pelo responsável.">
               <div className="grid gap-4 sm:grid-cols-2">
+                <div className="min-w-0 sm:col-span-2"><FiscalGtinField key={activeOrganizationId+":gtin:"+String(editItem?.id??"new")} organizationId={activeOrganizationId} value={form.barcode} error={barcodeConflict} disabled={saving||!(editItem?canEdit:canCreate)} current={{name:form.name,ncm:form.ncm,cest:form.cest}} onChange={barcode=>setForm(current=>({...current,barcode}))} onApply={patch=>setForm(current=>({...current,...patch}))}/></div>
                 <FiscalClassificationField key={activeOrganizationId+":ncm:"+String(editItem?.id??"new")} organizationId={activeOrganizationId} kind="NCM" value={form.ncm} error={fieldErrors.ncm} initialQuery={form.name} disabled={saving||!(editItem?canEdit:canCreate)} canSearch onChange={ncm=>setForm(current=>({...current,ncm}))}/>
                 <FiscalClassificationField key={activeOrganizationId+":cest:"+String(editItem?.id??"new")} organizationId={activeOrganizationId} kind="CEST" value={form.cest} error={fieldErrors.cest} initialQuery={form.ncm} disabled={saving||!(editItem?canEdit:canCreate)} canSearch onChange={cest=>setForm(current=>({...current,cest}))}/>
               </div>

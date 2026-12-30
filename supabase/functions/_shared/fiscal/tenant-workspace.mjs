@@ -5,6 +5,7 @@ import {syncPendingStatus} from "./pending-status-sync.mjs";
 import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
 import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.mjs";
 import {partnerActions,handlePartnerManagement} from "./partner-management.mjs";
+import {normalizeGtin,lookupGtin} from "./gtin-lookup.mjs";
 import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {resolvePortalIssuer,portalDetail,portalMatchesStored,portalStoredFile} from "./portal-issued-documents.mjs";
@@ -25,7 +26,7 @@ export function fiscalAddressDefaults(customer){
  const address=defaults.length===1?defaults[0]:defaults.length===0&&addresses.length===1?addresses[0]:null;
  return {city:address?.city??null,uf:address?.state??null};
 }
-const configuration=["emission_preferences_get","emission_preferences_save","additional_info_default_save",...partnerActions,...groupActions,"catalog_readiness","fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
+const configuration=["product_gtin","emission_preferences_get","emission_preferences_save","additional_info_default_save",...partnerActions,...groupActions,"catalog_readiness","fiscal_api_status","fiscal_catalog_details","catalog_item_status","catalog_link_bulk_save","goods_preparation","goods_production_status","goods_production_prepare","nfse_preparation","nfse_production_status","nfse_production_prepare","fiscal_profile_catalog","catalog_search","catalog_links","catalog_link_save","catalog_link_remove"];
 const draftActions=["fiscal_pending_queue","fiscal_pending_orders","fiscal_order_plan","fiscal_pdv_plan","draft_list","draft_save","draft_discard","draft_prepare_nfe"];
 const nfseDraftActions=["nfse_draft_defaults","nfse_draft_preview","nfse_draft_create","nfse_draft_edit_preview","nfse_draft_save","nfse_draft_validate","nfse_draft_check","nfse_draft_issue","nfse_draft_process","nfse_draft_download","nfse_cancel_status","nfse_cancel_send","nfse_cancel_process","nfse_cancel_download","nfse_recovery_list","nfse_recovery_link","nfse_draft_reconcile","nfse_draft_retry_unsent"];
 const goodsEventActions=["goods_event_status","goods_event_prepare","goods_event_send","goods_event_process","goods_event_check","goods_event_discard","goods_event_download"];
@@ -363,6 +364,16 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const rows=result(await scoped(table().select("profile_key,content,updated_at")).in("profile_key",profile?["",profile]:[""]).limit(2));
    const exact=rows.find(r=>r.profile_key===profile),fallback=rows.find(r=>r.profile_key==="");
    return {text:exact?.content??fallback?.content??"",exactText:exact?.content??"",source:exact?(profile?"profile":"company"):fallback?"company":null};
+ }
+ if(action==="product_gtin"){
+   const gtin=normalizeGtin(body.gtin);
+   if(!gtin)fail("INVALID_GTIN");
+   const issuer=result(await scope(admin.from("fiscal_homologation_issuers").select("external_company_id,session_revision")).eq("account_id",b.account_id).eq("cnpj",b.cnpj).maybeSingle());
+   const company=Number(issuer?.external_company_id);
+   if(!issuer||issuer.session_revision!==account.session_revision||!Number.isSafeInteger(company)||company<1)fail("EMITTER_BINDING_REQUIRED");
+   const token=await resolvePartnerToken?.({bindingId:b.id,environment:1,sessionRevision:account.session_revision});
+   if(!token)fail("FISCAL_PARTNER_CREDENTIAL_REQUIRED");
+   return lookupGtin({provider:createFiscontroleProvider({token,timeoutMs:20000}),company,gtin});
  }
  if(partnerActions.includes(action)){
    if(![1,2].includes(body.environment))fail("INVALID_FIELD");
