@@ -1,9 +1,10 @@
 export const partnerManagementScopes=Object.freeze(["read","documents.read","catalog.read","catalog.write","profile.read","profile.write","draft.write"]);
+export const PARTNER_GRANT_DAYS=90;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=code=>{throw Error(code)};
 export function partnerRegistrationPayload(confirmed){
  if(confirmed!==true)fail("CONFIRMATION_REQUIRED");
- return {label:"Union World",scopes:[...partnerManagementScopes],valid_days:30,confirmed:true};
+ return {label:"Union World",scopes:[...partnerManagementScopes],valid_days:PARTNER_GRANT_DAYS,confirmed:true};
 }
 export function partnerRegistrationResult(raw){
  if(!uuid.test(raw?.id??"")||typeof raw.application_token!=="string"||!raw.application_token||raw.application_token.length>8192||/\s/.test(raw.application_token))fail("FISCAL_PARTNER_REGISTRATION_UNCERTAIN");
@@ -24,7 +25,7 @@ export function projectPartnerGrants(raw,environment){
  const arrays=Array.isArray(raw)?[raw]:[raw?.grants,raw?.applications,raw?.entries,raw?.items,raw?.rows,raw?.data].filter(Array.isArray);
  if(arrays.length!==1||arrays[0].length>100||arrays[0].some(e=>!uuid.test(e?.id??"")))fail("FISCAL_PARTNER_RESPONSE_UNRECOGNIZED");
  const entries=arrays[0].filter(e=>{const own=grantEnvironment(e.environment);return environment===undefined||own===null||own===environment;});
- return entries.map(e=>({id:e.id,label:typeof e.label==="string"?e.label.slice(0,120):null,scopes:Array.isArray(e.scopes)?e.scopes.filter(s=>[...partnerManagementScopes,"issue","events.write"].includes(s)):[],active:flag(e.active),expiresAt:partnerDate(e.expires_at),revokedAt:partnerDate(e.revoked_at)}));
+ return entries.map(e=>({id:e.id,environment:grantEnvironment(e.environment),label:typeof e.label==="string"?e.label.slice(0,120):null,scopes:Array.isArray(e.scopes)?e.scopes.filter(s=>[...partnerManagementScopes,"issue","events.write"].includes(s)):[],active:flag(e.active),expiresAt:partnerDate(e.expires_at),revokedAt:partnerDate(e.revoked_at)}));
 }
 
 /** Bounded, sequential, read-only probes. Do not return provider payloads. */
