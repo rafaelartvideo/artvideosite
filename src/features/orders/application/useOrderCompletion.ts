@@ -686,6 +686,17 @@ export function useOrderCompletion({
     setInstallments(card ? split.map(item=>({...item,due_date:todayIsoDate(),received:Boolean(template?.received)})) : split);
   };
 
+  const reviewDeliveryPayment = () => {
+    deliveryTouchedRef.current = true;
+    const method = financeOptions.payment_methods.find(option => option.id === deliveryPayment?.method_id);
+    setInstallments(finalTotal > 0 ? [emptyInstallment({
+      amount: finalTotal.toFixed(2),
+      payment_method_id: method?.id || "",
+      financial_account_id: method?.default_financial_account_id || financeOptions.accounts[0]?.id || "",
+      received: false,
+    })] : []);
+  };
+
   const addInstallment = () => {
     deliveryTouchedRef.current = true;
     const last = installments[installments.length - 1];
@@ -920,7 +931,7 @@ export function useOrderCompletion({
   };
 
   return {
-    open, setOpen, discount, setDiscount: (value: string) => { deliveryTouchedRef.current = true; setDiscount(value); }, deliveryPayment, deliveryPaymentError, discountMode, setDiscountMode, discountValue, usedItems, commercialPricing,
+    open, setOpen, discount, setDiscount: (value: string) => { deliveryTouchedRef.current = true; setDiscount(value); }, deliveryPayment, deliveryPaymentError, reviewDeliveryPayment, discountMode, setDiscountMode, discountValue, usedItems, commercialPricing,
     generatesWarranty,
     coverageFree, noCustomerCharge, returnAwaitingClassification,
     priceAtCompletion, servicePriceInput, setServicePriceInput, servicePrice, servicePriceValidationMessage,

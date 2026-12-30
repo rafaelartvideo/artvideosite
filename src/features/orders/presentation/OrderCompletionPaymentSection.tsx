@@ -1,4 +1,4 @@
-import { deliveryPaymentWarnings } from "../domain/delivery-payment.mjs";
+import { confirmationReasons, deliveryPaymentWarnings } from "../domain/delivery-payment.mjs";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -284,9 +284,11 @@ export function OrderCompletionPaymentSection({
   return <div className="min-w-0 space-y-5">
     {completion.deliveryPaymentError && <p role="alert" className="text-xs font-semibold text-destructive">Não foi possível consultar o pagamento informado na entrega: {completion.deliveryPaymentError}</p>}
     {delivery && <section aria-label="Pagamento informado na entrega" className="min-w-0 space-y-1 text-xs">
-      <p className="break-words text-foreground">Recebido na entrega: <strong>{formatCurrency(Number(delivery.amount))}</strong> · {delivery.method_name} · {delivery.installments}x · {delivery.condition === "cash" ? "valor à vista" : "valor normal"}</p>
+      <p className="break-words text-foreground">{delivery.confirmation_pending ? "Pagamento informado (pendente de confirmação):" : "Recebido na entrega:"} <strong>{formatCurrency(Number(delivery.amount))}</strong> · {delivery.method_name} · {delivery.installments}x · {delivery.condition === "cash" ? "valor à vista" : "valor normal"}</p>
       <p className="break-words text-muted-foreground">{delivery.driver_name || "Motorista"} · {new Date(delivery.paid_at).toLocaleString("pt-BR")}</p>
+      {delivery.confirmation_pending && <p className="text-muted-foreground">{confirmationReasons[delivery.confirmation_reason || ""] || "Justificativa"}{delivery.confirmation_detail ? " · "+delivery.confirmation_detail : ""}</p>}
       {deliveryPaymentWarnings(delivery, completion.finalTotal).map(warning => <p key={warning} role="alert" className="text-muted-foreground">{warning}</p>)}
+      {completion.financeEnabled && <button type="button" disabled={saving} className="font-semibold text-primary underline-offset-2 hover:underline" onClick={completion.reviewDeliveryPayment}>Revisar pagamento</button>}
     </section>}
     {!completion.financeOptionsLoading && !completion.financeOptionsError && !completion.financeEnabled ? (
       <div className="border-y border-border py-4 text-sm text-muted-foreground">

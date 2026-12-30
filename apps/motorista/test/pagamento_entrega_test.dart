@@ -69,6 +69,16 @@ void main() {
       expect(paymentError(stop, const DeliveryPayment(method: _card, amount: 100)), contains('inteiro'));
     });
 
+    test('conferência aceita outro valor à vista e exige justificativa em qualquer forma', () {
+      for (final method in [_pix, _card]) {
+        final pending = DeliveryPayment(method: method, amount: 250, condition: PaymentCondition.cash, requestConfirmation: true, confirmationReason: 'renegotiated');
+        expect(paymentError(stop, pending), isNull);
+        expect(pending.toPayload(stop)['confirmation_reason'], 'renegotiated');
+        expect(paymentError(stop, DeliveryPayment(method: method, amount: 250, requestConfirmation: true)), contains('justificativa'));
+        expect(paymentError(stop, DeliveryPayment(method: method, amount: 250, requestConfirmation: true, confirmationReason: 'other')), contains('justificativa'));
+      }
+    });
+
     test('parcelas só no crédito e até o limite', () {
       expect(installmentLimit(stop, _pix, PaymentCondition.normal), 1);
       expect(installmentLimit(stop, _card, PaymentCondition.normal), 3);

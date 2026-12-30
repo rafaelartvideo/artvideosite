@@ -37,8 +37,10 @@ export function deliveryTermsPayload(form) {
 }
 
 /** Desconto a somar na conclusão. Condições alteradas depois do recebimento não geram desconto sozinhas. */
+export const confirmationReasons = {remote:"Pagamento realizado remotamente",office:"Pagamento realizado diretamente na assistência",no_proof:"Comprovante indisponível",third_party:"Pagamento realizado por terceiro",renegotiated:"Valor renegociado com a assistência",divergence:"Divergência nas informações do pagamento",equipment_failure:"Falha no equipamento de pagamento",other:"Outro motivo"};
+
 export function deliveryExtraDiscount(payment) {
-  if (!payment || payment.condition !== "cash" || payment.conflict) return 0;
+  if (!payment || payment.confirmation_pending || payment.condition !== "cash" || payment.conflict) return 0;
   return Math.max(0, cents(payment.terms?.amount) - cents(payment.terms?.cash_amount)) / 100;
 }
 
@@ -56,6 +58,7 @@ export function deliveryInstallments(payment, finalTotal, date) {
   if (total <= 0) return [];
   const received = cents(payment.amount);
   const method = payment.method_id || "";
+  if (payment.confirmation_pending) return [{ amount: total / 100, due_date: date, payment_method_id: method, received: false }];
   // Recebido acima do total: nada é marcado como recebido; o operador confere.
   if (received > total) return [{ amount: total / 100, due_date: date, payment_method_id: method, received: false }];
   const rows = buildInstallments(received / 100, payment.installments || 1, date)
@@ -68,6 +71,7 @@ export function deliveryInstallments(payment, finalTotal, date) {
 export function deliveryPaymentWarnings(payment, finalTotal) {
   if (!payment) return [];
   const warnings = [];
+  if (payment.confirmation_pending) return ["Confirme o pagamento na assistência antes de marcar como recebido."];
   if (payment.late) warnings.push("Informado depois que a entrega foi encerrada ou saiu da jornada. Confira o comprovante.");
   else if (payment.conflict) warnings.push("O que o motorista informou não confere com as condições atuais ou mudou depois do primeiro registro. Confira o valor e o desconto.");
   if (cents(payment.other_amount) > 0) warnings.push("Há também " + money(Number(payment.other_amount)) + " recebidos em outra entrega desta OS. Confira no lançamento.");
@@ -85,7 +89,13 @@ export function driverPaymentError(job, form) {
   if (job?.payment_amount == null) return "";
   if (!form.method) return "Selecione a forma de pagamento.";
   const amount = cents(form.amount);
-  if (amount <= 0) return "Informe o valor recebido.";
+  if (!Number.isFinite(amount) || amount <= 0) return "Informe o valor recebido.";
+  if (form.requestConfirmation) {
+    if (!Object.hasOwn(confirmationReasons, form.confirmationReason || "") || (form.confirmationReason === "other" && (form.confirmationDetail || "").trim().length < 3)) return "Informe a justificativa para a conferência.";
+    if (amount > cents(job.payment_amount)) return "O valor informado não pode passar do valor a receber.";
+    if (Number(form.installments || 1) > driverInstallmentLimit(job, form.method, form.condition)) return "Quantidade de parcelas não autorizada.";
+    return "";
+  }
   if (form.condition === "cash") {
     if (job.payment_cash_amount == null || amount !== cents(job.payment_cash_amount)) return "O valor à vista precisa ser recebido por inteiro.";
   } else if (amount > cents(job.payment_amount)) return "O valor recebido não pode passar do valor a receber.";

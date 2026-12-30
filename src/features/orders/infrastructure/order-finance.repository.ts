@@ -108,6 +108,9 @@ export type OrderDeliveryPayment = {
   method_type: string;
   installments: number;
   conflict: boolean;
+  confirmation_pending?: boolean;
+  confirmation_reason?: string;
+  confirmation_detail?: string;
   late?: boolean;
   other_amount?: number;
   history?: { amount: number }[];
