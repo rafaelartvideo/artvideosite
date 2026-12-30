@@ -23,6 +23,7 @@ import { FiscalTenantSettings } from "./FiscalTenantSettings";
 import { SalesOrderDetailDialog } from "@/features/sales/presentation/SalesOrderDetailDialog";
 import { StandaloneFiscalWizard, type StandaloneDraft } from "./StandaloneFiscalWizard";
 import { FiscalDocumentEventsDialog } from "./FiscalDocumentEventsDialog";
+import { FiscalDirectArea } from "./direct/FiscalDirectArea";
 
 const models = [
   ["","Todos os modelos"],["nfe","Nota de produto"],["nfce","Nota de consumidor"],["nfse","Nota de serviço"],["cte","CT-e"],["eventonfe","Eventos de nota de produto"],["eventocte","Eventos CT-e"],
@@ -195,7 +196,8 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const canManifest=hasPermission("fiscal.documents.view")&&hasPermission("fiscal.homologation.events")&&hasPermission("fiscal.settings.manage");
   const canEvents=hasPermission("fiscal.documents.view")&&hasPermission("fiscal.drafts.manage")&&hasPermission("fiscal.homologation.issue")&&hasPermission("fiscal.homologation.events");
   const ownNotes=useQuery({queryKey:["fiscal-workspace",organizationId,"issued-notes",ownNotesPage],queryFn:()=>fiscalWorkspaceCall<{rows:{operationId:string;model:"55"|"NFSE";state:string;number:string;cancelState:string|null;sourceType:string;updatedAt:string}[];hasMore:boolean}>("document_event_list",organizationId,{page:ownNotesPage,limit:20}),enabled:canEvents&&ownNotesOpen,retry:false,staleTime:0});
-  const [tab,setTab]=useState<"dashboard"|"issued"|"received"|"other"|"pending">("issued");
+  const [tab,setTab]=useState<"dashboard"|"issued"|"received"|"other"|"pending"|"nfce"|"cte">("issued");
+  const canDirect=hasPermission("fiscal.drafts.manage")||hasPermission("fiscal.settings.manage");
   const [settingsOpen,setSettingsOpen]=useState(false);
   const [standaloneOpen,setStandaloneOpen]=useState(false);
   const canStandalone=hasPermission("fiscal.drafts.manage")&&hasPermission("fiscal.homologation.issue");
@@ -204,7 +206,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
   const canUseSales=["sales.view","customers.view","customers.addresses.view","fiscal.drafts.manage","fiscal.homologation.issue"].every(hasPermission);
   const status=useQuery({queryKey:["fiscal-status",organizationId],queryFn:()=>invoke<{data:Status}>({action:"status",organizationId}),retry:false,staleTime:30000,refetchInterval:60000});
   const summary=useQuery({queryKey:["fiscal-workspace",organizationId,"summary"],queryFn:()=>fiscalWorkspaceCall<{captured:number;drafts:number|null}>("workspace_summary",organizationId),enabled:status.isSuccess,retry:false,staleTime:30000});
-  const tabs=[{id:"dashboard" as const,label:"Visão geral"},{id:"issued" as const,label:"Notas emitidas"},{id:"received" as const,label:"Notas recebidas"},{id:"other" as const,label:"Outros documentos"},...((canUseOrders||canUseSales||canStandalone)?[{id:"pending" as const,label:"Emissões pendentes"}]:[])].map(t=>({...t,disabled:busy}));
+  const tabs=[{id:"dashboard" as const,label:"Visão geral"},{id:"issued" as const,label:"Notas emitidas"},{id:"received" as const,label:"Notas recebidas"},{id:"other" as const,label:"Outros documentos"},...((canUseOrders||canUseSales||canStandalone)?[{id:"pending" as const,label:"Emissões pendentes"}]:[]),...(canDirect?[{id:"nfce" as const,label:"NFC-e"},{id:"cte" as const,label:"CT-e"}]:[])].map(t=>({...t,disabled:busy}));
   const activeTab=tabs.some(t=>t.id===tab)?tab:"issued";
   const isDocuments=activeTab==="issued"||activeTab==="received"||activeTab==="other";
   const documentTitle=activeTab==="issued"?"Notas emitidas":activeTab==="received"?"Notas recebidas":"Outros documentos";
@@ -322,6 +324,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
     </div>:<>
       <AdminSubsectionTabs value={activeTab} items={tabs} ariaLabel="Área fiscal" onChange={v=>{setTab(v);setPage(1);}}/>
       {activeTab==="dashboard"&&<FiscalTenantDashboard organizationId={organizationId} canPending={canUseOrders||canUseSales||canStandalone} canManifest={canManifest} onNavigate={(next,model)=>{setType(model||"");setKeyInput("");setFiscalKey("");setDateFrom("");setDateTo("");setOrder("recent");setPage(1);setTab(next);}}/>}
+      {(activeTab==="nfce"||activeTab==="cte")&&<FiscalDirectArea key={activeTab} organizationId={organizationId} model={activeTab==="nfce"?"65":"57"}/>}
       {activeTab==="pending"&&(canUseOrders||canUseSales||canStandalone)&&<PendingOrders organizationId={organizationId} onSale={setSelectedSale} canUseOrders={canUseOrders} canUseSales={canUseSales} canStandalone={canStandalone}/>}
       {settingsOpen&&hasPermission("fiscal.settings.manage")&&<FiscalTenantSettings key={organizationId} organizationId={organizationId} onClose={()=>setSettingsOpen(false)}/>}
       {standaloneOpen&&canStandalone&&<StandaloneFiscalWizard organizationId={organizationId} onClose={()=>{setStandaloneOpen(false);void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});}}/>}

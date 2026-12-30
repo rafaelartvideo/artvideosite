@@ -10,7 +10,8 @@ export function deriveValues(definition,values){
   for(const rule of definition?.derived??[]){
     const inSet=Object.entries(rule.all??{}).every(([k,allowed])=>allowed.includes(text(values[k])));
     const prefixed=Object.entries(rule.startsWith??{}).every(([k,prefixes])=>prefixes.some(p=>text(values[k]).startsWith(p)));
-    all[rule.name]=inSet&&prefixed?"1":"";
+    const filled=rule.filled===undefined||!!text(values[rule.filled]);
+  all[rule.name]=inSet&&prefixed&&filled?"1":"";
   }
   return all;
 }

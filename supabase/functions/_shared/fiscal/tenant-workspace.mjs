@@ -5,6 +5,8 @@ import {syncPendingStatus} from "./pending-status-sync.mjs";
 import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
 import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.mjs";
 import {partnerActions,handlePartnerManagement} from "./partner-management.mjs";
+import {directActions,directSettingsActions,handleDirectEmission} from "./direct-emission.mjs";
+import {activeSaleNfce} from "./direct-sources.mjs";
 import {normalizeGtin,lookupGtin} from "./gtin-lookup.mjs";
 import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
@@ -36,13 +38,23 @@ const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issu
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
 export const orderFiscalActions=["order_fiscal_print","order_fiscal_send"];
-export const tenantFiscalActions=["portal_issued_download","issued_crm_download",...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
+export const tenantFiscalActions=["portal_issued_download","issued_crm_download",...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions,...directActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(orderFiscalActions.includes(action))return ["orders.view","orders.details.view",action==="order_fiscal_print"?"fiscal.order_documents.print":"fiscal.order_documents.send"].every(permitted)
    &&(action!=="order_fiscal_send"||["whatsapp.inbox.view","whatsapp.inbox.send"].every(permitted));
  if(!permitted("fiscal.documents.view"))return false;
  if(["issued_crm_download","portal_issued_download"].includes(action))return permitted("fiscal.documents.download");
+ // NFC-e e CT-e: a permissão de cada modelo e de cada evento é conferida no fluxo.
+ if(directActions.includes(action)){
+   if(directSettingsActions.includes(action))return permitted("fiscal.settings.manage");
+   if(action==="direct_list"||action==="direct_readiness")return true;
+   if(action==="direct_download")return permitted("fiscal.documents.download");
+   if(!permitted("fiscal.drafts.manage"))return false;
+   if(["direct_issue","direct_process","direct_reconcile"].includes(action))return permitted("fiscal.homologation.issue");
+   if(["direct_event_send","direct_event_process"].includes(action))return permitted("fiscal.homologation.events");
+   return true;
+ }
  if(["document_cancel_send","document_cancel_process","nfse_cancel_send","nfse_cancel_process","avulsa_cancel_send","avulsa_cancel_process"].includes(action)&&!permitted("fiscal.events.cancel"))return false;
  if(documentEventActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&permitted("fiscal.homologation.events")&&(!action.endsWith("_download")||permitted("fiscal.documents.download"));
  if(standaloneActions.includes(action))return (action!=="avulsa_retry_unsent"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&(action!=="avulsa_reconcile"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(!["avulsa_download","avulsa_event_download","avulsa_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&(!/^avulsa_(event|cancel)_/.test(action)||permitted("fiscal.homologation.events"));
@@ -248,7 +260,7 @@ export function buildSaleNfe({sale,items,entry,method,methods,settlements,instal
  if(!["PF","PJ"].includes(customer?.customer_type)||!new RegExp(customer.customer_type==="PJ"?"^\\d{14}$":"^\\d{11}$").test(tax)||tax!==String(sale.customer_document_snapshot??"").replace(/\D/g,"")||!name||customer.state_registration||!address||!validFiscalMunicipality(uf,municipality)||!expanded&&(uf!=="SE"||customer.customer_type!=="PF")||!["street","number","neighborhood","city","zip_code"].every(k=>String(address[k]??"").trim()))fail("FISCAL_CUSTOMER_OUTSIDE_PILOT");
  return {profileId:expanded?expanded.profileId:link.profile_id,profileVersion:expanded?expanded.profileVersion:link.profile_version,catalogCode:expanded?expanded.catalogCode:link.catalog_code,series,commercial:{...(expanded?{items:expanded.items,...(payments?{payments}:{}),...(expanded.itemProfiles?{item_profiles:expanded.itemProfiles}:{})}:{description:item.product_name_snapshot,unitPrice:decimal(subtotal),discount:decimal(discount)}),customer:{tax_id:tax,name,address:{street:address.street,number:address.number,district:address.neighborhood,city:address.city,uf,municipality,postal_code:String(address.zip_code).replace(/\D/g,"")}}}};
 }
-export async function handleTenantFiscal({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials,resolveManifestationEvidence,resolvePartnerToken}){
+export async function handleTenantFiscal({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,resolveToken,resolveManifestationCredentials,resolveManifestationEvidence,resolvePartnerToken,allowDirectProduction=false}){
  const action=body.action,org=b.organization_id;
  if(!fiscalActionAllowed(action,permitted))fail("FISCAL_ACCESS_DENIED");
  if(![undefined,"os","sale"].includes(body.sourceType)||!tenantPermission(action,permitted,body.sourceType)||body.organizationId!==org)fail("FISCAL_ACCESS_DENIED");
@@ -374,6 +386,16 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const token=await resolvePartnerToken?.({bindingId:b.id,environment:1,sessionRevision:account.session_revision});
    if(!token)fail("FISCAL_PARTNER_CREDENTIAL_REQUIRED");
    return lookupGtin({provider:createFiscontroleProvider({token,timeoutMs:20000}),company,gtin});
+ }
+ if(directActions.includes(action)){
+   const partnerEnvironment=body.environment===1?1:2;
+   const session=async(flags={})=>createFiscontroleProvider({token:await resolveToken(),timeoutMs:45000,allowDirectEmission:flags.write===true});
+   const partner=async(flags={})=>{
+     const token=await resolvePartnerToken?.({bindingId:b.id,environment:partnerEnvironment,sessionRevision:account.session_revision});
+     return token?createFiscontroleProvider({token,timeoutMs:30000,allowDirectEmission:flags.write===true}):null;
+   };
+   const resolveLinks=async(ids,environment)=>checkedGroupLinks(result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","65").eq("environment",environment).eq("session_revision",account.session_revision).in("target_id",ids)),"65",environment,{preview:true});
+   return handleDirectEmission({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,allowProduction:allowDirectProduction,session,partner,resolveLinks});
  }
  if(partnerActions.includes(action)){
    if(![1,2].includes(body.environment))fail("INVALID_FIELD");
@@ -713,13 +735,15 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
        admin.from("sales_order_returns").select("order_id").eq("organization_id",org).in("order_id",ids)
      ]);
      const operations=result(ops),returns=result(ret),rows=[];
+     const consumer=await activeSaleNfce({admin,organizationId:org,saleIds:ids});
      for(const sale of sales){
        const prior=operations.filter(x=>x.sales_order_id===sale.id);
        const authorized=prior.some(x=>x.state==="authorized"&&x.official_number);
-       if(authorized&&!includeAuthorized)continue;
+       const nfce=consumer.filter(d=>d.source_id===sale.id);
+       if((authorized||nfce.some(d=>d.state==="authorized"))&&!includeAuthorized)continue;
        const gross=cents(sale.subtotal),discount=cents(sale.discount_amount),total=cents(sale.total_amount);
        const historical=prior.some(x=>x.binding_id!==b.id||x.account_id!==b.account_id);
-       const conflict=prior.length>1||historical||prior.some(x=>!!x.official_number&&x.state!=="cancelled"&&x.state!=="authorized")||returns.some(r=>r.order_id===sale.id);
+       const conflict=prior.length>1||historical||prior.some(x=>!!x.official_number&&x.state!=="cancelled"&&x.state!=="authorized")||returns.some(r=>r.order_id===sale.id)||nfce.length>0;
        const valid=gross!==null&&discount!==null&&total!==null&&total>0&&gross-discount===total;
        const state=authorized?"authorized":conflict||prior[0]?.state==="authorized"?"review":prior[0]?.state??"pending";
        const reviewRequired=!valid||historical||(!authorized&&conflict)||["cancelled","rejected","issue_uncertain","awaiting_confirmation","review"].includes(state);
@@ -864,6 +888,8 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const sale=result(await acting.from("sales_orders").select("id,organization_id,order_number,status,payment_status,fulfillment_status,fulfilled_at,customer_id,customer_document_snapshot,subtotal,discount_amount,total_amount,payment_method_id,financial_entry_id,updated_at,cancelled_at,customer:customers(customer_type,full_name,legal_name,document,cnpj,state_registration,addresses:customer_addresses(street,number,neighborhood,city,state,zip_code,is_default))").eq("organization_id",org).eq("id",body.draftId).maybeSingle());
    if(!sale||sale.organization_id!==org)fail("FISCAL_ACCESS_DENIED");
    const context={orderId:sale.id,sourceUpdatedAt:sale.updated_at,sourceType:"sale"};
+   // Uma venda já documentada por NFC-e não recebe NF-e.
+   if(["goods_draft_preview","goods_draft_create","goods_draft_validate","goods_draft_issue"].includes(action)&&(await activeSaleNfce({admin,organizationId:org,saleIds:[sale.id]})).length)fail("FISCAL_SALE_ALREADY_INVOICED");
    if(action==="goods_draft_defaults")return fiscalAddressDefaults(sale.customer);
    if(goodsEventActions.includes(action))return providerCall(action,{eventId:body.eventId,kind:body.kind,eventText:body.eventText,attest:body.attest,confirm:body.confirm},false,null,context);
    if(["goods_recovery_list","goods_recovery_link"].includes(action))return providerCall(action,{remoteId:body.remoteId,confirm:body.confirm},false,null,context);
