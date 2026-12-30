@@ -180,7 +180,7 @@ test("rotina da empresa não usa credencial quando o CNPJ diverge ou a conta est
  assert.ok(rpcs.some(([name,code])=>name==="fiscal_partner_note"&&code==="FISCAL_SESSION_RECONNECT_REQUIRED"));
 });
 test("migration mantém credenciais no cofre, restritas ao servidor e isoladas por ambiente",()=>{
- const sql=readFileSync("supabase/migrations/20261231130000_fiscal_partner_auto_renewal.sql","utf8");
+ const sql=readFileSync("supabase/migrations/20261231140000_fiscal_partner_auto_renewal.sql","utf8");
  assert.ok(!/create table/i.test(sql));assert.ok(!/drop table|truncate|delete from private/i.test(sql));
  assert.ok(sql.includes("(binding_id, environment)\n  where retired_at is null and activated_at is not null")||sql.includes("(binding_id, environment)\r\n  where retired_at is null and activated_at is not null"));
  assert.ok(sql.includes("grant execute on function %s to service_role"));assert.ok(!/to (authenticated|anon)\b/i.test(sql));
