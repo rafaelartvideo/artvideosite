@@ -66,3 +66,17 @@ test('a ponte só entrega atualização a quem tem atualizador e não aceita com
   assert.doesNotMatch(migration, /command|script_path/i);
   assert.ok(migration.includes("auto_update boolean not null default false"));
 });
+
+test('estados apresentados: disponível, em andamento, divergente e cancelamento só antes de instalar', async () => {
+  const { code } = await transformWithEsbuild(read('src/features/telephony/domain/pbx-releases.ts'), 'r.ts', { loader: 'ts' });
+  const rules = await import(`data:text/javascript;base64,${base64(code)}`);
+  assert.equal(rules.hostUpdateState('2.0.1', [], '2.1.0', null).label, 'Atualização disponível');
+  assert.equal(rules.hostUpdateState('2.10.0', [], '2.9.9', null).label, 'Atualizado');
+  assert.equal(rules.hostUpdateState('2.0.1', ['agent.py'], '2.0.1', null).tone, 'danger');
+  assert.equal(rules.hostUpdateState('2.0.1', [], '2.1.0', { state: 'waiting_window' }).label, 'Aguardando janela sem chamadas');
+  assert.equal(rules.hostUpdateState(null, [], null, null).label, 'Versão não informada');
+  assert.equal(rules.canCancelUpdate('verifying'), true);
+  assert.equal(rules.canCancelUpdate('installing'), false);
+  const migration = read('supabase/migrations/20261231240000_pbx_signed_releases.sql');
+  for (const state of Object.keys(rules.UPDATE_LABEL)) assert.ok(migration.includes(`'${state}'`), state);
+});
