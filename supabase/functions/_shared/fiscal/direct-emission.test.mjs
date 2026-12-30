@@ -383,7 +383,7 @@ test("as escritas novas continuam bloqueadas fora do fluxo próprio",async()=>{
 });
 
 test("tabela nova é privada e a função aceita os campos usados",()=>{
- const sql=readFileSync("supabase/migrations/20261231180000_fiscal_direct_documents.sql","utf8");
+ const sql=readFileSync("supabase/migrations/20261231200000_fiscal_direct_documents.sql","utf8");
  assert.match(sql,/enable row level security/);
  assert.match(sql,/revoke all on table public\.fiscal_direct_documents from public, anon, authenticated/);
  assert.equal(/create policy|drop table|delete from/i.test(sql),false);
@@ -449,7 +449,11 @@ test("evento sem protocolo não conclui e o documento só cancela pela própria 
  assert.equal(doc.event.state,"queued");assert.equal(doc.state,"authorized");
  Object.assign(h.provider.state.detail.events[0],{protocol:"223456789012345",official_code:"135"});
  doc=await h.run("direct_check",{documentId:done.id});
- assert.equal(doc.event.state,"authorized");assert.equal(doc.state,"authorized","falta o documento confirmar");
+ assert.equal(doc.event.state,"queued","segue pendente até o documento confirmar");assert.equal(doc.state,"authorized");
+ await assert.rejects(h.run("direct_event_send",{documentId:done.id,kind:"cancel",eventText:"Venda desfeita pelo cliente",attest:true,confirm:true}),/FISCAL_EVENT_PENDING/);
+ h.provider.state.detail={...h.provider.state.detail,state:"cancelled"};
+ doc=await h.run("direct_check",{documentId:done.id});
+ assert.equal(doc.state,"cancelled");assert.equal(doc.event.state,"authorized");
 });
 
 test("lista sem permissão de rascunho não expõe documento, endereço nem contato",async()=>{
@@ -477,8 +481,28 @@ test("NF-e e NFC-e da mesma venda se excluem no servidor e no banco",async()=>{
  assert.equal((await query(fakeDb({fiscal_direct_documents:[row]}))).length,1);
  for(const other of [{state:"discarded"},{state:"cancelled"},{environment:2},{organization_id:OTHER_ORG}])assert.equal((await query(fakeDb({fiscal_direct_documents:[{...row,...other}]}))).length,0,JSON.stringify(other));
  assert.match(readFileSync("supabase/functions/_shared/fiscal/tenant-workspace.mjs","utf8"),/activeSaleNfce\(\{admin,organizationId:org,saleIds:\[sale\.id\]\}\)\)\.length\)fail\("FISCAL_SALE_ALREADY_INVOICED"\)/);
- const sql=readFileSync("supabase/migrations/20261231180000_fiscal_direct_documents.sql","utf8");
+ const sql=readFileSync("supabase/migrations/20261231200000_fiscal_direct_documents.sql","utf8");
  assert.equal(sql.match(/pg_advisory_xact_lock/g).length,2);
  assert.match(sql,/before insert on public\.fiscal_goods_production_operations/);
  assert.match(sql,/access_key is not null/);
+});
+
+test("edição de CT-e conclui pela confirmação da gravação; recusa volta ao conteúdo anterior",async()=>{
+ const fail={};
+ const h=harness({model:"57",provider:fakeProvider({fail})});
+ const draft=await created(h,"57");
+ const changed={...cte,cargo:{...cte.cargo,product:"Eletrônicos"}};
+ const saved=await h.run("direct_save",{documentId:draft.id,confirm:true,expectedUpdatedAt:draft.updatedAt,commercial:changed});
+ assert.equal(saved.state,"draft");assert.equal(saved.commercial.cargo.product,"Eletrônicos");
+ fail.save=422;
+ const refused=await h.run("direct_save",{documentId:draft.id,confirm:true,expectedUpdatedAt:saved.updatedAt,commercial:cte});
+ assert.equal(refused.state,"draft");assert.equal(refused.commercial.cargo.product,"Eletrônicos");assert.equal(refused.errorCode,"FISCAL_PROVIDER_VALIDATION_REJECTED");
+ fail.save="network";
+ assert.equal((await h.run("direct_save",{documentId:draft.id,confirm:true,expectedUpdatedAt:refused.updatedAt,commercial:cte})).state,"edit_uncertain");
+});
+
+test("a liberação de produção é separada por modelo",async()=>{
+ const h=harness({allowProduction:{"65":true,"57":false}});
+ assert.equal((await h.run("direct_readiness")).productionIssueEnabled,true);
+ assert.equal((await h.run("direct_readiness",{model:"57"})).productionIssueEnabled,false);
 });

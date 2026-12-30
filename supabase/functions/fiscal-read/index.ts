@@ -145,8 +145,8 @@ Deno.serve(async (request: Request) => {
       try{
         const value=await handleTenantFiscal({admin,acting,account:account.data,binding:b,body,actorId:user.id,permitted,
           allowWrites:Deno.env.get("FISCAL_NFE_HOMOLOGATION_ENABLED")==="true",
-          // Transmissão de NFC-e e CT-e em produção: desligada até a empresa fechar as pendências fiscais.
-          allowDirectProduction:Deno.env.get("FISCAL_DIRECT_PRODUCTION_ENABLED")==="true",
+          // Transmissão em produção por modelo: desligada até a empresa fechar as pendências fiscais.
+          allowDirectProduction:{"65":Deno.env.get("FISCAL_NFCE_PRODUCTION_ENABLED")==="true","57":Deno.env.get("FISCAL_CTE_PRODUCTION_ENABLED")==="true"},
           resolveManifestationCredentials,resolveManifestationEvidence,
           resolvePartnerToken:async({bindingId,environment,sessionRevision}:{bindingId:string;environment:1|2;sessionRevision:number})=>{
             if(!uuid.test(bindingId)||![1,2].includes(environment)||!Number.isSafeInteger(sessionRevision)||sessionRevision<0)return null;

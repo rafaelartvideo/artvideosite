@@ -23,10 +23,12 @@ const EDITABLE=["draft","validated","validation_rejected","validation_unknown","
 // Descartar é local: nunca transmite, por isso serve de saída para uma alteração incerta.
 const DISCARDABLE=["draft","validated","validation_rejected","validation_unknown","create_rejected","create_uncertain","edit_uncertain"];
 
-// A alteração entrou? Pelo conteúdo; sem ele, pela revisão que avançou.
-function editApplied(detail,commercial,revision){
+// A alteração entrou? Pelo conteúdo; sem ele, pela revisão que avançou; o CT-e
+// não devolve nenhum dos dois, então vale a confirmação da própria gravação.
+function editApplied(detail,commercial,revision,confirmed=false){
  if(detail.commercial!==null)return exactSnapshot(commercial,detail.commercial);
- return detail.revision!==null&&revision!==null&&detail.revision>revision;
+ if(detail.revision!==null&&revision!==null)return detail.revision>revision;
+ return confirmed;
 }
 export function directIssuePermission(model){return model==="65"?"fiscal.issue.product":"fiscal.issue.service";}
 
@@ -109,7 +111,8 @@ function eventOutcome(row,detail){
  const [event]=matches;
  if(event.state==="rejected")return {event_state:"rejected"};
  // O documento só muda para cancelado pela situação dele, nunca pelo evento.
- if(event.state!=="authorized"||!/^\d{10,30}$/.test(String(event.protocol??""))||!/^\d{1,8}$/.test(String(event.official_code??event.code??"")))return null;
+ // O cancelamento continua pendente até o próprio documento constar cancelado.
+ if(row.event_kind==="cancel"||event.state!=="authorized"||!/^\d{10,30}$/.test(String(event.protocol??""))||!/^\d{1,8}$/.test(String(event.official_code??event.code??"")))return null;
  return {event_state:"authorized"};
 }
 
@@ -151,7 +154,9 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
   if(diag.identity!=="confirmed"&&issuer.identity_source!=="single_company_panel")fail("EMITTER_IDENTITY_UNVERIFIED");
   return diag;
  };
- const productionIssueEnabled=env!==1||allowProduction===true;
+ // Produção é liberada por modelo.
+ const productionAllowed=allowProduction===true||allowProduction?.[docModel]===true;
+ const productionIssueEnabled=env!==1||productionAllowed;
 
  // Prontidão: o que o provedor libera agora para esta empresa e ambiente.
  async function readiness(){
@@ -316,9 +321,14 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
   if(!before||!before.unnumbered||!["draft","validated","validation_rejected"].includes(before.state)||!sameDraft(before,row))fail("FISCAL_DRAFT_EDIT_CONFLICT");
   const revision=before.revision??row.remote_revision;
   const claim=await move(row,{state:"editing",pending_commercial:next,error_code:null});
-  try{await call("save",{id:row.remote_id,revision,commercial},{},{write:true});}catch{/* A releitura decide. */}
+  let saved=null;
+  try{saved=unwrap(await call("save",{id:row.remote_id,revision,commercial},{},{write:true}))??{};}
+  catch(error){
+   // Recusa definida: nada mudou no provedor. Os demais casos a releitura decide.
+   if(providerFailure(error)&&error.status===422)return presentDirect(await move(claim,{state:"draft",pending_commercial:null,error_code:"FISCAL_PROVIDER_VALIDATION_REJECTED",provider_message:messageOf(error)}));
+  }
   let after=null;try{after=await detailOf(claim);}catch{/* fica incerto */}
-  if(after&&editApplied(after,commercial,revision))return presentDirect(await move(claim,{...next,state:"draft",pending_commercial:null,remote_revision:after.revision??revision,provider_message:null}));
+  if(after&&editApplied(after,commercial,revision,!!saved))return presentDirect(await move(claim,{...next,state:"draft",pending_commercial:null,remote_revision:after.revision??(Number.isSafeInteger(saved?.revision)?saved.revision:revision),provider_message:null}));
   return presentDirect(await move(claim,{state:"edit_uncertain",error_code:"FISCAL_DRAFT_EDIT_UNCERTAIN"}));
  }
 
@@ -343,7 +353,7 @@ export async function handleDirectEmission({admin,acting,binding:b,account,body,
  if(action==="direct_issue"){
   if(!permitted(directIssuePermission(docModel)))fail("FISCAL_ACCESS_DENIED");
   if(body.confirm!==true)fail("CONFIRMATION_REQUIRED");
-  if(env===1&&allowProduction!==true)fail("FISCAL_DIRECT_PRODUCTION_DISABLED");
+  if(!productionIssueEnabled)fail("FISCAL_DIRECT_PRODUCTION_DISABLED");
   if(!["validated","issue_uncertain"].includes(row.state))fail("OPERATION_CONFLICT");
   // Confirma o que foi exibido: outra gravação no meio invalida a confirmação.
   if(body.expectedUpdatedAt!==row.updated_at)fail("OPERATION_CONFLICT");
