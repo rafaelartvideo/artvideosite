@@ -1,6 +1,10 @@
 import { supabase } from "@/lib/supabase";
 
 const messages:Record<string,string>={
+ INVALID_GTIN:"GTIN inválido. Confira os dígitos do código de barras.",
+ FISCAL_GTIN_UNAVAILABLE:"A consulta de GTIN está indisponível. Tente novamente em instantes.",
+ FISCAL_GTIN_RATE_LIMITED:"Limite de consultas atingido. Aguarde um minuto.",
+ FISCAL_GTIN_NOT_AUTHORIZED:"A autorização de gestão fiscal não permite consultar GTIN.",
  FISCAL_UNSENT_RETRY_UNAVAILABLE:"A Fiscontrole não comprovou que a tentativa anterior ficou sem transmissão ou a identidade fiscal mudou. Consulte a situação do documento original; não crie outra nota.",
  FISCAL_PARTNER_PROFILE_SCHEMA_UNVERIFIED:"Edite o perfil em Preparação fiscal, no topo desta janela.",
  FISCAL_PROVIDER_BILLING_REQUIRED:"O Fiscontrole recusou a solicitação por assinatura inativa ou pagamento pendente. Confira a assinatura no portal do provedor.",
