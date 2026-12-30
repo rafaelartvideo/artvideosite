@@ -97,7 +97,7 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       const providerCode=/^(?:[A-Za-z][A-Za-z0-9_-]{1,39}|\d{1,6})$/.test(codeText)?codeText:null;
       // Extract only documented commercial field names from validation
       // diagnostics. Never include the provider's raw text or submitted values.
-      const known=["model","series","commercial","customer","tax_id","name","ie_indicator","address","street","number","district","city","uf","municipality","postal_code","items","catalog_code","description","quantity","unit_price","discount","payment","type","amount","profile_id","profile_version"];
+      const known=["model","series","commercial","customer","tax_id","name","email","phone","ie_indicator","address","street","number","district","city","uf","municipality","postal_code","items","catalog_code","description","quantity","unit_price","discount","payment","type","amount","profile_id","profile_version"];
       const diagnostic=emission&&(!response.ok||result?.ok!==true)?JSON.stringify({error:result?.error,message:result?.message,detail:result?.detail,errors:result?.errors}).slice(0,12000):"";
       const validationFields=known.filter(field=>new RegExp("(^|[^A-Za-z0-9_])"+field+"([^A-Za-z0-9_]|$)","i").test(diagnostic));
       const validationMessage=emission&&(response.status===422||diagnosticCommercial&&result?.ok!==true)?safeFiscalValidationMessage(result,diagnosticCommercial?{payload:{commercial:diagnosticCommercial}}:body,token):null;

@@ -1,6 +1,7 @@
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
 import {inspectEditableDraft,reviseProductionDraft} from "./fiscal-api-contract.mjs";
 import {withAdditionalInformation} from "./additional-information.mjs";
+import {withCustomerContacts} from "./customer-contacts.mjs";
 import {validFiscalMunicipality} from "./nfe-homologation.mjs";
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fail=code=>{throw Error(code)};
@@ -20,7 +21,9 @@ export function buildRemoteEdit(row,input,linked){
  const nextAddress={...old.address,street:txt(address?.street,120),number:txt(address?.number,30),district:txt(address?.district,80),uf,municipality,postal_code:digits(address?.postal_code,/^\d{8}$/)};
  if(Object.hasOwn(old.address,"city"))nextAddress.city=txt(address?.city,80);
  if(Object.hasOwn(old.address,"complement"))nextAddress.complement=typeof address?.complement==="string"?address.complement.trim().slice(0,120):"";
- const commercial=withAdditionalInformation({...row.payload.commercial,customer:{...old,name:txt(customer.name,120),tax_id:tax,address:nextAddress}},Object.hasOwn(input??{},"additional_information")?input.additional_information:row.payload.commercial.additional_information,row.payload.model,{aracaju:row.payload.model==="NFSE"&&row.payload.commercial.service_location==="2800308",items:row.payload.commercial.items});
+ // Sem as chaves na solicitação, os contatos salvos são mantidos.
+ const contacts=Object.hasOwn(customer,"email")||Object.hasOwn(customer,"phone")?customer:old;
+ const commercial=withAdditionalInformation({...row.payload.commercial,customer:withCustomerContacts({...old,name:txt(customer.name,120),tax_id:tax,address:nextAddress},contacts,row.payload.model)},Object.hasOwn(input??{},"additional_information")?input.additional_information:row.payload.commercial.additional_information,row.payload.model,{aracaju:row.payload.model==="NFSE"&&row.payload.commercial.service_location==="2800308",items:row.payload.commercial.items});
  return {...row.payload,commercial};
 }
 export async function handleRemoteDraft({admin,acting,account,binding:b,body,actorId,permitted,tenantPermission,resolvePartnerToken}){

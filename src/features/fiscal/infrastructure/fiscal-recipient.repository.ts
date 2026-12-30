@@ -34,7 +34,7 @@ export function getFiscalRecipient(
   // synchronizes the corresponding unified registration and addresses.
   const request = supabase
     .from("entities")
-    .select("id,legacy_customer_id,person_type,name,legal_name,trade_name,document,addresses:entity_addresses!entity_addresses_entity_organization_fkey(id,zip_code,street,number,neighborhood,city,state,is_primary,is_active)")
+    .select("id,legacy_customer_id,person_type,name,legal_name,trade_name,document,email,phone,whatsapp,addresses:entity_addresses!entity_addresses_entity_organization_fkey(id,zip_code,street,number,neighborhood,city,state,is_primary,is_active)")
     .eq("organization_id", organizationId)
     .eq("is_active", true)
     .eq(lookup === "legacy_customer" ? "legacy_customer_id" : "id", id)

@@ -45,6 +45,8 @@ const messages:Record<string,string>={
  INVALID_REQUEST:"A solicitação fiscal contém parâmetros não reconhecidos. Atualize o sistema antes de repetir.",
  FISCAL_GROUP_CONFLICT:"O grupo mudou, já existe ou precisa de revisão. Atualize a consulta e confira os vínculos.",
  INVALID_FIELD:"Confira os campos fiscais obrigatórios e seus formatos.",
+ INVALID_CUSTOMER_EMAIL:"Informe um único e-mail válido, com até 80 caracteres, ou deixe em branco.",
+ INVALID_CUSTOMER_PHONE:"Informe o telefone com DDD (10 ou 11 dígitos), ou deixe em branco.",
  RECOVERY_DRAFT_NOT_MATCHED:"O rascunho encontrado não corresponde integralmente à preparação local ou não está comprovadamente sem transmissão. Nenhum vínculo foi realizado.",
  RECOVERY_CONFIRMATION_REQUIRED:"Selecione e confirme um rascunho da consulta atual antes de vincular.",
  OPERATION_CONFLICT:"A operação está em outra etapa ou ainda está em andamento. Consulte o documento existente antes de repetir.",
