@@ -40,6 +40,25 @@ function CscDialog({ organizationId, environment, onClose }: { organizationId: s
   </AdminDialog>;
 }
 
+// Rótulos dos campos mais comuns; o provedor não documenta o formato da resposta.
+const STATUS_LABELS: Record<string, string> = { authorizer: "Autorizador", online: "Disponível", available: "Disponível", ready: "Disponível", status: "Situação", status_code: "Código", status_message: "Situação", code: "Código", message: "Situação", uf: "UF", environment: "Ambiente" };
+const statusLabel = (key: string) => STATUS_LABELS[key.split(".").pop() ?? key] ?? key.replace(/[._]/g, " ");
+const statusValue = (value: string) => value === "true" ? "Sim" : value === "false" ? "Não" : value;
+
+function SefazStatusDialog({ organizationId, environment, onClose }: { organizationId: string; environment: 1 | 2; onClose: () => void }) {
+  const status = useQuery({
+    queryKey: ["fiscal-workspace", organizationId, "cte-service-status", environment], retry: false, staleTime: 60000,
+    queryFn: () => fiscalWorkspaceCall<{ fields: { key: string; value: string }[] }>("direct_service_status", organizationId, { model: "57", environment }),
+  });
+  return <AdminDialog open title="Situação da SEFAZ para o CT-e" description={environment === 1 ? "Produção" : "Homologação"} onClose={onClose} minimizable={false} className="max-w-md"
+    footer={<div className="flex w-full justify-end"><AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton></div>}>
+    {status.isPending ? <p role="status" className="py-6 text-center text-sm text-muted-foreground">Consultando…</p>
+      : status.isError ? <p role="alert" className="text-sm text-destructive">{status.error.message}</p>
+      : !status.data.fields.length ? <p className="text-sm text-muted-foreground">O provedor não informou a situação do serviço.</p>
+      : <dl className="divide-y divide-border">{status.data.fields.map(field => <div key={field.key} className="flex items-start justify-between gap-3 py-2 text-sm"><dt className="text-muted-foreground">{statusLabel(field.key)}</dt><dd className="min-w-0 break-words text-right text-foreground">{statusValue(field.value)}</dd></div>)}</dl>}
+  </AdminDialog>;
+}
+
 export function FiscalDirectArea({ organizationId, model }: { organizationId: string; model: DirectModel }) {
   const { hasPermission } = useAuth();
   const queryClient = useQueryClient();
@@ -49,6 +68,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
   const [selected, setSelected] = useState<DirectDocument | null>(null);
   const [preparation, setPreparation] = useState<{ form: PreparationForm; newProfile: boolean } | null>(null);
   const [csc, setCsc] = useState(false);
+  const [sefaz, setSefaz] = useState(false);
   const [menu, setMenu] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
@@ -96,7 +116,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
           <PopoverTrigger asChild><AdminIconButton ariaLabel={"Configurações de " + name} title={"Configurações de " + name}><Settings size={16} /></AdminIconButton></PopoverTrigger>
           <PopoverContent align="end" className="w-60 p-1">
             {model === "65" ? <>{menuItem("Perfil fiscal atual", () => void openPreparation(false))}{menuItem("Novo perfil de produto", () => void openPreparation(true))}{menuItem("CSC da NFC-e", () => { setMenu(false); setCsc(true); })}</>
-              : menuItem("Preparação fiscal", () => void openPreparation(false))}
+              : <>{menuItem("Preparação fiscal", () => void openPreparation(false))}{canOpen && menuItem("Situação da SEFAZ", () => { setMenu(false); setSefaz(true); })}</>}
           </PopoverContent>
         </Popover>}
         {canCreate && <AdminButton disabled={!readiness.data?.ready} loading={readiness.isFetching} onClick={() => setWizard({})}><Plus size={14} /> {model === "65" ? "Nova NFC-e" : "Novo CT-e"}</AdminButton>}
@@ -147,6 +167,7 @@ export function FiscalDirectArea({ organizationId, model }: { organizationId: st
       : <FiscalCteWizard organizationId={organizationId} environment={environment} readiness={readiness.data} initial={wizard.doc} onClose={changed => { setWizard(null); if (changed) refresh(); }} />)}
     {selected && <FiscalDirectDocumentDialog key={selected.id} organizationId={organizationId} document={selected} readiness={readiness.data} onEdit={doc => { setSelected(null); setWizard({ doc }); }} onClose={() => { setSelected(null); refresh(); }} />}
     {csc && <CscDialog organizationId={organizationId} environment={environment} onClose={() => { setCsc(false); refresh(); }} />}
+    {sefaz && <SefazStatusDialog organizationId={organizationId} environment={environment} onClose={() => setSefaz(false)} />}
     {preparation && <FiscalPreparationForm form={preparation.form} environment={environment} newProfile={preparation.newProfile} onClose={() => setPreparation(null)}
       onSave={async values => {
         await fiscalWorkspaceCall("direct_prepare", organizationId, { model, environment, fields: values, expectedVersion: preparation.form.version, confirm: true });

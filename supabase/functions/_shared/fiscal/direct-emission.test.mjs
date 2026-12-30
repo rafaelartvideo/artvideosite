@@ -70,6 +70,7 @@ function fakeProvider({fail={}}={}){
   if(operation==="empresa")return reply({empresas:[{cnpj:CNPJ}]});
   if(operation==="bootstrap")return reply({company:{id:2541,cnpj:CNPJ},launch:{diagnosis:{models:{"65":{available:true,status:"ready",series:[{series:"1"}]}}}},catalog:{profiles:[{id:"p65",version:2,model:"65",label:"Balcão",products:[{product_code:"P1",name:"Produto"}]}]}});
   if(operation==="cte_start")return reply({ready:true,issues:[],profile:{id:"p57",version:1,series:"1",rntrc:"12345678",treatments:[{id:"t-int",label:"Interna 17%",applies_to:"internal",cst:"00",rate:"17"}]},correction_fields:["obs","xObs"]});
+  if(operation==="cte_status")return reply({authorizer:"SVRS",online:true,service:{code:107,message:"Servico em Operacao"},token:"nao-pode",chave_acesso:"123",history:[1]});
   if(operation==="nfe_preparation_options")return reply(productRaw({environment:body.environment}));
   if(operation==="partner_profile_options")return reply({version:state.versions["65"],fields:{}});
   if(operation==="partner_profile_save"){state.versions["65"]++;return reply({saved:true});}
@@ -505,4 +506,13 @@ test("a liberação de produção é separada por modelo",async()=>{
  const h=harness({allowProduction:{"65":true,"57":false}});
  assert.equal((await h.run("direct_readiness")).productionIssueEnabled,true);
  assert.equal((await h.run("direct_readiness",{model:"57"})).productionIssueEnabled,false);
+});
+
+test("CT-e consulta a situação da SEFAZ sem repassar segredos nem gravar",async()=>{
+ const h=harness({model:"57"});
+ const status=await h.run("direct_service_status",{model:"57",environment:2});
+ assert.deepEqual(status.fields,[{key:"authorizer",value:"SVRS"},{key:"online",value:"true"},{key:"service.code",value:"107"},{key:"service.message",value:"Servico em Operacao"}]);
+ assert.equal(h.provider.count("cte_status"),1);
+ assert.equal(h.db.tables.fiscal_direct_documents.length,0);
+ await assert.rejects(harness().run("direct_service_status",{model:"65",environment:1}),/INVALID_MODEL/);
 });
