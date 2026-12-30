@@ -7,7 +7,8 @@
 -- antigos: eles limitam só o espaço temporário dela até o envio, e a versão atual dos agentes já os aceita.
 --
 -- Reversão: recriar as funções como em 20261218150000 e manter tabelas e colunas. Antes, nenhuma política
--- pode estar acima dos tetos antigos.
+-- pode estar acima dos tetos antigos. Gravações sem expiração ('infinity') não são apagadas pela rotina antiga:
+-- definir um prazo para elas antes (pbx_recording_expire_unlimited) e manter a função de acesso nova.
 
 create table public.pbx_recording_limits (
   organization_id uuid primary key references public.organizations(id) on delete cascade,
@@ -19,10 +20,12 @@ create table public.pbx_recording_limits (
   storage_unlimited boolean not null default false,
   max_duration_seconds integer not null default 7200 check (max_duration_seconds between 300 and 7200),
   alert_percent integer not null default 80 check (alert_percent between 50 and 99),
+  recording_revoked_at timestamptz,
   updated_at timestamptz not null default now(),
   updated_by uuid
 );
--- Teto de toda a plataforma: protege o armazenamento mesmo quando as empresas são ilimitadas.
+-- Teto do armazenamento total, aplicado só às empresas sem limite definido pela Union: quem tem cota não é
+-- parado pelo consumo das outras.
 create table public.pbx_recording_platform_settings (
   singleton boolean primary key default true check (singleton),
   total_bytes_ceiling bigint not null check (total_bytes_ceiling between 1073741824 and 1125899906842624),
@@ -74,7 +77,9 @@ alter table public.pbx_recording_policies add constraint pbx_recording_policies_
 alter table public.pbx_recording_policies drop constraint pbx_recording_policies_quota_bytes_check;
 alter table public.pbx_recording_policies add constraint pbx_recording_policies_quota_bytes_check
   check (quota_bytes between 67108864 and 1125899906842624);
-alter table public.pbx_call_recordings add column deleted_at timestamptz;
+alter table public.pbx_call_recordings
+  add column deleted_at timestamptz,
+  add column keep_forever boolean not null default false;
 
 alter table public.pbx_recording_limits enable row level security;
 alter table public.pbx_recording_platform_settings enable row level security;
@@ -161,12 +166,12 @@ begin
   if p.enabled and not (v_limits->>'allowed')::boolean then
     raise exception 'A Union não liberou a gravação para esta empresa.' using errcode='23514'; end if;
   v_max := (v_limits->>'retention_max_days')::bigint;
-  if v_max is not null and (p.retention_unlimited or p.retention_days > v_max) then
+  if p.enabled and v_max is not null and (p.retention_unlimited or p.retention_days > v_max) then
     raise exception 'A retenção autorizada é de até % dias.', v_max using errcode='23514'; end if;
   v_max := (v_limits->>'storage_max_bytes')::bigint;
-  if v_max is not null and (p.storage_unlimited or p.quota_bytes > v_max) then
+  if p.enabled and v_max is not null and (p.storage_unlimited or p.quota_bytes > v_max) then
     raise exception 'O armazenamento escolhido está acima do autorizado para a empresa.' using errcode='23514'; end if;
-  if p.max_duration_seconds > (v_limits->>'max_duration_seconds')::int then
+  if p.enabled and p.max_duration_seconds > (v_limits->>'max_duration_seconds')::int then
     raise exception 'A duração máxima autorizada é de % minutos.', (v_limits->>'max_duration_seconds')::int / 60 using errcode='23514'; end if;
   if p.notice_prompt_id is not null and not exists(select 1 from public.pbx_audio_prompts where id=p.notice_prompt_id and organization_id=p_organization_id and status='uploaded') then raise exception 'Invalid notice prompt'; end if;
   if p.enabled and p.notice_enabled and p.notice_prompt_id is null then raise exception 'Recording notice prompt required'; end if;
@@ -213,11 +218,16 @@ begin
   select * into v from private.pbx_recording_policy_versions where revision=(p_record->>'policy_revision')::uuid and organization_id=a.organization_id;
   if not found or (v.policy->>'enabled')::boolean is distinct from true or not (v.policy->'scopes' ? c.direction) or c.started_at<v.created_at or c.ended_at>now()+interval '5 seconds' or exists(select 1 from private.pbx_recording_policy_versions newer where newer.organization_id=v.organization_id and newer.created_at>v.created_at and newer.created_at<=c.started_at) then raise exception 'Invalid recording policy'; end if;
   v_limits := private.pbx_recording_limits_of(a.organization_id);
+  -- Chamadas feitas depois que a Union retirou a liberação não são guardadas (folga para a autorização da central).
+  if exists (select 1 from public.pbx_recording_limits where organization_id=a.organization_id and not recording_allowed
+    and c.started_at > recording_revoked_at + interval '5 minutes') then return jsonb_build_object('blocked','revoked'); end if;
   -- Retenção: a informada na captura, sem passar do que a Union autoriza agora.
   v_days := private.pbx_recording_lower((v.policy->>'retention_unlimited')::boolean, (v.policy->>'retention_days')::bigint,
     (v_limits->>'retention_max_days')::bigint);
   r.id=gen_random_uuid(); r.organization_id=a.organization_id; r.agent_id=a.id; r.call_log_id=c.id; r.event_id=c.event_id; r.policy_revision=v.revision; r.scope=c.direction; r.size_bytes=(p_record->>'size_bytes')::bigint; r.sha256=p_record->>'sha256'; r.duration_seconds=(p_record->>'duration_seconds')::numeric;
-  r.expires_at=case when v_days is null then 'infinity'::timestamptz else c.ended_at+make_interval(days=>v_days::int) end;
+  -- Sem expiração só depois que o arquivo chega; até lá há prazo, para um envio perdido não ocupar cota para sempre.
+  r.keep_forever=v_days is null;
+  r.expires_at=case when v_days is null then greatest(c.ended_at, now())+interval '90 days' else c.ended_at+make_interval(days=>v_days::int) end;
   r.storage_path=a.organization_id::text||'/'||r.id::text||'.wav'; r.status='uploading'; r.created_at=now();
   if r.expires_at<=now() or r.duration_seconds is null or r.duration_seconds<=0 or r.duration_seconds>least((v.policy->>'max_duration_seconds')::int,c.duration_seconds) then raise exception 'Invalid recording duration or expiry'; end if;
   select * into old from public.pbx_call_recordings where agent_id=a.id and event_id=c.event_id and scope=c.direction;
@@ -227,7 +237,7 @@ begin
   v_quota := private.pbx_recording_lower(cur.storage_unlimited, coalesce(cur.quota_bytes, (v.policy->>'quota_bytes')::bigint),
     (v_limits->>'storage_max_bytes')::bigint);
   if v_quota is not null and private.pbx_recording_used_bytes(a.organization_id)+r.size_bytes>v_quota then v_reason := 'company';
-  else
+  elsif v_limits->>'storage_max_bytes' is null then
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pbx-recording-ceiling', 0));
     select total_bytes_ceiling into v_ceiling from public.pbx_recording_platform_settings;
     if private.pbx_recording_used_bytes(null)+r.size_bytes>v_ceiling then v_reason := 'platform'; end if;
@@ -237,7 +247,7 @@ begin
   on conflict (organization_id) do update set
     blocked_at=case when v_reason is null then null else coalesce(pbx_recording_state.blocked_at, now()) end,
     blocked_reason=v_reason;
-  -- Sem espaço não é erro do agente: o arquivo fica na central e é reenviado depois.
+  -- Sem espaço não é erro do agente: o arquivo fica na central até o prazo local (máximo de 90 dias) para reenvio.
   if v_reason is not null then return jsonb_build_object('blocked', v_reason); end if;
   insert into public.pbx_call_recordings select r.*; return to_jsonb(r);
 end $function$;
@@ -259,6 +269,37 @@ end $$;
 create trigger pbx_call_recordings_note_cleanup before update of status on public.pbx_call_recordings
   for each row execute function private.pbx_recording_note_cleanup();
 
+create function private.pbx_recording_keep_forever() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.status = 'ready' and old.status = 'uploading' and new.keep_forever then new.expires_at := 'infinity'; end if;
+  return new;
+end $$;
+create trigger pbx_call_recordings_keep_forever before update of status on public.pbx_call_recordings
+  for each row execute function private.pbx_recording_keep_forever();
+
+-- Prazo para as gravações sem expiração: ação explícita, com prévia, confirmação e auditoria. Nada é apagado na
+-- hora; o que já passou do prazo vence em 24 horas.
+create function public.pbx_recording_expire_unlimited(p_organization_id uuid, p_days integer, p_confirm boolean) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_total bigint; v_due bigint;
+begin
+  if not (private.pbx_recording_permission(p_organization_id,'pbx.recordings.manage') or private.pbx_is_platform_admin()) then
+    raise exception 'Forbidden' using errcode='42501'; end if;
+  if p_days is null or p_days not between 1 and 36500 then raise exception 'Informe um prazo de 1 a 36.500 dias.' using errcode='23514'; end if;
+  perform 1 from public.organizations where id = p_organization_id for update;
+  select count(*), count(*) filter (where created_at + make_interval(days => p_days) <= now()) into v_total, v_due
+  from public.pbx_call_recordings where organization_id = p_organization_id and keep_forever and status in ('uploading','ready');
+  if p_confirm is true and v_total > 0 then
+    update public.pbx_call_recordings set keep_forever = false,
+      expires_at = greatest(created_at + make_interval(days => p_days), now() + interval '1 day')
+    where organization_id = p_organization_id and keep_forever and status in ('uploading','ready');
+    insert into public.pbx_recording_audit (organization_id, actor_id, action, detail)
+    values (p_organization_id, (select auth.uid()), 'retention_applied', jsonb_build_object('days', p_days, 'affected', v_total, 'due', v_due));
+  end if;
+  return jsonb_build_object('affected', v_total, 'due', v_due);
+end $$;
+
 create function public.pbx_note_recording_cleanup(p_failed integer) returns void
 language sql security definer set search_path = '' as $$
   update public.pbx_recording_cleanup set
@@ -279,7 +320,8 @@ language sql stable security definer set search_path = '' as $$
       coalesce(sum(size_bytes) filter (where status <> 'deleted'), 0)::bigint as used,
       coalesce(sum(duration_seconds) filter (where status = 'ready'), 0) as seconds,
       min(created_at) filter (where status = 'ready') as oldest,
-      min(expires_at) filter (where status = 'ready' and expires_at < 'infinity') as next_expiry
+      min(expires_at) filter (where status = 'ready' and expires_at < 'infinity') as next_expiry,
+      count(*) filter (where status = 'ready' and keep_forever) as forever
     from public.pbx_call_recordings where organization_id = p_org),
   e as (
     select
@@ -291,7 +333,7 @@ language sql stable security definer set search_path = '' as $$
           ((select v from l)->>'retention_max_days')::bigint) end as days)
   select jsonb_build_object(
     'limits', (select v from l),
-    'total', u.total, 'used_bytes', u.used, 'recorded_seconds', u.seconds, 'oldest_at', u.oldest, 'next_expiry_at', u.next_expiry,
+    'total', u.total, 'used_bytes', u.used, 'recorded_seconds', u.seconds, 'oldest_at', u.oldest, 'next_expiry_at', u.next_expiry, 'unlimited_count', u.forever,
     'quota_bytes', e.quota, 'retention_days', e.days,
     'available_bytes', case when e.quota is null then null else greatest(e.quota - u.used, 0) end,
     'blocked_at', s.blocked_at, 'blocked_reason', s.blocked_reason)
@@ -317,7 +359,7 @@ begin
   if not private.pbx_is_platform_admin() then raise exception 'Somente a administração da Union.' using errcode='42501'; end if;
   return jsonb_build_object(
     'companies', coalesce((select jsonb_agg(jsonb_build_object('id', o.id, 'name', o.name,
-        'settings', to_jsonb(l) - 'organization_id' - 'updated_by' - 'updated_at',
+        'settings', to_jsonb(l) - 'organization_id' - 'updated_by' - 'updated_at' - 'recording_revoked_at',
         'plan_bytes', private.pbx_recording_plan_bytes(o.id),
         'enabled', coalesce(p.enabled, false), 'usage', private.pbx_recording_summary(o.id)) order by lower(o.name))
       from public.organizations o
@@ -345,11 +387,14 @@ begin
     'storage_source', 'custom', 'retention_max_days', 90, 'retention_unlimited', false, 'storage_max_bytes', 10737418240,
     'storage_unlimited', false, 'max_duration_seconds', 7200, 'alert_percent', 80) || coalesce(p_limits, '{}'::jsonb));
   v.organization_id := p_org; v.updated_at := now(); v.updated_by := (select auth.uid());
+  v.recording_revoked_at := case when not v.recording_allowed then coalesce((select recording_revoked_at
+    from public.pbx_recording_limits where organization_id = p_org and not recording_allowed), now()) end;
   insert into public.pbx_recording_limits select v.* on conflict (organization_id) do update set
     recording_allowed = excluded.recording_allowed, storage_source = excluded.storage_source,
     retention_max_days = excluded.retention_max_days, retention_unlimited = excluded.retention_unlimited,
     storage_max_bytes = excluded.storage_max_bytes, storage_unlimited = excluded.storage_unlimited,
     max_duration_seconds = excluded.max_duration_seconds, alert_percent = excluded.alert_percent,
+    recording_revoked_at = excluded.recording_revoked_at,
     updated_at = excluded.updated_at, updated_by = excluded.updated_by;
   insert into public.pbx_recording_audit (organization_id, actor_id, action, detail)
   values (p_org, (select auth.uid()), 'limits', to_jsonb(v) - 'organization_id' - 'updated_by' - 'updated_at');
@@ -362,11 +407,13 @@ begin
   update public.pbx_recording_platform_settings set total_bytes_ceiling = p_bytes, updated_at = now(), updated_by = (select auth.uid());
 end $$;
 
-revoke all on function private.pbx_recording_audit_immutable(), private.pbx_recording_note_cleanup(),
+revoke all on function private.pbx_recording_audit_immutable(), private.pbx_recording_note_cleanup(), private.pbx_recording_keep_forever(),
   private.pbx_recording_plan_bytes(uuid), private.pbx_recording_limits_of(uuid), private.pbx_recording_lower(boolean, bigint, bigint),
   private.pbx_recording_used_bytes(uuid), private.pbx_recording_summary(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.pbx_note_recording_cleanup(integer), public.pbx_recording_usage(uuid), public.pbx_recording_admin(),
-  public.pbx_recording_set_limits(uuid, jsonb), public.pbx_recording_set_ceiling(bigint) from public, anon, authenticated, service_role;
+  public.pbx_recording_set_limits(uuid, jsonb), public.pbx_recording_set_ceiling(bigint),
+  public.pbx_recording_expire_unlimited(uuid, integer, boolean) from public, anon, authenticated, service_role;
 grant execute on function public.pbx_note_recording_cleanup(integer) to service_role;
 grant execute on function public.pbx_recording_usage(uuid), public.pbx_recording_admin(),
-  public.pbx_recording_set_limits(uuid, jsonb), public.pbx_recording_set_ceiling(bigint) to authenticated;
+  public.pbx_recording_set_limits(uuid, jsonb), public.pbx_recording_set_ceiling(bigint),
+  public.pbx_recording_expire_unlimited(uuid, integer, boolean) to authenticated;

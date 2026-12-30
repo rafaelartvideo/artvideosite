@@ -315,7 +315,7 @@ test('envio que chegou sem confirmação é conferido e concluído em vez de rep
 
 test('sem espaço autorizado: a ponte informa o bloqueio sem erro e sem criar envio',async()=>{
  const record={...await recordingRow(wav())};
- for(const blocked of ['company','platform']){
+ for(const blocked of ['company','platform','revoked']){
   const b=await bridge({recording:{blocked}});
   const response=await b.send({action:'report_calls',recording_transfer:{kind:'prepare',record}});
   assert.equal(response.status,200);

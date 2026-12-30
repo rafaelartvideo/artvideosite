@@ -74,7 +74,14 @@ ultrapassar esses limites e sem poder alterá-los.
   mantido depois que um áudio expira.
 - **Mudança de retenção** vale para as próximas gravações. As já guardadas mantêm
   a data calculada; não há exclusão retroativa.
-- **Sem espaço** (limite da empresa ou teto da plataforma, 100 GiB por padrão): o
+- **Gravações sem expiração** podem receber um prazo na própria tela de gravações,
+  com prévia do impacto, confirmação, 24 horas de folga e registro na auditoria.
+- Um envio ainda não concluído tem prazo de 90 dias mesmo com retenção ilimitada,
+  para um arquivo perdido não ocupar a cota para sempre.
+- Depois que a Union retira a liberação, a nuvem recusa gravações de chamadas
+  iniciadas mais de 5 minutos após a retirada.
+- **Sem espaço** (limite da empresa ou, para empresas sem limite definido pela Union,
+  o teto do armazenamento total, 100 GiB por padrão): o
   envio novo é recusado sem erro na ponte, nada é apagado para abrir espaço, a
   ligação não é afetada e a empresa vê o aviso. O arquivo temporário continua na
   VPS para nova tentativa por até 90 dias (prazo local) e dentro da quota local.

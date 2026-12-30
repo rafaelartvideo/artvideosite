@@ -13,10 +13,11 @@ import { downloadBlobFile } from '@/shared/application/download-file';
 import { PbxSettingsSpinner, usePbxSettingsPreparation, PbxSettingsFooter } from './PbxSettingsPreparation';
 import { formatPbxNumber } from '../domain/pbx-display';
 import { PbxRecordingUsagePanel } from './PbxRecordingUsagePanel';
+import { PbxRecordingExpire } from './PbxRecordingExpire';
 import { PbxStorageInput } from './PbxStorageInput';
 import { preparePbxPrompt } from '../application/pbx-prompt-audio';
 import { createPbxCallFlowsApi } from '../application/pbx-call-flows';
-import { createRecordingsApi, newRecordingPolicy, formatRecordingDuration, formatExpiry, DEFAULT_RECORDING_LIMITS, type RecordingUsage, type RecordingFilters, type RecordingRow, type RecordingPolicy, type RecordingPolicyDraft, type RecordingPrompt, type RecordingScope } from '../application/recordings';
+import { createRecordingsApi, newRecordingPolicy, fitRecordingPolicy, formatRecordingDuration, formatExpiry, DEFAULT_RECORDING_LIMITS, type RecordingUsage, type RecordingFilters, type RecordingRow, type RecordingPolicy, type RecordingPolicyDraft, type RecordingPrompt, type RecordingScope } from '../application/recordings';
 
 type Tab='general'|'recordings';
 const direction:Record<RecordingScope,string>={internal:'Interna',inbound:'Entrada',outbound:'Saída'};
@@ -82,7 +83,9 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
    setLoading(true); setError(''); setAcknowledged(false); setPolicy(null); setPrompts([]); setDraft(newRecordingPolicy());
    void Promise.all([api.policy(),api.prompts(),api.usage().catch(()=>null)]).then(([p,a,u])=>{
     if(controller.signal.aborted)return;
-    setPolicy(p);setDraft(p||newRecordingPolicy());setPrompts(a);setUsage(u);setFormError('');
+    const saved=p||newRecordingPolicy(),fitted=u?fitRecordingPolicy(saved,u.limits):saved;
+    setPolicy(p);setDraft(fitted);setPrompts(a);setUsage(u);setFormError('');
+    if(p&&JSON.stringify(fitted)!==JSON.stringify(saved))setFormError('Os limites autorizados mudaram. Os campos foram ajustados; salve para aplicar.');
    }).catch(()=>{if(!controller.signal.aborted)setError('Não foi possível carregar a configuração de gravações.');}).finally(()=>{if(!controller.signal.aborted){setLoading(false);setBusy(false);operation.current=false;}});
   }
   return () => { controller.abort(); scope.current = null; if (media) { media.pause(); media.removeAttribute('src'); media.load(); } };
@@ -170,6 +173,7 @@ function RecordingsWorkspace({ organizationId, manage, view, canUpload, canSeeCu
    {error&&<div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">{error}</p><AdminButton variant="secondary" onClick={()=>setReload(n=>n+1)}>Tentar novamente</AdminButton></div>}
    {notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
    {usage&&<PbxRecordingUsagePanel usage={usage}/>}
+   {usage&&usage.unlimited_count>0&&<PbxRecordingExpire count={usage.unlimited_count} apply={(days,confirm)=>createRecordingsApi(supabase,organizationId).expireUnlimited(days,confirm)} onApplied={()=>setReload(n=>n+1)}/>}
    {!limits.allowed&&<p role="status" className="text-sm text-muted-foreground">A Union não liberou a gravação para esta empresa.</p>}
    {manage && <form id="pbx-recording-policy-form" onSubmit={e => { e.preventDefault(); void save(); }} className="space-y-4">
     <fieldset disabled={busy || !!error || loading || uploading} className="space-y-4">

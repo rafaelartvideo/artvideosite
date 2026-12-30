@@ -59,12 +59,13 @@ begin
   v := private.pbx_poll_recording_policy(agent_a);
   assert (v->>'enabled')::boolean and v->>'retention_days' = '90' and v->>'quota_bytes' = '10737418240' and not v ? 'retention_unlimited' and not v ? 'storage_unlimited', 'central: ' || v::text;
   r := private.fixture_upload(org_a, 1000000);
-  assert r->>'expires_at' = 'infinity', 'expiração: ' || (r->>'expires_at');
+  assert (r->>'expires_at')::timestamptz < now() + interval '90 days 1 minute', 'envio pendente precisa ter prazo';
+  assert (select expires_at = 'infinity' from public.pbx_call_recordings where id = (r->>'id')::uuid), 'gravação confirmada deve ficar sem expiração';
   assert private.pbx_authorize_recording_playback((r->>'id')::uuid)->>'expires_at' = 'infinity', 'reprodução da gravação sem expiração';
   assert jsonb_array_length(private.pbx_claim_recording_purge(agent_a)) = 0, 'apagaria gravação sem expiração';
   v := public.pbx_recording_usage(org_a);
   assert v->'quota_bytes' = 'null'::jsonb and v->'retention_days' = 'null'::jsonb and v->'available_bytes' = 'null'::jsonb and v->>'used_bytes' = '1000000'
-    and v->>'total' = '1' and v->'next_expiry_at' = 'null'::jsonb, 'consumo ilimitado: ' || v::text;
+    and v->>'total' = '1' and v->'next_expiry_at' = 'null'::jsonb and v->>'unlimited_count' = '1', 'consumo ilimitado: ' || v::text;
 
   -- Limitado; reduzir o teto vale só para as próximas gravações.
   perform set_config('request.jwt.claim.sub', user_b, false);
@@ -99,6 +100,8 @@ begin
   from (select gen_random_uuid() as id, n from generate_series(1, 8) n) x;
   r := private.fixture_upload(org_a, 1000000);
   assert r->>'blocked' = 'platform', 'teto da plataforma: ' || r::text;
+  r := private.fixture_upload(org_b, 1000000);
+  assert not r ? 'blocked', 'empresa com cota parada pelo consumo das outras';
   perform public.pbx_recording_set_ceiling(107374182400);
 
   -- Limpeza: exclui o vencido, audita e mantém a chamada.
@@ -129,6 +132,24 @@ begin
   assert not (private.pbx_poll_recording_policy(agent_b)->>'enabled')::boolean, 'central continua gravando';
   perform set_config('request.jwt.claim.sub', user_b, false);
   denied := false; begin perform private.pbx_save_recording_policy(org_b, base, true); exception when check_violation then denied := true; end; assert denied, 'ativou sem liberação';
+
+  -- Depois da revogação (com folga), a nuvem não guarda chamada nova.
+  update public.pbx_recording_limits set recording_revoked_at = now() - interval '1 hour' where organization_id = org_b;
+  r := private.fixture_upload(org_b, 1000);
+  assert r->>'blocked' = 'revoked', 'guardou chamada sem liberação: ' || r::text;
+  -- Desativar continua possível mesmo com valores acima do limite atual.
+  perform private.pbx_save_recording_policy(org_b, base || '{"enabled":false,"retention_days":3650}', false);
+  assert not (select enabled from public.pbx_recording_policies where organization_id = org_b), 'não desativou';
+
+  -- Gravações sem expiração: prévia não altera; confirmação define prazo, com 24 h de folga, e audita.
+  denied := false; begin perform public.pbx_recording_expire_unlimited(org_a, 30, true); exception when insufficient_privilege then denied := true; end; assert denied, 'B definiu prazo de A';
+  perform set_config('request.jwt.claim.sub', user_a, false);
+  v := public.pbx_recording_expire_unlimited(org_a, 30, false);
+  assert v->>'affected' = '1' and v->>'due' = '0', 'prévia: ' || v::text;
+  assert (select count(*) from public.pbx_call_recordings where organization_id = org_a and expires_at = 'infinity') = 1, 'prévia alterou';
+  v := public.pbx_recording_expire_unlimited(org_a, 30, true);
+  assert not exists (select 1 from public.pbx_call_recordings where organization_id = org_a and (keep_forever or expires_at = 'infinity')), 'prazo não aplicado';
+  assert exists (select 1 from public.pbx_recording_audit where organization_id = org_a and action = 'retention_applied'), 'prazo sem auditoria';
 
   perform set_config('request.jwt.claim.sub', admin_id, false);
   insert into storage.objects (bucket_id, name) values ('pbx-call-recordings', 'sobra.wav');

@@ -96,8 +96,8 @@ export function PbxRecordingLimitsDialog({ open, onClose }: { open: boolean; onC
         </div> : <>
           <section aria-label="Plataforma" className="space-y-2 rounded-lg border border-border px-3 py-2.5">
             <div className="flex flex-wrap items-end gap-3">
-              <p className="min-w-0 flex-1 text-xs text-foreground"><span className="font-semibold">Plataforma:</span> {formatStorage(data.platform.used_bytes)} de {formatStorage(data.platform.ceiling_bytes)}</p>
-              <div className="w-64"><PbxStorageInput key={data.platform.ceiling_bytes} label="Teto da plataforma" bytes={data.platform.ceiling_bytes} disabled={saving} onChange={setCeiling} /></div>
+              <p className="min-w-0 flex-1 text-xs text-foreground"><span className="font-semibold">Armazenamento total:</span> {formatStorage(data.platform.used_bytes)} de {formatStorage(data.platform.ceiling_bytes)}</p>
+              <div className="w-64"><PbxStorageInput key={data.platform.ceiling_bytes} label="Teto para empresas ilimitadas" bytes={data.platform.ceiling_bytes} disabled={saving} onChange={setCeiling} /></div>
               {ceiling !== null && ceiling !== data.platform.ceiling_bytes && <AdminButton size="sm" loading={saving} disabled={ceiling < 1024 ** 3} onClick={() => void saveCeiling()}>Salvar teto</AdminButton>}
             </div>
             <p className="text-xs text-muted-foreground">Limpeza: última execução {when(data.cleanup.last_run_at)} · {data.cleanup.deleted_total} excluída(s) por prazo · última falha {when(data.cleanup.last_failure_at)}</p>
