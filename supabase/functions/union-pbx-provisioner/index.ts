@@ -54,6 +54,15 @@ function cleanObserved(value: unknown) {
   return result;
 }
 
+// Versão efetivamente instalada na VPS: só formatos fechados, nunca texto livre.
+function cleanRelease(value: unknown) {
+  if (!isRecord(value) || typeof value.version !== "string" || typeof value.digest !== "string") return null;
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(value.version) || !/^[a-f0-9]{64}$/.test(value.digest)) return null;
+  const drift = (Array.isArray(value.drift) ? value.drift : []).filter((name): name is string =>
+    typeof name === "string" && /^[A-Za-z0-9_@.-]{1,60}$/.test(name)).slice(0, 80);
+  return { version: value.version, digest: value.digest, drift };
+}
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") return respond({ error: "Método não permitido" }, 405);
   if ((request.headers.get("content-type") || "").split(";")[0] !== "application/json") return respond({ error: "Content-Type inválido" }, 415);
@@ -126,6 +135,17 @@ Deno.serve(async (request) => {
       };
       const beat = await admin.rpc("pbx_vps_heartbeat", { p_vps_id: id, p_info: info });
       if (beat.error || !isRecord(beat.data)) return respond({ error: "Falha temporária da ponte" }, 503);
+      const release = cleanRelease(body.release);
+      if (release) {
+        const previous = await admin.from("pbx_vps_hosts").select("release").eq("id", id).maybeSingle();
+        // Campo a campo: o jsonb devolve as chaves em outra ordem.
+        const saved_release = previous.data?.release as { version?: string; digest?: string; drift?: string[] } | null;
+        if (!previous.error && (saved_release?.version !== release.version || saved_release?.digest !== release.digest
+          || String(saved_release?.drift ?? []) !== String(release.drift))) {
+          const saved = await admin.from("pbx_vps_hosts").update({ release, release_at: new Date().toISOString() }).eq("id", id);
+          if (!saved.error) await admin.from("pbx_release_history").insert({ vps_id: id, version: release.version, digest: release.digest, drift: release.drift.length });
+        }
+      }
       let job: unknown = null;
       // Só busca trabalho se o provisionador declarou que está livre (uma operação por vez).
       if (body.idle !== false) {

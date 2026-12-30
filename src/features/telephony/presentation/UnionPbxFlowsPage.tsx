@@ -15,6 +15,7 @@ import { listUniversalTelephony, saveInboundDestination, type UniversalEnvelope 
 import { pbxRequest } from '../application/pbx-request';
 import { preparePbxPrompt } from '../application/pbx-prompt-audio';
 import { createPbxCallFlowsApi, newCallFlow, nativeCallFlow, nativeMenuPhrases, validateCallFlow, type CallFlowDraft, type CallFlowConfig, type FlowTarget, type PbxAudioPrompt, type PbxCallFlow, type PreparedPrompt } from '../application/pbx-call-flows';
+import { PbxAudioRoleSelect, PbxOwnAudioUpload, useCatalogSelections } from './PbxCatalogSelections';
 
 type Destination = { id: string; label: string; kind: 'extension' | 'queue'; ready: boolean };
 type PendingUpload = { prompt: PbxAudioPrompt; prepared: PreparedPrompt; stage: 'upload' | 'finish' };
@@ -63,6 +64,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
   const [form, setForm] = useState<CallFlowDraft>(()=>nativeCallFlow(newCallFlow()));
   const [editorOpen, setEditorOpen] = useState(false);
   usePbxWizardNavigationLock(editorOpen||busy||syncState!==null);
+  const catalogAudio=useCatalogSelections(activeOrganizationId,'flow',editorOpen?form.id||null:null,editorOpen);
   useLayoutEffect(()=>{onCloseBlockedChange?.(editorOpen&&maintenanceNumbers.length>0);},[editorOpen,maintenanceNumbers.length,onCloseBlockedChange]);
   useLayoutEffect(()=>()=>onCloseBlockedChange?.(false),[onCloseBlockedChange]);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -235,7 +237,12 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
       }
       const id=await api.saveFlow(draft);
       if(!current())return;
-      setForm(value=>({...value,id}));setSyncStep(1);
+      setForm(value=>({...value,id}));
+      // Os áudios do catálogo entram antes da confirmação, para a central aplicar tudo junto.
+      const audioError=await catalogAudio.save(id);
+      if(audioError)throw new Error(audioError);
+      if(!current())return;
+      setSyncStep(1);
       if(!await waitForFlow(api,current,id,draft.enabled))return;
       if(numbers.length){setSyncStep(2);if(!await routeNumbers(current,numbers,'flow',id,telephony?.revision))return;}
       if(current()){setEditorOpen(false);setEntryNumber('');setMaintenanceNumbers([]);finishSync('Fluxo sincronizado com sucesso.');}
@@ -363,7 +370,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
         {form.config.mode==='direct'&&!form.config.schedule_enabled&&<p className="text-xs text-muted-foreground">Se não houver menu nem horário de atendimento, a linha SIP também pode encaminhar diretamente para uma fila ou um ramal.</p>}
         {(form.config.mode==='menu'||form.config.schedule_enabled)&&<section className="space-y-2 border-t border-border pt-3"><div><AdminFieldLabel label="Voz padrão"/><AdminSelect ariaLabel="Voz padrão" value={form.config.voice||'feminino'} disabled={!writable} options={[{value:'feminino',label:'Feminina'},{value:'masculino',label:'Masculina'}]} onValueChange={value=>updateConfig({voice:value as Voice})}/></div><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>}
         {form.config.mode === 'menu' && <div className="space-y-3">
-          <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={form.config.welcome_id||''} disabled={!writable} options={greetingOptions} onValueChange={v=>updateConfig({welcome_id:v||null})}/><p className="text-xs text-muted-foreground">O Asterisk monta a locução usando a voz, a frase e a tecla selecionadas. Saudações personalizadas são liberadas pela Union.</p></div>
+          <div className="space-y-1.5"><PbxAudioRoleSelect state={catalogAudio} role="welcome" defaultLabel="Saudação padrão" disabled={!writable} legacy={{options:greetingOptions.slice(1),value:form.config.welcome_id,onChange:welcome_id=>updateConfig({welcome_id})}}/><p className="text-xs text-muted-foreground">O Asterisk monta a locução usando a voz, a frase e a tecla selecionadas. Saudações personalizadas são liberadas pela Union.</p></div>
           {form.config.options.map((option, index) => <div key={index} className="grid items-end gap-2 sm:grid-cols-[90px_1fr_1fr_auto]">
             <AdminSelect ariaLabel={`Tecla da opção ${index + 1}`} value={option.digit} disabled={!writable} options={Array.from({length:10}, (_,digit)=>({value:String(digit),label:`Tecla ${digit}`}))} onValueChange={digit => {if(form.config.options.some((item,i)=>i!==index&&item.digit===digit))return;const old=form.config.phrases||{};const next={...old};delete next[option.digit];if(old[option.digit])next[digit]=old[option.digit];updateConfig({phrases:next,options:form.config.options.map((item,i)=>i===index?{...item,digit}:item)});}} />
             <div><AdminFieldLabel label="Frase" required/><AdminSelect ariaLabel={`Frase da tecla ${option.digit}`} value={form.config.phrases?.[option.digit]||''} disabled={!writable} options={[{value:'',label:'Selecione'},...menuPhrases.map(([value,label])=>({value,label}))]} onValueChange={value=>updateConfig({phrases:{...form.config.phrases,[option.digit]:value}})}/></div>
@@ -386,6 +393,8 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end"><FInput id="pbx-flow-holidays" label="Feriados e dias sem atendimento" type="date" disabled={!writable} value={holidayDate} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setHolidayDate(event.target.value)}/><AdminButton variant="secondary" disabled={!writable||!holidayDate||holidays.split(/\s+/).includes(holidayDate)} onClick={()=>{setHolidays(value=>[...value.split(/\s+/).filter(Boolean),holidayDate].sort().join('\n'));setHolidayDate('');}}>Adicionar data</AdminButton></div>
           <div className="flex flex-wrap gap-2">{holidays.split(/\s+/).filter(Boolean).map(day=><button key={day} type="button" disabled={!writable} className="rounded-md border border-border px-2 py-1 text-xs" onClick={()=>setHolidays(value=>value.split(/\s+/).filter(d=>d!==day).join('\n'))}>{day.split('-').reverse().join('/')} ×</button>)}</div>
           <h3 className="text-sm font-semibold">Fora do horário e feriados</h3><p className="text-xs text-muted-foreground">Avisos distintos são reproduzidos automaticamente na voz escolhida. Ambos seguem o destino abaixo.</p>
+          <div className="grid gap-3 sm:grid-cols-2"><PbxAudioRoleSelect state={catalogAudio} role="closed" defaultLabel="Aviso padrão da voz" disabled={!writable}/><PbxAudioRoleSelect state={catalogAudio} role="holiday" defaultLabel="Aviso padrão da voz" disabled={!writable}/></div>
+          <PbxOwnAudioUpload state={catalogAudio} roles={['welcome','closed','holiday']} disabled={!writable}/>
           {destinationSelect('Destino fora do horário',form.config.closed_target,closed_target=>updateConfig({closed_target}))}</>}
         </div>
         <details className="space-y-3 border-t border-border pt-3"><summary className="cursor-pointer text-sm font-medium">Configurações adicionais</summary><div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-flow-number" label="Número interno (para testes)" type="number" min={100} max={9999} value={form.test_extension} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>setForm(value=>({...value,test_extension:Number(event.target.value)}))}/>{form.config.schedule_enabled&&<FInput id="pbx-flow-zone" label="Fuso horário" value={form.config.timezone} maxLength={64} disabled={!writable} onChange={(event:React.ChangeEvent<HTMLInputElement>)=>updateConfig({timezone:event.target.value})}/>}</div></details>

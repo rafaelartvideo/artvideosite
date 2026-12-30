@@ -81,7 +81,12 @@ test('serviço e instaladores: usuário restrito, limites de recursos, backup, v
   for (const setting of ['NoNewPrivileges=true', 'ProtectSystem=strict', 'MemoryMax=', 'CPUQuota=', 'LogRateLimitBurst=']) assert.ok(unit.includes(setting), setting);
   assert.match(installSh, /--check/);
   assert.match(installSh, /sandbox_probe/);
-  assert.match(installPs, /'agent\.py'/);
+  // O pacote é a versão oficial inteira (release.json), nunca uma lista parcial de arquivos.
+  assert.ok(installPs.includes("$release.files.PSObject.Properties.Name"));
+  assert.ok(installSh.includes('for name in "${modules[@]}"; do install_file'));
+  assert.match(installSh, /--rollback/);
+  const release = JSON.parse(read('scripts/union-pbx-agent/release.json'));
+  for (const name of ['agent.py', 'provisioner.py', 'audio_catalog.py', 'tenant_profile.py']) assert.ok(release.files[name], name);
   assert.match(installSh, /--token-stdin/);
   assert.match(installSh, /backup/i);
   assert.match(installPs, /-CheckOnly/);

@@ -9,6 +9,8 @@ import { PbxActionConfirmation } from './PbxActionConfirmation';
 import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
 import { PbxPeriodicPreview } from './PbxPeriodicPreview';
 import { PbxHelp } from './PbxSettingsUi';
+import { PbxAudioRoleSelect, PbxOwnAudioUpload, useCatalogSelections } from './PbxCatalogSelections';
+import { PbxCatalogPlayer } from './PbxCatalogPlayer';
 
 type Grant={prompt_id:string};
 type Prompt={id:string;label:string;status:string};
@@ -34,6 +36,7 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
  const [saving,setSaving]=useState(false);
  const [error,setError]=useState('');
  const [loadFailed,setLoadFailed]=useState(false);
+ const audio=useCatalogSelections(organizationId,'queue',queueId,true);
  useEffect(()=>{
   const scope=new AbortController();
   setLoading(true);setError('');setLoadFailed(false);setAssets([]);setData(initial);setConfigured(false);setPeriodicReady(false);setSavedPeriodic(true);setRoutingReady(false);setSavedRouting(false);setTargets({queue:[],extension:[]});
@@ -67,7 +70,8 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
   return()=>{cancelled=true;};
  },[organizationId,data.voice]);
  const move=(index:number,delta:number)=>setData(d=>{const list=[...d.periodic_sequence];const to=index+delta;if(to<0||to>=list.length)return d;[list[index],list[to]]=[list[to],list[index]];return {...d,periodic_sequence:list};});
- const options=[{value:'',label:'Saudação padrão'},...assets.map(a=>({value:a.id,label:a.label+' · Personalizado Union'}))];
+ const prompts=assets.map(a=>({value:a.id,label:a.label+' · Personalizado Union'}));
+ const chosenNotice=(notice:Notice)=>{const id=audio.value(notice);return id?audio.catalog?.audios.find(item=>item.id===id):undefined;};
  const needsTarget=data.enabled&&data.timeout_action!=='hangup';
  const eligibleTargets=data.timeout_action==='queue'?targets.queue:targets.extension;
  const validTarget=!needsTarget||eligibleTargets.some(t=>t.value===data.timeout_target_id);
@@ -76,6 +80,9 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
   setConfirmOpen(false);
   setSaving(true);setError('');
   try{
+   // As escolhas do catálogo vão antes: a gravação da recepção reaplica a fila já com elas.
+   const audioError=await audio.save(queueId);
+   if(audioError)throw Error(audioError);
    const params={p_org:organizationId,p_queue:queueId,p_enabled:data.enabled,p_voice:data.voice,p_welcome:data.enabled?data.welcome_id:null,p_interval:data.interval_seconds};
    const {error:err}=routingReady?await supabase.rpc('pbx_save_queue_reception_v2',{...params,p_periodic:data.periodic_enabled,p_sequence:data.periodic_sequence,p_timeout_action:data.enabled?data.timeout_action:'hangup',p_timeout_target:needsTarget?data.timeout_target_id:null}):periodicReady?await supabase.rpc('pbx_save_queue_periodic_reception',{...params,p_periodic:data.periodic_enabled,p_sequence:data.periodic_sequence}):await supabase.rpc('pbx_save_queue_reception',params);
    if(err)throw Error(err.message);
@@ -90,9 +97,12 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
   </header>
   {loading?<PbxSettingsSpinner/>:loadFailed?<p role="alert" className="text-sm text-destructive">{error}</p>:data.enabled&&<>
    <section className="space-y-3 rounded-lg border border-border p-3">
-    <div className="flex items-center gap-1"><AdminFieldLabel label="Voz padrão"/><PbxHelp>Avisos de espera e encerramento acompanham a voz escolhida. Música padrão da central.</PbxHelp></div>
+    <div className="flex items-center gap-1"><AdminFieldLabel label="Voz padrão"/><PbxHelp>Avisos de espera e encerramento acompanham a voz escolhida, exceto os substituídos por um áudio do catálogo. Sem escolha, toca a música padrão da central.</PbxHelp></div>
     <PbxStandardVoicePreview key={organizationId} selected={data.voice} disabled={saving} onSelect={voice=>setData(d=>({...d,voice}))}/>
-    <div><AdminFieldLabel label="Boas-vindas"/><AdminSelect ariaLabel="Boas-vindas" value={data.welcome_id||''} options={options} disabled={saving} onValueChange={v=>setData(d=>({...d,welcome_id:v||null}))}/></div>
+    <PbxAudioRoleSelect state={audio} role="welcome" defaultLabel="Saudação padrão" disabled={saving} legacy={{options:prompts,value:data.welcome_id,onChange:welcome_id=>setData(d=>({...d,welcome_id}))}}/>
+    <PbxAudioRoleSelect state={audio} role="music" defaultLabel="Música padrão da central" disabled={saving}/>
+    <PbxOwnAudioUpload state={audio} roles={['welcome','music','periodic','wait','timeout']} disabled={saving}/>
+    {audio.catalog&&!audio.catalog.ready&&audio.catalog.audios.length>0&&<p className="text-xs text-muted-foreground">Aguardando atualização do agente para usar o catálogo de áudios.</p>}
    </section>
    <section className="space-y-3 rounded-lg border border-border p-3">
     <header className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">Avisos de espera</h3><FToggle label="Ativo" checked={data.periodic_enabled} disabled={saving||!periodicReady} onChange={periodic_enabled=>setData(d=>({...d,periodic_enabled}))}/></header>
@@ -101,13 +111,17 @@ export function UnionPbxReceptionSettings({organizationId,queueId,queueName,onSa
      <div className="flex items-center gap-1"><AdminFieldLabel label="Ordem dos avisos"/><PbxHelp>Ao terminar a lista, a central volta ao primeiro aviso enquanto a chamada permanece na fila.</PbxHelp></div>
      {data.periodic_sequence.map((notice,index)=><div key={index} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
       <span className="text-xs text-muted-foreground">{index+1}.</span><div className="min-w-[150px] flex-1"><AdminSelect ariaLabel={'Aviso '+(index+1)} value={notice} disabled={saving||!periodicReady} options={[...new Set([notice,...catalog.filter(n=>!data.periodic_sequence.includes(n))])].map(n=>({value:n,label:noticeLabels[n]}))} onValueChange={v=>setData(d=>({...d,periodic_sequence:d.periodic_sequence.map((n,i)=>i===index?v as Notice:n)}))}/></div>
-      <PbxPeriodicPreview key={organizationId+data.voice+notice} organizationId={organizationId} voice={data.voice} notice={notice}/>
+      {chosenNotice(notice)?<PbxCatalogPlayer key={chosenNotice(notice)!.sha256} sha256={chosenNotice(notice)!.sha256} durationSeconds={chosenNotice(notice)!.duration_seconds} label="Ouvir aviso"/>:<PbxPeriodicPreview key={organizationId+data.voice+notice} organizationId={organizationId} voice={data.voice} notice={notice}/>}
       <button type="button" aria-label="Mover aviso para cima" disabled={saving||!periodicReady||index===0} onClick={()=>move(index,-1)} className="rounded p-1.5 hover:bg-muted disabled:opacity-30"><ArrowUp size={15}/></button>
       <button type="button" aria-label="Mover aviso para baixo" disabled={saving||!periodicReady||index===data.periodic_sequence.length-1} onClick={()=>move(index,1)} className="rounded p-1.5 hover:bg-muted disabled:opacity-30"><ArrowDown size={15}/></button>
       <button type="button" aria-label="Remover aviso" disabled={saving||!periodicReady||data.periodic_sequence.length===1} onClick={()=>setData(d=>({...d,periodic_sequence:d.periodic_sequence.filter((_,i)=>i!==index)}))} className="rounded p-1.5 text-destructive hover:bg-muted disabled:opacity-30"><Trash2 size={15}/></button>
       <button type="button" aria-label="Adicionar aviso" disabled={saving||!periodicReady||!catalog.some(n=>!data.periodic_sequence.includes(n))} onClick={()=>setData(d=>{const next=catalog.find(n=>!d.periodic_sequence.includes(n));return next?{...d,periodic_sequence:[...d.periodic_sequence,next]}:d;})} className="rounded p-1.5 text-primary hover:bg-muted disabled:opacity-30"><Plus size={16}/></button>
      </div>)}
     </>}
+    <div className="grid gap-3 sm:grid-cols-2">
+     {data.periodic_enabled&&data.periodic_sequence.map(notice=><PbxAudioRoleSelect key={notice} state={audio} role={notice} defaultLabel="Áudio padrão da voz" disabled={saving}/>)}
+     {data.timeout_action==='hangup'&&<PbxAudioRoleSelect state={audio} role="timeout" defaultLabel="Encerramento padrão da voz" disabled={saving}/>}
+    </div>
     <div className="grid gap-3 sm:grid-cols-2">
      {data.periodic_enabled&&<FInput label="Intervalo entre avisos (s)" type="number" min={15} max={120} value={data.interval_seconds} disabled={saving} onChange={e=>setData(d=>({...d,interval_seconds:Number(e.target.value)}))}/>}
      <div><div className="flex items-center gap-1"><AdminFieldLabel label="Após o tempo máximo de espera"/><PbxHelp>O tempo máximo é definido na fila. Aplica-se somente às filas com limite de espera.</PbxHelp></div><AdminSelect ariaLabel="Destino após espera" value={data.timeout_action} disabled={saving||!routingReady} options={[{value:'hangup',label:'Reproduzir aviso e encerrar'},{value:'queue',label:'Encaminhar para outra fila'},{value:'extension',label:'Encaminhar para um ramal'}]} onValueChange={v=>setData(d=>({...d,timeout_action:v as TimeoutAction,timeout_target_id:null}))}/></div>

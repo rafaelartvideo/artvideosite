@@ -2,18 +2,21 @@ const SAMPLE_RATE = 8000;
 const MAX_SECONDS = 60;
 const MAX_INPUT_BYTES = 20 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
+// Somente a música de espera do catálogo passa de um minuto.
+const MUSIC_MAX_SECONDS = 180;
 
-function checkDuration(duration: number): void {
-  if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_SECONDS) {
-    throw new Error('O áudio deve ter duração válida de até 60 segundos.');
+function checkDuration(duration: number, maxSeconds = MAX_SECONDS): void {
+  if (!Number.isFinite(duration) || duration <= 0 || duration > maxSeconds) {
+    throw new Error(`O áudio deve ter duração válida de até ${maxSeconds} segundos.`);
   }
 }
 
 /** Encodes already mixed/resampled mono samples as signed PCM16 WAV. */
-export function encodePbxWav(samples: Float32Array): ArrayBuffer {
-  checkDuration(samples.length / SAMPLE_RATE);
+export function encodePbxWav(samples: Float32Array, maxSeconds = MAX_SECONDS): ArrayBuffer {
+  const limit = Math.min(maxSeconds, MUSIC_MAX_SECONDS);
+  checkDuration(samples.length / SAMPLE_RATE, limit);
   const size = 44 + samples.length * 2;
-  if (size > MAX_OUTPUT_BYTES) throw new Error('O áudio convertido deve ter até 1 MB.');
+  if (size > Math.max(MAX_OUTPUT_BYTES, 44 + limit * SAMPLE_RATE * 2)) throw new Error('O áudio convertido deve ter até 1 MB.');
   const bytes = new ArrayBuffer(size);
   const view = new DataView(bytes);
   const text = (offset: number, value: string) => {
@@ -34,7 +37,7 @@ export function encodePbxWav(samples: Float32Array): ArrayBuffer {
 }
 
 /** Local conversion only: never plays the input or requests microphone access. */
-export async function preparePbxPrompt(input: File | Blob, signal?: AbortSignal): Promise<{
+export async function preparePbxPrompt(input: File | Blob, signal?: AbortSignal, maxSeconds = MAX_SECONDS): Promise<{
   blob: Blob;
   sha256: string;
   durationSeconds: number;
@@ -75,7 +78,7 @@ export async function preparePbxPrompt(input: File | Blob, signal?: AbortSignal)
     });
     const duration = await wait(metadata);
     // Check compressed media metadata before allocating a decoded audio buffer.
-    checkDuration(duration);
+    checkDuration(duration, maxSeconds);
     if (typeof AudioContext === 'undefined' || typeof OfflineAudioContext === 'undefined') {
       throw new Error('Este navegador não permite converter o áudio.');
     }
@@ -88,7 +91,7 @@ export async function preparePbxPrompt(input: File | Blob, signal?: AbortSignal)
       if (stopped) throw stopped;
       throw new Error('Não foi possível decodificar este áudio. Use outro arquivo.');
     }
-    checkDuration(decoded.duration);
+    checkDuration(decoded.duration, maxSeconds);
     const length = Math.ceil(decoded.duration * SAMPLE_RATE);
     const offline = new OfflineAudioContext(1, length, SAMPLE_RATE);
     source = offline.createBufferSource();
@@ -96,7 +99,7 @@ export async function preparePbxPrompt(input: File | Blob, signal?: AbortSignal)
     source.connect(offline.destination);
     source.start();
     const rendered = await wait(offline.startRendering());
-    const bytes = encodePbxWav(rendered.getChannelData(0));
+    const bytes = encodePbxWav(rendered.getChannelData(0), maxSeconds);
     const hash = await wait(crypto.subtle.digest('SHA-256', bytes));
     return {
       blob: new Blob([bytes], { type: 'audio/wav' }),
