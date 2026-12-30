@@ -24,7 +24,21 @@ Deno.serve(async req=>{
   try{for(;;){const {done,value}=await reader.read();if(done)break;if(offset+value.length>size){await reader.cancel();return respond(413,{error:"Tamanho inválido"});}raw.set(value,offset);offset+=value.length;}}finally{reader.releaseLock();}
   const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",raw)),n=>n.toString(16).padStart(2,"0")).join("");
   if(offset!==size||digest!==sha||new TextDecoder().decode(raw.slice(0,4))!=="RIFF"||new TextDecoder().decode(raw.slice(8,12))!=="WAVE")return respond(400,{error:"WAV divergente"});
+  // Barreira anti-repetição: o carimbo assinado de cada prévia só avança. Uma requisição antiga reenviada
+  // dentro da janela de tempo não regrava o arquivo.
+  const signedTime=Number(time),key_={organization_id:a.organization_id,notice,voice};
+  const claim=await admin.from("pbx_preview_publications").update({signed_time:signedTime,updated_at:new Date().toISOString()}).eq("organization_id",a.organization_id).eq("notice",notice).eq("voice",voice).lt("signed_time",signedTime).select("voice");
+  if(claim.error)return respond(503,{error:"Publicação indisponível"});
+  if(!claim.data?.length){
+   const created=await admin.from("pbx_preview_publications").insert({...key_,source:"custom",signed_time:signedTime});
+   if(created.error)return respond(409,{error:"Requisição repetida"});
+  }
   const {error:write}=await admin.storage.from("pbx-queue-previews").upload(notice==="standard"?"standard/periodic_"+voice+".wav":a.organization_id+"/"+notice+"_"+voice+".wav",raw,{contentType:"audio/wav",upsert:true});
-  if(write)return respond(503,{error:"Publicação indisponível"});return respond(200,{ok:true,voice});
+  if(write)return respond(503,{error:"Publicação indisponível"});
+  const done=await admin.from("pbx_preview_publications").update({source:"custom",sha256:sha,published_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq("organization_id",a.organization_id).eq("notice",notice).eq("voice",voice).eq("signed_time",signedTime).select("voice");
+  if(done.error)return respond(503,{error:"Publicação não registrada"});
+  // Outra publicação da mesma prévia passou na frente: sem checksum confirmado, o agente envia de novo.
+  if(!done.data?.length)await admin.from("pbx_preview_publications").update({sha256:null}).eq("organization_id",a.organization_id).eq("notice",notice).eq("voice",voice);
+  return respond(200,{ok:true,voice});
  }catch{return respond(503,{error:"Publicação indisponível"});}
 });

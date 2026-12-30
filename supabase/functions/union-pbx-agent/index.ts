@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.112.3";
+import {attachCatalogAudio,syncPreviews} from "../_shared/pbx-catalog-delivery.ts";
 import { createHash } from "node:crypto";
 
 type AgentAdmin = ReturnType<typeof createClient<any>>;
@@ -249,6 +250,17 @@ Deno.serve(async request=>{
       const unlimitedReady=(body.protocol_version===2||body.protocol_version===3)&&routingReady;
       const periodicCap=await admin.from("pbx_agents").update({unlimited_queue_wait_ready:unlimitedReady,queue_periodic_ready_at:periodicReady?new Date().toISOString():null,queue_timeout_ready_at:routingReady?new Date().toISOString():null}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
       if(periodicCap.error)console.error("PBX periodic capability unavailable");
+      // Catálogo de áudios: só agentes atualizados declaram a capacidade e sincronizam prévias.
+      const catalogReady=Array.isArray(body.features)&&body.features.length<=32&&body.features.includes("audio-catalog-v1");
+      let previewPublish:string[]|undefined;
+      if(catalogReady){
+        const ready=await admin.from("pbx_agents").update({audio_catalog_ready_at:new Date().toISOString()}).eq("id",agent.id).eq("enabled",true).eq("last_sequence",seq);
+        if(ready.error)console.error("PBX audio catalog capability unavailable");
+        if(body.audio_sync!==undefined){
+          try{previewPublish=await syncPreviews(admin,agent.organization_id,isPlatform,body.audio_sync);}
+          catch{console.error("PBX preview sync unavailable");}
+        }
+      }
       // Telemetria enviada no mesmo ciclo assinado, sem conexao adicional
       // e sem bloquear ramais ou a entrega de credenciais em caso de falha.
       // Optional signed observations; old agents continue operating unchanged.
@@ -550,7 +562,12 @@ Deno.serve(async request=>{
           }
         }catch{recordingPolicy=undefined;console.error('PBX recording configuration unavailable');}
       }
+      try{
+        queueJobs=await attachCatalogAudio(admin,agent.organization_id,"queue",queueJobs,job=>String(job.id),catalogReady);
+        flowJobs=await attachCatalogAudio(admin,agent.organization_id,"flow",flowJobs as {flow:{id:string}}[],job=>job.flow.id,catalogReady);
+      }catch{queueJobs=[];flowJobs=[];console.error("PBX catalog audio unavailable");}
       return respond({jobs:data||[],login_requests:loginRequests||[],queue_jobs:queueJobs,
+        ...(previewPublish===undefined?{}:{preview_publish:previewPublish}),
         history_endpoints: [...historyEndpoints],availability_jobs:availabilityJobs,flow_jobs:flowJobs,
         ...(sipTrunks===undefined?{}:{sip_trunks:sipTrunks}),...(legacyTrunks===undefined?{}:{legacy_trunks:legacyTrunks}),...(callModes===undefined?{}:{call_modes:callModes}),...(universalTelephony===undefined?{}:{universal_telephony:universalTelephony}),...(recordingPolicy===undefined?{}:{recording_policy:recordingPolicy})});
     }
