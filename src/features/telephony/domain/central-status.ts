@@ -148,9 +148,11 @@ export function hostSummary(metrics: Record<string, unknown> | null | undefined)
 /** Consumo de disco informado pela VPS; versões antigas do provisionador não enviam estes valores. */
 export function storageRows(metrics: Record<string, unknown> | null | undefined) {
   const size = (name: string) => (typeof metrics?.[name] === "number" ? (metrics[name] as number).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " GB" : "—");
+  const megabytes = (name: string) => (typeof metrics?.[name] === "number" ? (metrics[name] as number).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + " MB" : "—");
   return [
     { label: "Espaço livre", value: size("disk_free_gb") }, { label: "Gravações temporárias", value: size("spool_gb") },
     { label: "Cache de áudios", value: size("cache_gb") }, { label: "Backups", value: size("backups_gb") },
+    { label: "Avisos instalados", value: megabytes("audio_mb") }, { label: "Economia por cópia única", value: megabytes("audio_saved_mb") },
   ];
 }
 

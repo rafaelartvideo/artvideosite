@@ -71,7 +71,7 @@ test('métricas, diagnóstico e estado da VPS não inventam valores', () => {
   assert.ok(disk(4)[0].text.includes('as ligações seguem'));
   assert.equal(disk(7)[0].level, 'warning');
   assert.deepEqual(disk(40), []);
-  assert.deepEqual(m.storageRows({ disk_free_gb: 40 }).map(row => row.value), ['40 GB', '—', '—', '—']);
+  assert.deepEqual(m.storageRows({ disk_free_gb: 40 }).map(row => row.value), ['40 GB', '—', '—', '—', '—', '—']);
   assert.equal(m.infraRefreshMs([{ status: 'running' }], false), 5000);
   assert.equal(m.infraRefreshMs([], false), 30000);
   assert.equal(m.infraRefreshMs([{ status: 'running' }], true), 60000);

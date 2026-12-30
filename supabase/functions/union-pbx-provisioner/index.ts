@@ -33,7 +33,7 @@ async function verify(publicKey: string, signature: string, message: string) {
 
 // Somente números finitos e conhecidos: métricas nunca viram canal para texto livre.
 function cleanMetrics(value: unknown) {
-  const allowed = ["cpu_percent", "load1", "mem_total_mb", "mem_used_mb", "disk_total_gb", "disk_used_gb", "disk_free_gb", "spool_gb", "cache_gb", "backups_gb",
+  const allowed = ["cpu_percent", "load1", "mem_total_mb", "mem_used_mb", "disk_total_gb", "disk_used_gb", "disk_free_gb", "spool_gb", "cache_gb", "backups_gb", "audio_mb", "audio_saved_mb",
     "uptime_s", "active_calls", "agents_running"];
   const result: Record<string, number> = {};
   if (!isRecord(value)) return result;

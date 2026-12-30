@@ -7,8 +7,10 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
+import audio_store
 import provisioner
 import release
 import release_signing as signing
@@ -299,6 +301,23 @@ class ProvisionerUpdateTest(unittest.TestCase):
             self.assertFalse(target.exists())
             worker.apply_host_settings({'recording_min_free_bytes': 10737418240, 'command': 'id'})
             self.assertEqual(json.loads(target.read_text()), {'recording_min_free_bytes': 10737418240})
+
+    def test_audio_maintenance_runs_once_a_day_only_without_calls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            clock = [100.0]
+            sounds = Path(folder) / 'sounds'
+            (sounds / ('a' * 32)).mkdir(parents=True)
+            (sounds / ('a' * 32) / 'x.wav').write_bytes(b'x' * 2000000)
+            worker = provisioner.Provisioner(None, None, None, state_dir=Path(folder) / 'provisioner', sounds=sounds,
+                                             monotonic=lambda: clock[0])
+            with patch.object(audio_store, 'clean', side_effect=audio_store.UnreadableReference('x')) as clean:
+                self.assertEqual(worker.maintain_audio({'active_calls': 1.0}), {})
+                expected = {'audio_mb': 2.0, 'audio_saved_mb': 0.0}
+                self.assertEqual(worker.maintain_audio({'active_calls': 0.0}), expected, 'limpeza recusada nao perde a medida')
+                self.assertEqual(worker.maintain_audio({'active_calls': 0.0}), expected)
+                clock[0] += 24 * 3600
+                worker.maintain_audio({'active_calls': 0.0})
+                self.assertEqual(clean.call_count, 2)
 
     def test_one_presented_version(self):
         self.assertEqual(provisioner.VERSION, release.VERSION)

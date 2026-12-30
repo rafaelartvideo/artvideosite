@@ -16,7 +16,7 @@ import sys
 
 VERSION = '2.1.0'
 MODULES = (
-    'agent.py', 'audio_catalog.py', 'call_flows.py', 'call_history.py', 'call_mode_runtime.py', 'call_modes.py',
+    'agent.py', 'audio_catalog.py', 'audio_store.py', 'call_flows.py', 'call_history.py', 'call_mode_runtime.py', 'call_modes.py',
     'configure_queue_reception.py', 'extension_presence.py', 'flow_runtime.py', 'inbound_router.py', 'isolation_audit.py',
     'legacy_trunks.py', 'local_queue_reload.py', 'managed_migrations.py', 'manager_bootstrap.py', 'outbound_capacity.py', 'outbound_router.py',
     'process_lock.py', 'provisioner.py', 'publish_queue_periodic_previews.py', 'queue_availability.py', 'recording_agi.py',

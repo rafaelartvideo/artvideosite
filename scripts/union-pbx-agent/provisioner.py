@@ -64,6 +64,7 @@ LEGACY_UNIT = "union-pbx-agent.service"
 UPDATER_UNIT = "union-pbx-updater.service"
 UPDATES_DIR = Path("/var/lib/union-pbx-agent/updates")
 HOST_SETTINGS = Path("/etc/asterisk/union-host.json")
+SOUNDS_DIR = Path("/var/lib/asterisk/sounds/union")
 # Onde o PABX consome disco, para o painel da infraestrutura.
 STORAGE_PATHS = {"spool_gb": ("/var/spool/asterisk/union-recordings",), "cache_gb": ("/var/lib/union-pbx-agent/audio-cache",),
                  "backups_gb": ("/var/lib/union-pbx-agent/backups", "/root/union-provisioner-install-*")}
@@ -482,12 +483,13 @@ class Provisioner:
     def __init__(self, api, runner, sampler, *, tenant_root: Path = TENANT_ROOT, state_dir: Path = STATE_DIR,
                  asterisk_files=ASTERISK_FILES, agent_script: Path = AGENT_SCRIPT, unit_template: Path = UNIT_TEMPLATE,
                  sleep=time.sleep, monotonic=time.monotonic, agent_state_root: Path = AGENT_STATE_ROOT,
-                 updates_dir: Path = UPDATES_DIR, host_settings: Path = HOST_SETTINGS,
+                 updates_dir: Path = UPDATES_DIR, host_settings: Path = HOST_SETTINGS, sounds: Path = SOUNDS_DIR,
                  universal_dir: Path = UNIVERSAL_DIR, universal_dropin: Path = UNIVERSAL_DROPIN):
         self.api, self.runner, self.sampler = api, runner, sampler
         self.agent_state_root, self.universal_dir, self.universal_dropin = agent_state_root, universal_dir, universal_dropin
         self.prepare_attempts: dict[str, tuple[float, int]] = {}
         self.updates_dir, self.host_settings = Path(updates_dir), Path(host_settings)
+        self.sounds, self._next_audio, self._audio_report = Path(sounds), 0.0, {}
         self.tenant_root, self.state_dir, self.asterisk_files = tenant_root, state_dir, tuple(asterisk_files)
         self.agent_script, self.unit_template, self.sleep, self.monotonic = agent_script, unit_template, sleep, monotonic
         self.state_file = state_dir / "state.json"
@@ -530,6 +532,7 @@ class Provisioner:
     def poll_once(self, idle: bool = True) -> int:
         """Um ciclo: batimento, trabalho (se houver) e reconciliacao. Devolve a espera sugerida."""
         metrics, observed = self.sampler.snapshot([item["organization_id"] for item in self.desired])
+        metrics = {**metrics, **self.maintain_audio(metrics)}
         reply = self.api.call({"action": "poll", "idle": idle, "agent_version": self.agent_version(),
                                "asterisk_version": self.sampler.asterisk_version(), "metrics": metrics, "observed": observed,
                                "desired_hash": self.desired_hash, "release": self.installed_release(), "updater": True})
@@ -564,6 +567,23 @@ class Provisioner:
             os.chmod(self.host_settings, 0o644)
         except OSError:
             self.rate_limited_log("Reserva de disco nao gravada.")
+
+    def maintain_audio(self, metrics: dict) -> dict:
+        """Uma vez por dia, sem chamadas: uma copia por conteudo e limpeza do que ficou sem referencia."""
+        if self.monotonic() >= self._next_audio and metrics.get("active_calls") == 0 and self.sounds.is_dir():
+            self._next_audio = self.monotonic() + 24 * 3600
+            try:
+                import audio_store
+                self._report_audio(audio_store.dedupe(self.sounds))
+                audio_store.clean(self.sounds, state=self.state_dir.parent / "audio-unused.json")
+                self._report_audio(audio_store.usage(self.sounds))
+            except (ImportError, OSError, ValueError) as error:
+                self.rate_limited_log("Manutencao dos audios adiada: " + type(error).__name__)
+        return self._audio_report
+
+    def _report_audio(self, report: dict) -> None:
+        self._audio_report = {"audio_mb": round(report["physical_bytes"] / 1e6, 2),
+                              "audio_saved_mb": round(report["saved_bytes"] / 1e6, 2)}
 
     def flush_update_status(self) -> None:
         """Reenvia o resultado final que o atualizador nao conseguiu entregar ao CRM."""

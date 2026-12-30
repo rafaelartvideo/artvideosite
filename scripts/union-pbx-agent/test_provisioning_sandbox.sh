@@ -64,7 +64,8 @@ EOF
 docker build -q -t union-pbx-sandbox-test "$work/ctx" >/dev/null
 
 # Caminhos gravaveis = ReadWritePaths da unit real do repositorio (tudo o mais fica somente leitura).
-paths="$(grep '^ReadWritePaths=' "$here/union-pbx-provisioner.service" | cut -d= -f2-)"
+# O prefixo "-" do systemd (caminho opcional) nao faz parte do caminho.
+paths="$(grep '^ReadWritePaths=' "$here/union-pbx-provisioner.service" | cut -d= -f2- | tr ' ' '\n' | sed 's/^-//')"
 mounts=()
 for path in $paths; do mounts+=(--tmpfs "$path:rw,mode=0755"); done
 # O estado do cofre de chaves fica dentro de /etc/union-pbx-agent (ja listado); /tmp e privado (PrivateTmp).
