@@ -1,3 +1,4 @@
+import { useAiSections } from "@/features/union-ai/application/use-ai-sections";
 import { useEffect,useState } from "react";
 import { crmGroups } from "@/features/customers/presentation/CrmNavigation";
 import { ArrowLeft, Building2, Globe, LayoutGrid, PanelLeftClose, PanelLeftOpen, Plug, Settings, Wrench, ChevronDown, Users, UserRoundPlus, BriefcaseBusiness, Filter, ChartNoAxesCombined, ListTodo, Target, Megaphone } from "lucide-react";
@@ -38,6 +39,7 @@ export function AdminSidebar({
   const { collapsed, canCollapse, toggleCollapsed } = useAdminSidebarLayout();
   const activeOrganization = organizations.find(organization => organization.organization_id === activeOrganizationId) ?? null;
   const isPlatformOperatorOrganization = activeOrganization?.is_platform_operator === true;
+  const aiAccess = useAiSections();
   const isArtVideoOrganization = activeOrganization?.is_artvideo_tenant === true;
   const brandingQuery = useCompanySettingsQuery(activeOrganizationId);
   const { url: menuLogoUrl } = useMediaUrl(brandingQuery.data?.company_menu_logo_media_id ?? null);
@@ -90,6 +92,7 @@ export function AdminSidebar({
   const canAccessTools = (
     canAccessTab("printCenter")
     || hasPermission("tools.view")
+      || aiAccess.length > 0
     || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
     || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
   ) && (
@@ -102,7 +105,7 @@ export function AdminSidebar({
       || ((isArtVideoOrganization || isPlatformOperatorOrganization || hasModule("queue")) && hasPermission("queue.view"))
       || ((isPlatformOperatorOrganization || hasModule("pbx")) && (hasPermission("pbx.view") || hasPermission("pbx.recordings.view") || hasPermission("pbx.recordings.manage")))
       || ((isPlatformOperatorOrganization || hasModule("marketplace")) && hasPermission("marketplace.view"))
-      || ((isPlatformOperatorOrganization || hasModule("ai")) && hasPermission("ai.view"))
+      || aiAccess.length > 0
     );
   const canAccessPlatformSettings = isPlatformOperatorOrganization && canAccessTab("settings");
   const visibleMainItems = mainItems.filter(item => canAccessTab(item.id as AdminTab));

@@ -24,7 +24,7 @@ const INTEGRATIONS = [
   { key: "whatsapp", title: "WhatsApp · WuzAPI", category: "Comunicação", description: "Motor de mensagens da Union; cada empresa utiliza uma sessão isolada.", icon: MessageCircle, ready: true },
   { key: "pbx", title: "PABX · SIP/Asterisk", category: "Telefonia", description: "Ramais e filas de telefonia interna com isolamento por empresa.", icon: Phone, ready: true },
   { key: "queue", title: "Union Senhas", category: "Atendimento", description: "Integração da fila eletrônica aos atendimentos e ordens de serviço.", icon: Ticket, ready: true },
-  { key: "ai", title: "Union IA", category: "Inteligência artificial", description: "Recursos de IA disponibilizados pela plataforma conforme o plano.", icon: Bot, ready: true },
+  { key: "document_ai", title: "Leitura de documentos com IA", category: "Inteligência artificial", description: "Leitura de fotos e PDFs de despesas no Financeiro, com limites por empresa.", icon: Bot, ready: true },
 ] as const;
 
 type IntegrationKey = typeof INTEGRATIONS[number]["key"];
@@ -32,7 +32,7 @@ type PartnerRow = { id: string; name: string; status: string };
 type ModuleRow = { organization_id: string; module_key: string; is_enabled: boolean };
 const PAGE_SIZE = 15;
 
-type IntegrationTool = "union-whatsapp" | "union-pbx" | "union-senhas" | "union-ia";
+type IntegrationTool = "union-whatsapp" | "union-pbx" | "union-senhas" | "uni";
 
 export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () => void; onOpenTool: (tool: IntegrationTool) => void }) {
   const { hasPermission, user, activeOrganizationId, organizations } = useAuth();
@@ -71,9 +71,9 @@ export function PlatformIntegrationsPage({ onBack, onOpenTool }: { onBack: () =>
   const canAdministerFiscal = isPlatformOperatorOrganization && canManage && hasPermission("platform.management.manage");
   const provider = INTEGRATIONS.find(item => item.key === selected)!;
   const relatedTool: IntegrationTool | null = selected === "pbx" ? "union-pbx" : selected === "queue" ? "union-senhas"
-    : selected === "ai" ? "union-ia" : selected === "whatsapp" ? "union-whatsapp" : null;
+    : selected === "document_ai" ? "uni" : selected === "whatsapp" ? "union-whatsapp" : null;
   const canOpenRelatedTool = selected === "pbx" ? hasPermission("pbx.view") : selected === "queue" ? hasPermission("queue.manage")
-    : selected === "ai" ? hasPermission("ai.view") : selected === "whatsapp" ? hasPermission("whatsapp.inbox.view") : false;
+    : selected === "document_ai" ? hasPermission("document_ai.use") : selected === "whatsapp" ? hasPermission("whatsapp.inbox.view") : false;
   // Estado das centrais de todas as empresas em UMA consulta (somente administrador geral).
   useEffect(() => {
     if (selected !== "pbx" || !canAdministerPbx) { setCentralStatuses({}); return; }

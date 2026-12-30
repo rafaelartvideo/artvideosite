@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { Database, List, MapPinned, MessageSquare, Monitor, Phone, Store, Bot, ShieldCheck, Printer } from "lucide-react";
+import { Database, List, MapPinned, MessageSquare, Monitor, Phone, Store, ShieldCheck, Printer } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import type { AdminPageState, AdminTab } from "@/features/admin-shell/domain/admin.types";
@@ -23,6 +23,9 @@ import { WhatsAppConnectionNotice } from "@/features/whatsapp-channels/presentat
 import { TermsAcceptanceGate } from "@/features/terms/presentation/TermsAcceptanceGate";
 import { CompanySegmentsOnboardingGate } from "@/features/segments/presentation/CompanySegments";
 import type { PendingOrganizationTerm } from "@/features/terms/infrastructure/terms.repository";
+import { useAiSections } from "@/features/union-ai/application/use-ai-sections";
+import { useUniContextRelease } from "@/features/union-ai/application/use-uni-context-release";
+import { UniMark } from "@/features/union-ai/presentation/UniBrand";
 
 const ApplicationsPage = lazy(() => import("@/features/applications/presentation/ApplicationsPage").then(({ ApplicationsPage }) => ({ default: ApplicationsPage })));
 const WorkstationsPage = lazy(() => import("@/features/workstations/presentation/WorkstationsPage").then(({ WorkstationsPage }) => ({ default: WorkstationsPage })));
@@ -70,7 +73,8 @@ const SiteRequestsPage = lazy(() => import("@/features/settings/presentation/Sit
 const TabTerms = lazy(() => import("@/features/terms/presentation/TabTerms").then(({ TabTerms }) => ({ default: TabTerms })));
 const QueueIntegrationToolPage = lazy(() => import("@/features/queue-integration/presentation/QueueIntegrationToolPage").then(({ QueueIntegrationToolPage }) => ({ default: QueueIntegrationToolPage })));
 const MarketplaceToolPage = lazy(() => import("@/features/marketplace/presentation/MarketplaceToolPage").then(({ MarketplaceToolPage }) => ({ default: MarketplaceToolPage })));
-const UnionAiToolPage = lazy(() => import("@/features/union-ai/presentation/UnionAiToolPage").then(({ UnionAiToolPage }) => ({ default: UnionAiToolPage })));
+const UniDrawer = lazy(() => import("@/features/union-ai/presentation/UniDrawer").then(({ UniDrawer }) => ({ default: UniDrawer })));
+const UniToolPage = lazy(() => import("@/features/union-ai/presentation/UniToolPage").then(({ UniToolPage }) => ({ default: UniToolPage })));
 const UnionPbxToolPage = lazy(() => import("@/features/telephony/presentation/UnionPbxToolPage").then(({ UnionPbxToolPage }) => ({ default: UnionPbxToolPage })));
 const loadPbxSettingsDialog = () => import("@/features/telephony/presentation/UnionPbxSettingsDialog").then(({ UnionPbxSettingsDialog }) => ({ default: UnionPbxSettingsDialog }));
 const UnionPbxSettingsDialog = lazy(loadPbxSettingsDialog);
@@ -146,16 +150,19 @@ export function AdminDashboard({
   pendingTerms: PendingOrganizationTerm[];
 }) {
   const { user, profile, role, loading, signOut, hasPermission, hasModule, organizations, activeOrganizationId, setActiveOrganization } = useAuth();
+  useUniContextRelease();
   const location = useLocation();
   const navigate = useNavigate();
   const route = resolveAdminRoute(location.pathname);
   const activeTab = route.tab;
-  const viewportWorkspace = activeTab === "fieldTracking" || (activeTab === "tools" && route.resourceId === "union-whatsapp");
+  const viewportWorkspace = activeTab === "fieldTracking" || (activeTab === "tools" && (route.resourceId === "union-whatsapp" || route.resourceId === "uni"));
   const locationState = (location.state as AdminLocationState | null) || null;
   const requestedCrmMode = activeTab === "crm" || new URLSearchParams(location.search).get("mode") === "crm";
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [page, setPage] = useState<AdminPageState>(null);
   const [pbxModalSection,setPbxModalSection] = useState<UnionPbxSection|null>(null);
+  const [uniOpen,setUniOpen] = useState(false);
+  useEffect(()=>setUniOpen(false),[activeOrganizationId,location.pathname]);
   const contentRef = useRef<HTMLDivElement>(null);
   // Guarda a posição da lista de OS enquanto uma OS ocupa a mesma rota.
   const ordersListScrollRef = useRef<number | null>(null);
@@ -166,6 +173,7 @@ export function AdminDashboard({
   useEffect(()=>{if(activeTab==="tools"&&route.resourceId==="union-pbx"&&user?.id&&activeOrganizationId)void loadPbxSettingsDialog().catch(()=>{});},[activeTab,route.resourceId,user?.id,activeOrganizationId]);
   const activeOrganizationName = activeOrganization?.organization_name || null;
   const isPlatformOperatorOrganization = activeOrganization?.is_platform_operator === true;
+  const aiAccess = useAiSections();
   const isArtVideoOrganization = activeOrganization?.is_artvideo_tenant === true;
   const crmMode = isPlatformOperatorOrganization && requestedCrmMode;
 
@@ -235,6 +243,7 @@ export function AdminDashboard({
       canAccessTab("printCenter")
       || hasPermission("workstations.view")
       || hasPermission("tools.view")
+      || aiAccess.length > 0
       || (hasPermission("whatsapp.inbox.view") && hasPermission("whatsapp.inbox.menu.view"))
       || ((isPlatformOperatorOrganization || hasModule("whatsapp")) && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete")))
     ) && (
@@ -249,7 +258,7 @@ export function AdminDashboard({
       || ((isArtVideoOrganization || isPlatformOperatorOrganization || hasModule("queue")) && hasPermission("queue.view"))
       || ((isPlatformOperatorOrganization || hasModule("pbx")) && (hasPermission("pbx.view") || hasPermission("pbx.recordings.view") || hasPermission("pbx.recordings.manage")))
       || ((isPlatformOperatorOrganization || hasModule("marketplace")) && hasPermission("marketplace.view"))
-      || ((isPlatformOperatorOrganization || hasModule("ai")) && hasPermission("ai.view"))
+      || aiAccess.length > 0
     );
     return hasPermission(permissionForTab[tab]) && isAdminModuleEnabled(tab, hasModule);
   };
@@ -405,7 +414,8 @@ export function AdminDashboard({
     && (hasPermission("settings.channels.view") || hasPermission("settings.channels.manage") || hasPermission("settings.channels.delete"));
   const canAccessUnionCatalogTool = isPlatformOperatorOrganization && hasPermission("platform.catalog.view");
   const canAccessMarketplaceTool = (isPlatformOperatorOrganization || hasModule("marketplace")) && hasPermission("marketplace.view");
-  const canAccessAiTool = (isPlatformOperatorOrganization || hasModule("ai")) && hasPermission("ai.view");
+  const canAccessUniTool = hasModule("uni") && hasPermission("uni.use");
+  const canAccessAiAdmin = aiAccess.length > 0;
   const canAccessPbxTool = (isPlatformOperatorOrganization || hasModule("pbx")) && hasPermission("pbx.view");
   const canAccessPbxRecordings = hasPermission("pbx.recordings.view") || hasPermission("pbx.recordings.manage");
   const canAccessPbxModule = canAccessPbxTool || ((isPlatformOperatorOrganization || hasModule("pbx")) && canAccessPbxRecordings);
@@ -427,7 +437,7 @@ export function AdminDashboard({
     ...(canAccessMarketplaceTool ? [
       { id: "marketplace", label: "Marketplace Union", icon: Store, description: isPlatformOperatorOrganization ? "Modere lojas, anúncios e categorias do marketplace." : "Configure sua loja e gerencie serviços e produtos publicados.", href: null },
     ] : []),
-    ...(canAccessAiTool ? [{ id: "union-ia", label: "Union IA", icon: Bot, description: "Consumo, histórico e limites de inteligência artificial.", href: null }] : []),
+    ...(canAccessAiAdmin ? [{ id: "uni", label: canAccessUniTool ? "Uni" : "Uni — Inteligência artificial", icon: UniMark, description: canAccessUniTool ? "Converse com o agente e acompanhe o consumo de IA." : "Consumo, histórico e limites de inteligência artificial.", href: null }] : []),
     ...(canAccessPbxModule ? [{ id: "union-pbx", label: "PABX Union", icon: Phone, description: canAccessPbxTool ? "Conecte o ramal WebRTC e teste o audio sem sair do CRM." : "Consulte as gravações autorizadas da empresa.", href: null }] : []),
     ...(canAccessQueueTool ? [
       {
@@ -476,10 +486,7 @@ export function AdminDashboard({
         navigateAdmin("tools", "marketplace");
         return;
       }
-      if (id === "union-ia" && canAccessAiTool) {
-        navigateAdmin("tools", "union-ia");
-        return;
-      }
+      if (id === "uni" && canAccessAiAdmin) { navigateAdmin("tools", "uni"); return; }
       if (id === "union-pbx" && canAccessPbxModule) {
         navigateAdmin("tools", "union-pbx", canAccessPbxTool ? null : "gravacoes");
         return;
@@ -506,10 +513,10 @@ export function AdminDashboard({
             : route.subpage === "historico"
               ? <UnionPbxHistoryPage key={activeOrganizationId || 'no-organization'} onBack={() => navigateAdmin("tools", "union-pbx")} />
               : null /* Telefone persistente montado fora das rotas; o assistente abre por cima dele. */
+    : route.resourceId === "uni"
+    ? canAccessAiAdmin ? <UniToolPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} /> : <Navigate to={adminPath("tools")} replace />
     : route.resourceId === "union-ia"
-    ? canAccessAiTool
-      ? <UnionAiToolPage onBack={() => navigateAdmin("tools")} />
-      : <Navigate to={adminPath("tools")} replace />
+    ? <Navigate to={adminPath("tools", "uni")} replace />
     : route.resourceId === "workstations"
     ? canAccessWorkstationsTool
       ? <WorkstationsPage key={activeOrganizationId || "no-organization"} onBack={() => navigateAdmin("tools")} />
@@ -596,6 +603,7 @@ export function AdminDashboard({
       roleName={roleName}
       canViewPlanUsage={!isPlatformOperatorOrganization && hasPermission("settings.details.view")}
       canQuickPrint={Boolean(activeOrganizationId && hasModule("documents") && hasPermission("documents.quick_print.use"))}
+      onOpenUni={canAccessUniTool && !(activeTab === "tools" && route.resourceId === "uni") ? () => setUniOpen(true) : undefined}
       onOrganizationChange={handleOrganizationChange}
       onSignOut={() => signOut()}
       onToggleSidebar={() => setSidebarOpen(current => !current)}
@@ -768,6 +776,9 @@ export function AdminDashboard({
       <TermsAcceptanceGate initialPending={pendingTerms} />
       <CompanySegmentsOnboardingGate hasPendingTerms={pendingTerms.length > 0} />
       </UnionWhatsAppActivityProvider>
+      {uniOpen && canAccessUniTool && activeOrganizationId && <Suspense fallback={null}><UniDrawer organizationId={activeOrganizationId} onClose={() => setUniOpen(false)} onReopen={() => setUniOpen(true)}
+        screen={{ tab: activeTab === "tools" && route.resourceId ? route.resourceId : activeTab, resource_id: route.resourceId }}
+        orderId={activeTab === "orders" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(route.resourceId || "") && hasPermission("orders.view") && hasPermission("orders.details.view") ? route.resourceId || undefined : undefined} /></Suspense>}
     </AdminLayout>
     </AdminPageContext.Provider>;
 }

@@ -27,6 +27,11 @@ verify_jwt = false
 verify_jwt = false
 
 
+# Vigia das conversas por voz do Uni: chamada pelo agendamento do banco, sem usuário logado.
+# A função confere o segredo gerado na própria migration antes de qualquer ação.
+[functions.union-ai-voice-watchdog]
+verify_jwt = false
+
 # Ponte autenticada entre o CRM Union World e o Supabase da Fila.
 # O usuário do CRM precisa estar autenticado; as credenciais do segundo projeto ficam apenas no servidor.
 [functions.queue-integration]

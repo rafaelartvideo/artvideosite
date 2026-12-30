@@ -91,7 +91,7 @@ function EntryDetailContent({
         ? "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"
         : "border-border bg-background text-foreground";
   const dueMessage = dueUrgency === "today" ? " · Vence hoje" : dueUrgency === "overdue" ? " · Vencido" : "";
-  const originLabel = detail.origin_type === "manual" ? "Cadastro manual" : detail.origin_type === "service_order" ? "Ordem de Serviço" : detail.origin_type === "inventory_purchase" ? "Compra de estoque" : detail.origin_type === "recurring" ? "Recorrência" : "Outros";
+  const originLabel = detail.origin_type === "manual" ? (detail.source_details?.created_via === "uni" ? "Uni" : "Cadastro manual") : detail.origin_type === "service_order" ? "Ordem de Serviço" : detail.origin_type === "inventory_purchase" ? "Compra de estoque" : detail.origin_type === "recurring" ? "Recorrência" : "Outros";
   const warrantyPending = detail.source_details?.billing_model === "partner_warranty" && detail.source_details?.receivable_status === "pending_details";
   const categories = [...new Set(detail.allocations.map(item => item.category_name_snapshot).filter(name=>Boolean(name?.trim())))].join(", ");
   const editable = canEdit && ["draft", "pending", "rejected", "approved"].includes(detail.approval_status) && detail.origin_type === "manual" && detail.settlements.length === 0;

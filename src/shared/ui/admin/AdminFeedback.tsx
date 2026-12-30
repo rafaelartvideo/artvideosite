@@ -481,6 +481,7 @@ export function AdminFeedbackHost({ busy = false, busyText = "Carregando..." }: 
   </>;
 }
 
+/** Sem as opções, é a confirmação de exclusão. `tone="primary"` serve a autorizações que não apagam nada. */
 export function ConfirmDialog({ message, onConfirm, onCancel, title = "Confirmar exclusão", confirmLabel = "Excluir", busyLabel = "Excluindo...", tone = "danger" }: { message: string; onConfirm: () => void | Promise<unknown>; onCancel: () => void; title?: string; confirmLabel?: string; busyLabel?: string; tone?: "danger" | "primary" }) {
   const [confirming, setConfirming] = useState(false);
 
