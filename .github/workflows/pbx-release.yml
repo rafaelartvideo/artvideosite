@@ -1,0 +1,65 @@
+name: Publicar versão do PABX
+
+# Publica a versão oficial (release.json) assinada. A chave privada existe só no ambiente protegido
+# "pbx-release", que exige aprovação antes de cada publicação. Nada aqui acessa a VPS.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Notas da versão (aparecem no CRM)
+        required: true
+        type: string
+      use_next_key:
+        description: Assinar com a chave nova (somente depois que a VPS já a recebeu)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pbx-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pbx-release
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Testes do agente
+        run: sudo python3 -m unittest discover -s scripts/union-pbx-agent -p 'test_*.py'
+
+      - name: Montar, assinar e publicar
+        env:
+          SIGNING_KEY: ${{ inputs.use_next_key && secrets.PBX_RELEASE_SIGNING_KEY_NEXT || secrets.PBX_RELEASE_SIGNING_KEY }}
+          NOTES: ${{ inputs.notes }}
+          SEQUENCE: ${{ github.run_number }}
+          PUBLISH_URL: https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-pbx-release
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SIGNING_KEY" || { echo "Chave de publicação não configurada (rode setup-release-key.sh)."; exit 1; }
+          trap 'rm -f "$RUNNER_TEMP/signing.pem"' EXIT
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/signing.pem"
+          python3 -B scripts/union-pbx-agent/release_signing.py build "$RUNNER_TEMP/dist" \
+            --sequence "$SEQUENCE" --commit "$GITHUB_SHA" --key "$RUNNER_TEMP/signing.pem" --note "$NOTES"
+          rm -f "$RUNNER_TEMP/signing.pem"
+          python3 - "$RUNNER_TEMP/dist" <<'PY'
+          import base64, json, os, sys, urllib.request
+          from pathlib import Path
+          folder = Path(sys.argv[1])
+          body = json.dumps({'manifest': (folder / 'manifest.json').read_text(), 'signature': (folder / 'manifest.sig').read_text(),
+                             'package_base64': base64.b64encode((folder / 'package.tar.gz').read_bytes()).decode()}).encode()
+          request = urllib.request.Request(os.environ['PUBLISH_URL'], body, method='POST', headers={'Content-Type': 'application/json'})
+          try:
+              with urllib.request.urlopen(request, timeout=60) as response:
+                  print(response.read().decode())
+          except urllib.error.HTTPError as error:
+              sys.exit('Publicação recusada (HTTP ' + str(error.code) + '): ' + error.read().decode()[:300])
+          PY

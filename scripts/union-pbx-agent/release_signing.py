@@ -4,7 +4,7 @@
 O mesmo modulo monta e assina na publicacao e verifica na VPS. A VPS so aceita pacote assinado por uma chave
 publica que ELA ja tem em release-keys.json; o servidor que entrega o pacote nao e considerado confiavel.
 
-  python3 release_signing.py build <saida> --sequence N --commit SHA --key chave.pem --key-id ID [--note TEXTO]...
+  python3 release_signing.py build <saida> --sequence N --commit SHA --key chave.pem [--note TEXTO]...
 """
 import argparse
 import base64
@@ -105,6 +105,19 @@ def load_keys(path):
     return keys
 
 
+def key_id_of(private_key, keys):
+    """Identificador, na lista publica, da chave privada em uso."""
+    with tempfile.TemporaryDirectory() as folder:
+        public = Path(folder) / 'public.der'
+        if _openssl(['pkey', '-in', str(private_key), '-pubout', '-outform', 'DER', '-out', str(public)]).returncode != 0:
+            raise ReleaseError('Chave privada invalida.')
+        raw = public.read_bytes()[len(SPKI_PREFIX):]
+    for key_id, known in keys.items():
+        if known == raw:
+            return key_id
+    raise ReleaseError('A chave de publicacao nao esta em release-keys.json.')
+
+
 def verify(manifest, signature, keys):
     """Devolve o manifesto ja conferido. Nada do conteudo e usado antes da assinatura valer."""
     if not isinstance(manifest, bytes) or not 0 < len(manifest) <= MAX_MANIFEST_BYTES:
@@ -172,18 +185,18 @@ def main(argv=None):
     build.add_argument('--sequence', type=int, required=True)
     build.add_argument('--commit', required=True)
     build.add_argument('--key', required=True)
-    build.add_argument('--key-id', required=True)
     build.add_argument('--note', action='append', default=[])
     args = parser.parse_args(argv)
     folder = Path(__file__).resolve().parent
     if release.installed_report(folder)['drift']:
         raise ReleaseError('release.json desatualizado; rode release.py write.')
+    keys = load_keys(folder / 'release-keys.json')
     package, files = build_package(folder)
     manifest = build_manifest(package, files, version=release.VERSION, sequence=args.sequence, commit=args.commit,
-                              key_id=args.key_id, notes=args.note)
+                              key_id=key_id_of(args.key, keys), notes=args.note)
     signature = sign(manifest, args.key)
     # Confere com a chave publica versionada: chave errada falha aqui, antes de publicar.
-    verify(manifest, signature, load_keys(folder / 'release-keys.json'))
+    verify(manifest, signature, keys)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'package.tar.gz').write_bytes(package)

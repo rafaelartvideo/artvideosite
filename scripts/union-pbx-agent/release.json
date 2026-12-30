@@ -1,5 +1,5 @@
 {
-  "digest": "a21a28f21c6d282de2d2d8ae2f0fcce7b9af839c83e5dc89e16add0b0009098f",
+  "digest": "ccb28704c214bb23e357487851703434a6bbf0c562ffb3d2254725f759f12ceb",
   "files": {
     "agent.py": "68510282feae06e41c604a353dbf040bcf4ac6b180af52bbdb29f5951955e2ea",
     "audio_catalog.py": "1090c0e1fedb2812a7a4469bdd017607055986b6012f143a3cf4d96cb72834c1",
@@ -27,7 +27,7 @@
     "recording_upload.py": "6e042e853674c1c8ab9dd77e65d67927b7b72832208598769cbfd3fff68991b5",
     "recordings.py": "f16a3c84950c9224af91c9cc06b2d9912ec46953796fdbd9a55516ce403f915c",
     "release.py": "0cce12b2195a78596c0ac0523b41596310b72b6d15b80c88e8b3ab306849199d",
-    "release_signing.py": "1af07d6b48a3f2e1f8777f296cd130a511b61439ad754eb68656ed1efb5fd488",
+    "release_signing.py": "8d446dec3a35630c05d0e8707eb36eecdff83466f89175e58a89efb4b21854fe",
     "sip_accounts_v2.py": "e80a6da69dc564f3d54f157f4622da30d9a2ee4a516044e742462f123c4f7f69",
     "sip_trunk_runtime.py": "d271c5298363b81f3dd569c8fc99ba72efb324b2a03e79c73452a5085a6ecfdc",
     "sip_trunks.py": "d553e602025a7035fc659888fa9eea2f6037795bc260fdd5f09a702704592c38",

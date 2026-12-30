@@ -153,12 +153,33 @@ Deno.serve(async (request) => {
         if (claim.error) return respond({ error: "Falha temporária da ponte" }, 503);
         job = claim.data ?? null;
       }
+      // Atualização pedida no CRM: só para quem tem atualizador. A VPS confere a assinatura por conta própria.
+      let update: unknown = null;
+      if (body.updater === true) {
+        const next = await admin.rpc("pbx_vps_next_update", { p_vps_id: id });
+        if (!next.error && isRecord(next.data)) {
+          if (next.data.action === "install") {
+            const signed = await admin.storage.from("pbx-releases").createSignedUrl(Number(next.data.sequence) + ".tar.gz", 900);
+            if (!signed.error && signed.data?.signedUrl) update = { ...next.data, url: signed.data.signedUrl };
+          } else update = next.data;
+        }
+      }
       return respond({
+        update,
         next_poll_seconds: Number(beat.data.next_poll_seconds) || 30,
         desired_hash: beat.data.desired_hash ?? null,
         desired: beat.data.desired ?? null,
         job,
       });
+    }
+
+    if (body.action === "update_report") {
+      const updateId = typeof body.update_id === "string" && uuid.test(body.update_id) ? body.update_id : null;
+      const state = String(body.state || "");
+      if (!updateId || !/^[a-z_]{4,20}$/.test(state)) return respond({ error: "Relato inválido" }, 400);
+      const { data, error } = await admin.rpc("pbx_vps_report_update", { p_vps_id: id, p_update_id: updateId, p_state: state, p_detail: text(body.detail, 200) });
+      if (error || !isRecord(data)) return respond({ error: "Relato recusado" }, 400);
+      return respond({ cancel: data.cancel === true });
     }
 
     if (body.action === "step") {

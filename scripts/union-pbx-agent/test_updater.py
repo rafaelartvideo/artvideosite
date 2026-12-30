@@ -91,6 +91,11 @@ class SignedUpdateTest(unittest.TestCase):
         self.assertEqual(sorted(item.name for item in target.iterdir()), signing.package_names(FOLDER))
         self.assertEqual(release.installed_report(target)['drift'], [])
 
+    def test_key_id_comes_from_the_private_key(self):
+        self.assertEqual(signing.key_id_of(self.key, self.keys), 'k1')
+        with self.assertRaises(signing.ReleaseError):
+            signing.key_id_of(self.other, self.keys)
+
     def test_tampering_wrong_key_and_revoked_key_are_refused(self):
         manifest = self.manifest()
         signature = signing.sign(manifest, self.key)
