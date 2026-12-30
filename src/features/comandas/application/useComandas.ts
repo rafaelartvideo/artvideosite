@@ -63,9 +63,11 @@ export function useLaunchQueue(organizationId: string, refresh: () => unknown) {
 
   const send = useCallback((entry: LaunchEntry, queued: boolean) => {
     const repository = comandasRepository(entry.organizationId);
+    // Vai também no primeiro envio: se a saída liberou o cartão nesse meio tempo, o banco recusa em vez de
+    // lançar na conta do próximo cliente.
     const resend = queued
       ? { expectedTabId: entry.expectedTabId, ageSeconds: Math.ceil((Date.now() - entry.queuedAt) / 1000) }
-      : undefined;
+      : entry.expectedTabId ? { expectedTabId: entry.expectedTabId, ageSeconds: 0 } : undefined;
     return entry.kind === "plate"
       ? repository.launchPlate(entry.cardNumber, entry.mode, entry.grams, entry.requestId, resend)
       : repository.addProduct(entry.cardNumber, entry.itemId, entry.quantity, entry.requestId, resend);

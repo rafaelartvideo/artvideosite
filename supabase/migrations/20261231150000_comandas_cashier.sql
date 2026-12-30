@@ -1,9 +1,10 @@
 -- Union World Comandas: caixa junto da balança (dinheiro, débito e crédito) e saída que libera na leitura.
 -- Aditiva: amplia as formas aceitas em comanda_payments, troca o corpo de comanda_register_payment_v1 (mesma
--- assinatura), cria comanda_exit_v1 e renomeia rótulos de permissão. comanda_exit_status_v1 e
+-- assinatura), cria comanda_exit_v1, inclui as conferências da saída em comanda_report_v1 e renomeia rótulos de permissão. comanda_exit_status_v1 e
 -- comanda_release_v1 ficam: o site publicado ainda as usa até o deploy.
--- Reversão: apagar comanda_exit_v1, recriar comanda_register_payment_v1 como em 20261231000000 e voltar a
--- restrição de method para ('pix','pix_key','manual') enquanto não houver pagamento nas formas novas.
+-- Reversão: apagar comanda_exit_v1, recriar comanda_register_payment_v1 e comanda_report_v1 como em
+-- 20261231000000 e voltar a restrição de method para ('pix','pix_key','manual') enquanto não houver pagamento
+-- nas formas novas.
 begin;
 set local lock_timeout = '5s';
 
@@ -87,11 +88,12 @@ begin
                    when v_totals.paid_cents > v_totals.total_cents then 'refund'
                    when v_totals.total_cents = 0 then 'empty'
                    when not v_totals.has_plate then 'check' else 'ok' end;
-  -- Falta pagar, ou nada lançado: o atendimento continua aberto para receber ou lançar.
-  if not v_repeated and v_status in ('ok','check','refund') then
+  -- Só quem deve continua aberto: atendimento sem consumo também fecha, para o próximo não herdar mesa nem hora.
+  if not v_repeated and v_status <> 'owes' then
     update public.comanda_payments set status='cancelled' where tab_id=v_tab.id and method='pix' and status='pending';
     update public.comanda_tabs set status='closed', closed_at=now(), closed_by=auth.uid(),
-      close_note=case v_status when 'refund' then 'Saída: pago a mais, conferir devolução' when 'check' then 'Saída: sem prato lançado' end
+      close_note=case v_status when 'refund' then 'Saída: pago a mais, conferir devolução' when 'check' then 'Saída: sem prato lançado'
+        when 'empty' then 'Saída: nada lançado' end
      where id=v_tab.id
     returning * into v_tab;
   end if;
@@ -100,5 +102,42 @@ begin
 end $$;
 revoke all on function public.comanda_exit_v1(uuid, integer) from public, anon;
 grant execute on function public.comanda_exit_v1(uuid, integer) to authenticated;
+
+create or replace function public.comanda_report_v1(p_organization_id uuid, p_day date)
+returns jsonb language plpgsql stable security definer set search_path to '' as $$
+declare v_from timestamptz; v_to timestamptz;
+begin
+  perform private.comanda_require(p_organization_id, 'comandas.manage');
+  v_from := p_day::timestamp at time zone 'America/Sao_Paulo';
+  v_to := (p_day + 1)::timestamp at time zone 'America/Sao_Paulo';
+  return jsonb_build_object(
+    'received', coalesce((select jsonb_agg(x) from (select method, count(*) as count, sum(amount_cents) as cents
+        from public.comanda_payments where organization_id=p_organization_id and status='confirmed'
+         and confirmed_at>=v_from and confirmed_at<v_to group by method order by method) x), '[]'::jsonb),
+    'closed_tabs', (select count(*) from public.comanda_tabs where organization_id=p_organization_id and status='closed' and closed_at>=v_from and closed_at<v_to),
+    'needs_review', coalesce((select jsonb_agg(x) from (select c.number as card, p.amount_cents as cents, p.confirmed_at
+        from public.comanda_payments p join public.comanda_tabs t on t.id=p.tab_id join public.comanda_cards c on c.id=t.card_id
+       where p.organization_id=p_organization_id and p.needs_review order by p.confirmed_at desc limit 50) x), '[]'::jsonb),
+    'items', coalesce((select jsonb_agg(x) from (select case when i.kind='product' then i.description when i.kind='plate_weight' then 'Prato por quilo'
+          when i.kind='plate_buffet' then 'Buffet livre' else 'Buffet livre infantil' end as name,
+          sum(i.quantity) as quantity, sum(i.total_cents) as cents, sum(i.net_grams) as grams
+        from public.comanda_items i where i.organization_id=p_organization_id and i.cancelled_at is null
+         and i.created_at>=v_from and i.created_at<v_to group by 1 order by 3 desc) x), '[]'::jsonb),
+    'staff', coalesce((select jsonb_agg(x) from (select coalesce(a.full_name, a.username, 'Funcionário') as name, count(*) as launches, sum(i.total_cents) as cents
+        from public.comanda_items i left join public.profiles a on a.id=i.created_by
+       where i.organization_id=p_organization_id and i.cancelled_at is null and i.created_at>=v_from and i.created_at<v_to group by 1 order by 3 desc) x), '[]'::jsonb),
+    'cancelled', coalesce((select jsonb_agg(x) from (select i.description, i.total_cents as cents, i.cancel_reason as reason,
+          coalesce(a.full_name, a.username, 'Funcionário') as by, i.cancelled_at
+        from public.comanda_items i left join public.profiles a on a.id=i.cancelled_by
+       where i.organization_id=p_organization_id and i.cancelled_at>=v_from and i.cancelled_at<v_to order by i.cancelled_at desc limit 100) x), '[]'::jsonb),
+    -- A saída fecha sozinha: o que precisa de conferência fica aqui para o gerente.
+    'exit_alerts', coalesce((select jsonb_agg(x) from (select c.number as card, t.close_note as note, t.closed_at,
+          s.total_cents as total, s.paid_cents as paid
+        from public.comanda_tabs t join public.comanda_cards c on c.id=t.card_id cross join lateral private.comanda_totals(t.id) s
+       where t.organization_id=p_organization_id and t.close_note is not null and t.closed_at>=v_from and t.closed_at<v_to
+       order by t.closed_at desc limit 100) x), '[]'::jsonb),
+    'stock_shortfalls', (select coalesce(sum(stock_shortfall),0) from public.comanda_tabs where organization_id=p_organization_id and closed_at>=v_from and closed_at<v_to)
+  );
+end $$;
 
 commit;

@@ -37,6 +37,9 @@ export function ManagerReport() {
     {data && <>
       {data.needs_review.length > 0 && <Block title="Recebimentos para conferir" empty=""
         rows={data.needs_review.map((item) => ["Comanda " + item.card, new Date(item.confirmed_at).toLocaleString("pt-BR"), formatCents(item.cents)])} />}
+      {!!data.exit_alerts?.length && <Block title="Conferências da saída" empty=""
+        rows={data.exit_alerts.map((item) => ["Comanda " + item.card, item.note + " · " + new Date(item.closed_at).toLocaleTimeString("pt-BR"),
+          item.paid > item.total ? "Devolver " + formatCents(item.paid - item.total) : formatCents(item.total)])} />}
       <dl className="grid grid-cols-3 gap-2">
         <Stat label="Recebido" value={formatCents(received)} />
         <Stat label="Encerradas" value={data.closed_tabs} />

@@ -48,7 +48,8 @@ export function ExitScreen() {
 
   const result = reading?.result;
   const panel = result ? PANELS[result.status] : null;
-  const released = result?.status === "ok" || result?.status === "check" || result?.status === "refund";
+  // "Nada lançado" só libera quando havia atendimento aberto; cartão sem uso não tem o que liberar.
+  const released = Boolean(result?.opened_at) && result?.status !== "owes";
   const total = result?.total_cents || 0;
   const paid = result?.paid_cents || 0;
 

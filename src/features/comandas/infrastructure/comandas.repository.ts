@@ -21,6 +21,7 @@ export type Stock = { items: StockItem[]; movements: StockMovement[] };
 export type StockItemInput = Omit<StockItem, "id" | "quantity"> & { id: string | null; initial_quantity: number };
 export type ComandaReport = {
   received: { method: string; count: number; cents: number }[];
+  exit_alerts?: { card: number; note: string; closed_at: string; total: number; paid: number }[];
   closed_tabs: number;
   needs_review: { card: number; cents: number; confirmed_at: string }[];
   items: { name: string; quantity: number; cents: number; grams: number | null }[];

@@ -288,7 +288,7 @@ assert.deepEqual([owes.status, owes.total_cents, owes.paid_cents], ["owes", 1800
 assert.equal(await tabStatus(8), "open");
 assert.equal((await exitNow(saida, 12)).status, "empty");
 
-// só bebida: paga libera, com o aviso gravado; tudo cancelado não fecha
+// só bebida: paga libera, com o aviso gravado; tudo cancelado também libera o cartão
 assert.equal(await move(gestor, "in", 5, id(975)), 8);
 await add(garcom, 12, 1, id(976));
 await receive(caixa, [12], "credit", 900);
@@ -297,7 +297,8 @@ assert.equal(await value("select close_note from comanda_tabs t join comanda_car
 await add(garcom, 13, 1, id(977));
 await as(gestor, "select comanda_cancel_item_v1($1,$2,'pedido errado')", [A, await value("select id from comanda_items where request_id=$1", [id(977)])]);
 assert.equal((await exitNow(saida, 13)).status, "empty");
-assert.equal(await tabStatus(13), "open");
+assert.equal(await tabStatus(13), "closed");
+assert.deepEqual([(await exitNow(saida, 13)).status, (await exitNow(saida, 13)).repeated], ["empty", true]);
 
 await as(gestor, "select comanda_block_card_v1($1,14)", [A]);
 assert.equal((await exitNow(saida, 14)).status, "blocked");
@@ -308,5 +309,17 @@ await denied("", "select comanda_exit_v1($1,9)", [A], /permission denied/, "anon
 assert.equal(await tabStatus(9), "open");
 const methods = (await call(gestor, "select comanda_report_v1($1,(now() at time zone 'America/Sao_Paulo')::date)", [A])).received.map((r) => r.method);
 for (const method of ["cash", "debit", "credit", "pix_key"]) assert.ok(methods.includes(method), method);
+// item cancelado depois de pago: a saída libera e a devolução fica no relatório do gerente
+await plate(caixa, 9, "weight", 300, id(979));
+await receive(caixa, [9], "cash", 800);
+await as(gestor, "select comanda_cancel_item_v1($1,$2,'cobrado errado')", [A, await value("select id from comanda_items where request_id=$1", [id(979)])]);
+assert.equal((await exitNow(saida, 9)).status, "refund");
+const alerts = (await call(gestor, "select comanda_report_v1($1,(now() at time zone 'America/Sao_Paulo')::date)", [A])).exit_alerts;
+const refund = alerts.find((row) => row.card === 9);
+assert.deepEqual([refund.paid - refund.total, refund.note], [800, "Saída: pago a mais, conferir devolução"]);
+assert.ok(alerts.some((row) => row.card === 12) && alerts.some((row) => row.card === 13));
+// primeiro envio com o atendimento que a tela via: depois da saída não cai na conta do próximo
+const before = await value("select t.id from comanda_tabs t join comanda_cards c on c.id=t.card_id where c.organization_id=$1 and c.number=9 order by t.opened_at desc limit 1", [A]);
+await assert.rejects(call(caixa, "select comanda_launch_plate_v1($1,9,'weight',300,$2,$3,0)", [A, id(980), before]), /atendimento desta comanda mudou/);
 console.log("Comandas: ok");
 await db.close();
