@@ -5,9 +5,25 @@ const EMISSION = BASE + "/emissao-api/v1";
 const TYPES = new Set(["nfe", "nfce", "cte", "nfse", "eventonfe", "eventocte"]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CNPJ = /^\d{14}$/;
-const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities","partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications","partner_profile_options","partner_grants","product_gtin"]);
-const DRAFT = new Set(["create", "save", "validate", "prepare_nfse", "prepare_nfe", "partner_draft_delete","partner_catalog_save","partner_profile_save","reconcile"]);
-const EXTERNAL = new Set(["issue", "process_pending", "event"]);
+const EMISSION_READ = new Set(["bootstrap", "catalog", "list", "detail", "download", "panel_detail", "panel_download", "preparation_options", "nfe_preparation_options", "partner_capabilities","partner_catalog_search","partner_profile_list","partner_series_list","partner_classifications","partner_profile_options","partner_grants","product_gtin","cte_start","cte_preparation_options","cte_detail","cte_status"]);
+const DRAFT = new Set(["create", "save", "validate", "prepare_nfse", "prepare_nfe", "partner_draft_delete","partner_catalog_save","partner_profile_save","reconcile","cte_prepare","company_csc"]);
+const EXTERNAL = new Set(["issue", "process_pending", "event", "cte_event", "cte_reconcile"]);
+// Sem Idempotency-Key: só retomam o que já foi registrado no provedor.
+const UNKEYED = new Set(["process_pending", "cte_reconcile"]);
+// Gravações da NFC-e (65) e do CT-e (57). Liberadas apenas pelo fluxo próprio
+// desses modelos, que confere perfil, permissão e estado antes de chamar.
+export function directEmissionWrite(operation,payload,confirm){
+  const keys=Object.keys(payload).sort().join(",");
+  const id=UUID.test(payload.id||"");
+  if(operation==="create")return keys==="commercial,model,series"&&["65","57"].includes(payload.model);
+  if(operation==="save")return keys==="commercial,id,revision"&&id&&Number.isSafeInteger(payload.revision)&&payload.revision>=0;
+  if(operation==="validate")return keys==="id,profile_id,profile_version"&&id;
+  if(["issue","process_pending","cte_reconcile"].includes(operation))return keys==="id"&&id;
+  if(["event","cte_event"].includes(operation))return keys==="event,id,kind"&&id&&["cancel","correct"].includes(payload.kind);
+  if(operation==="company_csc")return confirm===true&&keys==="csc,csc_id";
+  if(operation==="partner_profile_save")return confirm===true&&payload.model==="65";
+  return operation==="cte_prepare"&&confirm===true;
+}
 
 export class FiscalProviderError extends Error {
   constructor(message, { status = 0, uncertain = false, providerCode = null, phase = "transport", validationFields = [], validationMessage = null, fieldMessages = null } = {}) {
@@ -75,7 +91,7 @@ function validateContext(company, environment) {
 function validObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false, allowGoodsProductionPreparation = false, allowGoodsProductionDrafts = false, allowGoodsProductionIssue = false, allowGoodsProductionEvents = false, allowProductionDraftSave = false, allowPartnerDraftDelete = false, allowPartnerCatalogWrite = false, allowPartnerAuthorization = false, allowNfseReconciliation = false, allowPartnerProfileWrite = false } = {}) {
+export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch, timeoutMs = 15000, allowHomologationWrites = false, allowNfseProductionDrafts = false, allowNfseProductionIssue = false, allowNfseProductionPreparation = false, allowNfseProductionCancel = false, allowGoodsProductionPreparation = false, allowGoodsProductionDrafts = false, allowGoodsProductionIssue = false, allowGoodsProductionEvents = false, allowProductionDraftSave = false, allowPartnerDraftDelete = false, allowPartnerCatalogWrite = false, allowPartnerAuthorization = false, allowNfseReconciliation = false, allowPartnerProfileWrite = false, allowDirectEmission = false } = {}) {
   requireThat(typeof token === "string" && token.trim() === token && token.length > 0 && !/\s/.test(token), "Token de sessão inválido");
   requireThat(typeof fetchImpl === "function" && Number.isSafeInteger(timeoutMs) && timeoutMs > 0, "Transporte inválido");
   async function post(url, body, { key, emission = false, mutation = false, diagnosticCommercial } = {}) {
@@ -100,7 +116,7 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
       const known=["model","series","commercial","customer","tax_id","name","email","phone","ie_indicator","address","street","number","district","city","uf","municipality","postal_code","items","catalog_code","description","quantity","unit_price","discount","payment","type","amount","profile_id","profile_version"];
       const diagnostic=emission&&(!response.ok||result?.ok!==true)?JSON.stringify({error:result?.error,message:result?.message,detail:result?.detail,errors:result?.errors}).slice(0,12000):"";
       const validationFields=known.filter(field=>new RegExp("(^|[^A-Za-z0-9_])"+field+"([^A-Za-z0-9_]|$)","i").test(diagnostic));
-      const validationMessage=emission&&(response.status===422||diagnosticCommercial&&result?.ok!==true)?safeFiscalValidationMessage(result,diagnosticCommercial?{payload:{commercial:diagnosticCommercial}}:body,token):null;
+      const validationMessage=emission&&!url.endsWith("/company_csc")&&(response.status===422||diagnosticCommercial&&result?.ok!==true)?safeFiscalValidationMessage(result,diagnosticCommercial?{payload:{commercial:diagnosticCommercial}}:body,token):null;
       const fieldMessages=emission&&/\/prepare_(nfe|nfse)$/.test(url)&&(!response.ok||result?.ok!==true)?safeFieldMessages(result):null;
       if (!response.ok) throw new FiscalProviderError("Falha HTTP do provedor fiscal", {status:response.status,uncertain:mutation&&(response.status>=500||response.status===408||response.status===429),providerCode,validationFields,validationMessage,fieldMessages,phase:"http"});
       if (!validObject(result)) throw new FiscalProviderError("Resposta fiscal inválida", {status:response.status,uncertain:mutation,phase:"response_shape"});
@@ -182,18 +198,19 @@ export function createFiscontroleProvider({ token, fetchImpl = globalThis.fetch,
         const partnerCatalog=operation==="partner_catalog_save"&&allowPartnerCatalogWrite===true&&confirm===true&&payload.confirmed===true&&validObject(payload.data)&&(payload.kind==="55"||["NFSE","customer"].includes(payload.kind)&&Object.keys(payload.data).length===1&&payload.data.active===false&&(typeof payload.id==="string"&&/^[A-Za-z0-9_.-]{1,100}$/.test(payload.id)||Number.isSafeInteger(payload.id)&&payload.id>0)&&typeof payload.expected_updated_at==="string"&&Number.isFinite(Date.parse(payload.expected_updated_at)));
         const partnerProfile=operation==="partner_profile_save"&&allowPartnerProfileWrite===true&&confirm===true&&["55","NFSE"].includes(payload.model)&&Number.isSafeInteger(payload.expected_version)&&payload.expected_version>=0&&validObject(payload.fields)&&Object.keys(payload).length===3;
         const partnerAuthorization=administration&&confirm===true&&(operation==="partner_register"&&payload.confirmed===true&&payload.label==="Union World"&&payload.valid_days===90&&Array.isArray(payload.scopes)&&payload.scopes.length===7&&payload.scopes.every(v=>["read","documents.read","catalog.read","catalog.write","profile.read","profile.write","draft.write"].includes(v))||operation==="partner_revoke"&&UUID.test(payload.id||"")&&Object.keys(payload).length===1);
-        requireThat(nfseReconcile||partnerAuthorization||partnerCatalog||partnerProfile||environment===2&&allowHomologationWrites===true&&!["partner_draft_delete","partner_catalog_save","partner_profile_save","partner_register","partner_revoke","reconcile"].includes(operation)||nfseDraft||nfseIssue||nfsePrep||nfseCancel||goodsPrep||goodsDraft||goodsIssue||goodsEvents||save||deleting, "Escritas fiscais bloqueadas nesta integração");
+        const direct=allowDirectEmission===true&&directEmissionWrite(operation,payload,confirm);
+        requireThat(direct||nfseReconcile||partnerAuthorization||partnerCatalog||partnerProfile||environment===2&&allowHomologationWrites===true&&!["partner_draft_delete","partner_catalog_save","partner_profile_save","partner_register","partner_revoke","reconcile"].includes(operation)||nfseDraft||nfseIssue||nfsePrep||nfseCancel||goodsPrep||goodsDraft||goodsIssue||goodsEvents||save||deleting, "Escritas fiscais bloqueadas nesta integração");
       }
       if (operation === "prepare_nfse" || operation === "prepare_nfe") requireThat(confirm === true && validPreparationPayload(operation, payload), "Confirmação explícita de preparação obrigatória");
       if (external) {
         requireThat(confirm === true, "Confirmação explícita obrigatória");
         requireThat(typeof payload.id === "string" && UUID.test(payload.id), "UUID do documento inválido");
-        if (operation !== "process_pending") requireThat(typeof key === "string" && UUID.test(key), "Idempotency-Key inválida");
-        if (operation === "event") requireThat(["cancel","correct"].includes(payload.kind), "Evento desconhecido");
+        if (!UNKEYED.has(operation)) requireThat(typeof key === "string" && UUID.test(key), "Idempotency-Key inválida");
+        if (operation === "event" || operation === "cte_event") requireThat(["cancel","correct"].includes(payload.kind), "Evento desconhecido");
       }
       const body = { company, environment, payload };
       if (external && operation !== "process_pending" || operation==="prepare_nfse" || operation==="prepare_nfe" || operation==="partner_profile_save") body.confirm = true;
-      return post(EMISSION + "/" + operation, body, { key: external && operation !== "process_pending" ? key : undefined, emission: true, mutation: !read, diagnosticCommercial:operation==="validate"?diagnosticCommercial:undefined });
+      return post(EMISSION + "/" + operation, body, { key: external && !UNKEYED.has(operation) ? key : undefined, emission: true, mutation: !read, diagnosticCommercial:operation==="validate"?diagnosticCommercial:undefined });
     },
   });
 }

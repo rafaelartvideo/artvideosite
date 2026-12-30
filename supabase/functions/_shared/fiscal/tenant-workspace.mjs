@@ -5,6 +5,7 @@ import {syncPendingStatus} from "./pending-status-sync.mjs";
 import {withAdditionalInformation,normalizeAdditionalInformation} from "./additional-information.mjs";
 import {fiscalActionAllowed,fiscalEventPermission} from "./granular-permissions.mjs";
 import {partnerActions,handlePartnerManagement} from "./partner-management.mjs";
+import {directActions,directSettingsActions,handleDirectEmission} from "./direct-emission.mjs";
 import {normalizeGtin,lookupGtin} from "./gtin-lookup.mjs";
 import {normalizeFiscalPayments,validFiscalMunicipality} from "./nfe-homologation.mjs";
 import {createFiscontroleProvider} from "./fiscontrole-provider.mjs";
@@ -36,13 +37,23 @@ const emission=["nfe_status","nfe_prepare","nfe_create","nfe_validate","nfe_issu
 const eventActions=["nfe_event_status","nfe_event_prepare","nfe_event_send","nfe_event_process","nfe_event_check","nfe_event_discard","nfe_event_download"];
 const documentEventActions=["document_event_list","document_event_context","document_event_status","document_event_prepare","document_event_send","document_event_process","document_event_check","document_event_discard","document_event_download","document_cancel_status","document_cancel_send","document_cancel_process","document_cancel_download"];
 export const orderFiscalActions=["order_fiscal_print","order_fiscal_send"];
-export const tenantFiscalActions=["portal_issued_download","issued_crm_download",...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions];
+export const tenantFiscalActions=["portal_issued_download","issued_crm_download",...orderFiscalActions,...remoteDraftActions,"fiscal_pending_status_sync","additional_info_default_get",...documentEventActions,"workspace_summary","fiscal_nfe_period","fiscal_session_status","fiscal_batch_download",...configuration,...draftActions,...nfseDraftActions,...goodsDraftActions,...goodsEventActions,...emission,...eventActions,...manifestationActions,...standaloneActions,...directActions];
 export function tenantPermission(action,permitted,sourceType="os"){
  const sourcePermissions=sourceType==="sale"?["sales.view","customers.view","customers.addresses.view"]:["orders.view","orders.details.view","orders.section.financial","orders.section.customer","orders.section.address"];
  if(orderFiscalActions.includes(action))return ["orders.view","orders.details.view",action==="order_fiscal_print"?"fiscal.order_documents.print":"fiscal.order_documents.send"].every(permitted)
    &&(action!=="order_fiscal_send"||["whatsapp.inbox.view","whatsapp.inbox.send"].every(permitted));
  if(!permitted("fiscal.documents.view"))return false;
  if(["issued_crm_download","portal_issued_download"].includes(action))return permitted("fiscal.documents.download");
+ // NFC-e e CT-e: a permissão de cada modelo e de cada evento é conferida no fluxo.
+ if(directActions.includes(action)){
+   if(directSettingsActions.includes(action))return permitted("fiscal.settings.manage");
+   if(action==="direct_list"||action==="direct_readiness")return true;
+   if(action==="direct_download")return permitted("fiscal.documents.download");
+   if(!permitted("fiscal.drafts.manage"))return false;
+   if(["direct_issue","direct_process","direct_reconcile"].includes(action))return permitted("fiscal.homologation.issue");
+   if(["direct_event_send","direct_event_process"].includes(action))return permitted("fiscal.homologation.events");
+   return true;
+ }
  if(["document_cancel_send","document_cancel_process","nfse_cancel_send","nfse_cancel_process","avulsa_cancel_send","avulsa_cancel_process"].includes(action)&&!permitted("fiscal.events.cancel"))return false;
  if(documentEventActions.includes(action))return permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&permitted("fiscal.homologation.events")&&(!action.endsWith("_download")||permitted("fiscal.documents.download"));
  if(standaloneActions.includes(action))return (action!=="avulsa_retry_unsent"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&(action!=="avulsa_reconcile"||permitted("fiscal.recovery.manage")&&permitted("fiscal.issue.service"))&&permitted("fiscal.drafts.manage")&&permitted("fiscal.homologation.issue")&&(!["avulsa_download","avulsa_event_download","avulsa_cancel_download"].includes(action)||permitted("fiscal.documents.download"))&&(!/^avulsa_(event|cancel)_/.test(action)||permitted("fiscal.homologation.events"));
@@ -374,6 +385,16 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    const token=await resolvePartnerToken?.({bindingId:b.id,environment:1,sessionRevision:account.session_revision});
    if(!token)fail("FISCAL_PARTNER_CREDENTIAL_REQUIRED");
    return lookupGtin({provider:createFiscontroleProvider({token,timeoutMs:20000}),company,gtin});
+ }
+ if(directActions.includes(action)){
+   const partnerEnvironment=body.environment===1?1:2;
+   const session=async(flags={})=>createFiscontroleProvider({token:await resolveToken(),timeoutMs:45000,allowDirectEmission:flags.write===true});
+   const partner=async(flags={})=>{
+     const token=await resolvePartnerToken?.({bindingId:b.id,environment:partnerEnvironment,sessionRevision:account.session_revision});
+     return token?createFiscontroleProvider({token,timeoutMs:30000,allowDirectEmission:flags.write===true}):null;
+   };
+   const resolveLinks=async(ids,environment)=>checkedGroupLinks(result(await scope(admin.from("fiscal_catalog_links").select(linkFields)).eq("model","65").eq("environment",environment).eq("session_revision",account.session_revision).in("target_id",ids)),"65",environment,{preview:true});
+   return handleDirectEmission({admin,acting,account,binding:b,body,actorId,permitted,allowWrites,session,partner,resolveLinks});
  }
  if(partnerActions.includes(action)){
    if(![1,2].includes(body.environment))fail("INVALID_FIELD");
