@@ -1,3 +1,4 @@
+import {alignContacts,normalizeContactEmail,normalizeContactPhone,pickContacts} from "./customer-contacts.mjs";
 import {nfeFormDefinition,nfseFormDefinition,preparationAllowed,preparationForm,buildPreparationPayload,preparationReadbackMatches} from "./preparation-forms.mjs";
 import {consolidateNfseItems} from "./nfse-consolidation.mjs";
 import {unsentRetryEvidence} from "./safe-unsent-retry.mjs";
@@ -318,6 +319,9 @@ export function reconcileStandaloneNfseTexts(raw,row,company){
      for(const key of ["street","complement","city"]){if(Object.hasOwn(after,key))address[key]=after[key];else delete address[key];}
      payload={...payload,commercial:{...payload.commercial,customer:{...payload.commercial.customer,address}}};
    }
+   // O mesmo vale para os contatos: só um valor válido substitui o local.
+   const email=normalizeContactEmail(d.commercial.customer?.email),phone=normalizeContactPhone(d.commercial.customer?.phone);
+   if(email||phone)payload={...payload,commercial:{...payload.commercial,customer:{...payload.commercial.customer,...(email?{email}:{}),...(phone?{phone}:{})}}};
  }
  const proof=inspectEditableDraft({...d,state:"draft"},row,company,payload);
  if(!proof||proof.revision!==d.revision)return null;
@@ -381,7 +385,8 @@ export function projectNfseIssueDetail(raw,row,company){
  const unnumbered=["number","official_id","access_key","protocol"].every(k=>Object.hasOwn(d,k)&&(d[k]==null||d[k]===""||d[k]===0));
  // Verify unchanged commercial values before making the first fiscal request.
  const normalize=v=>Array.isArray(v)?v.map(normalize):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k])])):v;
- const sameCommercial=JSON.stringify(normalize(d.commercial))===JSON.stringify(normalize(row.payload?.commercial));
+ const [sentCommercial,remoteCommercial]=alignContacts(row.payload?.commercial,d.commercial);
+ const sameCommercial=JSON.stringify(normalize(remoteCommercial))===JSON.stringify(normalize(sentCommercial));
  return {state,revision:d.revision,protocol,number:state==="authorized"?number:null,accessKey:state==="authorized"&&keyValid?key:null,rpsNumber:value(d.number),canIssue:state==="validated"&&unnumbered&&sameCommercial};
 }
 export function describeNfseIssueDetail(raw,row,company){
@@ -817,7 +822,9 @@ export async function handleNfeAdmin({admin,provider,account,companies,body,acto
     const loc=String(opts.company?.municipality??"");
     if(!/^\d{7}$/.test(loc)||!/^\d{4}-\d{2}-\d{2}$/.test(input.competence))reject("FISCAL_NFSE_FORMAT_UNVERIFIED");
     const items=editing&&!body.consolidateServices?previous.payload.commercial.items:consolidateNfseItems(input.items);
-    const commercial=withAdditionalInformation({...input,items,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}},input.additional_information,"NFSE",{aracaju:loc==="2800308",items});
+    // Tela sem os campos de contato não apaga o que o rascunho já tem.
+    const customer=editing&&nfseContext.contactsOmitted?{...input.customer,...pickContacts(previous.payload.commercial.customer)}:input.customer;
+    const commercial=withAdditionalInformation({...input,customer,items,competence:ref.formats.competence==="month"?input.competence.slice(0,7):input.competence,service_location:loc,service_selection:{nbs:p.serviceCodes.nbs,national_code:p.serviceCodes.nationalCode}},input.additional_information,"NFSE",{aracaju:loc==="2800308",items});
     const payload={model:"NFSE",series:series[0],commercial};
     const fingerprint=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([payload,p.id,p.version,sourceUpdatedAt]))))).map(x=>x.toString(16).padStart(2,"0")).join("");
     if(editing){const revisionFingerprint=await editFingerprint(fingerprint,previous);return reviseProductionDraft({provider,company:id,row:previous,payload,profileId:p.id,profileVersion:p.version,body,fingerprint:revisionFingerprint,transition:editTransition,current:editCurrent})}

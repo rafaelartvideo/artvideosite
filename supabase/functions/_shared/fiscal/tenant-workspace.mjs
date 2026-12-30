@@ -841,11 +841,12 @@ export async function handleTenantFiscal({admin,acting,account,binding:b,body,ac
    if(!/^(?:\d{11}|\d{14})$/.test(taxId)||!/^\d{8}$/.test(postal)||!validFiscalMunicipality(uf,body.municipality))fail("FISCAL_NFSE_CUSTOMER_INCOMPLETE");
    const date=typeof body.competence==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(body.competence)?body.competence:null;
    if(!date||!Number.isFinite(Date.parse(date+"T00:00:00Z"))||new Date(date+"T00:00:00Z").toISOString().slice(0,10)!==date||date>new Date().toLocaleDateString("en-CA",{timeZone:"America/Maceio"}))fail("INVALID_FIELD");
-   // Contatos valem só para esta nota: o que veio da tela, ou o cadastro.
-   const contacts=body.customerContacts===undefined?registryContacts(customer):body.customerContacts;
+   // Contatos valem só para esta nota e só quando vieram da tela: nada é
+   // acrescentado sem o operador ver (a sugestão do cadastro vai nos padrões).
+   const contacts=body.customerContacts===undefined?{}:body.customerContacts;
    if(!contacts||typeof contacts!=="object"||Array.isArray(contacts)||Object.keys(contacts).some(k=>!["email","phone"].includes(k)))fail("INVALID_FIELD");
    const commercial={items:commercialItems,customer:withCustomerContacts({name:txt(customer.customer_type==="PJ"?customer.legal_name:customer.full_name,160),tax_id:taxId,address:{uf,number:txt(address.number,30),street:txt(address.street,160),district:txt(address.neighborhood,100),complement:String(address.complement??"").slice(0,120),postal_code:postal,municipality:body.municipality}},contacts,"NFSE"),competence:date};
-   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial:withAdditionalInformation(commercial,body.additionalInformation,"NFSE"),issuePermitted:serviceIssuePermission,selectedServiceProfile});
+   return providerCall(action,{confirm:body.confirm,requestKey:body.requestKey,expectedVersion:body.expectedVersion},false,draft.id,{orderId:order.id,sourceUpdatedAt:draft.source_updated_at,commercial:withAdditionalInformation(commercial,body.additionalInformation,"NFSE"),contactsOmitted:body.customerContacts===undefined,issuePermitted:serviceIssuePermission,selectedServiceProfile});
  }
  if(body.sourceType==="sale"&&(goodsDraftActions.includes(action)||goodsEventActions.includes(action))){
    if(!uuid.test(body.draftId||""))fail("INVALID_ORDER_ID");

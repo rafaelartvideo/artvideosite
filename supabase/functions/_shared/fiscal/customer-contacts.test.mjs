@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalizeContactEmail,normalizeContactPhone,withCustomerContacts,registryContacts} from "./customer-contacts.mjs";
+import {normalizeContactEmail,normalizeContactPhone,withCustomerContacts,registryContacts,alignContacts,contactPhoneDigits,pickContacts} from "./customer-contacts.mjs";
+import {inspectEditableDraft,matchProductionRecovery} from "./fiscal-api-contract.mjs";
+import {reconcileStandaloneNfseTexts} from "./nfe-admin-service.mjs";
 import {handleTenantFiscal} from "./tenant-workspace.mjs";
 import {buildRemoteEdit} from "./remote-draft-actions.mjs";
 import {partitionNfseBatch} from "./nfse-batch.mjs";
@@ -105,4 +107,42 @@ test("emissão fracionada por perfil preserva os contatos em cada nota",()=>{
  const commercial={customer:{...base,email:"a@b.com",phone:"79999998888"},items:[{description:"A",quantity:"1",unit_price:"5.00",discount:"0.00"},{description:"B",quantity:"1",unit_price:"5.00",discount:"0.00"}]};
  const drafts=partitionNfseBatch(commercial,[{draftId:ids.draft,profileId:"p1",profileVersion:1,itemIndexes:[0]},{draftId:ids.org,profileId:"p2",profileVersion:1,itemIndexes:[1]}]);
  for(const draft of drafts)assert.deepEqual(draft.commercial.customer,commercial.customer);
+});
+
+const sent={customer:{...base,email:"a@b.com",phone:"79999998888"},items:[{description:"Item",quantity:"1",unit_price:"5.00",discount:"0.00"}]};
+const row={standalone_id:ids.org,state:"draft",remote_id:ids.draft,remote_revision:1,profile_id:"p",profile_version:"1",payload:{model:"NFSE",series:"53",commercial:sent}};
+const doc=(customer,revision=1)=>({id:ids.draft,company_id:2541,environment:1,model:"NFSE",series:"53",state:"draft",revision,profile_id:"p",profile_version:"1",number:null,official_id:null,access_key:null,protocol:null,events:[],commercial:{...sent,customer}});
+test("contato omitido, vazio ou mascarado pelo provedor não trava o rascunho",()=>{
+ for(const customer of [base,{...base,email:null,phone:null},{...base,email:"",phone:""},{...base,email:"A@B.com",phone:"(79) 9 9999-8888"}]){
+  assert.deepEqual(inspectEditableDraft(doc(customer),row,2541),{revision:1});
+ }
+ // Rascunho sem contatos continua igual quando o provedor devolve chaves nulas.
+ const plain={...row,payload:{...row.payload,commercial:{...sent,customer:base}}};
+ assert.deepEqual(inspectEditableDraft(doc({...base,email:null,phone:""}),plain,2541),{revision:1});
+ const [left,right]=alignContacts(sent,{...sent,customer:{...base,phone:"(79) 9 9999-8888"}});
+ assert.deepEqual(left,right);
+});
+test("contato diferente no provedor continua divergindo",()=>{
+ assert.equal(inspectEditableDraft(doc({...sent.customer,email:"outro@b.com"}),row,2541),null);
+ assert.equal(inspectEditableDraft(doc({...sent.customer,phone:"79999990000"}),row,2541),null);
+ const plain={...row,payload:{...row.payload,commercial:{...sent,customer:base}}};
+ assert.equal(inspectEditableDraft(doc(sent.customer),plain,2541),null);
+ assert.equal(matchProductionRecovery(doc({...sent.customer,email:"outro@b.com"}),row,ids.draft,2541),null);
+});
+test("contato corrigido no portal é aceito só em revisão nova e válido",()=>{
+ const corrected={...sent.customer,email:"novo@b.com",phone:"(79) 3222-1111"};
+ const patch=reconcileStandaloneNfseTexts(doc(corrected,2),row,2541);
+ assert.equal(patch.payload.commercial.customer.email,"novo@b.com");
+ assert.equal(patch.payload.commercial.customer.phone,"7932221111");
+ assert.equal(reconcileStandaloneNfseTexts(doc(corrected,1),row,2541),null);
+ assert.equal(reconcileStandaloneNfseTexts(doc({...sent.customer,email:"ruim"},2),row,2541),null);
+});
+test("digitar um algarismo a mais no DDD 55 não remove o código de área",()=>{
+ assert.equal(contactPhoneDigits("(55) 9 9999-88881","(55) 9 9999-8888"),"559999988881");
+ assert.equal(contactPhoneDigits("+55 79 3222-1111",""),"7932221111");
+ assert.equal(contactPhoneDigits("5579999998888",""),"79999998888");
+ assert.equal(contactPhoneDigits("557932221111",""),"7932221111");
+ assert.equal(contactPhoneDigits("55999998888",""),"55999998888");
+ assert.deepEqual(pickContacts({name:"x",email:"a@b.com",phone:""}),{email:"a@b.com"});
+ assert.deepEqual(pickContacts(undefined),{});
 });

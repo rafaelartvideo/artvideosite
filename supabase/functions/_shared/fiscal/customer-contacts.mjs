@@ -40,3 +40,26 @@ export function registryContacts(record){
  const phone=[record?.phone,record?.whatsapp].map(normalizeContactPhone).find(Boolean);
  return {...(email?{email}:{}),...(phone?{phone}:{})};
 }
+// Prepara o par salvo/devolvido para as comparações estritas. O provedor pode
+// devolver o contato com máscara, em branco, ou nem devolver: isso não pode
+// travar o rascunho. Um valor diferente continua divergindo.
+export function alignContacts(expected,actual){
+ const sent=expected?.customer,received=actual?.customer;
+ if(!sent||!received)return [expected,actual];
+ const left={...sent},right={...received};
+ for(const [key,normalize] of [["email",normalizeContactEmail],["phone",normalizeContactPhone]]){
+  const remote=received[key];
+  if(remote===undefined||remote===null||typeof remote==="string"&&!remote.trim()){delete left[key];delete right[key];}
+  else if(sent[key]!==undefined&&normalize(remote)===sent[key])right[key]=sent[key];
+ }
+ return [{...expected,customer:left},{...actual,customer:right}];
+}
+// Número colado com o código do país perde o 55. Digitar um algarismo a mais
+// num número do DDD 55 não pode mudar os demais.
+export function contactPhoneDigits(raw,previous){
+ const digits=raw.replace(/\D/g,""),before=String(previous??"").replace(/\D/g,"");
+ const pasted=raw.trim().startsWith("+")||digits.length===13||digits.length-before.length>1;
+ return pasted&&digits.length>11&&digits.startsWith("55")?digits.slice(2):digits;
+}
+// Somente os contatos já gravados num destinatário.
+export const pickContacts=({email,phone}={})=>({...(email?{email}:{}),...(phone?{phone}:{})});
