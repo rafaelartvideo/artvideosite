@@ -439,3 +439,16 @@ test('expired universal report proof permits one fresh full delivery without rep
  assert.equal('universal_telephony' in await(await unsigned.send(request,true)).json(),false);
  assert.equal(unsigned.calls.some(c=>c.name.includes('universal')),false);
 });
+
+test('empresa sem configuração universal não é tratada como falha', async () => {
+  const logged = [];
+  const original = console.error;
+  console.error = (...parts) => logged.push(parts.join(' '));
+  try {
+    const b = await bridge({ universalSnapshot: null });
+    const body = await (await b.send({ action: 'poll', protocol_version: 2, features: ['universal_telephony_v1'] })).json();
+    assert.equal('universal_telephony' in body, false);
+    assert.equal(b.calls.some(c => c.name === 'pbx_poll_universal_telephony'), true);
+    assert.deepEqual(logged.filter(line => line.includes('universal')), []);
+  } finally { console.error = original; }
+});

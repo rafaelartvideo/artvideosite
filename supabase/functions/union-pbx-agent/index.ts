@@ -514,6 +514,9 @@ Deno.serve(async request=>{
             const result=await admin.rpc('pbx_poll_universal_telephony',{p_agent_id:agent.id,p_applied_revision:revision,p_applied_hash:hash});
             const snapshot=result.data,now=Date.now()/1000;
             if(result.error)throw Error('Universal poll refused '+String(result.error.code||'').slice(0,12));
+            // O banco devolve null quando não há configuração para a empresa: nada a entregar, sem erro.
+            if(snapshot===null&&!result.error){/* nada a entregar neste ciclo */}
+            else{
             if(result.error||!snapshot||snapshot.schema_version!==1||snapshot.organization_id!==agent.organization_id||snapshot.agent_id!==agent.id||!Number.isSafeInteger(snapshot.revision)||snapshot.revision<1||typeof snapshot.issued_at!=='number'||typeof snapshot.expires_at!=='number'||!Number.isFinite(snapshot.issued_at)||!Number.isFinite(snapshot.expires_at)||snapshot.issued_at<now-100||snapshot.issued_at>now+5||snapshot.expires_at<=now||snapshot.expires_at>now+100||snapshot.expires_at<=snapshot.issued_at||snapshot.expires_at-snapshot.issued_at>100)throw Error('Invalid universal envelope');
             const envelope={schema_version:1,organization_id:agent.organization_id,agent_id:agent.id,revision:snapshot.revision,issued_at:snapshot.issued_at,expires_at:snapshot.expires_at,hash:snapshot.hash};
             if(snapshot.unchanged===true){
@@ -530,6 +533,7 @@ Deno.serve(async request=>{
                 return {connection_id:row.connection_id,password:row.password};
               });
               universalTelephony={...envelope,document:snapshot.document,extensions,credentials};
+            }
             }
           }
         }catch(failure){
