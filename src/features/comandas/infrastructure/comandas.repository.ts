@@ -21,13 +21,17 @@ export type Stock = { items: StockItem[]; movements: StockMovement[] };
 export type StockItemInput = Omit<StockItem, "id" | "quantity"> & { id: string | null; initial_quantity: number };
 export type ComandaReport = {
   received: { method: string; count: number; cents: number }[];
+  exit_alerts?: { card: number; note: string; closed_at: string; total: number; paid: number }[];
   closed_tabs: number;
   needs_review: { card: number; cents: number; confirmed_at: string }[];
   items: { name: string; quantity: number; cents: number; grams: number | null }[];
   staff: { name: string; launches: number; cents: number }[];
   cancelled: { description: string; cents: number; reason: string; by: string; cancelled_at: string }[];
 };
-export type ExitStatus = { status: "blocked" | "empty" | "owes" | "refund" | "check" | "ok"; total_cents?: number; paid_cents?: number; has_plate?: boolean };
+export type ExitResult = {
+  status: "blocked" | "empty" | "owes" | "refund" | "check" | "ok"; total_cents?: number; paid_cents?: number;
+  table?: number | null; opened_at?: string; closed_at?: string | null; repeated?: boolean;
+};
 export type PublicComanda = {
   restaurant_name: string; number: number; blocked: boolean; total_cents: number; paid_cents: number;
   items: { description: string; quantity: number; total_cents: number }[];
@@ -68,11 +72,10 @@ export const comandasRepository = (organizationId: string) => {
     setTable: (card: number, table: number | null) => rpc<void>("comanda_set_table_v1", { ...org, p_card_number: card, p_table_number: table }),
     requestBill: (table: number) => rpc<number>("comanda_request_bill_v1", { ...org, p_table_number: table }),
     cancelItem: (itemId: string, reason: string) => rpc<void>("comanda_cancel_item_v1", { ...org, p_item_id: itemId, p_reason: reason }),
-    registerPayment: (cards: number[], method: "pix_key" | "manual", expectedCents: number) =>
+    registerPayment: (cards: number[], method: "pix_key" | "cash" | "debit" | "credit", expectedCents: number) =>
       rpc<{ received_cents: number }>("comanda_register_payment_v1", { ...org, p_card_numbers: cards, p_method: method, p_expected_cents: expectedCents }),
-    exitStatus: (card: number) => rpc<ExitStatus>("comanda_exit_status_v1", { ...org, p_card_number: card }),
-    release: (card: number, note: string | null) =>
-      rpc<{ status: string }>("comanda_release_v1", { ...org, p_card_number: card, p_note: note }),
+    /** Confere e, se está paga, já libera o cartão. */
+    exit: (card: number) => rpc<ExitResult>("comanda_exit_v1", { ...org, p_card_number: card }),
     blockCard: (card: number, transferTo: number | null) => rpc<void>("comanda_block_card_v1", { ...org, p_card_number: card, p_transfer_to: transferTo }),
     unblockCard: (card: number) => rpc<void>("comanda_unblock_card_v1", { ...org, p_card_number: card }),
     report: (day: string) => rpc<ComandaReport>("comanda_report_v1", { ...org, p_day: day }),

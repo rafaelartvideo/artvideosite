@@ -15,7 +15,7 @@ export function ManagerSettings() {
     const s = board.settings;
     return {
       kg: centsToInput(s.price_per_kg_cents), buffet: centsToInput(s.buffet_price_cents), child: centsToInput(s.child_price_cents),
-      tare: String(s.tare_grams || 0), cap: Boolean(s.cap_at_buffet), manual: Boolean(s.manual_receipt_enabled),
+      tare: String(s.tare_grams || 0), cap: Boolean(s.cap_at_buffet),
       restaurant: s.restaurant_name || "", pixKey: s.pix_key || "", pixName: s.pix_merchant_name || "", pixCity: s.pix_city || "",
     };
   });
@@ -33,7 +33,7 @@ export function ManagerSettings() {
     try {
       await repository.saveSettings({
         price_per_kg_cents: prices.kg!, buffet_price_cents: prices.buffet!, child_price_cents: prices.child!, tare_grams: tare!,
-        cap_at_buffet: form.cap, manual_receipt_enabled: form.manual, restaurant_name: form.restaurant,
+        cap_at_buffet: form.cap, restaurant_name: form.restaurant,
         pix_key: form.pixKey, pix_merchant_name: form.pixName, pix_city: form.pixCity,
       });
       await refresh();
@@ -61,10 +61,6 @@ export function ManagerSettings() {
       <FInput label="Chave Pix" maxLength={77} hint="CNPJ, telefone, e-mail ou chave aleatória do recebedor." {...field("pixKey")} />
       <FInput label="Nome do recebedor" maxLength={25} {...field("pixName")} />
       <FInput label="Cidade do recebedor" maxLength={15} {...field("pixCity")} />
-      <div className="sm:col-span-2">
-        <FToggle label="Permitir registrar recebimento por fora" description="Para o gerente, quando o cliente não conseguir pagar por Pix."
-          checked={form.manual} onChange={(manual) => setForm((current) => ({ ...current, manual }))} />
-      </div>
     </section>
     <AdminButton size="lg" disabled={invalid} onClick={save}>Salvar</AdminButton>
   </div>;

@@ -1,27 +1,27 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { onlineManager } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { BarChart3, ChevronLeft, House, LayoutGrid, LogOut, Moon, Package, Scale, ScanLine, Sun, Utensils } from "lucide-react";
+import { BarChart3, ChevronLeft, House, LayoutGrid, LogOut, Moon, Package, ScanLine, Sun, Utensils, Wallet } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
 import { FSelect } from "@/shared/ui/admin/AdminFormControls";
 import { AdminFeedbackHost, LoadingState } from "@/shared/ui/admin/AdminFeedback";
 import { errorText, useComandaBoard, useLaunchQueue } from "../application/useComandas";
 import { needsReview } from "../domain/comanda-flow.mjs";
+import { CashierScreen } from "./CashierScreen";
 import { ConfirmAction } from "./ConfirmAction";
 import { ComandasContext, type ComandasContextValue } from "./context";
 import { ExitScreen } from "./ExitScreen";
 import { FloorScreen } from "./FloorScreen";
 import { HomeScreen } from "./HomeScreen";
 import { ManagerScreen } from "./ManagerScreen";
-import { ScaleScreen } from "./ScaleScreen";
 import { StockScreen } from "./StockScreen";
 import { TONES, useComandasSkin } from "./ui";
 import { WaiterScreen } from "./WaiterScreen";
 
 // `dock`: telas de operação, sempre à mão na barra do celular. Estoque e Gerente abrem pelo Início.
 const SCREENS = [
-  { id: "balanca", label: "Balança", icon: Scale, tone: TONES.orange, permission: "scale", dock: true, component: ScaleScreen },
+  { id: "caixa", label: "Caixa", icon: Wallet, tone: TONES.orange, permission: "scale", dock: true, component: CashierScreen },
   { id: "garcom", label: "Garçom", icon: Utensils, tone: TONES.cyan, permission: "serve", dock: true, component: WaiterScreen },
   { id: "saida", label: "Saída", icon: ScanLine, tone: TONES.emerald, permission: "exit", dock: true, component: ExitScreen },
   { id: "salao", label: "Salão", icon: LayoutGrid, tone: TONES.violet, permission: "view", dock: true, component: FloorScreen },
@@ -91,7 +91,7 @@ function Workspace({ organizationId, organizationName, dark, onTheme, onSignOut 
   const launches = useLaunchQueue(organizationId, refresh);
   const [params, setParams] = useSearchParams();
   const screens = SCREENS.filter((screen) => hasPermission("comandas." + screen.permission));
-  // Quem só faz uma coisa (balança, por exemplo) já abre nela; os demais abrem no Início.
+  // Quem só faz uma coisa (caixa, por exemplo) já abre nela; os demais abrem no Início.
   const work = screens.filter((item) => item.id !== "salao");
   const requested = params.get("tela") || (work.length === 1 ? work[0].id : "inicio");
   const screen = screens.find((item) => item.id === requested) || null;

@@ -4,7 +4,7 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { errorText } from "../application/useComandas";
 import { elapsedLabel, formatCents, openFirst, plateOf, tableState, tabTotals } from "../domain/comanda-flow.mjs";
 import { useComandas } from "./context";
-import { PixCharge } from "./PixCharge";
+import { Payment } from "./Payment";
 
 const STATES: Record<string, { label: string; tone: string; dot: string }> = {
   free: { label: "Livre", tone: "border-border bg-card text-muted-foreground", dot: "bg-border" },
@@ -129,7 +129,7 @@ export function FloorScreen() {
           </li>)}
         </ul>}
         {can("serve") && table.state !== "free" && table.state !== "paid" && table.state !== "bill" && <AdminButton variant="secondary" onClick={() => requestBill(table.number)}>Pedir conta</AdminButton>}
-        {(can("receive") || can("manage") || can("serve")) && dueCards.length > 0 && <PixCharge cardNumbers={dueCards.map((card) => card.number)} dueCents={table.dueCents} />}
+        {(can("receive") || can("manage") || can("serve")) && dueCards.length > 0 && <Payment key={table.number} initial={dueCards.map((card) => card.number)} reader={false} />}
       </div>}
     </AdminDialog>
   </div>;
