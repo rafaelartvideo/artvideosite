@@ -1,5 +1,5 @@
 {
-  "digest": "e1547a2eff6aec8ec1776e7ae189d42e5baed197f4e8c55caa3614a65e321c0a",
+  "digest": "927dd10d2e4e03821ac14c2fa3da088db70f75f21ea64ee109e61fc67a981c0a",
   "files": {
     "agent.py": "68510282feae06e41c604a353dbf040bcf4ac6b180af52bbdb29f5951955e2ea",
     "audio_catalog.py": "1090c0e1fedb2812a7a4469bdd017607055986b6012f143a3cf4d96cb72834c1",
@@ -14,6 +14,7 @@
     "isolation_audit.py": "8a50dc585ea9635d3eeed7cd33d67eca02c07d99473435b8a82f3465dbb60152",
     "legacy_trunks.py": "bc98275b769a6df0632dab241a993d54f3f028f7b62ae870000c8ed9addff9bf",
     "local_queue_reload.py": "b3328e53e94f1f2c469edae4b76b92c4eab5af5a6c9a826e9b0cf2d37b820b4e",
+    "managed_migrations.py": "730cbc68f1c8856fb32e685ebecb45e1681b5345df96675967ce4bc90417502a",
     "manager_bootstrap.py": "7afdf8ed84dee5d05e4cb6320a83e13617a934781664f1ad60518aff184076bc",
     "outbound_capacity.py": "5f8f7737495928ba7d05612c631df4aa53f30d63a03756f0254c0662086d8f3a",
     "outbound_router.py": "590dbe456708ebbfdbde6e2e789fb36f3fa927adeaec3efa1dcd5eb21d0ae068",
@@ -25,7 +26,7 @@
     "recording_runtime.py": "6a2550ead06e7457d3cb5d7fa0c2fdb91c66e6cff449dd4f7d2610a876e77168",
     "recording_upload.py": "6e042e853674c1c8ab9dd77e65d67927b7b72832208598769cbfd3fff68991b5",
     "recordings.py": "f16a3c84950c9224af91c9cc06b2d9912ec46953796fdbd9a55516ce403f915c",
-    "release.py": "02b1619aff02071b1450b25557801fe3441f99f3c62e6ec3cdee6a8d1777d314",
+    "release.py": "0ec43368e81ee4c540d0e52995da8f07ecd624365efeca751064cf13f6299a1a",
     "sip_accounts_v2.py": "e80a6da69dc564f3d54f157f4622da30d9a2ee4a516044e742462f123c4f7f69",
     "sip_trunk_runtime.py": "d271c5298363b81f3dd569c8fc99ba72efb324b2a03e79c73452a5085a6ecfdc",
     "sip_trunks.py": "d553e602025a7035fc659888fa9eea2f6037795bc260fdd5f09a702704592c38",
@@ -39,5 +40,5 @@
     "universal_telephony.py": "5d0299acd9657222ef4fe08a8f113b9ff86d0d0158123381c44dcdaf34f1904a",
     "universal_telephony_runtime.py": "65458bfb7de45c55fc4a6b6c0dc0fd8c0ee9f83d0cba1f8ce93edb0083084316"
   },
-  "version": "2.0.0"
+  "version": "2.0.1"
 }

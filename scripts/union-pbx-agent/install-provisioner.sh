@@ -81,15 +81,26 @@ runtime_changed=no
 for name in "${changed[@]:-}"; do [[ -z "$name" || "$name" == provisioner.py ]] || runtime_changed=yes; done
 for folder in "${dropin_dirs[@]}"; do cmp -s "$stage/$dropin_name" "$folder/$dropin_name" || runtime_changed=yes; done
 
-# Uma versao compartilhada so pode substituir a atual se todos os perfis permanecerem compativeis.
-verify_profiles() {
-  python3 -B "$stage/verify-agent-upgrade.py" "$1" "$target"
+# Uma versao compartilhada so pode substituir a atual se todos os perfis permanecerem compativeis. Arquivos gerados
+# em formato antigo sao migrados automaticamente; qualquer outra diferenca bloqueia e e mostrada por inteiro.
+verify_profiles() { # candidato [opcoes]
+  local candidate="$1"
+  shift
+  python3 -B "$stage/verify-agent-upgrade.py" "$candidate" "$target" "$@"
+}
+pending_migrations() { [[ -f "$stage/plan" && "$(cat "$stage/plan")" != 0 ]]; }
+reload_migrated() { # diretorio de backup
+  [[ ! -f "$1/MIGRATED" ]] || python3 -B "$stage/verify-agent-upgrade.py" "$target/agent.py" "$target" --reload-migrated "$1" || true
 }
 idle() {
   python3 -B "$stage/verify-agent-upgrade.py" "$target/agent.py" "$target" --idle
 }
-if [[ "$runtime_changed" == yes && "$mode" != "--rollback" ]]; then
-  verify_profiles "$stage/agent.py" || die "versao incompativel com algum perfil; nenhum arquivo alterado. Providencie a migracao explicita da versao."
+compatible=yes
+if [[ "$mode" != "--rollback" ]]; then
+  verify_profiles "$stage/agent.py" --plan "$stage/plan" || compatible=no
+  if pending_migrations; then runtime_changed=yes; fi
+  # Na verificacao tudo e conferido e mostrado antes de encerrar; na instalacao o bloqueio e imediato.
+  [[ "$compatible" == yes || "$mode" == "--check" ]] || die "ha diferencas sem migracao conhecida (veja BLOQUEIO acima); nenhum arquivo alterado"
 fi
 
 # Autoverificacao com o systemd REAL desta VPS: um processo transitorio recebe as mesmas restricoes de sistema de
@@ -135,6 +146,7 @@ if [[ "$mode" == "--check" ]]; then
   [[ "$runtime_changed" != yes ]] || say "Os agentes ativos serao reiniciados juntos, somente numa janela sem chamadas. O Asterisk nao e reiniciado."
   grep -qxF "$moh_include" "$moh_main" 2>/dev/null || say "Musica de espera do catalogo: sera adicionado um include em $moh_main."
   sandbox_probe "$stage/union-pbx-provisioner.service"
+  [[ "$compatible" == yes ]] || die "ha diferencas sem migracao conhecida (veja BLOQUEIO acima); nenhuma alteracao feita"
   say "Verificacao concluida; nenhuma alteracao feita."
   [[ -f /etc/union-pbx-agent/provisioner/vps.json ]] && say "VPS ja cadastrada no CRM." || say "VPS ainda nao cadastrada."
   systemctl is-active union-pbx-provisioner 2>/dev/null || true
@@ -181,6 +193,7 @@ if [[ "$mode" == "--rollback" ]]; then
   idle || die "aguarde o fim das chamadas; nenhum arquivo alterado"
   stop_writers
   restore_from "$last"
+  reload_migrated "$last"
   systemctl daemon-reload
   : > "$last/ROLLED_BACK"
   start_writers
@@ -198,6 +211,7 @@ rollback() {
     systemctl stop union-pbx-provisioner >/dev/null 2>&1 || true
     [[ "$coordinated" != yes ]] || stop_writers || true
     restore_from "$backup" || true
+    reload_migrated "$backup" || true
     [[ ! -d "$backup" ]] || : > "$backup/ROLLED_BACK"
     systemctl daemon-reload || true
     if [[ "$provisioner_was_enabled" == yes ]]; then systemctl enable union-pbx-provisioner || true; else systemctl disable union-pbx-provisioner || true; fi
@@ -247,8 +261,13 @@ if [[ "$runtime_changed" == yes ]]; then
   coordinated=yes
   # Pause the writers before rechecking the candidate. Only services originally active are restarted.
   stop_writers
-  verify_profiles "$stage/agent.py" || die "perfil mudou durante a atualizacao"
+  verify_profiles "$stage/agent.py" --plan "$stage/plan" || die "perfil mudou durante a atualizacao"
   idle || die "chamadas em andamento"
+  if pending_migrations; then
+    say "Migrando arquivos gerados em formato antigo (backup em $backup)"
+    verify_profiles "$stage/agent.py" --migrate "$backup" || die "a migracao falhou e sera desfeita"
+    idle || die "chamadas em andamento"
+  fi
 fi
 
 [[ -d "$sounds" ]] || install -d -m 0750 -g asterisk "$sounds"
@@ -279,9 +298,9 @@ else
 fi
 
 if [[ "$coordinated" == yes ]]; then
-  verify_profiles "$target/agent.py" || die "validacao pos-instalacao falhou"
+  verify_profiles "$target/agent.py" --strict || die "validacao pos-instalacao falhou"
   start_writers
-  verify_profiles "$target/agent.py" || die "validacao apos reinicio falhou"
+  verify_profiles "$target/agent.py" --strict || die "validacao apos reinicio falhou"
 fi
 systemctl enable --now union-pbx-provisioner
 # `enable --now` nao recarrega um servico que ja estava ativo: reinicia so o provisionador quando ele ou a unit mudaram.

@@ -53,6 +53,29 @@ powershell -ExecutionPolicy Bypass -File scripts\union-pbx-agent\install-provisi
 
 O instalador atualiza todos os módulos de uma vez, com backup, pausa só os serviços do PABX da Union e não reinicia o Asterisk nem a VPS. `-Rollback` é recusado enquanto alguma fila usar música do catálogo: troque a música no CRM antes.
 
+### Migração dos arquivos gerenciados (2.0.1)
+
+Os agentes geram quatro arquivos do Asterisk por perfil (SIP, discagem interna, filas e discagem das filas). Um arquivo só é regravado quando algo daquele tipo muda no CRM, então pode continuar no formato de um gerador antigo. A verificação de instalação compara cada arquivo, byte a byte, com o que a versão nova geraria.
+
+`managed_migrations.py` converte só o que consegue explicar: aplica ao formato atual as transformações inversas registradas e exige reproduzir o arquivo do disco byte a byte. Edição manual ou formato desconhecido continua bloqueando, com o trecho diferente exibido (segredos ocultados).
+
+| Migração | Arquivo | O que muda na ligação |
+| --- | --- | --- |
+| `toque-sem-pausa` | filas | acaba a pausa de 5 segundos entre um toque e outro |
+| `toque-continuo-em-espera-sem-limite` | filas | toque simultâneo sem tempo máximo não é interrompido |
+| `opcao-de-aviso-aleatorio` | filas | nada |
+| `fila-no-historico` | discagem das filas | o histórico passa a marcar a fila; o áudio não muda |
+| `variavel-interna-sem-uso` | discagem das filas | nada |
+| `espera-sem-limite-escrita-como-zero` | discagem das filas | nada |
+| `quem-liga-ouve-chamando` | discagem das filas | quem liga ouve o toque de chamada em vez de ser atendido na hora com música de espera |
+
+- `-CheckOnly` confere **todos** os perfis e arquivos, lista as migrações e os bloqueios de uma vez e não altera nada.
+- A instalação migra com os agentes parados e sem chamadas, guarda os originais no backup da própria instalação e confirma no Asterisk (recarga só da fila alterada e do dialplan). Qualquer falha restaura arquivos e módulos. `-Rollback` também restaura os arquivos.
+- Repetir a instalação não migra nada de novo.
+- Mudou o formato gerado? Registre a transformação inversa em `managed_migrations.py`; `test_managed_migrations.py` falha enquanto o formato congelado não for atualizado.
+
+**Relação com o erro 403 (25/12).** O agente de uma empresa só anuncia o perfil isolado quando os arquivos em disco são iguais aos que ele geraria. Após um reinício com código novo, a discagem da fila da Artvideo não tinha a marca de histórico; o agente anunciou protocolo 1 e o backend recusou com 403. Foi corrigido à mão e o PR #428 passou a bloquear a atualização nesses casos, sem ter como migrar. A instalação principal não passa por essa checagem em operação, por isso os arquivos antigos dela nunca deram erro e só apareceram na primeira verificação completa.
+
 ## Ordem de publicação
 
 Banco, funções (`union-pbx-audio-catalog`, `union-pbx-queue-preview`, `union-pbx-agent`, `union-pbx-provisioner`), site e, por último, a VPS. Entre o site e a VPS as telas funcionam como antes e avisam que o agente precisa ser atualizado.
