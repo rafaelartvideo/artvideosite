@@ -22,7 +22,7 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
     from(table) {
       const query = {
         select() { return query; }, eq(...args) { filters.push([table, ...args]); return query; }, lt() { return query; },
-        gt() { return query; }, order() { return query; }, limit() { return query; },
+        gt() { return query; }, order() { return query; }, limit() { return query; }, in() { return query; },
         abortSignal() { return query; }, delete() { return query; },
         update(value) { if (table === 'pbx_agents') updates.push(value); return query; },
         then(resolve) { return Promise.resolve(resolve({ data: [] })); },
@@ -64,7 +64,10 @@ async function bridge({ fail = false, enabled = true, admitted = true, platform 
 
   globalThis.__historyCreateClient = () => admin;
   globalThis.Deno = { env: { get: () => 'configured' }, serve: value => { handler = value; } };
-  const source = readFileSync(path, 'utf8').replace(/^import .*createClient.*;$/m, 'const createClient = globalThis.__historyCreateClient;');
+  // A entrega dos áudios do catálogo é o módulo real, carregado também como data: URL.
+  const delivery = await transformWithEsbuild(readFileSync('supabase/functions/_shared/pbx-catalog-delivery.ts', 'utf8'), 'pbx-catalog-delivery.ts', { loader: 'ts' });
+  const source = readFileSync(path, 'utf8').replace(/^import .*createClient.*;$/m, 'const createClient = globalThis.__historyCreateClient;')
+    .replace('"../_shared/pbx-catalog-delivery.ts"', JSON.stringify(`data:text/javascript;base64,${Buffer.from(delivery.code).toString('base64')}`));
   const { code } = await transformWithEsbuild(source, path, { loader: 'ts' });
   await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}#${crypto.randomUUID()}`);
   return {

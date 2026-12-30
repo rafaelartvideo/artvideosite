@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { transformWithEsbuild } from 'vite';
+import { inspectPbxWav } from '../../../../supabase/functions/_shared/pbx-wav.mjs';
+
+const read = path => readFileSync(path, 'utf8');
+const source = read('src/features/telephony/domain/pbx-audio-catalog.ts');
+const { code } = await transformWithEsbuild(source, 'pbx-audio-catalog.ts', { loader: 'ts' });
+const rules = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+const migration = read('supabase/migrations/20261231210000_pbx_audio_catalog.sql');
+const upload = read('supabase/functions/union-pbx-audio-catalog/index.ts');
+const agentEdge = read('supabase/functions/union-pbx-agent/index.ts');
+const queuePreview = read('supabase/functions/union-pbx-queue-preview/index.ts');
+
+const audio = (patch = {}) => ({
+  id: '1', name: 'Saudação', description: null, category: 'boas_vindas', availability: 'union', active: true,
+  companies: [], owner_organization_id: null, origin: 'union', voice: null, sha256: 'a'.repeat(64), duration_seconds: 3, ...patch,
+});
+
+test('categorias e funções do CRM são as mesmas que o banco aceita', () => {
+  const roles = migration.slice(migration.indexOf('create function private.pbx_catalog_role_accepts'), migration.indexOf('create function private.pbx_audio_catalog_ready'));
+  for (const [role, categories] of Object.entries(rules.ROLE_CATEGORIES)) {
+    const line = roles.split('\n').find(item => item.includes(`when '${role}'`));
+    assert.ok(line, role);
+    assert.deepEqual([...line.matchAll(/'([a-z_]+)'/g)].map(match => match[1]).slice(1), [...categories], role);
+  }
+  for (const [category] of rules.AUDIO_CATEGORIES) assert.ok(migration.includes(`'${category}'`), category);
+});
+
+test('opções por função mantêm a escolha atual mesmo depois de retirada a disponibilidade', () => {
+  const audios = [audio(), audio({ id: '2', name: 'Música', category: 'musica_espera', origin: 'exclusive' })];
+  assert.deepEqual(rules.roleOptions(audios, 'welcome'), [{ value: '1', label: 'Saudação · Union' }]);
+  assert.deepEqual(rules.roleOptions(audios, 'music'), [{ value: '2', label: 'Música · Exclusivo' }]);
+  const kept = rules.roleOptions([], 'welcome', { role: 'welcome', audio_id: '9', name: 'Antiga', sha256: 'b'.repeat(64), revoked: true });
+  assert.deepEqual(kept, [{ value: '9', label: 'Antiga · em transição' }]);
+});
+
+test('filtros por texto, categoria, disponibilidade, empresa e situação', () => {
+  const list = [
+    audio({ id: '1', availability: 'all' }),
+    audio({ id: '2', name: 'Espera', availability: 'selected', companies: ['org-a'] }),
+    audio({ id: '3', name: 'Próprio', availability: 'selected', companies: ['org-b'], owner_organization_id: 'org-b' }),
+    audio({ id: '4', name: 'Interno', active: false }),
+  ];
+  const ids = filters => rules.filterCatalog(list, { ...rules.EMPTY_FILTERS, ...filters }).map(item => item.id);
+  assert.deepEqual(ids({ search: 'saudacao' }), ['1']);
+  assert.deepEqual(ids({ company: 'org-a' }), ['1', '2']);
+  assert.deepEqual(ids({ company: 'org-b' }), ['1', '3']);
+  assert.deepEqual(ids({ status: 'inactive' }), ['4']);
+  assert.deepEqual(ids({ availability: 'union' }), ['4']);
+  assert.equal(rules.audienceLabel(list[1], [{ id: 'org-a', name: 'Empresa A' }]), 'Empresa A');
+});
+
+test('versão instalada é comparada com a oficial por checksum e divergência', () => {
+  const official = { version: '2.0.0', digest: 'd' };
+  assert.equal(rules.releaseState(official, null).tone, 'waiting');
+  assert.equal(rules.releaseState(official, { version: '2.0.0', digest: 'd', drift: [] }).tone, 'success');
+  assert.equal(rules.releaseState(official, { version: '2.0.0', digest: 'outro', drift: [] }).label, 'Desatualizada');
+  assert.equal(rules.releaseState(official, { version: '2.0.0', digest: 'd', drift: ['agent.py'] }).tone, 'danger');
+});
+
+function wav({ seconds = 1, rate = 8000, channels = 1, level = 1000 } = {}) {
+  const data = Math.round(seconds * rate) * channels * 2;
+  const raw = Buffer.alloc(44 + data);
+  raw.write('RIFF', 0); raw.writeUInt32LE(36 + data, 4); raw.write('WAVE', 8); raw.write('fmt ', 12);
+  raw.writeUInt32LE(16, 16); raw.writeUInt16LE(1, 20); raw.writeUInt16LE(channels, 22); raw.writeUInt32LE(rate, 24);
+  raw.writeUInt32LE(rate * channels * 2, 28); raw.writeUInt16LE(channels * 2, 32); raw.writeUInt16LE(16, 34);
+  raw.write('data', 36); raw.writeUInt32LE(data, 40);
+  for (let offset = 44; offset < raw.length; offset += 2) raw.writeInt16LE(level, offset);
+  return new Uint8Array(raw);
+}
+
+test('servidor valida formato, duração, integridade e silêncio antes de publicar', () => {
+  assert.equal(inspectPbxWav(wav({ seconds: 2 })).durationSeconds, 2);
+  assert.equal(inspectPbxWav(wav({ seconds: 120 }), 180).durationSeconds, 120);
+  assert.throws(() => inspectPbxWav(wav({ seconds: 61 }), 60), /no máximo 60/);
+  assert.throws(() => inspectPbxWav(wav({ rate: 44100 })), /8 kHz/);
+  assert.throws(() => inspectPbxWav(wav({ channels: 2 })), /mono/);
+  assert.throws(() => inspectPbxWav(wav({ level: 0 })), /silêncio/);
+  assert.throws(() => inspectPbxWav(wav().slice(0, -8)), /íntegro/);
+});
+
+test('publicação: autorização do banco antes de gravar e versão só pelo serviço', () => {
+  const authorize = upload.indexOf('pbx_catalog_authorize_upload');
+  assert.ok(authorize > 0 && authorize < upload.indexOf('storage.upload'));
+  assert.ok(upload.indexOf('inspectPbxWav(raw') < upload.indexOf('storage.upload'));
+  assert.ok(upload.includes('upsert: false'));
+  assert.match(migration, /grant execute on function public\.pbx_catalog_register_version\([^)]*\) to service_role;/);
+  assert.match(migration, /revoke all on function public\.pbx_catalog_admin[\s\S]*?from public, anon, authenticated, service_role;/);
+});
+
+test('banco: tabelas fechadas, funções com search_path fixo, bucket privado e nada ativado sozinho', () => {
+  for (const table of ['pbx_catalog_audio', 'pbx_catalog_audio_versions', 'pbx_catalog_audio_companies', 'pbx_catalog_company_settings',
+    'pbx_catalog_audio_audit', 'pbx_audio_selections', 'pbx_preview_publications', 'pbx_release_history']) {
+    assert.ok(migration.includes(`alter table public.${table} enable row level security`), table);
+  }
+  for (const body of migration.split(/^create function /m).slice(1)) {
+    if (/security definer/i.test(body)) assert.match(body, /set search_path = ''/, body.slice(0, 60));
+  }
+  assert.match(migration, /values \('pbx-audio-catalog', 'pbx-audio-catalog', false,/);
+  assert.doesNotMatch(migration, /insert into public\.pbx_audio_selections \([^)]*\)\s*select/);
+  // O gatilho "before truncate" protege a auditoria; o proibido é o comando TRUNCATE.
+  assert.doesNotMatch(migration, /\bdrop (table|column|schema|policy|function)\b|^\s*truncate\b|delete from public\.pbx_(agents|queues|call_flows|audio_prompts)\b/im);
+  assert.match(migration, /private\.pbx_has_permission\(p_org, 'pbx\.manage'\)/);
+});
+
+test('agente: áudios e prévias só depois da assinatura; agente antigo não recebe fila com catálogo', () => {
+  assert.ok(agentEdge.indexOf('attachCatalogAudio(admin') > agentEdge.indexOf('"Ed25519"'));
+  assert.ok(agentEdge.includes('features.includes("audio-catalog-v1")'));
+  const delivery = read('supabase/functions/_shared/pbx-catalog-delivery.ts');
+  assert.ok(delivery.includes('if (!supported) return jobs.filter'));
+  assert.ok(delivery.includes('.eq("organization_id", org)'));
+});
+
+test('prévia: barreira contra repetição e nenhum identificador de empresa fixo no CRM', () => {
+  assert.ok(queuePreview.includes('.lt("signed_time",signedTime)'));
+  assert.ok(queuePreview.indexOf('signed_time') < queuePreview.indexOf('.upload('));
+  const preview = read('src/features/telephony/presentation/PbxPeriodicPreview.tsx');
+  assert.ok(preview.includes("from('pbx_preview_publications')"));
+  assert.doesNotMatch(preview, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/);
+});
+
+test('catálogo e infraestrutura só aparecem para a administração da Union; players padrão', () => {
+  const page = read('src/features/integrations/presentation/PlatformIntegrationsPage.tsx');
+  assert.ok(page.includes('selected === "pbx" && canAdministerPbx && <AdminButton variant="secondary" onClick={() => setCatalogOpen(true)}>'));
+  assert.ok(page.includes('{catalogOpen && canAdministerPbx && <PbxAudioCatalogDialog'));
+  assert.ok(read('src/features/telephony/presentation/PbxCatalogPlayer.tsx').includes('AdminRecordingPlayer'));
+  const reception = read('src/features/telephony/presentation/UnionPbxReceptionSettings.tsx');
+  assert.ok(reception.indexOf('await audio.save(queueId)') < reception.indexOf('pbx_save_queue_reception_v2'));
+  // As vozes padrão continuam com os próprios players.
+  assert.ok(reception.includes('<PbxStandardVoicePreview'));
+});
