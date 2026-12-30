@@ -186,3 +186,8 @@ test("migration mantém credenciais no cofre, restritas ao servidor e isoladas p
  assert.ok(sql.includes("grant execute on function %s to service_role"));assert.ok(!/to (authenticated|anon)\b/i.test(sql));
  assert.ok(sql.includes("cron.schedule('fiscal-partner-renewal'"));
 });
+test("confirmação da autorização não usa o rótulo de exclusão",()=>{
+ const panel=readFileSync("src/features/fiscal/presentation/FiscalIntegrationPanel.tsx","utf8");
+ assert.ok(panel.includes("<ConfirmDialog {...dialog[confirm.kind]}"));
+ for(const label of ["Autorizar","Renovar","Revogar","Substituir"])assert.ok(panel.includes('confirmLabel:"'+label+'"'));
+});
