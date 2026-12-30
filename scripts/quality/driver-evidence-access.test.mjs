@@ -95,6 +95,6 @@ test("obrigatoriedade de evidência de entrega e de comprovante segue as regras 
   assert.match(hook, /deliveryEvidenceRequired/);
   assert.match(hook, /paymentProofRequired/);
   const payment = read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
-  assert.match(payment, /completion\.deliveryEvidenceRequired\?"\(obrigatório\)":completion\.deliveryFromLogistics\?"\(dispensado nesta OS\)":"\(opcional\)"/);
+  assert.match(payment, /required\?"\(obrigatório\)":!payment&&completion\.deliveryFromLogistics\?"\(dispensado nesta OS\)":"\(opcional\)"/);
   assert.match(payment, /completion\.deliveryFromLogistics/);
 });

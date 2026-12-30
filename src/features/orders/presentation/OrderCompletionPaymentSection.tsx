@@ -39,13 +39,13 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
   const payment = kind === "payment";
   const title = payment ? "Comprovante de pagamento" : "Evidência de entrega";
   const required = payment ? completion.paymentProofRequired : completion.deliveryEvidenceRequired;
-  const file = payment ? completion.paymentProofFile : deliveryFile || null;
+  const file = deliveryFile || null;
   const attached = payment
     ? completion.paymentProofAttached || completion.paymentProofAlreadyOnOrder
     : completion.deliveryEvidenceAttached || completion.deliveryEvidenceAlreadyOnOrder;
-  const choose = (next: File | null) => { if(payment) completion.choosePaymentProof(next); else if(next) completion.chooseDeliveryEvidence(next, deliveryFile); else if(deliveryFile) completion.removeDeliveryEvidence(deliveryFile); };
+  const choose = (next: File | null) => { if(payment) { if(next) completion.choosePaymentProof(next, deliveryFile); else if(deliveryFile) completion.removePaymentProof(deliveryFile); } else if(next) completion.chooseDeliveryEvidence(next, deliveryFile); else if(deliveryFile) completion.removeDeliveryEvidence(deliveryFile); };
   const typeId = payment ? completion.paymentProofAttachmentTypeId : completion.deliveryEvidenceAttachmentTypeId;
-  const saved = !payment ? deliverySaved : typeId && attached ? documents.filter(item => !item.situation_id && item.attachment_type_id === typeId).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0] : undefined;
+  const saved = deliverySaved;
   const savedMedia = saved ? situationDocumentMedia(saved) : null;
   const savedPreview = useMediaUrl(!file ? saved?.media_id : null);
   const displayUrl = file ? previewUrl : savedPreview.url;
@@ -141,22 +141,28 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
   </div>;
 }
 
-function DeliveryEvidencePicker({completion,saving,documents,documentsLoading,documentsError}:{completion:CompletionController;saving:boolean;documents:OrderSituationDocument[];documentsLoading:boolean;documentsError:boolean}){
+function CompletionEvidenceGallery({completion,saving,documents,documentsLoading,documentsError,kind}:{completion:CompletionController;saving:boolean;documents:OrderSituationDocument[];documentsLoading:boolean;documentsError:boolean;kind:EvidenceKind}){
   const input=useRef<HTMLInputElement>(null);
   const camera=useRef<HTMLInputElement>(null);
   const videoCamera=useRef<HTMLInputElement>(null);
-  const saved=(completion.deliveryEvidenceAttached||completion.deliveryEvidenceAlreadyOnOrder)?documents.filter(item=>!item.situation_id&&(item.attachment_type_id===completion.deliveryEvidenceAttachmentTypeId||["evidência de entrega","evidencia de entrega"].includes(situationDocumentType(item)?.name.trim().toLowerCase()||""))):[];
-  const files=completion.deliveryEvidenceFiles;
-  const add=(list:FileList|null)=>{for(const file of Array.from(list||[]))completion.chooseDeliveryEvidence(file);};
+  const payment=kind==="payment";
+  const title=payment?"Comprovante de pagamento":"Evidência de entrega";
+  const required=payment?completion.paymentProofRequired:completion.deliveryEvidenceRequired;
+  const attached=payment?(completion.paymentProofAttached||completion.paymentProofAlreadyOnOrder):(completion.deliveryEvidenceAttached||completion.deliveryEvidenceAlreadyOnOrder);
+  const typeId=payment?completion.paymentProofAttachmentTypeId:completion.deliveryEvidenceAttachmentTypeId;
+  const names=payment?["comprovante de pagamento"]:["evidência de entrega","evidencia de entrega"];
+  const saved=documents.filter(item=>!item.situation_id&&(item.attachment_type_id === typeId||names.includes(situationDocumentType(item)?.name.trim().toLowerCase()||"")));
+  const files=payment?completion.paymentProofFiles:completion.deliveryEvidenceFiles;
+  const add=(list:FileList|null)=>{for(const file of Array.from(list||[]))payment?completion.choosePaymentProof(file):completion.chooseDeliveryEvidence(file);};
   const props={completion,saving,documents,documentsLoading,documentsError};
   return <div className="min-w-0 space-y-3 rounded-xl border border-dashed border-border bg-muted/20 p-3 sm:p-4">
-    <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-bold text-foreground">Evidência de entrega</p><span className={completion.deliveryEvidenceRequired?"text-[10px] font-semibold text-red-600 dark:text-red-400":"text-[10px] font-semibold text-muted-foreground"}>{completion.deliveryEvidenceRequired?"(obrigatório)":completion.deliveryFromLogistics?"(dispensado nesta OS)":"(opcional)"}</span><span className="ml-auto text-xs tabular-nums text-muted-foreground">{files.length+saved.length} arquivo(s)</span></div>
-    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{completion.deliveryEvidenceRequired?"Anexe uma foto, vídeo ou PDF da entrega. A evidência do motorista, quando registrada, já é válida.":"Você pode registrar uma foto, vídeo (até 50 MB) ou PDF da entrega do equipamento."} O arquivo ficará em Documentos → Anexos da OS.</p>
-    {completion.canAttachPaymentProof?<><input ref={input} type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={videoCamera} type="file" accept="video/mp4,video/webm,video/quicktime" capture="environment" className="hidden" aria-label="Gravar vídeo da entrega" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/>
-    <div className="flex min-w-0 flex-wrap items-center gap-2"><button type="button" disabled={saving} onClick={()=>camera.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:hidden"><Camera size={16}/> Tirar foto</button><button type="button" disabled={saving} onClick={()=>videoCamera.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:hidden"><Video size={16}/> Gravar vídeo</button><button type="button" disabled={saving} onClick={()=>input.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:w-full md:px-4"><Upload size={16}/> {files.length+saved.length>0?"Adicionar outro":"Adicionar"}</button></div></>:<p className="text-xs text-muted-foreground">Seu perfil não possui permissão para anexar documentos.</p>}
-    {files.map((file,index)=><OrderCompletionEvidencePicker key={file.name+file.lastModified+file.size+":"+index} {...props} kind="delivery" itemOnly deliveryFile={file}/>)}
-    {saved.map(item=><OrderCompletionEvidencePicker key={item.id} {...props} kind="delivery" itemOnly deliverySaved={item}/>)}
-    {!saved.length&&(completion.deliveryEvidenceAttached||completion.deliveryEvidenceAlreadyOnOrder)&&<p role="status" className="text-xs text-muted-foreground">{documentsLoading?"Carregando evidências...":"Evidência anexada à OS."}</p>}
+    <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-bold text-foreground">{title}</p><span className={required?"text-[10px] font-semibold text-red-600 dark:text-red-400":"text-[10px] font-semibold text-muted-foreground"}>{required?"(obrigatório)":!payment&&completion.deliveryFromLogistics?"(dispensado nesta OS)":"(opcional)"}</span><span className="ml-auto text-xs tabular-nums text-muted-foreground">{files.length+saved.length} arquivo(s)</span></div>
+    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{payment?"Anexe fotos ou PDFs do pagamento. Os comprovantes do motorista e da assistência ficam juntos.":required?"Anexe uma foto, vídeo ou PDF da entrega. A evidência do motorista, quando registrada, já é válida.":"Você pode registrar uma foto, vídeo (até 50 MB) ou PDF da entrega do equipamento."} O arquivo ficará em Documentos → Anexos da OS.</p>
+    {completion.canAttachPaymentProof?<><input ref={input} type="file" multiple aria-label={`Selecionar arquivo de ${title.toLowerCase()}`} accept={payment?"image/jpeg,image/png,image/webp,application/pdf,.pdf":"image/jpeg,image/png,image/webp,application/pdf,.pdf,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"} className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={camera} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="hidden" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/><input ref={videoCamera} type="file" accept="video/mp4,video/webm,video/quicktime" capture="environment" className="hidden" aria-label="Gravar vídeo da entrega" onChange={e=>{add(e.currentTarget.files);e.currentTarget.value="";}}/>
+    <div className="flex min-w-0 flex-wrap items-center gap-2"><button type="button" disabled={saving} onClick={()=>camera.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:hidden"><Camera size={16}/> Tirar foto</button>{!payment&&<button type="button" disabled={saving} onClick={()=>videoCamera.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:hidden"><Video size={16}/> Gravar vídeo</button>}<button type="button" disabled={saving} onClick={()=>input.current?.click()} className="inline-flex min-h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card px-2 text-xs font-bold text-foreground transition-colors hover:border-primary/40 disabled:opacity-50 md:w-full md:px-4"><Upload size={16}/> {files.length+saved.length>0?"Adicionar outro":"Adicionar"}</button></div></>:<p className="text-xs text-muted-foreground">Seu perfil não possui permissão para anexar documentos.</p>}
+    {files.map((file,index)=><OrderCompletionEvidencePicker key={file.name+file.lastModified+file.size+":"+index} {...props} kind={kind} itemOnly deliveryFile={file}/>)}
+    {saved.map(item=><OrderCompletionEvidencePicker key={item.id} {...props} kind={kind} itemOnly deliverySaved={item}/>)}
+    {!saved.length&&attached&&<p role="status" className="text-xs text-muted-foreground">{documentsLoading?"Carregando evidências...":`${title} anexado à OS.`}</p>}
   </div>;
 }
 
@@ -181,8 +187,8 @@ export function OrderCompletionEvidenceSection({ completion, saving }: {
   if (!completion.paymentProofEnabled && !completion.deliveryEvidenceEnabled) return null;
   return <div className="space-y-3">
     {(documents.isPending && documents.isFetching && hasAttached) ? <div role="status" className="flex min-h-24 items-center justify-center gap-2 text-xs text-muted-foreground"><LoadingSpinner size="sm"/> Consultando evidências...</div> : <div className="grid min-w-0 gap-3 md:grid-cols-2">
-      {completion.paymentProofEnabled && !completion.coverageFree && <OrderCompletionEvidencePicker completion={completion} saving={saving} {...savedProps} kind="payment" />}
-      {completion.deliveryEvidenceEnabled && <DeliveryEvidencePicker completion={completion} saving={saving} {...savedProps} />}
+      {completion.paymentProofEnabled && !completion.coverageFree && <CompletionEvidenceGallery completion={completion} saving={saving} {...savedProps} kind="payment" />}
+      {completion.deliveryEvidenceEnabled && <CompletionEvidenceGallery completion={completion} saving={saving} {...savedProps} kind="delivery" />}
     </div>}
   </div>;
 }
@@ -277,10 +283,10 @@ export function OrderCompletionPaymentSection({
 
   return <div className="min-w-0 space-y-5">
     {completion.deliveryPaymentError && <p role="alert" className="text-xs font-semibold text-destructive">Não foi possível consultar o pagamento informado na entrega: {completion.deliveryPaymentError}</p>}
-    {delivery && <section aria-label="Pagamento informado na entrega" className="min-w-0 space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs">
+    {delivery && <section aria-label="Pagamento informado na entrega" className="min-w-0 space-y-1 text-xs">
       <p className="break-words text-foreground">Recebido na entrega: <strong>{formatCurrency(Number(delivery.amount))}</strong> · {delivery.method_name} · {delivery.installments}x · {delivery.condition === "cash" ? "valor à vista" : "valor normal"}</p>
       <p className="break-words text-muted-foreground">{delivery.driver_name || "Motorista"} · {new Date(delivery.paid_at).toLocaleString("pt-BR")}</p>
-      {deliveryPaymentWarnings(delivery, completion.finalTotal).map(warning => <p key={warning} role="alert" className="font-semibold text-amber-700 dark:text-amber-300">{warning}</p>)}
+      {deliveryPaymentWarnings(delivery, completion.finalTotal).map(warning => <p key={warning} role="alert" className="text-muted-foreground">{warning}</p>)}
     </section>}
     {!completion.financeOptionsLoading && !completion.financeOptionsError && !completion.financeEnabled ? (
       <div className="border-y border-border py-4 text-sm text-muted-foreground">

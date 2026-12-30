@@ -24,8 +24,8 @@ test("Concluir OS solicita comprovante sem exigir anexo nas parcelas pendentes",
   assert.match(payment, /Selecionar arquivo/);
   assert.match(payment, /\(opcional\)/);
   assert.match(payment, /paymentProofAttached/);
-  assert.match(hook, /paymentProofFile && !paymentProofAttached/);
-  assert.match(hook, /setPaymentProofFile\(null\)/);
+  assert.match(hook, /for \(const file of paymentProofFiles\)/);
+  assert.match(hook, /setPaymentProofFiles\(current => current.filter\(item => item !== file\)\)/);
   assert.match(hook, /attachOrderSituationDocument\(/);
   assert.match(hook, /optimizePhoto: true/);
   assert.match(modal, /paymentProofTypeLoading/);
@@ -54,4 +54,15 @@ test("comprovante aparece nos anexos da OS com tipo por empresa", () => {
   assert.match(hook, /situation-documents-count/);
   assert.match(migration, /where not exists/);
   assert.match(migration, /organization\.id/);
+});
+
+test("galeria lista comprovantes antigos de ambas as origens e permite subir vários sem repetir os já enviados", () => {
+  const payment=read("src/features/orders/presentation/OrderCompletionPaymentSection.tsx");
+  const hook=read("src/features/orders/application/useOrderCompletion.ts");
+  assert.match(payment,/const saved=documents.filter/);
+  assert.match(payment,/saved.map\(item=>/);
+  assert.match(payment,/multiple aria-label/);
+  assert.match(hook,/for \(const file of paymentProofFiles\)/);
+  assert.match(hook,/setPaymentProofFiles\(current => current.filter\(item => item !== file\)\)/);
+  assert.doesNotMatch(payment,/border-amber-500/);
 });

@@ -165,7 +165,8 @@ export function useOrderCompletion({
   const [paymentProofRequirementLoading, setPaymentProofRequirementLoading] = useState(false);
   const [paymentProofRequirementError, setPaymentProofRequirementError] = useState("");
   const [paymentProofAlreadyOnOrder, setPaymentProofAlreadyOnOrder] = useState(false);
-  const [paymentProofFile, setPaymentProofFile] = useState<File | null>(null);
+  const [paymentProofFiles, setPaymentProofFiles] = useState<File[]>([]);
+  const paymentProofFile = paymentProofFiles[0] || null;
   const [paymentProofAttachmentTypeId, setPaymentProofAttachmentTypeId] = useState("");
   const [paymentProofTypeLoading, setPaymentProofTypeLoading] = useState(false);
   const [paymentProofTypeError, setPaymentProofTypeError] = useState("");
@@ -471,12 +472,7 @@ export function useOrderCompletion({
     finally{removingEvidenceRef.current=false;setRemovingEvidenceId(null);}
   };
 
-  const choosePaymentProof = (file: File | null) => {
-    if (!file) {
-      setPaymentProofFile(null);
-      setPaymentProofTypeError("");
-      return;
-    }
+  const choosePaymentProof = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
     const supportedPdf = file.type === "application/pdf" || (file.type === "" && /\.pdf$/i.test(file.name));
     if (!supportedImage && !supportedPdf) {
@@ -491,13 +487,14 @@ export function useOrderCompletion({
       showToast({ msg: "Seu perfil não possui permissão para anexar documentos à OS.", type: "error" });
       return;
     }
-    setPaymentProofAttached(false);
-    setPaymentProofFile(file);
+    setPaymentProofFiles(current => replace ? current.map(item => item === replace ? file : item) : [...current, file]);
     if (!paymentProofAttachmentTypeId && !paymentProofTypeLoading && detail?.organization_id) {
       const requestId = ++paymentProofRequestRef.current;
       void loadPaymentProofType(String(detail.organization_id), requestId);
     }
   };
+
+  const removePaymentProof = (file: File) => setPaymentProofFiles(current => current.filter(item => item !== file));
 
   const chooseDeliveryEvidence = (file: File, replace?: File) => {
     const supportedImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
@@ -601,7 +598,7 @@ export function useOrderCompletion({
     setPaymentProofRequirementLoading(true);
     setPaymentProofRequirementError("");
     setPaymentProofAlreadyOnOrder(false);
-    setPaymentProofFile(null);
+    setPaymentProofFiles([]);
     setPaymentProofAttachmentTypeId("");
     setPaymentProofTypeError("");
     setPaymentProofTypeLoading(false);
@@ -801,24 +798,29 @@ export function useOrderCompletion({
       return;
     }
     setSaving(true);
-    let attachingPaymentProof = Boolean(paymentProofFile && !paymentProofAttached);
+    let attachingPaymentProof = paymentProofFiles.length > 0;
     let attachingDeliveryEvidence = deliveryEvidenceFiles.length > 0;
     try {
       await assertOrderRulesForStage(String(detail.organization_id),String(detail.id),"finish");
-      if (attachingPaymentProof && paymentProofFile) {
+      if (attachingPaymentProof) {
         if (!hasPermission("orders.section.images")) throw new Error("Você não tem permissão para anexar documentos.");
-        await attachOrderSituationDocument({
+        for (const file of paymentProofFiles) {
+          await attachOrderSituationDocument({
           organizationId: String(detail.organization_id),
           serviceOrderId: String(detail.id),
           attachmentTypeId: paymentProofAttachmentTypeId,
-          file: paymentProofFile,
+          file,
           optimizePhoto: true,
         });
         // O anexo permanece vinculado mesmo se a operação financeira precisar ser repetida.
         // Limpar o arquivo evita enviar a mesma foto duas vezes em uma nova tentativa.
-        setPaymentProofFile(null);
+        setPaymentProofFiles(current => current.filter(item => item !== file));
         setPaymentProofAttached(true);
         setPaymentProofAlreadyOnOrder(true);
+        const key = ["orders", String(detail.organization_id), String(detail.id)];
+        void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents"] });
+        void queryClient.invalidateQueries({ queryKey: [...key, "situation-documents-count"] });
+        }
         attachingPaymentProof = false;
         const documentsKey = ["orders", String(detail.organization_id), String(detail.id)];
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents"] });
@@ -925,7 +927,7 @@ export function useOrderCompletion({
     partsTotal, subtotal: subtotal + warrantyAmount, maxDiscount, maxDiscountPercentage, maxDiscountAmount,
     discountPercentage, discountAmount, discountExceedsMax, discountExceedsServicePrice, finalTotal,
     financeEnabled, installments, applyInstallmentCount, addInstallment, removeInstallment, updateInstallment,
-    paymentProofFile, choosePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
+    paymentProofFile, paymentProofFiles, choosePaymentProof, removePaymentProof, paymentProofTypeLoading, paymentProofTypeError, paymentProofAttached,
     paymentProofEnabled, paymentProofRequired, paymentProofRequirementLoading, paymentProofRequirementError, paymentProofAlreadyOnOrder,
     deliveryEvidenceEnabled, deliveryEvidenceRequired, deliveryFromLogistics, deliveryEvidenceFiles, chooseDeliveryEvidence, removeDeliveryEvidence,
     deliveryEvidenceAlreadyOnOrder, deliveryEvidenceAttached,
