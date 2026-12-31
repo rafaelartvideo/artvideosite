@@ -2,9 +2,9 @@
 export type StationItem = {
   id: string; name: string; hostname: string | null; os: string | null; windowsUser: string | null; version: string | null; online: boolean;
   lastSeenAt: string | null; cpuPct: number | null; ramMb: number | null; print: boolean; monitoring: boolean;
-  live: boolean; capture: boolean; remote: boolean; streaming: boolean; outdated: boolean; updateRequested: boolean;
+  live: boolean; capture: boolean; remote: boolean; streaming: boolean; outdated: boolean; updateRequested: boolean; degraded?: boolean;
 };
-export type StationStatusFilter = "" | "online" | "offline" | "outdated" | "streaming";
+export type StationStatusFilter = "" | "online" | "degraded" | "offline" | "outdated" | "streaming";
 export type StationFeatureFilter = "" | "print" | "monitoring" | "live" | "capture" | "remote";
 export type StationFilters = { search: string; status: StationStatusFilter; version: string; feature: StationFeatureFilter };
 export type StationSort = "name" | "status" | "last_seen" | "version" | "cpu" | "memory";
@@ -18,6 +18,7 @@ export function filterStations(items: StationItem[], filters: StationFilters): S
     if (term && ![item.name, item.hostname, item.windowsUser].some(value => value && fold(value).includes(term))) return false;
     if (filters.status === "online" && !item.online) return false;
     if (filters.status === "offline" && item.online) return false;
+    if (filters.status === "degraded" && !item.degraded) return false;
     if (filters.status === "outdated" && !item.outdated) return false;
     if (filters.status === "streaming" && !item.streaming) return false;
     if (filters.version && (item.version ?? "—") !== filters.version) return false;

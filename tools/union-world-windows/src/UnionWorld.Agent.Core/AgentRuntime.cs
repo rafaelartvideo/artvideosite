@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using UnionWorld.Agent.Core.Health;
 using UnionWorld.Agent.Core.Ipc;
 using UnionWorld.Agent.Core.Live;
 using UnionWorld.Agent.Core.Update;
@@ -31,16 +32,19 @@ public sealed class AgentRuntime : IAgentControlHandler
     DateTimeOffset nextSync = DateTimeOffset.MinValue;
     int failures;
     readonly ScreenServices? services;
+    /// <summary>Saúde por serviço, histórico de quedas e diagnóstico pedido pelo CRM.</summary>
+    readonly HealthReporter? health;
     ScreenSync screenSync = ScreenSync.Off;
     string liveState = "active";
     bool policyKnown;
+    volatile bool nudged;
 
     public bool Revoked { get; private set; }
     public ScreenSync Screen => screenSync;
 
-    public AgentRuntime(IDeviceApi api, IHostProbe probe, IPendingStore store, IClock clock, string agentVersion, Action<AgentStatus> publish, Action<string>? log = null, ScreenServices? services = null)
+    public AgentRuntime(IDeviceApi api, IHostProbe probe, IPendingStore store, IClock clock, string agentVersion, Action<AgentStatus> publish, Action<string>? log = null, ScreenServices? services = null, HealthReporter? health = null)
     {
-        this.services = services;
+        this.services = services; this.health = health;
         this.api = api; this.probe = probe; this.store = store; this.clock = clock; this.agentVersion = agentVersion; this.publish = publish; this.log = log ?? (_ => { });
     }
 
@@ -64,7 +68,36 @@ public sealed class AgentRuntime : IAgentControlHandler
             wasLocked = null; // sem coleta, sem leitura do sistema
         }
         await ScreenTickAsync(now, ct).ConfigureAwait(false);
-        if (now < nextSync) return;
+        SampleHealth();
+        if (nudged) { nudged = false; if (failures > 0) nextSync = DateTimeOffset.MinValue; }
+        if (now >= nextSync) await SyncOnceAsync(now, ct).ConfigureAwait(false);
+        // Com o sincronismo em dia, o estado dos serviços e o histórico seguem para o CRM.
+        if (health is not null && failures == 0 && policyKnown && !Revoked)
+        {
+            try { await health.TickAsync(ct).ConfigureAwait(false); }
+            catch (Exception e) when (!ct.IsCancellationRequested) { log("saúde: " + e.GetType().Name + " " + e.Message); }
+        }
+    }
+
+    /// <summary>A conexão em tempo real voltou: quem estava sem sincronizar tenta já, sem esperar o fim do intervalo.</summary>
+    public void Nudge() => nudged = true;
+
+    /// <summary>Captura e envio de telas, a partir da última tentativa de cada um.</summary>
+    void SampleHealth()
+    {
+        if (health is null) return;
+        health.CheckChannel();
+        if (services is null) return;
+        if (!screenSync.LiveEnabled && !screenSync.CaptureEnabled) health.Monitor.Report(AgentServices.Capture, HealthStates.Off);
+        else if (services.Screen.Failure is { } failure) health.Monitor.Report(AgentServices.Capture, HealthStates.Down, "capture_failed", failure);
+        else health.Monitor.Report(AgentServices.Capture, HealthStates.Ok);
+        if (!screenSync.CaptureEnabled) health.Monitor.Report(AgentServices.Upload, HealthStates.Off);
+        else if (services.Capture.Failing) health.Monitor.Report(AgentServices.Upload, HealthStates.Down, "upload_failed");
+        else health.Monitor.Report(AgentServices.Upload, HealthStates.Ok);
+    }
+
+    async Task SyncOnceAsync(DateTimeOffset now, CancellationToken ct)
+    {
         try
         {
             var result = await api.SyncAsync(BuildPayload(now), ct).ConfigureAwait(false);
@@ -78,19 +111,23 @@ public sealed class AgentRuntime : IAgentControlHandler
             screenSync = Collecting ? received : received with { LiveEnabled = false, CaptureEnabled = false, PendingSessions = Array.Empty<Guid>() };
             services?.Live.Reconcile(screenSync);
             lastSyncOk = now; failures = 0;
+            health?.Monitor.Report(AgentServices.Server, HealthStates.Ok);
             nextSync = now.AddSeconds(policy.HeartbeatSeconds);
             Publish("online", Collecting ? "Conectado. Presença e inventário ativos conforme a política da empresa." : "Conectado. Monitoramento desativado pela empresa.", now);
         }
         catch (DeviceAuthException e)
         {
-            failures++; nextSync = now.AddSeconds(Math.Min(600, 60 * (1 << Math.Min(failures, 4))));
+            failures++; nextSync = now.AddSeconds(Math.Min(300, 60 * (1 << Math.Min(failures - 1, 3))));
+            health?.Monitor.Report(AgentServices.Server, HealthStates.Down, "not_authorized");
             log("auth: " + e.Message);
             Publish("auth-error", e.Message + " Peça um novo código no CRM se o problema continuar.", now);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        // Qualquer falha (rede, resposta inesperada de um servidor em pane) só adia: o agente nunca encerra por isso.
+        catch (Exception e) when (e is not OutOfMemoryException && !ct.IsCancellationRequested)
         {
-            if (ct.IsCancellationRequested) throw;
-            failures++; nextSync = now.AddSeconds(Math.Min(600, 30 * (1 << Math.Min(failures, 4))));
+            // Volta sozinho em no máximo 2 minutos depois que o servidor retorna.
+            failures++; nextSync = now.AddSeconds(Math.Min(120, 15 * (1 << Math.Min(failures - 1, 3))));
+            health?.Monitor.Report(AgentServices.Server, HealthStates.Down, "server_unreachable");
             log("sync: " + e.Message);
             Publish("offline", "Sem conexão com o CRM. Os dados ficam na fila local e serão enviados ao reconectar.", now);
         }
@@ -111,9 +148,8 @@ public sealed class AgentRuntime : IAgentControlHandler
             }
         }
         catch (DeviceAuthException) { /* o ciclo de sincronização trata e publica o erro de autorização */ }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        catch (Exception e) when (e is not OutOfMemoryException && !ct.IsCancellationRequested)
         {
-            if (ct.IsCancellationRequested) throw;
             log("tela: " + e.Message);
         }
     }

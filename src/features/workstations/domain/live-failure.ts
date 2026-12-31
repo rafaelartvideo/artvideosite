@@ -57,6 +57,27 @@ const END_REASONS: Record<string, { message: string; retry?: boolean }> = {
   server_expired: { message: "A sessão expirou no servidor." },
 };
 
+/** Códigos que só aparecem no histórico: gravados pelo próprio navegador ou pela manutenção do servidor. */
+const HISTORY_REASONS: Record<string, string> = {
+  viewer_closed: "A transmissão foi encerrada por quem assistia.",
+  ended: "A transmissão foi encerrada.",
+  reconnect: "Encerrada para abrir uma nova conexão.",
+  failed: "A transmissão não pôde ser iniciada ou mantida.",
+  no_answer: "O computador aceitou o pedido, mas não respondeu à negociação.",
+  ice_failed: "Não houve caminho de rede até o computador (ICE, STUN e TURN).",
+  secure_failed: "A conexão segura com o computador não se completou.",
+  channel_not_opened: "A rede conectou, mas o canal de dados não abriu.",
+  capture_not_started: "A conexão abriu, mas o computador não iniciou a captura da tela.",
+  no_video: "A captura começou, mas nenhum quadro de vídeo chegou.",
+  station_disabled: "A transmissão foi desativada para este computador.",
+  maintenance: "Sessão sem resposta, encerrada pela manutenção do servidor.",
+};
+
+/** Texto do encerramento no histórico. Código desconhecido (versão mais nova) aparece como veio, sem quebrar a tela. */
+export function describeEndReason(reason: string): string {
+  return endReason(reason)?.message ?? (Object.prototype.hasOwnProperty.call(HISTORY_REASONS, reason) ? HISTORY_REASONS[reason] : `Encerrada (código ${reason})`);
+}
+
 /** Null quando o motivo não é conhecido (quem chama usa a mensagem genérica). */
 export function endReason(reason: string | null | undefined): { code: string; message: string; retry: boolean } | null {
   const code = String(reason ?? "");

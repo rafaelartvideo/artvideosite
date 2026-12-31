@@ -14,10 +14,10 @@ export type LiveCodec = "auto" | "h264" | "vp8";
 export type QualityPreset = "economy" | "normal" | "high" | "max";
 export type CaptureMechanism = "auto" | "wgc" | "dxgi" | "gdi";
 export const CAPTURE_OPTIONS: { value: CaptureMechanism; label: string; help: string }[] = [
-  { value: "auto", label: "Automático (recomendado)", help: "No Windows 11 usa o Windows Graphics Capture sem a borda amarela, quando o Windows autoriza; no Windows 10 usa o DXGI, que não mostra borda. Se o escolhido falhar, o computador passa para o próximo." },
-  { value: "wgc", label: "Windows Graphics Capture", help: "Captura do Windows pela placa de vídeo. No Windows 10 ela mostra a borda amarela, que não pode ser removida." },
-  { value: "dxgi", label: "DXGI Desktop Duplication", help: "Captura pela placa de vídeo, sem borda. Pode não funcionar em sessão remota e em alguns notebooks com duas placas; nesses casos o computador usa outro mecanismo." },
-  { value: "gdi", label: "GDI (compatibilidade)", help: "Captura pelo processador, para computadores em que os outros falham. Usa mais CPU." },
+  { value: "auto", label: "Automático (recomendado)", help: "No Windows 11 usa o Windows Graphics Capture sem a borda amarela, quando o Windows autoriza; no Windows 10 usa o DXGI, que não mostra borda. Somente neste modo o computador passa para outro mecanismo quando o primeiro falha." },
+  { value: "wgc", label: "Windows Graphics Capture", help: "Usa somente a captura do Windows pela placa de vídeo. No Windows 10 ela mostra a borda amarela, que não pode ser removida. Se falhar, a transmissão informa o motivo." },
+  { value: "dxgi", label: "DXGI Desktop Duplication", help: "Usa somente o DXGI, sem borda. Pode não funcionar em sessão remota e em alguns notebooks com duas placas; nesses casos a transmissão informa o motivo." },
+  { value: "gdi", label: "GDI (compatibilidade)", help: "Usa somente a captura pelo processador, para computadores em que os outros falham. Usa mais CPU." },
 ];
 
 /** Nome do mecanismo que o computador informou estar usando; agentes anteriores não informam. */

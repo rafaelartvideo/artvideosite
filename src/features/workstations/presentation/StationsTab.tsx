@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Camera, Cpu, DownloadCloud, Eye, Link2, Monitor, MonitorPlay, MousePointer2, Pencil, Printer, Settings2, Trash2, Wrench } from "lucide-react";
+import { Activity, Camera, Cpu, DownloadCloud, Stethoscope, Eye, Link2, Monitor, MonitorPlay, MousePointer2, Pencil, Printer, Settings2, Trash2, Wrench } from "lucide-react";
 import { AdminButton, AdminCard, AdminDialog, AdminRowActionsTrigger, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { AdminSearchClearButton, AdminSearchPanel, AdminSearchSortMenu, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
@@ -28,13 +28,17 @@ import { LiveStateBadge } from "./LiveStateBadge";
 import { LiveViewerDialog } from "./LiveViewerDialog";
 import { LinkComputerDialog } from "./LinkComputerDialog";
 import { InventoryDialog } from "./InventoryDialog";
+import { DiagnosticsDialog } from "./DiagnosticsDialog";
+import { HealthUnavailable } from "./HealthUnavailable";
+import { useStationHealth } from "./useStationHealth";
+import { faultsOf, faultText } from "../domain/health-format";
 
 type Props = { organizationId: string; canManage: boolean; canMonitor: boolean; canLive: boolean; canRemote: boolean };
 const fail = (error: unknown) => notifyAdmin(systemErrorMessage(error, "Não foi possível concluir a ação."), "error");
 const dateTime = (iso: string | null) => iso
   ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "Nunca";
 
-const STATUS_OPTIONS = [{ value: "", label: "Todas as situações" }, { value: "online", label: "Online" }, { value: "offline", label: "Offline" }, { value: "outdated", label: "Com atualização disponível" }, { value: "streaming", label: "Com transmissão ativa" }];
+const STATUS_OPTIONS = [{ value: "", label: "Todas as situações" }, { value: "online", label: "Online" }, { value: "degraded", label: "Online com falha" }, { value: "offline", label: "Offline" }, { value: "outdated", label: "Com atualização disponível" }, { value: "streaming", label: "Com transmissão ativa" }];
 const FEATURE_OPTIONS = [{ value: "", label: "Todas as funções" }, { value: "print", label: "Impressão ativa" }, { value: "monitoring", label: "Monitoramento ativo" }, { value: "live", label: "Visualização ao vivo" }, { value: "capture", label: "Capturas" }, { value: "remote", label: "Suporte remoto" }];
 const SORT_OPTIONS: { value: StationSort; label: string }[] = [{ value: "name", label: "Nome" }, { value: "status", label: "Online primeiro" }, { value: "last_seen", label: "Última conexão" }, { value: "version", label: "Versão" }, { value: "cpu", label: "Maior CPU" }, { value: "memory", label: "Maior memória" }];
 
@@ -45,6 +49,7 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
   const screens = useQuery({ queryKey: ["workstations", organizationId, "screens"], queryFn: () => getScreensOverview(organizationId), refetchInterval: 15_000, staleTime: 8_000, enabled: canLive });
   const config = useQuery({ queryKey: ["workstations", organizationId, "screen-config"], queryFn: () => getScreenConfig(organizationId), staleTime: 15_000 });
   const latest = useLatestWindowsVersion();
+  const health = useStationHealth(organizationId);
 
   const [filters, setFilters] = useState<StationFilters>(EMPTY_STATION_FILTERS);
   const [sort, setSort] = useState<StationSort>("name");
@@ -55,6 +60,7 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
   const [inventory, setInventory] = useState<{ id: string; name: string } | null>(null);
+  const [diagnosing, setDiagnosing] = useState<{ id: string; name: string } | null>(null);
   const [watching, setWatching] = useState<{ station: ScreenStation; mode: ViewerMode } | null>(null);
   useEffect(() => setPage(1), [filters, sort, pageSize, organizationId]);
 
@@ -77,6 +83,7 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
       live: screen?.live_allowed ?? station?.live_allowed ?? false, capture: screen?.capture_allowed ?? station?.capture_allowed ?? false,
       remote: screen?.remote_allowed ?? station?.remote_allowed ?? false, streaming: screen ? Boolean(screen.session) : Boolean(station?.streaming),
       outdated: isOutdated(row.agent_version, latest.data), updateRequested: Boolean(station?.update_requested),
+      degraded: faultsOf(row.online, health.byStation.get(row.id)).length > 0,
     };
   });
   const revoked = rows.filter(row => row.status === "revoked");
@@ -89,6 +96,7 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
   const remoteOpen = canRemote && screens.data?.remote_enabled === true;
   const canScreenSettings = Boolean(config.data?.can.settings);
   const canRequestUpdate = Boolean(config.data?.can.updates);
+  const faults = (item: StationItem) => faultsOf(item.online, health.byStation.get(item.id)).map(faultText);
   const patch = (next: Partial<StationFilters>) => setFilters(current => ({ ...current, ...next }));
 
   const actions = (item: StationItem) => {
@@ -99,6 +107,7 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
         {canLive && <DropdownMenuItem disabled={!screen || !canWatch(screen, liveOpen)} onSelect={() => screen && setWatching({ station: screen, mode: "view" })}><Eye size={15} /> Visualizar tela</DropdownMenuItem>}
         {canRemote && <DropdownMenuItem disabled={!screen || !canSupport(screen, liveOpen, remoteOpen)} onSelect={() => screen && setWatching({ station: screen, mode: "support" })}><Wrench size={15} /> Iniciar suporte remoto</DropdownMenuItem>}
         {canMonitor && <DropdownMenuItem onSelect={() => setInventory(item)}><Cpu size={15} /> Inventário</DropdownMenuItem>}
+        {canScreenSettings && <DropdownMenuItem onSelect={() => setDiagnosing(item)}><Stethoscope size={15} /> Diagnóstico</DropdownMenuItem>}
         {(canManage || canScreenSettings) && <DropdownMenuItem onSelect={() => setConfiguring(item.id)}><Settings2 size={15} /> Configurar estação</DropdownMenuItem>}
         {canManage && <DropdownMenuItem onSelect={() => setRenaming(item)}><Pencil size={15} /> Renomear</DropdownMenuItem>}
         {canRequestUpdate && <DropdownMenuItem disabled={!item.outdated || item.updateRequested} onSelect={() => update.mutate(item.id)}><DownloadCloud size={15} /> Atualizar agente</DropdownMenuItem>}
@@ -108,10 +117,12 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
   };
   const status = (item: StationItem) => {
     const screen = screenInfo.get(item.id);
-    const state = screen ? stationLiveState(screen) : item.online ? "online" : "offline";
+    const state = screen ? stationLiveState({ ...screen, degraded: item.degraded }) : !item.online ? "offline" : item.degraded ? "degraded" : "online";
+    const failing = faults(item);
     return <span className="inline-flex flex-wrap items-center gap-1">
-      <LiveStateBadge state={state} />
+      <LiveStateBadge state={state} title={failing.join(" · ") || undefined} />
       {!screen && item.streaming && <span title="Há uma sessão de tela aberta" className="text-red-600"><MonitorPlay size={14} aria-label="Sessão de tela ativa" /></span>}
+      {failing.length > 0 && <span className="basis-full break-words text-[11px] text-amber-700 dark:text-amber-300">{failing.join(" · ")}</span>}
     </span>;
   };
   const version = (item: StationItem) => <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">{item.version ?? "—"}
@@ -130,11 +141,12 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-muted-foreground" role="status">
-        {`${items.filter(i => i.online).length} online · ${items.filter(i => !i.online).length} offline`}
+        {`${items.filter(i => i.online).length} online`}{items.some(i => i.degraded) ? ` (${items.filter(i => i.degraded).length} com falha)` : ""}{` · ${items.filter(i => !i.online).length} offline`}
         {list.data && list.data.pending_codes > 0 ? ` · ${list.data.pending_codes} código${list.data.pending_codes === 1 ? "" : "s"} de vínculo pendente${list.data.pending_codes === 1 ? "" : "s"}` : ""}
       </p>
       {canManage && <AdminButton onClick={() => setLinking(true)}><Link2 size={16} /> Vincular computador</AdminButton>}
     </div>
+    <HealthUnavailable show={health.isError} />
     {list.isError && <p role="alert" className="text-sm text-red-600">Não foi possível carregar os computadores. <button className="underline" onClick={() => void list.refetch()}>Tentar novamente</button></p>}
 
     <AdminSearchPanel title="Buscar estações" headerActions={<>
@@ -194,6 +206,7 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
       onCancel={() => setRevoking(null)}
       onConfirm={async () => { try { await revokeWorkstation(revoking.id, null); setRevoking(null); void refresh(); } catch (error) { fail(error); } }} />}
     {inventory && <InventoryDialog workstation={inventory} onClose={() => setInventory(null)} />}
+    {diagnosing && <DiagnosticsDialog workstation={diagnosing} onClose={() => setDiagnosing(null)} />}
     {watching && <LiveViewerDialog organizationId={organizationId} station={watching.station} initialMode={watching.mode} canSupport={canSupport(watching.station, liveOpen, remoteOpen)}
       onClose={() => { setWatching(null); void screens.refetch(); }} />}
   </div>;

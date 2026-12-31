@@ -11,5 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <ProjectReference Include="..\..\src\UnionWorld.Agent.Windows\UnionWorld.Agent.Windows.csproj" />
     <ProjectReference Include="..\..\src\UnionWorld.Agent.Rtc\UnionWorld.Agent.Rtc.csproj" />
+    <!-- O teste de indisponibilidade usa o trabalho de impressão real do agente. -->
+    <ProjectReference Include="..\..\src\UnionWorld.Agent\UnionWorld.Agent.csproj" />
   </ItemGroup>
 </Project>

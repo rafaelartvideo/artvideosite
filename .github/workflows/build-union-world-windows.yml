@@ -6,6 +6,10 @@ on:
         description: 'Versão (ex.: 0.1.12) já publicada como prévia, para promover ao canal estável. Vazio: só compila e testa.'
         required: false
         default: ''
+      rollback_to:
+        description: 'Reversão: commit da main com o código a republicar como versão nova (ex.: 20ee3ba1e). Vazio: não reverte.'
+        required: false
+        default: ''
   pull_request:
     paths:
       - 'tools/union-world-windows/**'
@@ -32,6 +36,22 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.rollback_to != '' && '0' || '1' }}
+      # O atualizador só instala número maior: voltar atrás é publicar o código antigo como versão nova (prévia, depois promoção).
+      - name: Trazer o código da versão a restaurar
+        if: inputs.rollback_to != ''
+        shell: bash
+        env:
+          ROLLBACK_TO: ${{ inputs.rollback_to }}
+        run: |
+          set -euo pipefail
+          [[ "$ROLLBACK_TO" =~ ^[0-9a-f]{7,40}$ ]] || { echo "Informe o commit (hexadecimal)."; exit 1; }
+          git merge-base --is-ancestor "$ROLLBACK_TO" HEAD || { echo "Só é possível restaurar código que já esteve na main."; exit 1; }
+          W=tools/union-world-windows
+          git rm -r -q "$W/src" "$W/tests"
+          git checkout "$ROLLBACK_TO" -- "$W/src" "$W/tests" "$W/UnionWorld.Windows.sln" "$W/UnionWorldWindows.iss" "$W/Directory.Build.props"
+          echo "- Reversão: esta versão traz de volta o código anterior (${ROLLBACK_TO:0:9}) para corrigir um problema da versão mais recente." > "$W/release-notes.txt"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'

@@ -10,6 +10,9 @@ import type { ViewerMode } from "../infrastructure/live-viewer";
 import { getScreenConfig, getScreensOverview, viewCaptures } from "../infrastructure/screens.gateway";
 import { LiveStateBadge } from "./LiveStateBadge";
 import { LiveViewerDialog } from "./LiveViewerDialog";
+import { HealthUnavailable } from "./HealthUnavailable";
+import { useStationHealth } from "./useStationHealth";
+import { faultsOf, faultText, type StationFault } from "../domain/health-format";
 
 type Props = { organizationId: string; canLive: boolean; canCaptures: boolean; canRemote: boolean };
 
@@ -25,6 +28,7 @@ function LiveTabSessions({ organizationId, canLive, canCaptures, canRemote }: Pr
   // Só a lista é consultada aqui: nenhum vídeo é aberto até alguém pedir para assistir.
   const overview = useQuery({ queryKey: ["workstations", organizationId, "screens"], queryFn: () => getScreensOverview(organizationId), refetchInterval: 15_000, staleTime: 8_000 });
   const data = overview.data;
+  const health = useStationHealth(organizationId);
   const reason = !data?.monitoring_enabled ? "O monitoramento está desligado. Ative em Configurações → Monitoramento."
     : !data?.live_enabled ? "A visualização ao vivo está desligada. Ative em Configurações → Transmissão."
       : !data?.in_schedule ? "Fora do horário permitido para visualização." : null;
@@ -42,12 +46,14 @@ function LiveTabSessions({ organizationId, canLive, canCaptures, canRemote }: Pr
   if (!data) return <AdminModuleLoading className="flex-1" label="Carregando monitoramento ao vivo" />;
   return <div className="space-y-3">
     {reason && <AdminCard className="p-3 text-sm"><p role="status">{reason}</p></AdminCard>}
+    <HealthUnavailable show={health.isError} />
     {data.stations.length === 0 ? <EmptyState icon={MonitorOff} title="Nenhum computador vinculado" message="Vincule um computador para acompanhar a tela." /> :
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {data.stations.map(station => {
           const active = previewAllowed && watching.includes(station.id) && canWatch(station, live);
           const supportable = canSupport(station, live, canRemote && data.remote_enabled === true);
           return <StationCard key={station.id} organizationId={organizationId} station={station} canCaptures={canCaptures}
+            faults={faultsOf(station.online, health.byStation.get(station.id))}
             watchable={previewAllowed && watching.length < maxSessions && canWatch(station, live)} supportable={supportable && !active}
             preview={active ? <LiveViewerDialog organizationId={organizationId} station={station} initialMode="view" canSupport={supportable} onClose={() => stop(station.id)}
               preview={{ expanded: expanded === station.id, canExpand: expanded === null || expanded === station.id, onExpand: () => setExpanded(previous => previous ?? station.id), onCollapse: () => setExpanded(previous => previous === station.id ? null : previous) }} /> : undefined}
@@ -60,8 +66,9 @@ function LiveTabSessions({ organizationId, canLive, canCaptures, canRemote }: Pr
   </div>;
 }
 
-function StationCard({ organizationId, station, canCaptures, watchable, supportable, onOpen, preview, expanded, onStop }: {
+function StationCard({ organizationId, station, canCaptures, watchable, supportable, onOpen, preview, expanded, onStop, faults }: {
   organizationId: string; station: ScreenStation; canCaptures: boolean; watchable: boolean; supportable: boolean; onOpen: (mode: ViewerMode) => void;
+  faults: StationFault[];
   preview?: ReactNode; expanded: boolean; onStop?: () => void;
 }) {
   const captureId = canCaptures ? station.latest_capture?.id : undefined;
@@ -70,7 +77,7 @@ function StationCard({ organizationId, station, canCaptures, watchable, supporta
     queryKey: ["workstations", organizationId, "thumb", captureId], enabled: Boolean(captureId), staleTime: 4 * 60_000, retry: false,
     queryFn: async () => (await viewCaptures(organizationId, [captureId!])).items[0]?.url ?? null,
   });
-  const state = stationLiveState(station);
+  const state = stationLiveState({ ...station, degraded: faults.length > 0 });
   const stale = station.latest_capture ? isStaleCapture(station.latest_capture.taken_at, null) : false;
   const hint = !station.online ? null : !station.live_allowed ? "Tela não liberada para este computador"
     : station.session && !station.session.mine ? `${station.session.mode === "support" ? "Em suporte" : "Em visualização"} por ${station.session.by ?? "outro usuário"}` : null;
@@ -90,6 +97,7 @@ function StationCard({ organizationId, station, canCaptures, watchable, supporta
         <h2 className="truncate text-sm font-semibold" title={station.name}>{station.name}</h2>
         <p className="truncate text-xs text-muted-foreground" title={detail}>{detail || "—"}</p>
         {hint && <p className="break-words text-xs text-muted-foreground">{hint}</p>}
+        {faults.length > 0 && <p className="break-words text-xs text-amber-700 dark:text-amber-300">{faults.map(faultText).join(" · ")}</p>}
       </div>
       <div className="mt-auto flex flex-wrap justify-end gap-2">
         {supportable && <AdminButton size="sm" variant="tertiary" onClick={() => onOpen("support")}><Wrench size={14} /> Suporte</AdminButton>}

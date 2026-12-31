@@ -335,7 +335,9 @@ test("impressão unificada usa o vínculo da estação e não cadastra mais o ag
  const sql=readFileSync("supabase/migrations/20261229030000_workstation_unified_print.sql","utf8");
  assert.match(page,/DropdownMenuTrigger asChild/);
  assert.doesNotMatch(panel,/Agente legado|issue_union_print_pairing|Estações excluídas/);
- assert.match(worker,/IPAddress.Loopback, 17631/);
+ assert.match(worker,/int port = 17631\)/);
+ assert.match(worker,/o\.Listen\(IPAddress\.Loopback, port\)/);
+ assert.doesNotMatch(readFileSync("tools/union-world-windows/src/UnionWorld.Agent/Program.cs","utf8"),/UnifiedPrintWorker\([^;]*port:/);
  assert.match(worker,/context.Request.Headers.Origin.ToString\(\) != Origin/);
  assert.match(worker,/workstation_print_poll_v1/);
  assert.match(worker,/workstation_print_complete_v1/);

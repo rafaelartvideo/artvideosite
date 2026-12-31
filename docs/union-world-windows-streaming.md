@@ -85,6 +85,23 @@ O CRM tenta de novo no máximo duas vezes (o suporte remoto não repete, porque 
 
 **Canal de aviso (`wsdev:<estação>`).** Até a 0.1.28, um canal fechado ou recusado depois da primeira entrada (por exemplo, numa indisponibilidade do Realtime) nunca era reaberto: o computador continuava online, mas só via pedidos no sincronismo de 60 s. A partir da 0.1.31 o cliente Realtime reentra com espera crescente. Para uma estação antiga nesse estado, reiniciar o Union World restaura o canal.
 
+## Saúde dos serviços, recuperação e diagnóstico
+
+"Online" só diz que o computador sincroniza. Cada serviço essencial é informado à parte e, quando um está indisponível, o CRM mostra **Online com falha** (Visão geral, Estações e Monitoramento ao vivo).
+
+| Serviço | Quando fica indisponível | O que o agente faz |
+|---|---|---|
+| Conexão com o CRM (`server`) | sincronismo sem resposta | tenta de novo em 15, 30, 60 e 120 s (no máximo 2 min depois de o servidor voltar) |
+| Avisos em tempo real (`control`) | canal `wsdev:<estação>` fora, ou aberto sem entregar avisos | reentra no canal; reconecta se o servidor parar de responder ao sinal de vida |
+| Impressão (`print`) | porta local ocupada ou serviço sem responder | tenta a porta de novo a cada 60 s |
+| Captura de tela (`capture`) | o mecanismo escolhido não entrega imagem | informa; não troca de mecanismo quando a escolha é manual |
+| Envio de capturas (`upload`) | envio não concluído | mantém na fila local e reenvia |
+
+- **Sonda do canal**: a cada 5 min o banco manda um aviso `probe` pelo próprio canal. Duas sondas seguidas sem chegar marcam `probe_lost` e forçam a reconexão (no máximo uma a cada 5 min).
+- **Registro**: cada queda e recuperação vira `device.connection_lost` / `device.connection_restored`, com o tempo fora. Fica guardado no computador enquanto não houver conexão. Cota própria de 200 por dia.
+- **Diagnóstico remoto** (Estações → Ações → Diagnóstico, permissão `workstations.settings.manage`): serviços, quedas, transmissões recentes (só com `workstations.audit.view`, sem identificar quem assistiu) e registro técnico. O registro é enviado **apenas quando pedido**: 200 linhas, sem tokens, senhas, e-mails nem nome do usuário do Windows, apagado em 7 dias ou na revogação. Abrir o diagnóstico e pedir o registro ficam na auditoria.
+- **Central de impressão**: o aviso imediato usa o mesmo canal; com ele fora, a fila é consultada a cada ~45 s (a impressão atrasa, não para).
+
 ## Captura no Windows e serviço do Windows
 
 A captura é independente do mecanismo. `ScreenCaptureService` escolhe a fonte de cada monitor (`IMonitorSource`), passa para a próxima quando uma falha e faz **uma única vez** a redução e a conversão para o codificador. Cada fonte só entrega a imagem em BGRA na memória, com o cursor, e um número que muda quando a imagem muda.
@@ -103,15 +120,15 @@ A empresa escolhe em CRM → Estações → Configurações → Transmissão →
 |---|---|
 | Automático, sem a API sem borda (Windows 10) | DXGI → WGC → GDI |
 | Automático, nos demais casos | WGC → DXGI → GDI |
-| Windows Graphics Capture | WGC → DXGI → GDI |
-| DXGI Desktop Duplication | DXGI → WGC → GDI |
-| GDI (compatibilidade) | GDI |
+| Windows Graphics Capture | somente WGC |
+| DXGI Desktop Duplication | somente DXGI |
+| GDI (compatibilidade) | somente GDI |
 
-Os seguintes ao primeiro são reserva. A escolha é feita em `CaptureRouter` (núcleo, testável sem placa de vídeo):
+**Escolha manual não tem reserva**: se o mecanismo escolhido falhar, não há troca para outro; a falha aparece no diagnóstico e na sessão. Só o modo automático usa os seguintes como reserva. A escolha é feita em `CaptureRouter` (núcleo, testável sem placa de vídeo):
 
 - **A reserva que funciona não é fechada** para testar o preferido: ele é aberto ao lado e assume quando entrega a primeira imagem.
 - **Preferido sem imagem não é falha.** O DXGI só entrega quando a tela muda; com a tela parada ele fica aberto, a reserva mostra a imagem e o motivo aparece nas estatísticas. Fazer disso uma falha recriava DXGI e WGC a cada quadro e deixava a transmissão sem imagem (corrigido em 31/12/2026).
-- **Falha** (o Windows recusa ou a fonte lança): até três tentativas separadas por 1 s; depois o mecanismo descansa 2 minutos. O GDI nunca descansa.
+- **Falha** (o Windows recusa ou a fonte lança): até três tentativas separadas por 1 s; depois o mecanismo descansa 2 minutos. O GDI nunca descansa, e o único mecanismo de uma escolha manual também não (nova tentativa a cada 3 s).
 - **Troca no CRM** vale na transmissão aberta: o relatório periódico da sessão devolve o mecanismo configurado.
 - As estatísticas mostram **Captura configurada**, **Captura em uso** e **Motivo da reserva** (com o código do Windows); a sessão guarda `capture_requested`, `capture` e `capture_note`, e o registro local do agente anota cada mudança.
 
@@ -230,6 +247,12 @@ Instala uma vez; depois cada versão se instala de dentro do aplicativo, sem UAC
 - **Authenticode**: o instalador **ainda não é assinado** (sem certificado). O fluxo já está pronto: com os segredos `UW_CODESIGN_PFX_BASE64` e `UW_CODESIGN_PASSWORD` o CI assina executáveis e instalador com carimbo de tempo e o manifesto passa a exigir Authenticode. O manifesto assinado **não substitui** o Authenticode (SmartScreen continua avisando até haver certificado).
 - **Publicação**: um push na `main` publica só o canal **pré-lançamento** (`UnionWorld-Windows-<v>-pre<N>.exe`, `latest-prerelease.json`, `releases.json`). O canal estável (`latest.json`, `UnionWorld-Windows-Setup.exe`, `UnionWorld-Windows-<v>-b<N>.exe`, notas na descrição) só é publicado pela promoção manual do workflow (`promote_version`), sem recompilar.
 
+### Testar em um computador e voltar atrás
+
+- **Prévia em um computador** (Estações → Atualizações → Testar a prévia, permissão `workstations.updates.manage`): só aquela estação passa ao canal de pré-lançamento, sem liberação gradual nem versão fixada. O modo (automático, confirmar, manual) continua o da empresa. Sair da prévia não desinstala nada.
+- **Antes de promover**: validar a versão nesse computador. A promoção ao canal estável continua manual (`promote_version`).
+- **Rollback**: o atualizador só instala versões maiores. Para voltar, rodar o workflow "build-union-world-windows" com `rollback_to=<commit anterior da main>`: o código antigo é recompilado com um número de versão **novo** (pré-lançamento), que os computadores aceitam. Promover para o estável se o problema já estiver lá. Mudanças de banco são aditivas e não precisam voltar.
+
 ## Teste ponta a ponta da atualização (real, neste computador)
 
 O CI também instala o instalador **estável publicado** e instala a versão nova por cima, conferindo versão, vínculo, preferências e início automático. `tools/union-world-windows/scripts/e2e-update.ps1` instala a versão A com o instalador Inno real, e prova: pacote adulterado recusado (versão e dados intactos), rollback quando a versão nova não inicia, atualização A→B preservando `device.dpapi`, `settings.json` e identidade, recuperação de atualização interrompida e desinstalação. Roda no CI (perfil limpo) e localmente.
@@ -247,9 +270,10 @@ Sem captura do teclado local, coleta de senhas ou leitura silenciosa da área de
 | Suporte remoto (mouse, teclado, área de transferência, arquivos) | Implementado; testado em loopback com entrada e arquivos simulados; **pendente entre máquinas físicas** |
 | Avisos completo, discreto e desativado | Implementado; **conferir em máquina física** |
 | Interface das Estações no CRM | Implementada; conferida em navegador com dados simulados |
-| Captura WGC, DXGI e GDI com escolha pela empresa e reserva automática | Implementado; medido em loopback no Windows 11 deste computador; **Windows 10 não testado** |
+| Captura WGC, DXGI e GDI com escolha pela empresa (manual sem reserva) | Implementado; medido em loopback no Windows 11 deste computador; **Windows 10 não testado** |
 | Captura WGC sem borda (API oficial) | Implementado; confirmado no Windows 11 26200 |
 | Capturas periódicas, galeria, retenção agendada, auditoria de ICE | Implementado |
+| Saúde por serviço, recuperação após queda do Supabase e diagnóstico pelo CRM | Implementado; queda simulada em teste automatizado (servidor falso); **pendente em estação real** |
 | Atualização assinada, rollback, recuperação, gestão no CRM | Implementado; teste ponta a ponta no CI |
 | Authenticode | Fluxo pronto; **sem certificado** |
 | TURN | Credenciais temporárias, diagnóstico e modelo Coturn prontos; **sem servidor, relay nunca testado** |

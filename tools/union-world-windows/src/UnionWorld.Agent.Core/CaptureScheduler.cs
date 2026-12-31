@@ -20,6 +20,8 @@ public sealed class CaptureScheduler
 
     public string? LastResult { get; private set; }
     public DateTimeOffset? LastCaptureAt { get; private set; }
+    /// <summary>A última tentativa de envio não chegou ao servidor.</summary>
+    public bool Failing => failures > 0;
     public const int MaxBytes = 650_000;
 
     public CaptureScheduler(IDeviceGateway gateway, IScreenCapture screen, IClock clock, Action<string>? log = null)
@@ -30,7 +32,7 @@ public sealed class CaptureScheduler
     public async Task TickAsync(ScreenSync policy, bool sessionLocked, CancellationToken ct)
     {
         var now = clock.Now;
-        if (!policy.CaptureEnabled) { wasEnabled = false; LastResult = "Capturas desativadas pela empresa."; return; }
+        if (!policy.CaptureEnabled) { wasEnabled = false; failures = 0; LastResult = "Capturas desativadas pela empresa."; return; }
         if (!wasEnabled) { wasEnabled = true; nextDue = now + TimeSpan.FromSeconds(Random.Shared.Next(5, 30)); }
         if (now < nextDue) return;
         if (sessionLocked) { LastResult = "Sessão bloqueada: sem captura."; nextDue = now + TimeSpan.FromSeconds(30); return; }
@@ -77,7 +79,7 @@ public sealed class CaptureScheduler
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
         {
             if (ct.IsCancellationRequested) throw;
-            failures++; nextDue = now + TimeSpan.FromSeconds(Math.Min(900, 60 * (1 << Math.Min(failures, 4))));
+            failures++; nextDue = now + TimeSpan.FromSeconds(Math.Min(300, 60 * (1 << Math.Min(failures - 1, 3))));
             LastResult = "Sem conexão para enviar capturas."; log("captura: " + e.Message);
         }
     }

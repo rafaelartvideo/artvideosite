@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using UnionWorld.Agent.Core;
+using UnionWorld.Agent.Core.Health;
 using UnionWorld.Agent.Core.Ipc;
 using UnionWorld.Agent.Core.Live;
 using UnionWorld.Agent.Core.Update;
@@ -65,6 +66,10 @@ static class Program
         var indicator = new WinFormsSharingIndicator(tray.Marshal);
         using var realtime = new DisposableRealtime(new RealtimeClient(credentials.Url, credentials.PublicKey, ct => api.AccessTokenAsync(ct), null, log));
         var encoders = new VideoEncoderFactory((w, h, fps, kbps) => new Vp8Encoder(w, h, fps, kbps), log);
+        var monitor = new HealthMonitor(clock, store, log);
+        var control = new ControlChannel(realtime.Client, credentials.WorkstationId, log, monitor, clock);
+        var userName = Environment.UserName;
+        var health = new HealthReporter(api, monitor, store, clock, control, () => LogRedactor.Tail(paths.Log, 200, userName), log);
         var support = new SupportServices(new RemoteInput(), new WindowsClipboard(), new WindowsFiles(tray.Marshal, tray.Notify), new WinFormsConsentPrompt(tray.Marshal));
         var live = new LiveSessionManager(api, realtime.Client, screen, indicator, new SipSorceryPeerFactory(), log, encoders, support);
         live.StatusChanged += s => tray.SetLive(s.Active, s.Viewer, s.Mode == "support");
@@ -90,13 +95,14 @@ static class Program
             UiOpen = IsUiOpen,
             LocalUpdateMode = () => settingsCache.Current.LocalUpdateMode,
         };
-        var runtime = new AgentRuntime(api, new WindowsHostProbe(), store, clock, version, status => { publish(status); tray.SetStatus(status); }, log, services);
+        var runtime = new AgentRuntime(api, new WindowsHostProbe(), store, clock, version, status => { publish(status); tray.SetStatus(status); }, log, services, health);
 
-        var printWorker = new UnifiedPrintWorker(new SupabaseDeviceApi(http, credentials, clock), paths, log);
-        var control = new ControlChannel(realtime.Client, credentials.WorkstationId, log);
+        var printWorker = new UnifiedPrintWorker(new SupabaseDeviceApi(http, credentials, clock), paths, log, monitor);
         control.LiveRequested += id => live.Start(id);
         control.LiveEnded += id => live.Stop("server_end", id);
         control.PrintRequested += printWorker.Wake;
+        // Conexão de volta: sincroniza e busca trabalhos de impressão já, sem esperar o intervalo.
+        realtime.Client.ConnectionChanged += connected => { if (connected) { runtime.Nudge(); printWorker.Wake(); } };
         realtime.Client.Start();
 
         // Suspensão, hibernação e troca de sessão encerram a transmissão: nada continua sendo capturado com o computador dormindo.
