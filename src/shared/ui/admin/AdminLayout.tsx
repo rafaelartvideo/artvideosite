@@ -4,7 +4,7 @@ import { AlertCircle, ArrowLeft, Check, ChevronLeft, GripHorizontal, MoreVertica
 import { AdminBackContext, AdminPageContext } from "@/features/admin-shell/application/AdminNavigationContext";
 import { cn } from "@/shared/domain/formatters";
 import { SlidingIndicator, useSlidingIndicator } from "@/shared/ui/motion/sliding-indicator";
-import { activateAdminFloatingDialog, clampAdminDialogPosition, preventAdminDialogOutsideInteraction, resolveAdminBrowserBottomInset } from "@/shared/ui/admin/admin-dialog-behavior.mjs";
+import { activateAdminFloatingDialog, clampAdminDialogPosition, fitNestedAdminDialog,preventAdminDialogOutsideInteraction, resolveAdminBrowserBottomInset } from "@/shared/ui/admin/admin-dialog-behavior.mjs";
 import {
   Dialog,
   DialogContent,
@@ -509,6 +509,12 @@ export function AdminDialog({
     contentRef.current = node;
     setDialogNode(node);
   }, []);
+  // Aberta sobre outra janela, nunca fica maior que ela. Janelas flutuantes são
+  // independentes e coverShell pede a tela inteira: as duas ficam fora da regra.
+  useIsomorphicLayoutEffect(() => {
+    if (!open || !dialogNode || floatingDesktop || coverShell) return;
+    return fitNestedAdminDialog(dialogNode);
+  }, [open, dialogNode, floatingDesktop, coverShell, showPreparation, className]);
   // Use native mouse events and write directly to the actual Radix portal.
   // React state/CSS translations were repeatedly blocked by global modal rules.
   const dragHeaderRef = React.useRef<HTMLDivElement>(null);
