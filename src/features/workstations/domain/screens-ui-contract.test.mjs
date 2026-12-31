@@ -68,7 +68,7 @@ test("cabeçalho compacto: voltar, título e configurações em modal, sem aba d
 test("abrir o monitoramento não inicia vídeo e o cartão não afirma 'Ao vivo' só porque há sessão", () => {
   assert.ok(live.includes("watching.includes(station.id)") && live.includes("previous.includes(station.id)") && live.includes("preview={active ? <LiveViewerDialog"));
   assert.ok(!live.includes("new LiveViewer("));
-  assert.ok(live.includes("stationLiveState(station)") && !live.includes('"Ao vivo"'));
+  assert.ok(live.includes("stationLiveState({ ...station, degraded: faults.length > 0 })") && !live.includes('"Ao vivo"'));
 });
 
 test("estações em tabela com menu por linha e configuração individual limitada pela empresa", () => {

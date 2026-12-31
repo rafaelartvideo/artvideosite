@@ -8,13 +8,18 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using UnionWorld.Agent.Core;
+using UnionWorld.Agent.Core.Health;
 
 namespace UnionWorld.Agent;
 
 // Only a read-only routing hint is exposed on loopback. Every job is obtained
 // through the authenticated workstation RPC, never through an HTTP print endpoint.
-internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Action<string> log)
+internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Action<string> log, HealthMonitor? health = null, int port = 17631)
 {
+    void Health(string state, string? reason = null) => health?.Report(AgentServices.Print, state, reason);
+    /// <summary>Espera inicial após uma falha; dobra até 2 minutos.</summary>
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(45);
     const string Origin = "https://unionworld.com.br";
     sealed record Station(string ServerId, string? Printer);
     Station? station;
@@ -39,9 +44,24 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
     public async Task RunAsync(CancellationToken ct)
     {
         Publish("Iniciando impressão");
+        // Porta ocupada (agente antigo ainda aberto, por exemplo) não desliga a impressão até o próximo reinício: tenta de novo.
+        while (!ct.IsCancellationRequested)
+        {
+            try { await ServeAsync(ct); return; }
+            catch (IOException e) when (!ct.IsCancellationRequested)
+            {
+                Publish("Porta local ocupada ou indisponível. Confira se o agente antigo está em execução."); log("print: " + e.GetType().Name);
+                Health(HealthStates.Down, "port_busy");
+                try { await Task.Delay(TimeSpan.FromSeconds(60), ct); } catch (OperationCanceledException) { return; }
+            }
+        }
+    }
+
+    async Task ServeAsync(CancellationToken ct)
+    {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(o => { o.Listen(IPAddress.Loopback, 17631); o.Limits.MaxRequestBodySize = 0; });
+        builder.WebHost.ConfigureKestrel(o => { o.Listen(IPAddress.Loopback, port); o.Limits.MaxRequestBodySize = 0; });
         await using var app = builder.Build();
         app.Use(async (context, next) =>
         {
@@ -61,8 +81,7 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
         });
         app.MapGet("/station", () => Results.Json(Volatile.Read(ref station)));
         try { await app.StartAsync(ct); }
-        catch (Exception e) when (!ct.IsCancellationRequested)
-        { Publish("Porta local ocupada ou indisponível. Confira se o agente antigo está em execução."); log("print: " + e.GetType().Name); return; }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         var failures = 0;
         try
         {
@@ -75,12 +94,15 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
                     if (result?["status"]?.GetValue<string>() != "ready" || !Guid.TryParse(result["server_id"]?.GetValue<string>(), out var server))
                     {
                         Volatile.Write(ref station, null); Publish("Impressão desativada ou indisponível.");
+                        failures = 0; Health(HealthStates.Off);
                         await Task.Delay(TimeSpan.FromSeconds(30), ct); continue;
                     }
                     var defaultName = new PrinterSettings().PrinterName;
                     Volatile.Write(ref station, new Station(server.ToString(), printers.Contains(defaultName, StringComparer.Ordinal) ? defaultName : printers.Length == 1 ? printers[0] : null));
                     Publish(printers.Length > 0 ? "Conectado" : "Nenhuma impressora física instalada");
                     failures = 0;
+                    // Computador sem impressora não é falha: ele só não imprime.
+                    Health(printers.Length > 0 ? HealthStates.Ok : HealthStates.Off);
                     if (result["job"] is JsonObject job)
                     {
                         bool success = false;
@@ -97,14 +119,16 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
                         await api.RpcAsync("workstation_print_complete_v1", new JsonObject { ["p_job_id"] = job["job_id"]!.DeepClone(), ["p_success"] = success }, ct);
                         continue;
                     }
-                    await wake.WaitAsync(TimeSpan.FromSeconds(45), ct);
+                    await wake.WaitAsync(PollInterval, ct);
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
                 catch (Exception e)
                 {
                     Volatile.Write(ref station, null); Publish("Serviço de impressão indisponível. Reconectando.");
                     log("print: " + e.GetType().Name);
-                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(120, 5 * (1 << Math.Min(failures++, 5)))), ct);
+                    Health(HealthStates.Down, "service_error");
+                    // A conexão voltando acorda a espera.
+                    await wake.WaitAsync(TimeSpan.FromMilliseconds(Math.Min(120_000, RetryDelay.TotalMilliseconds * (1 << Math.Min(failures++, 5)))), ct);
                 }
             }
         }

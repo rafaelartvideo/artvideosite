@@ -7,8 +7,8 @@ using UnionWorld.Agent.Core.Live;
 namespace UnionWorld.Agent.Windows;
 
 /// <summary>
-/// Captura de tela do agente, independente do mecanismo. Escolhe entre Windows Graphics Capture, DXGI e GDI conforme a política, passa para
-/// o próximo quando um falha e faz aqui, uma única vez, a redução e a conversão. A fonte de cada monitor só existe enquanto é usada: passados
+/// Captura de tela do agente, independente do mecanismo. Usa o que a política escolheu (Windows Graphics Capture, DXGI ou GDI) e só ele;
+/// apenas no modo automático passa para o próximo quando um falha. Faz aqui, uma única vez, a redução e a conversão. A fonte de cada monitor só existe enquanto é usada: passados
 /// alguns segundos sem consumo ela é encerrada, então nada é capturado sem visualizador nem captura autorizada.
 /// </summary>
 public sealed class ScreenCaptureService : IScreenCapture, IDisposable
@@ -22,6 +22,7 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         public required CaptureRouter<IMonitorSource> Router;
         public CaptureState? State;
         public string? Logged;
+        public string? Failure;
         public DateTime LastUse;
         public long Into; public int IntoWidth = -1;
         public long Raw; public int RawWidth = -1; public RawFrame? Cache;
@@ -48,6 +49,7 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
     public string Preference => preference;
     public string Backend => used ?? Order()[0];
     public bool? SystemBorder => used is null ? null : border;
+    public string? Failure { get { lock (gate) return slots.Values.Select(s => s.Failure).FirstOrDefault(f => f is not null); } }
     /// <summary>Sessões de captura do sistema abertas (o GDI não mantém nenhuma).</summary>
     public int ActiveSessions { get { lock (gate) return slots.Values.Sum(s => s.Router.OpenSources(x => x.Backend != CaptureMechanisms.Gdi)); } }
 
@@ -64,7 +66,7 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         preference = next; used = null;
         health.Reset(); // a escolha mudou: tudo pode ser tentado de novo
         // A fonte atual continua entregando até a nova assumir; por isso vale também durante uma transmissão.
-        foreach (var slot in All()) lock (slot) slot.Router.Retry();
+        foreach (var slot in All()) lock (slot) { slot.Failure = null; slot.Router.Retry(); }
     }
 
     IReadOnlyList<string> Order() => CaptureSelection.Order(preference, preference == CaptureMechanisms.Auto ? BorderlessCapture.Query(TimeSpan.FromSeconds(1)) : BorderlessState.Pending);
@@ -100,11 +102,14 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
             var reason = slot.Router.Reason;
             slot.State = new CaptureState(requested, source?.Backend, reason, source?.SystemBorder);
             Report(monitorIndex, slot, source?.Backend, reason);
+            // Esperar a primeira imagem não é falha.
+            slot.Failure = source is null && !slot.Router.AwaitingFirstImage ? reason : null;
             if (source is null) return false;
             try { use(slot, source); }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 log($"captura: leitura do {source.Backend} falhou ({CaptureFailures.Describe(e)})");
+                slot.Failure = source.Backend + " falhou na leitura: " + CaptureFailures.Describe(e);
                 slot.Router.Dispose();
                 return false;
             }

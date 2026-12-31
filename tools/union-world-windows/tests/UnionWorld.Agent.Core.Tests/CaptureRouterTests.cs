@@ -57,36 +57,52 @@ public class CaptureRouterTests
     }
 
     [Fact]
-    public void Dxgi_sem_a_primeira_imagem_nao_e_falha_nem_reabre_as_fontes()
+    public void Dxgi_escolhido_sem_a_primeira_imagem_espera_sem_usar_outro_mecanismo()
     {
         var rig = new Rig { Results = { ["dxgi"] = CaptureUpdate.NoImage } };
-        for (var i = 0; i < 300; i++) { Assert.Equal("wgc", rig.Next("dxgi")); rig.Now += TimeSpan.FromMilliseconds(33); }
-        Assert.Equal((1, 1), (rig.Count("dxgi"), rig.Count("wgc")));
-        Assert.True(rig.Health.Usable("0:dxgi"));
+        for (var i = 0; i < 300; i++) { Assert.Null(rig.Next("dxgi")); rig.Now += TimeSpan.FromMilliseconds(33); }
+        Assert.Equal((1, 0, 0), (rig.Count("dxgi"), rig.Count("wgc"), rig.Count("gdi")));
+        Assert.True(rig.Router.AwaitingFirstImage);
         Assert.Contains("aguardando a primeira mudança", rig.Router.Reason);
-        // Com a reserva no ar, a consulta ao preferido não pode parar a transmissão.
-        Assert.All(rig.Waits.Skip(2).Where(w => w.Backend == "dxgi"), w => Assert.Equal(TimeSpan.Zero, w.Wait));
 
         rig.Results["dxgi"] = CaptureUpdate.Frame; // a tela mudou
         Assert.Equal("dxgi", rig.Next("dxgi"));
         Assert.Null(rig.Router.Reason);
-        Assert.True(rig.Created.Single(s => s.Backend == "wgc").Disposed);
+        Assert.False(rig.Router.AwaitingFirstImage);
         Assert.Equal(1, rig.Count("dxgi"));
     }
 
-    [Fact]
-    public void Dxgi_recusado_mantem_a_mesma_reserva_e_informa_o_codigo()
+    [Theory]
+    [InlineData("dxgi")]
+    [InlineData("wgc")]
+    [InlineData("gdi")]
+    public void Escolha_manual_que_falha_informa_o_motivo_sem_trocar_de_mecanismo(string preference)
     {
-        var rig = new Rig { Broken = { ["dxgi"] = Windows(0x887A0004) } };
-        for (var i = 0; i < 30 * 60; i++) { Assert.Equal("wgc", rig.Next("dxgi")); rig.Now += TimeSpan.FromMilliseconds(33); }
-        Assert.Equal(1, rig.Count("wgc"));
+        var rig = new Rig { Broken = { [preference] = Windows(0x887A0004) } };
+        for (var i = 0; i < 30 * 20; i++) { Assert.Null(rig.Next(preference)); rig.Now += TimeSpan.FromMilliseconds(33); }
+        Assert.Empty(rig.Created);
+        Assert.Contains("0x887A0004", rig.Router.Reason);
+        Assert.False(rig.Router.AwaitingFirstImage);
+
+        rig.Broken.Clear(); // sem o descanso longo: o escolhido volta em segundos
+        rig.Now += TimeSpan.FromSeconds(4);
+        Assert.Equal(preference, rig.Next(preference));
+        Assert.Null(rig.Router.Reason);
+    }
+
+    [Fact]
+    public void Automatico_com_o_preferido_recusado_mantem_a_mesma_reserva_e_informa_o_codigo()
+    {
+        var rig = new Rig { Broken = { ["wgc"] = Windows(0x887A0004) } };
+        for (var i = 0; i < 30 * 60; i++) { Assert.Equal("dxgi", rig.Next("auto")); rig.Now += TimeSpan.FromMilliseconds(33); }
+        Assert.Equal(1, rig.Count("dxgi"));
         Assert.Contains("placa de vídeo", rig.Router.Reason);
         Assert.Contains("0x887A0004", rig.Router.Reason);
-        Assert.False(rig.Health.Usable("0:dxgi"));
+        Assert.False(rig.Health.Usable("0:wgc"));
 
         rig.Broken.Clear(); // passado o descanso, o preferido volta sozinho
         rig.Now += TimeSpan.FromMinutes(3);
-        Assert.Equal("dxgi", rig.Next("dxgi"));
+        Assert.Equal("wgc", rig.Next("auto"));
         Assert.Null(rig.Router.Reason);
     }
 
@@ -104,20 +120,22 @@ public class CaptureRouterTests
     }
 
     [Fact]
-    public void Trocar_a_opcao_durante_o_uso_mantem_a_imagem_ate_a_nova_assumir()
+    public void Trocar_a_opcao_durante_o_uso_fecha_o_mecanismo_anterior()
     {
         var rig = new Rig();
         Assert.Equal("wgc", rig.Next("wgc"));
         rig.Results["dxgi"] = CaptureUpdate.NoImage;
         rig.Router.Retry();
-        Assert.Equal("wgc", rig.Next("dxgi"));
-        Assert.False(rig.Created[0].Disposed);
+        // O mecanismo que deixou de ser o escolhido não continua entregando.
+        Assert.Null(rig.Next("dxgi"));
+        Assert.True(rig.Created[0].Disposed);
         rig.Results["dxgi"] = CaptureUpdate.Frame;
         Assert.Equal("dxgi", rig.Next("dxgi"));
         rig.Router.Retry();
         Assert.Equal("gdi", rig.Next("gdi"));
         Assert.All(rig.Created.Where(s => s.Backend != "gdi"), s => Assert.True(s.Disposed));
         rig.Router.Retry();
+        rig.Results["wgc"] = CaptureUpdate.Frame;
         Assert.Equal("wgc", rig.Next("wgc"));
         Assert.Null(rig.Router.Reason);
         rig.Router.Dispose();

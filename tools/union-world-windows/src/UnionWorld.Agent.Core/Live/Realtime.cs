@@ -10,6 +10,9 @@ namespace UnionWorld.Agent.Core.Live;
 public interface IRealtimeChannel : IAsyncDisposable
 {
     string Topic { get; }
+    /// <summary>A entrada no canal está confirmada pelo servidor.</summary>
+    bool Joined => true;
+    event Action<bool>? JoinedChanged { add { } remove { } }
     event Action<string, JsonObject>? Broadcast;
     Task SendAsync(string eventName, JsonObject payload, CancellationToken ct);
 }
@@ -18,6 +21,8 @@ public interface IRealtimeConnection
 {
     Task<IRealtimeChannel> JoinAsync(string topic, CancellationToken ct);
     bool Connected { get; }
+    /// <summary>Descarta a conexão atual e abre outra (os canais são reentrados).</summary>
+    void Reconnect(string why) { }
 }
 
 public interface IRealtimeSocket : IAsyncDisposable
@@ -119,6 +124,13 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
     public event Action<bool>? ConnectionChanged;
     /// <summary>Primeira espera antes de voltar a um canal que caiu; dobra a cada tentativa, até 60 s.</summary>
     public TimeSpan RejoinDelay { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>Sinal de vida. Sem resposta até o próximo envio, a conexão é considerada morta mesmo que pareça aberta.</summary>
+    public TimeSpan HeartbeatInterval { get; init; } = TimeSpan.FromSeconds(25);
+    /// <summary>Base da espera entre reconexões; dobra a cada falha, até 60 s.</summary>
+    public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(2);
+    public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    CancellationTokenSource? connection;
+    volatile string? pendingHeartbeat;
 
     public RealtimeClient(string projectUrl, string apiKey, Func<CancellationToken, Task<string>> token, Func<IRealtimeSocket>? socketFactory = null, Action<string>? log = null)
     {
@@ -137,49 +149,83 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
         var failures = 0;
         while (!ct.IsCancellationRequested)
         {
+            // Cancelada para descartar só esta conexão (sinal de vida sem resposta ou pedido de reconexão).
+            using var current = CancellationTokenSource.CreateLinkedTokenSource(ct);
             try
             {
                 socket = socketFactory();
-                await socket.ConnectAsync(baseUri, ct).ConfigureAwait(false);
+                using (var opening = CancellationTokenSource.CreateLinkedTokenSource(current.Token))
+                {
+                    opening.CancelAfter(ConnectTimeout);
+                    await socket.ConnectAsync(baseUri, opening.Token).ConfigureAwait(false);
+                }
+                connection = current; pendingHeartbeat = null;
                 SetConnected(true); failures = 0;
-                foreach (var channel in channels.Values) { await channel.RejoinAsync(ct).ConfigureAwait(false); channel.Watch(); }
-                using var pump = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                var heartbeat = HeartbeatAsync(pump.Token);
+                foreach (var channel in channels.Values) { await channel.RejoinAsync(current.Token).ConfigureAwait(false); channel.Watch(); }
+                var heartbeat = HeartbeatAsync(current);
                 try
                 {
                     for (;;)
                     {
-                        var text = await socket.ReceiveAsync(ct).ConfigureAwait(false);
+                        var text = await socket.ReceiveAsync(current.Token).ConfigureAwait(false);
                         if (text is null) break;
                         Dispatch(text);
                     }
                 }
-                finally { pump.Cancel(); try { await heartbeat.ConfigureAwait(false); } catch (OperationCanceledException) { } }
+                finally { current.Cancel(); try { await heartbeat.ConfigureAwait(false); } catch (OperationCanceledException) { } }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
             catch (Exception e) { log("realtime: " + e.GetType().Name + " " + e.Message); }
+            connection = null;
             SetConnected(false);
+            foreach (var channel in channels.Values) channel.Disconnected();
             if (socket is not null) { try { await socket.DisposeAsync().ConfigureAwait(false); } catch { } socket = null; }
             failures++;
-            var delay = TimeSpan.FromSeconds(Math.Min(120, 2 * Math.Pow(2, Math.Min(failures, 6)))) + TimeSpan.FromMilliseconds(Random.Shared.Next(0, 1500));
+            var delay = TimeSpan.FromMilliseconds(Math.Min(60_000, ReconnectDelay.TotalMilliseconds * Math.Pow(2, Math.Min(failures, 6))))
+                + TimeSpan.FromMilliseconds(Random.Shared.Next(0, (int)Math.Min(1500, ReconnectDelay.TotalMilliseconds)));
             try { await Task.Delay(delay, ct).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
         }
     }
 
-    async Task HeartbeatAsync(CancellationToken ct)
+    async Task HeartbeatAsync(CancellationTokenSource current)
     {
+        var ct = current.Token;
         var refreshAt = DateTimeOffset.UtcNow.AddMinutes(45);
         while (!ct.IsCancellationRequested)
         {
-            await Task.Delay(TimeSpan.FromSeconds(25), ct).ConfigureAwait(false);
-            await SendRawAsync(Phoenix.Heartbeat(NextRef()), ct).ConfigureAwait(false);
-            if (DateTimeOffset.UtcNow >= refreshAt)
+            await Task.Delay(HeartbeatInterval, ct).ConfigureAwait(false);
+            if (pendingHeartbeat is not null)
             {
-                refreshAt = DateTimeOffset.UtcNow.AddMinutes(45);
-                var fresh = await token(ct).ConfigureAwait(false);
-                foreach (var channel in channels.Values) await channel.RefreshTokenAsync(fresh, ct).ConfigureAwait(false);
+                log("realtime: servidor sem responder; reconectando");
+                current.Cancel();
+                return;
+            }
+            try
+            {
+                var reference = NextRef();
+                pendingHeartbeat = reference;
+                await SendRawAsync(Phoenix.Heartbeat(reference), ct).ConfigureAwait(false);
+                if (DateTimeOffset.UtcNow >= refreshAt)
+                {
+                    var fresh = await token(ct).ConfigureAwait(false);
+                    foreach (var channel in channels.Values) await channel.RefreshTokenAsync(fresh, ct).ConfigureAwait(false);
+                    refreshAt = DateTimeOffset.UtcNow.AddMinutes(45);
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception e)
+            {
+                // Falha passageira (autenticação fora do ar, envio recusado) não pode parar o sinal de vida.
+                log("realtime: " + e.GetType().Name + " " + e.Message);
+                refreshAt = DateTimeOffset.UtcNow.AddMinutes(1);
             }
         }
+    }
+
+    public void Reconnect(string why)
+    {
+        log("realtime: reconectando (" + why + ")");
+        try { connection?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     void SetConnected(bool value)
@@ -198,7 +244,10 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
     void Dispatch(string text)
     {
         var message = Phoenix.Parse(text);
-        if (message is null || !message.Topic.StartsWith("realtime:", StringComparison.Ordinal)) return;
+        if (message is null) return;
+        if (message.Topic == "phoenix") { if (message.Ref == pendingHeartbeat) pendingHeartbeat = null; return; }
+        if (!message.Topic.StartsWith("realtime:", StringComparison.Ordinal)) return;
+        pendingHeartbeat = null; // qualquer mensagem de canal também prova que a conexão está viva
         if (channels.TryGetValue(message.Topic["realtime:".Length..], out var channel)) channel.Handle(message);
     }
 
@@ -238,10 +287,21 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
         int watching;
         public string Topic => topic;
         public event Action<string, JsonObject>? Broadcast;
+        public event Action<bool>? JoinedChanged;
+        public bool Joined => healthy;
+
+        void SetHealthy(bool value)
+        {
+            if (healthy == value) return;
+            healthy = value;
+            JoinedChanged?.Invoke(value);
+        }
+
+        public void Disconnected() => SetHealthy(false);
 
         public async Task RejoinAsync(CancellationToken ct)
         {
-            healthy = false;
+            SetHealthy(false);
             joined = new(TaskCreationOptions.RunContinuationsAsynchronously);
             joinRef = nextRef();
             await owner.SendRawAsync(Phoenix.Join(topic, await owner.TokenAsync(ct).ConfigureAwait(false), joinRef), ct).ConfigureAwait(false);
@@ -261,7 +321,7 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
             {
                 case "phx_reply" when message.Ref == joinRef:
                     var ok = message.Payload["status"]?.GetValue<string>() == "ok";
-                    if (ok) { healthy = true; everJoined = true; }
+                    if (ok) { everJoined = true; SetHealthy(true); }
                     joined.TrySetResult(ok);
                     if (!ok) Lost("entrada recusada");
                     break;
@@ -279,7 +339,7 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
         /// <summary>Um canal que já esteve no ar e caiu não volta sozinho no servidor: sem isto, os avisos deixam de chegar em silêncio.</summary>
         void Lost(string why)
         {
-            healthy = false;
+            SetHealthy(false);
             if (!everJoined || disposed) return;
             owner.log("realtime: canal " + topic + " caiu (" + why + "); reentrando");
             Watch();

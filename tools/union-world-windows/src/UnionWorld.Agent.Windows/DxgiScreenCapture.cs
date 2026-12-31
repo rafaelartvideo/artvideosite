@@ -14,6 +14,8 @@ namespace UnionWorld.Agent.Windows;
 /// </summary>
 internal sealed class DxgiMonitorSource : IMonitorSource
 {
+    [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr window, IntPtr rect, bool erase);
+    bool repaintRequested;
     readonly ID3D11Device device;
     readonly IDXGIOutputDuplication duplication;
     readonly StagingSurface staging = new();
@@ -72,6 +74,7 @@ internal sealed class DxgiMonitorSource : IMonitorSource
             if (result == Vortice.DXGI.ResultCode.WaitTimeout)
             {
                 if (hasImage) return CaptureUpdate.Frame;
+                RequestRepaint();
                 if (DateTime.UtcNow >= deadline) return CaptureUpdate.NoImage;
                 continue;
             }
@@ -100,6 +103,17 @@ internal sealed class DxgiMonitorSource : IMonitorSource
             if (hasImage) return CaptureUpdate.Frame;
             if (DateTime.UtcNow >= deadline) return CaptureUpdate.NoImage;
         }
+    }
+
+    /// <summary>
+    /// O DXGI só entrega quando algo é desenhado. Numa tela parada pede-se, uma vez, que as janelas se redesenhem: continua sendo o
+    /// DXGI, sem recorrer a outro mecanismo.
+    /// </summary>
+    void RequestRepaint()
+    {
+        if (repaintRequested) return;
+        repaintRequested = true;
+        InvalidateRect(IntPtr.Zero, IntPtr.Zero, false);
     }
 
     unsafe void ReadCursorShape(int size)

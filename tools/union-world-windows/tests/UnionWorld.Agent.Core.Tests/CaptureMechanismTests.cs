@@ -19,12 +19,12 @@ public class CaptureMechanismTests
         Assert.Equal(new[] { "dxgi", "wgc", "gdi" }, CaptureSelection.Order("auto", BorderlessState.Unsupported));
 
     [Theory]
-    [InlineData("wgc", "wgc,dxgi,gdi")]
-    [InlineData("dxgi", "dxgi,wgc,gdi")]
+    [InlineData("wgc", "wgc")]
+    [InlineData("dxgi", "dxgi")]
     [InlineData("gdi", "gdi")]
     [InlineData("qualquer", "wgc,dxgi,gdi")]
     [InlineData(null, "wgc,dxgi,gdi")]
-    public void Escolha_da_empresa_vai_primeiro_com_reserva(string? preference, string expected) =>
+    public void Escolha_manual_e_obrigatoria_e_so_o_automatico_tem_reserva(string? preference, string expected) =>
         Assert.Equal(expected, string.Join(",", CaptureSelection.Order(preference, BorderlessState.Allowed)));
 
     [Fact]

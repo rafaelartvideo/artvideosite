@@ -1,10 +1,14 @@
+- Cada serviço do computador (avisos, impressão, captura e envio) passa a informar se está funcionando; o CRM mostra quando um deles falha, mesmo com o computador online.
+- Depois de uma indisponibilidade do servidor, tudo volta sozinho em até 2 minutos, sem reiniciar; conexões mudas são detectadas e refeitas.
+- Quedas, recuperações e o tempo fora ficam registrados, e o suporte pode pedir o registro técnico pelo CRM, sem dados pessoais.
+- O mecanismo de captura escolhido (DXGI, WGC ou GDI) é obrigatório: não há mais troca para outro quando ele falha. Só o modo Automático usa reserva.
 - Se o canal de avisos do computador cair (instabilidade do servidor), ele volta sozinho; antes o computador continuava online e só atendia o pedido de tela até um minuto depois.
 - Uma transmissão que conecta mas não abre o canal de dados agora é encerrada em segundos, com o motivo, em vez de ficar aberta.
 - O mecanismo de captura escolhido no CRM passa a ser respeitado: a reserva não é mais recriada a cada quadro e a troca vale durante a transmissão.
 - As estatísticas mostram o mecanismo configurado, o mecanismo em uso e o motivo de uma reserva.
 - Com a tela parada, a transmissão não reduz mais os quadros e a resolução por engano.
 - A troca de monitor força um quadro novo da tela escolhida e confirma o monitor ao CRM sem interromper a transmissão autorizada.
-- Novo mecanismo de captura DXGI Desktop Duplication, além do Windows Graphics Capture e do GDI, com troca automática quando um deles falha.
+- Novo mecanismo de captura DXGI Desktop Duplication, além do Windows Graphics Capture e do GDI.
 - No Windows 11, a captura deixa de mostrar a borda amarela quando o Windows autoriza; no Windows 10, o modo automático usa o DXGI, que não desenha borda.
 - O ícone na bandeja ganha um ponto vermelho enquanto houver transmissão ou suporte remoto.
 - A imagem não fica mais atrasada depois que a tela para de mudar.

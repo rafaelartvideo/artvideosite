@@ -23,6 +23,8 @@ public interface IScreenCapture
     /// Falso quando a tela não está disponível; <paramref name="changed"/> é falso quando nada mudou desde o quadro anterior.
     /// </summary>
     bool CaptureInto(int monitorIndex, int maxWidth, VideoFrame target, out bool changed);
+    /// <summary>Motivo da última tentativa que não produziu imagem por falha do mecanismo; nulo quando está funcionando.</summary>
+    string? Failure => null;
     /// <summary>Libera sessões de captura mantidas abertas (chamado quando não há visualizador nem captura agendada).</summary>
     void Release();
     /// <summary>Mecanismo que produziu o último quadro (wgc, dxgi ou gdi), para o diagnóstico e as estatísticas.</summary>

@@ -38,8 +38,8 @@ public static class CaptureFailures
 }
 
 /// <summary>
-/// Mantém a fonte de um monitor conforme a ordem de preferência. A fonte de reserva que está funcionando nunca é fechada só para testar o
-/// mecanismo preferido: o preferido é aberto ao lado e assume quando entrega a primeira imagem. Um preferido que abriu mas ainda não
+/// Mantém a fonte de um monitor conforme a ordem permitida (um só mecanismo quando a escolha é manual; reservas apenas no automático).
+/// A fonte de reserva que está funcionando nunca é fechada só para testar o mecanismo preferido: o preferido é aberto ao lado e assume quando entrega a primeira imagem. Um preferido que abriu mas ainda não
 /// entregou nada (o DXGI só entrega quando a tela muda) não é uma falha e continua aberto.
 /// </summary>
 public sealed class CaptureRouter<T> : IDisposable where T : class, ICaptureSource
@@ -54,6 +54,11 @@ public sealed class CaptureRouter<T> : IDisposable where T : class, ICaptureSour
     /// <summary>Espera pela primeira imagem do preferido antes de recorrer à reserva.</summary>
     public TimeSpan PreferredWait { get; init; } = TimeSpan.FromMilliseconds(400);
     public TimeSpan FallbackWait { get; init; } = TimeSpan.FromMilliseconds(1500);
+    /// <summary>Com um único mecanismo permitido não há o que usar no lugar: ele é tentado de novo logo, sem o descanso longo.</summary>
+    public TimeSpan OnlyRetry { get; init; } = TimeSpan.FromSeconds(3);
+    /// <summary>O mecanismo abriu e ainda não entregou a primeira imagem: é espera, não falha.</summary>
+    public bool AwaitingFirstImage => waiting is not null;
+    bool only;
 
     public CaptureRouter(CaptureHealth health, string key, Func<DateTimeOffset>? now = null)
     {
@@ -73,6 +78,7 @@ public sealed class CaptureRouter<T> : IDisposable where T : class, ICaptureSour
     {
         if (order.Count == 0) return null;
         var wanted = order[0];
+        only = order.Count == 1;
         if (active is not null && (stale(active) || !order.Contains(active.Backend))) Close(ref active);
         if (waiting is not null && (stale(waiting) || waiting.Backend != wanted)) Close(ref waiting);
 
@@ -127,7 +133,7 @@ public sealed class CaptureRouter<T> : IDisposable where T : class, ICaptureSour
     void TryPreferred(string wanted, Func<string, T> create)
     {
         var id = key + ":" + wanted;
-        if (waiting is null && (now() < retryAt || (wanted != CaptureMechanisms.Gdi && !health.Usable(id)))) return;
+        if (waiting is null && (now() < retryAt || (!only && wanted != CaptureMechanisms.Gdi && !health.Usable(id)))) return;
         try
         {
             for (var attempt = 0; attempt < 2; attempt++)
@@ -157,7 +163,7 @@ public sealed class CaptureRouter<T> : IDisposable where T : class, ICaptureSour
     void Failed(string id, string why)
     {
         preferredReason = why;
-        retryAt = now() + health.Spacing;
+        retryAt = now() + (only ? OnlyRetry : health.Spacing);
         health.Failed(id);
     }
 

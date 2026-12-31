@@ -1,3 +1,4 @@
+import type { StationDiagnostics, StationHealth } from "../domain/health-format";
 import { supabase } from "@/lib/supabase";
 import type { CaptureList, LiveSessionRow, Overview, RemoteGrants, RemotePolicy, ScreenConfig, ScreenPolicy, ScreensOverview, StreamSettings } from "../domain/screens-format";
 import type { QualityProfile } from "../domain/frame-protocol";
@@ -67,4 +68,8 @@ export const saveUpdatePolicy = (organizationId: string, policy: Partial<UpdateP
 export const requestStationUpdateCheck = (organizationId: string, ids: string[]) =>
   call<number>("workstation_update_check_request_v1", { p_organization_id: organizationId, p_workstation_ids: ids });
 /** Atualiza o histórico de versões a partir do GitHub (a função confere a assinatura de cada versão e limita a consulta a 1 vez a cada 10 min). */
+export const getStationHealth = (organizationId: string) => call<{ stations: StationHealth[] }>("workstation_health_overview_v1", { p_organization_id: organizationId });
+export const getStationDiagnostics = (workstationId: string) => call<StationDiagnostics>("workstation_diagnostics_v1", { p_workstation_id: workstationId });
+export const requestStationLog = (workstationId: string) => call<null>("workstation_log_request_v1", { p_workstation_id: workstationId });
+export const setStationPilot = (workstationId: string, pilot: boolean) => call<null>("workstation_update_pilot_set_v1", { p_workstation_id: workstationId, p_pilot: pilot });
 export const refreshAppReleases = () => invoke<{ refreshed: boolean; reason?: string; count?: number }>("workstation-app-releases", {}, "Não foi possível consultar as versões publicadas.");

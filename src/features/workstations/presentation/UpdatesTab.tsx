@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, DownloadCloud, PauseCircle, PlayCircle, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, DownloadCloud, FlaskConical, PauseCircle, PlayCircle, RefreshCw, Search } from "lucide-react";
 import { AdminButton, AdminCard, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { AdminModuleLoading, EmptyState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading, ConfirmDialog, EmptyState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { formatLastSeen } from "../domain/workstation-format";
 import {
@@ -11,7 +11,8 @@ import {
   type UpdateChannel, type UpdateMode, type UpdatePolicy, type UpdatesStation,
 } from "../domain/updates-format";
 import { SaveRow, useDraft, useReportDirty } from "./settings-draft";
-import { getUpdatesOverview, refreshAppReleases, requestStationUpdate, requestStationUpdateCheck, saveUpdatePolicy } from "../infrastructure/screens.gateway";
+import { getUpdatesOverview, refreshAppReleases, requestStationUpdate, requestStationUpdateCheck, saveUpdatePolicy, setStationPilot } from "../infrastructure/screens.gateway";
+import { useStationHealth } from "./useStationHealth";
 
 const fail = (error: unknown) => notifyAdmin(systemErrorMessage(error, "Não foi possível concluir a ação."), "error");
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -47,6 +48,14 @@ export function UpdatesTab({ organizationId, canManage }: { organizationId: stri
   const requestCheck = useMutation({
     mutationFn: (ids: string[]) => requestStationUpdateCheck(organizationId, ids),
     onSuccess: (count) => { notifyAdmin(`Verificação solicitada para ${plural(count, "computador", "computadores")}.`); setSelected(new Set()); void refreshAll(); },
+    onError: fail,
+  });
+
+  const health = useStationHealth(organizationId);
+  const [pilotAsk, setPilotAsk] = useState<{ id: string; name: string; pilot: boolean } | null>(null);
+  const pilotChange = useMutation({
+    mutationFn: (ask: { id: string; name: string; pilot: boolean }) => setStationPilot(ask.id, ask.pilot),
+    onSuccess: (_result, ask) => { notifyAdmin(ask.pilot ? `${ask.name} passa a receber a versão de prévia.` : `${ask.name} voltou ao canal da empresa.`); void refreshAll(); },
     onError: fail,
   });
 
@@ -91,8 +100,10 @@ export function UpdatesTab({ organizationId, canManage }: { organizationId: stri
           <thead className="text-xs text-muted-foreground"><tr>
             {canManage && <th className="w-8 py-2 pr-2"><input type="checkbox" aria-label="Selecionar todos" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(stations.map(s => s.id)))} /></th>}
             <th className="py-2 pr-3 font-medium">Computador</th><th className="pr-3 font-medium">Versão instalada</th><th className="pr-3 font-medium">Atualização</th><th className="pr-3 font-medium">Última conexão</th>
+            {canManage && <th className="font-medium">Prévia</th>}
           </tr></thead>
-          <tbody className="divide-y divide-border">{stations.map(station => <StationRow key={station.id} station={station} target={data.target_version} canManage={canManage} checked={selected.has(station.id)} onToggle={() => toggle(station.id)} />)}</tbody>
+          <tbody className="divide-y divide-border">{stations.map(station => <StationRow key={station.id} station={station} target={data.target_version} canManage={canManage} checked={selected.has(station.id)} onToggle={() => toggle(station.id)}
+            pilot={health.byStation.get(station.id)?.pilot} onPilot={pilot => setPilotAsk({ id: station.id, name: station.name, pilot })} />)}</tbody>
         </table></div>}
     </Section>
 
@@ -101,14 +112,22 @@ export function UpdatesTab({ organizationId, canManage }: { organizationId: stri
         {data.releases.map(release => <ReleaseRow key={`${release.channel}-${release.version}`} release={release} canManage={canManage} policy={data.policy} organizationId={organizationId} />)}
       </ul>}
     </Section>
+    {pilotAsk && <ConfirmDialog tone="primary" title={pilotAsk.pilot ? "Testar a prévia neste computador" : "Sair da prévia"} confirmLabel={pilotAsk.pilot ? "Testar a prévia" : "Sair da prévia"}
+      message={pilotAsk.pilot
+        ? `Só “${pilotAsk.name}” passa a receber a versão de prévia, ainda não liberada para os demais. ${data.policy.mode === "automatic" ? "A instalação acontece quando o computador estiver livre." : "A instalação segue o modo da empresa: use o botão Atualizar."}`
+        : `“${pilotAsk.name}” volta ao canal da empresa. A versão já instalada continua até sair uma versão maior.`}
+      onCancel={() => setPilotAsk(null)} onConfirm={async () => { const ask = pilotAsk; setPilotAsk(null); await pilotChange.mutateAsync(ask).catch(() => undefined); }} />}
   </div>;
 }
 
-function StationRow({ station, target, canManage, checked, onToggle }: { station: UpdatesStation; target: string | null; canManage: boolean; checked: boolean; onToggle: () => void }) {
+function StationRow({ station, target, canManage, checked, onToggle, pilot, onPilot }: {
+  station: UpdatesStation; target: string | null; canManage: boolean; checked: boolean; onToggle: () => void; pilot: boolean | undefined; onPilot: (pilot: boolean) => void;
+}) {
   const failed = station.status ? FAILURE_STATES.has(station.status.state) : false;
   return <tr>
     {canManage && <td className="py-2 pr-2"><input type="checkbox" aria-label={`Selecionar ${station.name}`} checked={checked} onChange={onToggle} /></td>}
-    <td className="py-2 pr-3 font-medium">{station.name}{!station.online && <span className="ml-2 text-xs font-normal text-muted-foreground">offline</span>}</td>
+    <td className="py-2 pr-3 font-medium">{station.name}{!station.online && <span className="ml-2 text-xs font-normal text-muted-foreground">offline</span>}
+      {pilot && <span className="ml-2 rounded-full border border-border px-2 text-xs font-normal">prévia</span>}</td>
     <td className="pr-3 tabular-nums">{station.agent_version ?? "—"}
       {station.outdated === true && target && <span className="ml-1 rounded bg-amber-500/15 px-1.5 text-xs text-amber-700 dark:text-amber-300">desatualizado</span>}
       {station.outdated === false && <CheckCircle2 size={14} className="ml-1 inline text-emerald-600" aria-label="Atualizado" />}</td>
@@ -116,6 +135,7 @@ function StationRow({ station, target, canManage, checked, onToggle }: { station
       {station.check_requested && <span className="ml-1 text-xs text-muted-foreground">· verificação pedida</span>}
       {failed && station.status?.error && <span className="block max-w-xs truncate text-xs text-muted-foreground" title={station.status.error}>{station.status.error}</span>}</td>
     <td>{formatLastSeen(station.last_seen_at)}</td>
+    {canManage && <td className="py-1">{pilot !== undefined && <AdminButton size="sm" variant="secondary" onClick={() => onPilot(!pilot)}><FlaskConical size={14} /> {pilot ? "Sair da prévia" : "Testar a prévia"}</AdminButton>}</td>}
   </tr>;
 }
 

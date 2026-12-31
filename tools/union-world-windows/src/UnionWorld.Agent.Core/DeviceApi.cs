@@ -48,10 +48,26 @@ public sealed class SupabaseDeviceApi(HttpClient http, DeviceCredentials credent
     string? accessToken;
     string? refreshToken;
     DateTimeOffset expiresAt;
+    // Sincronismo, capturas, transmissão e Realtime pedem o token ao mesmo tempo: um login por vez.
+    readonly SemaphoreSlim tokenLock = new(1, 1);
 
     async Task EnsureTokenAsync(CancellationToken ct)
     {
         if (accessToken is not null && clock.Now < expiresAt - TimeSpan.FromMinutes(2)) return;
+        await tokenLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (accessToken is not null && clock.Now < expiresAt - TimeSpan.FromMinutes(2)) return;
+            var hadRefresh = refreshToken is not null;
+            try { await SignInAsync(ct).ConfigureAwait(false); }
+            // Depois de uma indisponibilidade o token de renovação pode ter sido perdido: a senha do computador ainda vale.
+            catch (DeviceAuthException) when (hadRefresh) { await SignInAsync(ct).ConfigureAwait(false); }
+        }
+        finally { tokenLock.Release(); }
+    }
+
+    async Task SignInAsync(CancellationToken ct)
+    {
         var refresh = refreshToken is not null;
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"{credentials.Url.TrimEnd('/')}/auth/v1/token?grant_type={(refresh ? "refresh_token" : "password")}")

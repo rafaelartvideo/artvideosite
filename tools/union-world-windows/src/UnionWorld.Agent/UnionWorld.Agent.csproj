@@ -13,6 +13,9 @@
     <Content Include="$(NuGetPackageRoot)sipsorcerymedia.encoders\10.0.4\build\x64\vpxmd.dll" Link="vpxmd.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="UnionWorld.Agent.Windows.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\UnionWorld.Agent.Windows\UnionWorld.Agent.Windows.csproj" />
     <ProjectReference Include="..\UnionWorld.Agent.Rtc\UnionWorld.Agent.Rtc.csproj" />

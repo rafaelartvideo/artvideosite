@@ -19,13 +19,16 @@ public enum BorderlessState
     Pending,
 }
 
-/// <summary>Ordem em que os mecanismos são tentados. Os seguintes ao primeiro são reserva quando ele falha.</summary>
+/// <summary>
+/// Mecanismos que podem ser usados, em ordem. Uma escolha manual é obrigatória: só ela é usada, e a falha é informada.
+/// Apenas no automático há reserva.
+/// </summary>
 public static class CaptureSelection
 {
     public static IReadOnlyList<string> Order(string? preference, BorderlessState borderless) => CaptureMechanisms.Normalize(preference) switch
     {
-        CaptureMechanisms.Wgc => new[] { CaptureMechanisms.Wgc, CaptureMechanisms.Dxgi, CaptureMechanisms.Gdi },
-        CaptureMechanisms.Dxgi => new[] { CaptureMechanisms.Dxgi, CaptureMechanisms.Wgc, CaptureMechanisms.Gdi },
+        CaptureMechanisms.Wgc => new[] { CaptureMechanisms.Wgc },
+        CaptureMechanisms.Dxgi => new[] { CaptureMechanisms.Dxgi },
         CaptureMechanisms.Gdi => new[] { CaptureMechanisms.Gdi },
         // Automático: WGC quando pode ser sem borda; sem essa API (Windows 10), o DXGI, que não desenha borda.
         _ => borderless == BorderlessState.Unsupported
