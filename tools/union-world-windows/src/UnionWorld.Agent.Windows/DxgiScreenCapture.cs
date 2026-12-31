@@ -63,19 +63,19 @@ internal sealed class DxgiMonitorSource : IMonitorSource
     /// Logo após abrir a duplicação o Windows costuma entregar uma atualização só do mouse, com a superfície ainda em branco. Essa não vale
     /// como imagem: espera-se a primeira apresentação real da área de trabalho (o cursor informado antes dela é guardado).
     /// </summary>
-    public SourceUpdate Update(TimeSpan firstFrameWait)
+    public CaptureUpdate Update(TimeSpan firstFrameWait)
     {
         var deadline = DateTime.UtcNow + firstFrameWait;
         while (true)
         {
-            var result = duplication.AcquireNextFrame(hasImage ? 0u : 50u, out var info, out var resource);
+            var result = duplication.AcquireNextFrame(hasImage || firstFrameWait <= TimeSpan.Zero ? 0u : 50u, out var info, out var resource);
             if (result == Vortice.DXGI.ResultCode.WaitTimeout)
             {
-                if (hasImage) return SourceUpdate.Frame;
-                if (DateTime.UtcNow >= deadline) return SourceUpdate.NoImage;
+                if (hasImage) return CaptureUpdate.Frame;
+                if (DateTime.UtcNow >= deadline) return CaptureUpdate.NoImage;
                 continue;
             }
-            if (result == Vortice.DXGI.ResultCode.AccessLost) return SourceUpdate.Lost;
+            if (result == Vortice.DXGI.ResultCode.AccessLost) return CaptureUpdate.Lost;
             result.CheckError();
             try
             {
@@ -97,8 +97,8 @@ internal sealed class DxgiMonitorSource : IMonitorSource
                 if (changed && hasImage) Serial = ImageSerial.Next();
             }
             finally { resource?.Dispose(); duplication.ReleaseFrame(); }
-            if (hasImage) return SourceUpdate.Frame;
-            if (DateTime.UtcNow >= deadline) return SourceUpdate.NoImage;
+            if (hasImage) return CaptureUpdate.Frame;
+            if (DateTime.UtcNow >= deadline) return CaptureUpdate.NoImage;
         }
     }
 

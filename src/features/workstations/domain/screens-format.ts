@@ -27,6 +27,20 @@ export function captureLabel(mechanism: string | null | undefined, border?: bool
   return mechanism === "wgc" && typeof border === "boolean" ? `${name} · ${border ? "com borda do Windows" : "sem borda"}` : name;
 }
 
+/**
+ * Linhas das estatísticas que separam o mecanismo configurado pela empresa do que o computador está usando, com o motivo da reserva.
+ * <paramref name="requested"/> é o que o computador já aplicou; agentes anteriores não o informam.
+ */
+export function captureStats(configured: string | undefined, agent: { capture?: string; border?: boolean; captureRequested?: string; captureNote?: string } | null | undefined): [string, string][] {
+  const chosen = !configured ? "—" : configured === "auto" ? "Automático" : captureLabel(configured);
+  const applying = Boolean(configured && agent?.captureRequested && agent.captureRequested !== configured);
+  const rows: [string, string][] = [["Captura configurada", applying ? `${chosen} · aplicando…` : chosen], ["Captura em uso", captureLabel(agent?.capture, agent?.border)]];
+  const note = agent?.captureNote ?? (agent && !agent.captureRequested && agent.capture && configured && configured !== "auto" && agent.capture !== configured
+    ? "atualize o aplicativo deste computador para ver o motivo" : undefined);
+  if (note) rows.push(["Motivo da reserva", note]);
+  return rows;
+}
+
 /** O que um suporte remoto pode fazer; vale a interseção de permissão do operador, política da empresa e consentimento. */
 export type RemoteGrants = { input: boolean; clipboard: boolean; files_send: boolean; files_receive: boolean };
 export const NO_GRANTS: RemoteGrants = { input: false, clipboard: false, files_send: false, files_receive: false };

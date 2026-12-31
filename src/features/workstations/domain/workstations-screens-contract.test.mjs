@@ -98,5 +98,14 @@ test("mecanismo de captura: padrão automático, validado no banco, entregue ao 
   assert.ok(!/drop (table|column)|delete from|truncate/i.test(capture), "migration não destrutiva");
   const ui = read("src/features/workstations/presentation/ScreenSettings.tsx");
   assert.ok(ui.includes('label="Mecanismo de captura"'));
-  assert.ok(read("src/features/workstations/presentation/LiveViewerDialog.tsx").includes('["Captura da tela", captureLabel(agent?.capture, agent?.border)]'));
+  assert.ok(read("src/features/workstations/presentation/LiveViewerDialog.tsx").includes('...captureStats(policy?.live_capture_backend, agent)'));
+});
+
+test("sessão registra pedido e motivo da reserva e devolve a política para a troca ao vivo", () => {
+  const state = read("supabase/migrations/20261231250000_workstations_capture_state.sql");
+  assert.ok(state.includes("''capture_requested''") && state.includes("''capture_note''"));
+  assert.ok(state.includes("connection - ''capture_note''"), "o motivo antigo não fica depois que a reserva acaba");
+  assert.ok(state.includes("''capture'', private.ws_screen_policy_v1(s.organization_id)->>''live_capture_backend''"));
+  assert.ok(state.includes("raise exception"), "função diferente da esperada interrompe a migration");
+  assert.ok(!/drop (table|column|function)|delete from|truncate|grant |revoke /i.test(state), "não destrutiva e sem mudar permissões");
 });

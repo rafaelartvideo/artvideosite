@@ -58,7 +58,7 @@ public class CaptureMechanismTests
     [Fact]
     public void Estatisticas_informam_o_mecanismo_efetivo_e_a_borda()
     {
-        var with = JsonNode.Parse(ControlMessages.Stats(1, 2, 3, 4, "direct", 5, "dxgi", false))!;
+        var with = JsonNode.Parse(ControlMessages.Stats(1, 2, 3, 4, "direct", 5, new CaptureState("dxgi", "dxgi", null, false)))!;
         Assert.Equal("dxgi", with["capture"]!.GetValue<string>());
         Assert.False(with["border"]!.GetValue<bool>());
         Assert.Null(JsonNode.Parse(ControlMessages.Stats(1, 2, 3, 4, "direct", 5))!["capture"]);

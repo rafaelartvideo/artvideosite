@@ -123,3 +123,12 @@ test("mecanismo de captura: opções, nome do efetivo e agente anterior sem info
   assert.equal(stats.border, false);
   assert.equal(frames.parseDeviceMessage(JSON.stringify({ t: "stats", capture: "<script>" })).capture, undefined);
 });
+
+test("estatísticas separam o mecanismo configurado, o efetivo e o motivo da reserva", () => {
+  const stats = frames.parseDeviceMessage(JSON.stringify({ t: "stats", encoder: "x", capture: "wgc", capture_requested: "dxgi", capture_note: "acesso negado [0x80070005]", border: false }));
+  assert.equal(stats.captureRequested, "dxgi");
+  assert.deepEqual(format.captureStats("dxgi", stats), [["Captura configurada", "DXGI Desktop Duplication"], ["Captura em uso", "Windows Graphics Capture · sem borda"], ["Motivo da reserva", "acesso negado [0x80070005]"]]);
+  assert.deepEqual(format.captureStats("auto", { capture: "wgc", captureRequested: "auto" }), [["Captura configurada", "Automático"], ["Captura em uso", "Windows Graphics Capture"]]);
+  assert.equal(format.captureStats("gdi", { capture: "dxgi", captureRequested: "dxgi" })[0][1], "GDI · aplicando…");
+  assert.match(format.captureStats("dxgi", { capture: "wgc" })[2][1], /atualize o aplicativo/);
+});

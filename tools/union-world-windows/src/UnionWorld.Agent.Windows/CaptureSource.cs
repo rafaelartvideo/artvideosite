@@ -5,8 +5,6 @@ using UnionWorld.Agent.Core.Live;
 
 namespace UnionWorld.Agent.Windows;
 
-internal enum SourceUpdate { Frame, NoImage, Lost }
-
 /// <summary>Pixels BGRA do quadro atual, válidos só durante a chamada.</summary>
 internal delegate void PixelReader(IntPtr data, int width, int height, int stride);
 
@@ -14,14 +12,11 @@ internal delegate void PixelReader(IntPtr data, int width, int height, int strid
 /// Um mecanismo de captura olhando um monitor. Não decide nada sobre escala, formato, troca de mecanismo ou tempo de vida: isso é do
 /// <see cref="ScreenCaptureService"/>, que também serializa o acesso.
 /// </summary>
-internal interface IMonitorSource : IDisposable
+internal interface IMonitorSource : ICaptureSource
 {
-    string Backend { get; }
     Rectangle Bounds { get; }
     /// <summary>Se o Windows desenha a borda de captura enquanto esta fonte existe.</summary>
     bool SystemBorder { get; }
-    /// <summary>Busca a imagem mais nova. <paramref name="firstFrameWait"/> só vale enquanto ainda não há imagem nenhuma.</summary>
-    SourceUpdate Update(TimeSpan firstFrameWait);
     /// <summary>Número da imagem atual: muda só quando a tela (ou o cursor) muda, e nunca se repete entre fontes.</summary>
     long Serial { get; }
     void Read(PixelReader reader);

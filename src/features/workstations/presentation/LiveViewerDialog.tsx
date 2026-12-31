@@ -11,7 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenu
 import { PortalContainerProvider } from "@/shared/ui/primitives/portal-container";
 import { keyMessage, normalizedPoint, pointerMessage } from "../domain/remote-protocol";
 import { viewerLiveState } from "../domain/live-state";
-import { FPS_OPTIONS, PRESET_OPTIONS, captureLabel, formatBytes, pathLabel, resolutionLabel } from "../domain/screens-format";
+import { FPS_OPTIONS, PRESET_OPTIONS, captureStats, formatBytes, pathLabel, resolutionLabel } from "../domain/screens-format";
 import { LiveViewer, initialStatus, type FileTransfer, type ViewerMode, type ViewerProfile, type ViewerStatus } from "../infrastructure/live-viewer";
 import { LiveStateBadge } from "./LiveStateBadge";
 import { turnReason } from "./turn-reason";
@@ -262,7 +262,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
     ["FPS solicitado", `${effectiveFps || maxFps}`],
     ...(agent?.level != null ? [["Adaptação", `Nível ${agent.level}`]] as [string, string][] : []),
     ["Resolução", status.width ? `${status.width}×${status.height || "?"}` : "—"],
-    ["Captura da tela", captureLabel(agent?.capture, agent?.border)],
+    ...captureStats(policy?.live_capture_backend, agent),
     ["Codec", status.codec ? `${status.codec}${agent?.encoder ? ` · ${agent.hardware ? "hardware" : "software"}` : ""}` : status.encoder === "jpeg" ? "JPEG" : "—"],
     ["Taxa", `${status.kbps} kbps`],
     ["Latência", status.rttMs != null ? `${status.rttMs} ms` : "—"],

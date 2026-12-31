@@ -31,6 +31,8 @@ public interface IScreenCapture
     void Prefer(string mechanism) { }
     /// <summary>Se o Windows desenha a borda de captura com o mecanismo em uso; null quando não se sabe.</summary>
     bool? SystemBorder => null;
+    /// <summary>Pedido, mecanismo em uso e motivo de uma eventual reserva no monitor informado.</summary>
+    CaptureState State(int monitorIndex) => new(CaptureMechanisms.Auto, Backend, null, SystemBorder);
 }
 
 /// <summary>Como a transmissão é indicada no computador. Em todos os modos o aplicativo e a bandeja mostram a sessão ativa.</summary>

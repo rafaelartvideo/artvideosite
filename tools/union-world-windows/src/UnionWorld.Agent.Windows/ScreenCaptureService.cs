@@ -19,14 +19,15 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
     /// <summary>O que já foi entregue de um monitor; o cadeado serializa captura, leitura e encerramento da fonte.</summary>
     sealed class Slot
     {
-        public IMonitorSource? Source;
+        public required CaptureRouter<IMonitorSource> Router;
+        public CaptureState? State;
+        public string? Logged;
         public DateTime LastUse;
         public long Into; public int IntoWidth = -1;
         public long Raw; public int RawWidth = -1; public RawFrame? Cache;
     }
 
     static readonly ImageCodecInfo Jpeg = ImageCodecInfo.GetImageEncoders().First(e => e.FormatID == ImageFormat.Jpeg.Guid);
-    static readonly TimeSpan FirstFrameWait = TimeSpan.FromMilliseconds(1500);
     readonly Dictionary<int, Slot> slots = new();
     readonly Dictionary<int, byte[]> fingerprints = new();
     readonly CaptureHealth health = new();
@@ -48,7 +49,13 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
     public string Backend => used ?? Order()[0];
     public bool? SystemBorder => used is null ? null : border;
     /// <summary>Sessões de captura do sistema abertas (o GDI não mantém nenhuma).</summary>
-    public int ActiveSessions { get { lock (gate) return slots.Values.Count(s => s.Source is { Backend: not CaptureMechanisms.Gdi }); } }
+    public int ActiveSessions { get { lock (gate) return slots.Values.Sum(s => s.Router.OpenSources(x => x.Backend != CaptureMechanisms.Gdi)); } }
+
+    public CaptureState State(int monitorIndex)
+    {
+        lock (gate)
+            return slots.TryGetValue(monitorIndex, out var slot) && slot.State is { } state && state.Requested == preference ? state : new CaptureState(preference, null, null, null);
+    }
 
     public void Prefer(string mechanism)
     {
@@ -56,6 +63,8 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         if (next == preference) return;
         preference = next; used = null;
         health.Reset(); // a escolha mudou: tudo pode ser tentado de novo
+        // A fonte atual continua entregando até a nova assumir; por isso vale também durante uma transmissão.
+        foreach (var slot in All()) lock (slot) slot.Router.Retry();
     }
 
     IReadOnlyList<string> Order() => CaptureSelection.Order(preference, preference == CaptureMechanisms.Auto ? BorderlessCapture.Query(TimeSpan.FromSeconds(1)) : BorderlessState.Pending);
@@ -78,48 +87,39 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         if (!DesktopAccessible()) { Release(); return false; } // sessão bloqueada, UAC ou tela segura: nada é capturado
         var screen = screens[monitorIndex];
         Slot slot;
-        lock (gate) { if (!slots.TryGetValue(monitorIndex, out slot!)) slots[monitorIndex] = slot = new Slot(); }
+        lock (gate)
+        {
+            if (!slots.TryGetValue(monitorIndex, out slot!))
+                slots[monitorIndex] = slot = new Slot { Router = new CaptureRouter<IMonitorSource>(health, monitorIndex.ToString()) };
+        }
         lock (slot)
         {
             slot.LastUse = DateTime.UtcNow;
-            foreach (var backend in Order())
+            var requested = preference;
+            var source = slot.Router.Resolve(Order(), backend => Create(backend, screen), open => open.Bounds != screen.Bounds);
+            var reason = slot.Router.Reason;
+            slot.State = new CaptureState(requested, source?.Backend, reason, source?.SystemBorder);
+            Report(monitorIndex, slot, source?.Backend, reason);
+            if (source is null) return false;
+            try { use(slot, source); }
+            catch (Exception e) when (e is not OutOfMemoryException)
             {
-                var key = backend + ":" + monitorIndex;
-                // O GDI é a última porta: não descansa.
-                if (backend != CaptureMechanisms.Gdi && !health.Usable(key)) continue;
-                try
-                {
-                    // Uma segunda tentativa recria a fonte quando o acesso foi perdido (troca de resolução, tela cheia, volta da suspensão).
-                    for (var attempt = 0; attempt < 2; attempt++)
-                    {
-                        if (slot.Source is { } open && (open.Backend != backend || open.Bounds != screen.Bounds)) Drop(slot);
-                        slot.Source ??= Create(backend, screen);
-                        var update = slot.Source.Update(FirstFrameWait);
-                        if (update == SourceUpdate.Frame)
-                        {
-                            use(slot, slot.Source);
-                            health.Succeeded(key);
-                            used = backend; border = slot.Source.SystemBorder;
-                            return true;
-                        }
-                        Drop(slot);
-                        if (update == SourceUpdate.NoImage) break;
-                    }
-                    Failure(key, backend, "sem imagem");
-                }
-                catch (Exception e) when (e is not OutOfMemoryException)
-                {
-                    Drop(slot);
-                    Failure(key, backend, e.GetType().Name + ": " + e.Message);
-                }
+                log($"captura: leitura do {source.Backend} falhou ({CaptureFailures.Describe(e)})");
+                slot.Router.Dispose();
+                return false;
             }
-            return false;
+            used = source.Backend; border = source.SystemBorder;
+            return true;
         }
     }
 
-    void Failure(string key, string backend, string why)
+    /// <summary>Uma linha no registro a cada mudança de mecanismo ou de motivo, não a cada quadro.</summary>
+    void Report(int monitor, Slot slot, string? effective, string? reason)
     {
-        if (health.Failed(key)) log($"captura: {backend} falhou várias vezes ({why}); usando outro mecanismo por {health.Cooldown.TotalMinutes:F0} min");
+        var line = $"captura: monitor {monitor + 1}, pedido {preference}, em uso {effective ?? "nenhum"}" + (reason is null ? "" : " (" + reason + ")");
+        if (line == slot.Logged) return;
+        slot.Logged = line;
+        log(line);
     }
 
     static IMonitorSource Create(string backend, Screen screen) => backend switch
@@ -128,12 +128,6 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         CaptureMechanisms.Dxgi => new DxgiMonitorSource(screen.DeviceName, screen.Bounds),
         _ => new GdiMonitorSource(screen.Bounds),
     };
-
-    static void Drop(Slot slot)
-    {
-        try { slot.Source?.Dispose(); } catch (Exception) { }
-        slot.Source = null;
-    }
 
     public RawFrame? CaptureRaw(int monitorIndex, int maxWidth)
     {
@@ -225,14 +219,14 @@ public sealed class ScreenCaptureService : IScreenCapture, IDisposable
         {
             // Um slot ocupado está em uso: fica para a próxima volta.
             if (!Monitor.TryEnter(slot)) continue;
-            try { if (slot.Source is not null && DateTime.UtcNow - slot.LastUse > IdleAfter) { Drop(slot); slot.Cache = null; } }
+            try { if (slot.Router.OpenSources(_ => true) > 0 && DateTime.UtcNow - slot.LastUse > IdleAfter) { slot.Router.Dispose(); slot.Cache = null; } }
             finally { Monitor.Exit(slot); }
         }
     }
 
     public void Release()
     {
-        foreach (var slot in All()) lock (slot) { Drop(slot); slot.Cache = null; slot.Into = 0; slot.Raw = 0; }
+        foreach (var slot in All()) lock (slot) { slot.Router.Dispose(); slot.Cache = null; slot.Into = 0; slot.Raw = 0; }
         lock (fingerprints) fingerprints.Clear();
     }
 

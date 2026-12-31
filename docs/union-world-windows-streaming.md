@@ -92,7 +92,15 @@ A empresa escolhe em CRM → Estações → Configurações → Transmissão →
 | DXGI Desktop Duplication | DXGI → WGC → GDI |
 | GDI (compatibilidade) | GDI |
 
-Os seguintes ao primeiro são reserva. Três falhas do mesmo mecanismo no mesmo monitor (separadas por pelo menos 1 s) o colocam em descanso por 2 minutos; o GDI nunca descansa. As estatísticas da transmissão mostram o mecanismo **efetivamente usado** (“Captura da tela”) e se o Windows está desenhando a borda, e o banco guarda o mecanismo nas métricas da sessão.
+Os seguintes ao primeiro são reserva. A escolha é feita em `CaptureRouter` (núcleo, testável sem placa de vídeo):
+
+- **A reserva que funciona não é fechada** para testar o preferido: ele é aberto ao lado e assume quando entrega a primeira imagem.
+- **Preferido sem imagem não é falha.** O DXGI só entrega quando a tela muda; com a tela parada ele fica aberto, a reserva mostra a imagem e o motivo aparece nas estatísticas. Fazer disso uma falha recriava DXGI e WGC a cada quadro e deixava a transmissão sem imagem (corrigido em 31/12/2026).
+- **Falha** (o Windows recusa ou a fonte lança): até três tentativas separadas por 1 s; depois o mecanismo descansa 2 minutos. O GDI nunca descansa.
+- **Troca no CRM** vale na transmissão aberta: o relatório periódico da sessão devolve o mecanismo configurado.
+- As estatísticas mostram **Captura configurada**, **Captura em uso** e **Motivo da reserva** (com o código do Windows); a sessão guarda `capture_requested`, `capture` e `capture_note`, e o registro local do agente anota cada mudança.
+
+**Adaptação e ritmo irregular:** o carimbo de tempo do vídeo usa o intervalo real entre quadros (até 10 s) e o jitter só conta quando os quadros saem em ritmo regular. Antes, um intervalo acima de 1 s virava 1/30 s, o navegador media jitter alto com a tela parada e o agente reduzia quadros e resolução até o último nível.
 
 ### Borda nativa do Windows
 

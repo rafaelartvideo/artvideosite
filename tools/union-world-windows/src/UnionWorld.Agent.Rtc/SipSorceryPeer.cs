@@ -71,7 +71,7 @@ public sealed class SipSorceryPeer : IRtcPeer
         if (connection.connectionState != RTCPeerConnectionState.connected) { LastVideoError = "estado " + connection.connectionState; return 0; }
         try
         {
-            var units = (uint)Math.Clamp(duration.TotalSeconds * 90_000, 1, 90_000);
+            var units = (uint)Math.Clamp(duration.TotalSeconds * 90_000, 1, 900_000);
             connection.SendVideo(units, sample.ToArray());
             return sample.Length;
         }

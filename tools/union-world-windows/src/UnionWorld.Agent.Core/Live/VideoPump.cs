@@ -38,6 +38,7 @@ public sealed class VideoPump : IDisposable
     public event Action<string>? Failed;
     public TimeSpan KeyFrameEvery { get; init; } = TimeSpan.FromSeconds(4);
     public TimeSpan IdleRefresh { get; init; } = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan MaxSampleDuration = TimeSpan.FromSeconds(10);
 
     public VideoPump(IScreenCapture screen, IRtcPeer peer, IVideoEncoderFactory encoders, string codec, bool allowHardware, PumpSettings settings, Action<string>? log = null)
     {
@@ -161,7 +162,9 @@ public sealed class VideoPump : IDisposable
                 if (key) lastKey = now;
                 var sendAt = clock.Elapsed;
                 var duration = sendAt - lastSend; lastSend = sendAt;
-                if (duration > TimeSpan.FromSeconds(1) || duration <= TimeSpan.Zero) duration = TimeSpan.FromSeconds(1.0 / Math.Max(1, s.Fps));
+                // O intervalo real vai para o carimbo de tempo do vídeo: com a tela parada ele passa de 1 s e não pode virar 1/30 s.
+                if (duration <= TimeSpan.Zero) duration = TimeSpan.FromSeconds(1.0 / Math.Max(1, s.Fps));
+                else if (duration > MaxSampleDuration) duration = MaxSampleDuration;
                 lock (gate)
                 {
                     if (generation != monitorGeneration) { dropped++; continue; }

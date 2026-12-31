@@ -45,6 +45,8 @@ sealed class FakeScreen : IScreenCapture
 {
     public int Captures, RawCaptures, Released;
     public string Backend => "fake";
+    public ConcurrentQueue<string> Preferred { get; } = new();
+    public void Prefer(string mechanism) => Preferred.Enqueue(mechanism);
     public RawFrame? CaptureRaw(int monitorIndex, int maxWidth)
     {
         Interlocked.Increment(ref RawCaptures);
@@ -149,6 +151,22 @@ sealed class FakeEncoders : IVideoEncoderFactory
 
 public class LiveSessionTests
 {
+    [Fact]
+    public async Task Mecanismo_trocado_no_crm_vale_na_transmissao_aberta()
+    {
+        var rig = new Rig();
+        await rig.ConnectAsync();
+        rig.ReportCapture = "gdi";
+        await Until(() => rig.Screen.Preferred.Contains("gdi"));
+        Assert.True(rig.Manager.Busy);
+        // O sincronismo periódico também aplica sem esperar a sessão terminar.
+        rig.Manager.Reconcile(ScreenSync.Off with { LiveEnabled = true, Limits = LiveLimits.Default with { Capture = "dxgi" } });
+        Assert.Contains("dxgi", rig.Screen.Preferred);
+        Assert.True(rig.Manager.Busy);
+        rig.Manager.Stop("test");
+        await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
+    }
+
     static readonly Guid Session = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
     sealed class Rig
@@ -160,6 +178,7 @@ public class LiveSessionTests
         public FakePeers Peers = new();
         public FakeEncoders Encoders = new();
         public string ReportStatus = "active";
+        public string? ReportCapture;
         public LiveSessionManager Manager;
         public Rig(bool accept = true)
         {
@@ -168,7 +187,7 @@ public class LiveSessionTests
                 "workstation_live_accept_v1" => JsonNode.Parse(accept
                     ? """{"ok":true,"topic":"wslive:SESSION","monitor":1,"profile":"normal","viewer":"Ana Gestora","notice":"Tela visível à empresa.","settings":{"max_fps":8,"max_width":1280,"quality":60,"max_kbps":2000}}""".Replace("SESSION", Session.ToString())
                     : """{"ok":false,"reason":"policy_denied"}"""),
-                "workstation_live_report_v1" => JsonNode.Parse("{\"status\":\"" + ReportStatus + "\"}"),
+                "workstation_live_report_v1" => new JsonObject { ["status"] = ReportStatus, ["capture"] = ReportCapture },
                 _ => null,
             };
             Manager = new LiveSessionManager(Gateway, Realtime, Screen, Indicator, Peers, null, Encoders) { ReportEvery = TimeSpan.FromMilliseconds(80) };

@@ -1,3 +1,6 @@
+- O mecanismo de captura escolhido no CRM passa a ser respeitado: a reserva não é mais recriada a cada quadro e a troca vale durante a transmissão.
+- As estatísticas mostram o mecanismo configurado, o mecanismo em uso e o motivo de uma reserva.
+- Com a tela parada, a transmissão não reduz mais os quadros e a resolução por engano.
 - A troca de monitor força um quadro novo da tela escolhida e confirma o monitor ao CRM sem interromper a transmissão autorizada.
 - Novo mecanismo de captura DXGI Desktop Duplication, além do Windows Graphics Capture e do GDI, com troca automática quando um deles falha.
 - No Windows 11, a captura deixa de mostrar a borda amarela quando o Windows autoriza; no Windows 10, o modo automático usa o DXGI, que não desenha borda.
