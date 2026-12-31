@@ -1,6 +1,6 @@
 import {readOrderLabelLayout,renderServiceOrderLabel,specialOrderLabelLines,type ServiceOrderLabelOrder} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign,type LabelPaper} from "../domain/label-design";
-import {resolveStationDestination,readPreferredPrinter,savePreferredPrinter,availableLabelPrinter,isMobilePrintClient,probeLocalPrintStation,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
+import {resolveStationDestination,stationScopedServers,readPreferredPrinter,savePreferredPrinter,availableLabelPrinter,isMobilePrintClient,probeLocalPrintStation,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
 import {renderLabelPrint} from "../presentation/LabelCanvas";
 import {printerPaper,readBrowserLabelPaper} from "../domain/adaptive-label";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
@@ -9,9 +9,10 @@ export async function printOrderLabelDirect(org:string,uid:string,order:ServiceO
  if(result.error)throw result.error;
  const servers=result.servers,local=probe.station;
  // First use requires an explicit label-printer choice; never fall back to Windows.
- let destination=resolveStationDestination(servers,readPreferredPrinter(org,uid),local,isMobilePrintClient());
- if(destination==="choose"){const own=local?servers.filter(s=>s.id===local.serverId):servers;const selected=choose?await choose(own):null;if(!selected)return "cancelled";destination=selected;}
- if(!availableLabelPrinter(servers,destination))throw Error("Selecione uma impressora de etiquetas online na Central de impressão.");
+ const saved=readPreferredPrinter(org,uid),mobile=isMobilePrintClient();
+ let destination=resolveStationDestination(servers,saved,local,mobile);
+ if(destination==="choose"){const own=stationScopedServers(servers,saved,local,mobile);const selected=choose?await choose(own):null;if(!selected)return "cancelled";destination=selected;}
+ if(!availableLabelPrinter(stationScopedServers(servers,saved,local,mobile),destination))throw Error("Selecione uma impressora de etiquetas online na Central de impressão.");
  const layout=readOrderLabelLayout(),basePaper={...DEFAULT_PAPER,width:layout.width,height:layout.height,gap:layout.gap,margin:layout.margin,offset:layout.verticalOffset};
  const [serverId,printer]=JSON.parse(destination);
  const paper=printerPaper(basePaper,servers.find(s=>s.id===serverId),printer);

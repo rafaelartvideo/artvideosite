@@ -274,7 +274,7 @@ test("personalização e configurações preservam a impressão direta",()=>{
  assert.match(canvas,/textDecoration=\{e\.underline/);
  assert.match(page,/probeLocalPrintStation\(\)/);
  assert.match(page,/if\(actualPrinter==="choose"\)/);
- assert.match(page,/availableLabelPrinter\(fresh,actualPrinter\)/);
+ assert.match(page,/availableLabelPrinter\(stationScopedServers\(fresh,preferred,local,mobile\),actualPrinter\)/);
  assert.doesNotMatch(page,/openPrintWindow\(/);
  assert.match(page,/resolveQuickPrintDestination\(fresh,preferred,local,mobile\)/);
  assert.match(page,/if\(rememberDestination\)rememberPrinter\(actualPrinter\)/);
@@ -345,4 +345,40 @@ test("impressão unificada usa o vínculo da estação e mantém modo legado sep
  assert.match(sql,/to workstation_device/);
  assert.match(sql,/for update skip locked/);
  for(const [name,source] of [["PrintCenterPage.tsx",page],["PrintServersPanel.tsx",panel]])assert.ok((await transformWithEsbuild(source,name,{loader:"tsx"})).code);
+});
+
+test("padrão de etiquetas pertence à estação, funciona com vínculo explícito e ignora impressoras virtuais",async()=>{
+ const compiled=await transformWithEsbuild(readFileSync(root+"domain/printer-preference.ts","utf8"),"printer-preference.ts",{loader:"ts"});
+ const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ const server={id:"recepcao",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["BTP-L42","Epson","AnyDesk Printer"],default_label_printer:"BTP-L42",printer_media:{Epson:{paper:m.PAPER_A4,horizontalOffset:0,dpi:300}}};
+ const other={...server,id:"oficina",default_label_printer:"L42 oficina",printers:["L42 oficina"]};
+ const saved=JSON.stringify(["recepcao","Epson"]),expected=JSON.stringify(["recepcao","BTP-L42"]),binding=JSON.stringify(["recepcao",""]);
+ assert.equal(p.resolveStationDestination([server,other],saved,{serverId:"recepcao",printer:"Epson"}),expected);
+ assert.equal(p.resolveStationDestination([server,other],binding,null),expected);
+ assert.equal(p.resolveStationDestination([server,other],binding,{serverId:"oficina",printer:null}),JSON.stringify(["oficina","L42 oficina"]));
+ assert.equal(p.resolveStationDestination([server,other],"none",null),"choose");
+ assert.equal(p.resolveStationDestination([{...server,default_label_printer:"AnyDesk Printer"},other],binding,null),"choose");
+ assert.equal(p.resolveStationDestination([{...server,enabled:false},other],binding,null),"choose");
+ assert.equal(p.resolveStationDestination([{...server,printers:["Epson"]},other],binding,null),"choose");
+ assert.deepEqual(p.stationScopedServers([server,other],binding,null).map(s=>s.id),["recepcao"]);
+ assert.deepEqual(p.labelPrinterOptions([server]).map(o=>o.value),[expected]);
+ const data=new Map(),old=globalThis.localStorage;
+ globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ try{
+  p.bindPrintStation("empresa","recepcao");p.savePreferredPrinter("empresa","usuario1",JSON.stringify(["oficina","L42 oficina"]));
+  assert.equal(p.readPreferredPrinter("empresa","usuario1"),binding);
+  assert.equal(p.readPreferredPrinter("empresa","usuario2"),binding);
+  assert.equal(p.readPreferredPrinter("outra empresa","usuario2"),"none");
+  p.bindPrintStation("empresa",null);
+  assert.equal(p.readBoundPrintStation("empresa"),null);
+ }finally{if(old===undefined)delete globalThis.localStorage;else globalThis.localStorage=old;}
+ const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ assert.match(panel,/refetchInterval:autoRefresh\?30_000:false/);
+ assert.match(panel,/<table className="w-full table-fixed/);
+ assert.match(panel,/<AdminDialog open[\s\S]*?title="Configurar impressora"/);
+ assert.match(panel,/default_label_printer:isDefault\?null:printer/);
+ assert.match(panel,/<Pause size=\{15\}/);
+ assert.match(panel,/<Play size=\{15\}/);
+ assert.match(panel,/archived:false,enabled:true/);
+ assert.doesNotMatch(panel,/<details|Atualizar servidores|>Union World Agent<\/p>/);
 });

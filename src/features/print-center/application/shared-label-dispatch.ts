@@ -3,13 +3,14 @@ import {rasterizeLabelPages} from "../presentation/LabelCanvas";
 import {type LabelDesign} from "../domain/label-design";
 import {inventoryLabelDesign} from "../domain/inventory-label";
 import {preparePrinterLabel} from "../domain/adaptive-label";
-import {serverOnline,isDocumentPrinter,type SharedPrinterServer} from "../domain/printer-preference";
+import {serverOnline,isDocumentPrinter,isVirtualPrinter,type SharedPrinterServer} from "../domain/printer-preference";
 const db=supabase as any;
 export async function fetchSharedPrinters(org:string):Promise<SharedPrinterServer[]>{
  const legacyFields="id,name,enabled,last_seen_at,printers,printer_offsets,printer_media";
  const fields=legacyFields+",workstation_id";
- let {data,error}=await db.from("union_print_servers").select(fields).eq("organization_id",org).eq("archived",false).order("name").limit(100);
+ let {data,error}=await db.from("union_print_servers").select(fields+",default_label_printer").eq("organization_id",org).eq("archived",false).order("name").limit(100);
  // Compatibility during the migration rollout, without masking unrelated failures.
+ if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(fields).eq("organization_id",org).eq("archived",false).order("name").limit(100));}
  if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(legacyFields).eq("organization_id",org).eq("archived",false).order("name").limit(100));}
  if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(legacyFields).eq("organization_id",org).order("name").limit(100));}
  if(error)throw error;return (data||[]) as SharedPrinterServer[];
@@ -20,6 +21,7 @@ export async function dispatchSharedLabel({org,destination,design,quantity,start
  const fresh=await fetchSharedPrinters(org);
  const server=fresh.find(s=>s.id===id&&serverOnline(s)&&s.printers.includes(printer));
  if(!server)throw Object.assign(new Error("Printer unavailable"),{code:"P0001"});
+ if(isVirtualPrinter(printer))throw Error("Impressora virtual não aceita impressão direta.");
  if(labelOnly&&isDocumentPrinter(server,printer))throw Error("Esta impressora está configurada para documentos A4. Selecione uma impressora de etiquetas.");
  const prepared=preparePrinterLabel(design,server,printer);
  const payload=await rasterizeLabelPages(inventory?inventoryLabelDesign(prepared.paper,values):prepared,quantity,start,[],values);

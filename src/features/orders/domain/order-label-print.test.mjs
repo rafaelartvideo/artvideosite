@@ -100,7 +100,7 @@ test("descarte, devolução e retorno conservam os dois números em três linhas
 test("etiqueta da OS não faz fallback automático para a impressora do Windows",()=>{
  const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
  assert.doesNotMatch(direct,/onDetectionIssue|localPrintProbeMessage/);
- assert.match(direct,/availableLabelPrinter\(servers,destination\)/);
+ assert.match(direct,/availableLabelPrinter\(stationScopedServers\(servers,saved,local,mobile\),destination\)/);
  assert.doesNotMatch(direct,/isUnavailableQueueRejection/);
  for(const path of ["src/features/orders/presentation/OrdersTable.tsx","src/features/orders/presentation/OrderDetailsPage.tsx"]){
   const source=readFileSync(path,"utf8");

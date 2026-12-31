@@ -1,8 +1,23 @@
-export type SharedPrinterServer={id:string;workstation_id?:string|null;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
+export type SharedPrinterServer={id:string;workstation_id?:string|null;default_label_printer?:string|null;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
 export const serverOnline=(s:SharedPrinterServer)=>s.enabled&&!!s.last_seen_at&&Date.now()-new Date(s.last_seen_at).getTime()<7*60*1000;
 const key=(org:string,uid:string)=>"union-label-destination-v2:"+org+":"+uid;
+const stationKey=(org:string)=>"union-print-browser-station:"+org;
+export function readBoundPrintStation(org:string):string|null{
+ try{return localStorage.getItem(stationKey(org))||null;}catch{return null;}
+}
+export function bindPrintStation(org:string,serverId:string|null){
+ if(serverId)localStorage.setItem(stationKey(org),serverId);else localStorage.removeItem(stationKey(org));
+}
+function parseDestination(value:string):[string,string]|null{
+ try{const p=JSON.parse(value);return Array.isArray(p)&&p.length===2&&typeof p[0]==="string"&&p[0].length>0&&typeof p[1]==="string"?[p[0],p[1]]:null;}catch{return null;}
+}
 export function readPreferredPrinter(org:string,uid:string):string{
- try{const v=localStorage.getItem(key(org,uid));if(!v)return "none";const p=JSON.parse(v);return Array.isArray(p)&&p.length===2&&p.every(x=>typeof x==="string"&&x.length>0)?JSON.stringify(p):"none";}catch{return "none";}
+ try{
+  const saved=parseDestination(localStorage.getItem(key(org,uid))||"none");
+  const bound=readBoundPrintStation(org);
+  if(bound&&saved?.[0]!==bound)return JSON.stringify([bound,""]);
+  return saved?JSON.stringify(saved):"none";
+ }catch{return "none";}
 }
 export function savePreferredPrinter(org:string,uid:string,value:string){if(value==="none")localStorage.removeItem(key(org,uid));else localStorage.setItem(key(org,uid),value);}
 export function printerOptions(servers:SharedPrinterServer[]){return servers.filter(s=>s.enabled).flatMap(s=>s.printers.map(p=>({value:JSON.stringify([s.id,p]),label:s.name+" · "+p,online:serverOnline(s)})));}
@@ -12,8 +27,11 @@ export function isDocumentPrinter(server:SharedPrinterServer,printer:string):boo
  const paper=server.printer_media?.[printer]?.paper;
  return /\bA4\b/i.test(printer)||!!(paper&&Number.isFinite(paper.width)&&Number.isFinite(paper.height)&&paper.width>=180&&paper.height>=250);
 }
+export function isVirtualPrinter(printer:string):boolean{
+ return /\b(?:anydesk|microsoft print to pdf|microsoft xps|onenote|fax|pdfcreator|virtual printer)\b/i.test(printer);
+}
 export function labelPrinterOptions(servers:SharedPrinterServer[]){
- return printerOptions(servers).filter(p=>{const [id,printer]=JSON.parse(p.value);const server=servers.find(s=>s.id===id);return !!server&&!isDocumentPrinter(server,printer);});
+ return printerOptions(servers).filter(p=>{const [id,printer]=JSON.parse(p.value);const server=servers.find(s=>s.id===id);return !!server&&!isDocumentPrinter(server,printer)&&!isVirtualPrinter(printer);});
 }
 export function availableLabelPrinter(servers:SharedPrinterServer[],destination:string):boolean{
  return labelPrinterOptions(servers).some(p=>p.online&&p.value===destination);
@@ -87,13 +105,22 @@ export function localPrintProbeMessage(reason:LocalStationProbe["reason"]):strin
   default:return "";
  }
 }
+// The agent's verified identity takes precedence over the browser's explicit
+// station binding. Never infer a workstation by number of online printers.
+export function stationScopedServers(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):SharedPrinterServer[]{
+ const id=(!mobile?local?.serverId:null)||parseDestination(saved)?.[0];
+ return id?servers.filter(server=>server.id===id):servers;
+}
 export function resolveStationDestination(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):string{
- const available=labelPrinterOptions(servers).filter(p=>p.online);
- const own=local&&!mobile?available.filter(p=>JSON.parse(p.value)[0]===local.serverId):available;
- // An explicitly saved label destination is the only automatic route. Never
- // use local.printer: it is the Windows default and may be an office printer.
- if(own.some(p=>p.value===saved))return saved;
- // Only choose manually; even a single unknown printer may be an A4 device.
+ const scoped=stationScopedServers(servers,saved,local,mobile);
+ const stationId=(!mobile?local?.serverId:null)||parseDestination(saved)?.[0];
+ const station=stationId?scoped.find(s=>s.id===stationId):undefined;
+ if(station?.default_label_printer){
+  const configured=JSON.stringify([station.id,station.default_label_printer]);
+  return availableLabelPrinter(scoped,configured)?configured:"choose";
+ }
+ // A browser/user preference is only a fallback within that station.
+ if(availableLabelPrinter(scoped,saved))return saved;
  return "choose";
 }
 
