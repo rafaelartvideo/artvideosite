@@ -629,7 +629,7 @@ export function AdminDashboard({
               {activeTab === "tools" && route.resourceId === "workstations" ? <OperationPageHeader title="Estações de trabalho" onBack={()=>navigateAdmin("tools")} /> :
                 activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> :
                 activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> :
-                activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode) ? <PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em]" />} /> :
+                activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode) ? <PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" />} /> :
                 workspaceFallbackTitle && !route.resourceId ? <PageHeader title={workspaceFallbackTitle} /> : null}
               <AdminModuleLoading className="flex-1" />
             </div>
