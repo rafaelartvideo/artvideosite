@@ -188,9 +188,9 @@ public class OutageRecoveryTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(false)] // o Supabase responde erro e as conexões caem
-    [InlineData(true)]  // as conexões ficam abertas e mudas
-    public async Task Indisponibilidade_temporaria_e_recuperada_sem_reiniciar_o_agente(bool frozen)
+    [InlineData(false, true)]  // o Supabase responde erro e as conexões caem; computador com impressora
+    [InlineData(true, false)]  // as conexões ficam abertas e mudas; computador sem impressora
+    public async Task Indisponibilidade_temporaria_e_recuperada_sem_reiniciar_o_agente(bool frozen, bool hasPrinter)
     {
         using var server = new FakeSupabase();
         var folder = Directory.CreateTempSubdirectory("uw-outage").FullName;
@@ -211,7 +211,7 @@ public class OutageRecoveryTests(ITestOutputHelper output)
         var health = new HealthReporter(api, monitor, store, clock, control, null, Log);
         var runtime = new AgentRuntime(api, new Probe(), store, clock, "1.0.0", _ => { }, Log, health: health);
         var printer = new UnifiedPrintWorker(new SupabaseDeviceApi(http, credentials, clock), new AppPaths(folder), Log, monitor, port: 0)
-        { RetryDelay = TimeSpan.FromMilliseconds(100), PollInterval = TimeSpan.FromMilliseconds(500) };
+        { RetryDelay = TimeSpan.FromMilliseconds(100), PollInterval = TimeSpan.FromMilliseconds(500), InstalledPrinters = () => hasPrinter ? ["Impressora de teste"] : [] };
         var wakes = new ConcurrentQueue<Guid>();
         var printWakes = 0;
         control.LiveRequested += wakes.Enqueue;

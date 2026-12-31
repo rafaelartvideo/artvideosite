@@ -20,6 +20,8 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
     /// <summary>Espera inicial após uma falha; dobra até 2 minutos.</summary>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(5);
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(45);
+    /// <summary>Impressoras instaladas no Windows; os testes fixam a lista para não depender da máquina.</summary>
+    public Func<IEnumerable<string>> InstalledPrinters { get; init; } = () => PrinterSettings.InstalledPrinters.Cast<string>();
     const string Origin = "https://unionworld.com.br";
     sealed record Station(string ServerId, string? Printer);
     Station? station;
@@ -89,7 +91,7 @@ internal sealed class UnifiedPrintWorker(IDeviceGateway api, AppPaths paths, Act
             {
                 try
                 {
-                    printers = PrinterSettings.InstalledPrinters.Cast<string>().Where(p => p.Length is > 0 and <= 160 && IsPhysical(p)).Distinct(StringComparer.Ordinal).Take(30).ToArray();
+                    printers = InstalledPrinters().Where(p => p.Length is > 0 and <= 160 && IsPhysical(p)).Distinct(StringComparer.Ordinal).Take(30).ToArray();
                     var result = await api.RpcAsync("workstation_print_poll_v1", new JsonObject { ["p_printers"] = new JsonArray(printers.Select(x => (JsonNode?)JsonValue.Create(x)).ToArray()) }, ct) as JsonObject;
                     if (result?["status"]?.GetValue<string>() != "ready" || !Guid.TryParse(result["server_id"]?.GetValue<string>(), out var server))
                     {

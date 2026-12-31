@@ -55,7 +55,8 @@ public sealed class HealthMonitor(IClock clock, IConnectivityStore? store = null
                 log?.Invoke($"saúde: {service} indisponível ({reason ?? "sem motivo"})");
                 Record(service, "lost", now, reason, null);
             }
-            else if (state == HealthStates.Ok && wasDown)
+            // Sair de "down" encerra a queda, mesmo voltando como "off" (computador sem impressora, função desligada).
+            else if (state != HealthStates.Down && wasDown)
             {
                 var seconds = (int)Math.Max(0, (now - prior!.Since).TotalSeconds);
                 log?.Invoke($"saúde: {service} recuperado após {seconds} s");

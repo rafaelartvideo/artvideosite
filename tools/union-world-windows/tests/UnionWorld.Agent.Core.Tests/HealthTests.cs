@@ -33,6 +33,19 @@ public class HealthTests
     }
 
     [Fact]
+    public void Queda_termina_mesmo_quando_o_servico_volta_como_desativado()
+    {
+        // Computador sem impressora física: depois da queda a impressão volta como "off", e a recuperação precisa ficar registrada.
+        var clock = new FakeClock(); using var store = Store();
+        var monitor = new HealthMonitor(clock, store);
+        monitor.Report("print", "off");
+        monitor.Report("print", "down", "service_error");
+        clock.Now = clock.Now.AddSeconds(45);
+        monitor.Report("print", "off");
+        Assert.Equal(new[] { ("lost", (int?)null), ("restored", 45) }, store.PeekConnectivity(10).Select(e => (e.Type, e.Seconds)));
+    }
+
+    [Fact]
     public void O_sincronismo_gera_historico_mas_nao_vai_no_resumo()
     {
         using var store = Store();
