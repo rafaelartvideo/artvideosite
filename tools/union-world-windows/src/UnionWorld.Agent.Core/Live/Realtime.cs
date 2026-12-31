@@ -110,18 +110,22 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
     readonly ConcurrentDictionary<string, Channel> channels = new();
     readonly SemaphoreSlim sendLock = new(1, 1);
     readonly CancellationTokenSource stop = new();
+    readonly CancellationToken stopping;
     IRealtimeSocket? socket;
     Task? loop;
     long counter;
 
     public bool Connected { get; private set; }
     public event Action<bool>? ConnectionChanged;
+    /// <summary>Primeira espera antes de voltar a um canal que caiu; dobra a cada tentativa, até 60 s.</summary>
+    public TimeSpan RejoinDelay { get; init; } = TimeSpan.FromSeconds(5);
 
     public RealtimeClient(string projectUrl, string apiKey, Func<CancellationToken, Task<string>> token, Func<IRealtimeSocket>? socketFactory = null, Action<string>? log = null)
     {
         var host = new Uri(projectUrl).Host;
         baseUri = new Uri($"wss://{host}/realtime/v1/websocket?apikey={Uri.EscapeDataString(apiKey)}&vsn=1.0.0");
         this.token = token; this.socketFactory = socketFactory ?? (() => new WebSocketRealtimeSocket()); this.log = log ?? (_ => { });
+        stopping = stop.Token;
     }
 
     string NextRef() => Interlocked.Increment(ref counter).ToString();
@@ -138,7 +142,7 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
                 socket = socketFactory();
                 await socket.ConnectAsync(baseUri, ct).ConfigureAwait(false);
                 SetConnected(true); failures = 0;
-                foreach (var channel in channels.Values) await channel.RejoinAsync(ct).ConfigureAwait(false);
+                foreach (var channel in channels.Values) { await channel.RejoinAsync(ct).ConfigureAwait(false); channel.Watch(); }
                 using var pump = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var heartbeat = HeartbeatAsync(pump.Token);
                 try
@@ -201,12 +205,17 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
     public async Task<IRealtimeChannel> JoinAsync(string topic, CancellationToken ct)
     {
         Start();
-        var channel = channels.GetOrAdd(topic, t => new Channel(this, t, NextRef));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         while (!Connected) await Task.Delay(100, timeout.Token).ConfigureAwait(false);
-        await channel.RejoinAsync(timeout.Token).ConfigureAwait(false);
-        await channel.JoinedAsync(timeout.Token).ConfigureAwait(false);
+        // Só registra o canal com a conexão de pé: antes disso a conexão também entraria nele, duas vezes a mesma entrada.
+        var channel = channels.GetOrAdd(topic, t => new Channel(this, t, NextRef));
+        try
+        {
+            await channel.RejoinAsync(timeout.Token).ConfigureAwait(false);
+            await channel.JoinedAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch { await channel.DisposeAsync().ConfigureAwait(false); throw; }
         return channel;
     }
 
@@ -225,11 +234,14 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
     {
         string joinRef = "0";
         TaskCompletionSource<bool> joined = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        volatile bool healthy, everJoined, disposed;
+        int watching;
         public string Topic => topic;
         public event Action<string, JsonObject>? Broadcast;
 
         public async Task RejoinAsync(CancellationToken ct)
         {
+            healthy = false;
             joined = new(TaskCreationOptions.RunContinuationsAsynchronously);
             joinRef = nextRef();
             await owner.SendRawAsync(Phoenix.Join(topic, await owner.TokenAsync(ct).ConfigureAwait(false), joinRef), ct).ConfigureAwait(false);
@@ -248,14 +260,60 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
             switch (message.Event)
             {
                 case "phx_reply" when message.Ref == joinRef:
-                    joined.TrySetResult(message.Payload["status"]?.GetValue<string>() == "ok");
+                    var ok = message.Payload["status"]?.GetValue<string>() == "ok";
+                    if (ok) { healthy = true; everJoined = true; }
+                    joined.TrySetResult(ok);
+                    if (!ok) Lost("entrada recusada");
                     break;
                 case "broadcast":
                     if (message.Payload["event"]?.GetValue<string>() is { } name && message.Payload["payload"] is JsonObject body) Broadcast?.Invoke(name, body);
                     break;
-                case "phx_error" or "phx_close":
+                // O fechamento de uma entrada anterior (mesmo canal, outra referência) não derruba a atual.
+                case "phx_error" or "phx_close" when message.Ref is null || message.Ref == joinRef:
                     joined.TrySetResult(false);
+                    Lost(message.Event);
                     break;
+            }
+        }
+
+        /// <summary>Um canal que já esteve no ar e caiu não volta sozinho no servidor: sem isto, os avisos deixam de chegar em silêncio.</summary>
+        void Lost(string why)
+        {
+            healthy = false;
+            if (!everJoined || disposed) return;
+            owner.log("realtime: canal " + topic + " caiu (" + why + "); reentrando");
+            Watch();
+        }
+
+        /// <summary>Insiste na entrada até o servidor confirmar (também quando a reentrada não recebe resposta).</summary>
+        public void Watch()
+        {
+            if (!everJoined || disposed || healthy || Interlocked.Exchange(ref watching, 1) == 1) return;
+            _ = Task.Run(KeepJoinedAsync);
+        }
+
+        async Task KeepJoinedAsync()
+        {
+            var ct = owner.stopping;
+            var delay = owner.RejoinDelay;
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                    if (disposed || healthy) break;
+                    delay = TimeSpan.FromMilliseconds(Math.Min(60_000, delay.TotalMilliseconds * 2));
+                    if (!owner.Connected) continue;
+                    try { await RejoinAsync(ct).ConfigureAwait(false); }
+                    catch (Exception e) when (e is not OperationCanceledException) { owner.log("realtime: reentrada em " + topic + " falhou: " + e.Message); }
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                Interlocked.Exchange(ref watching, 0);
+                // Uma queda entre a última verificação e a liberação acima não pode ficar sem vigia.
+                if (!ct.IsCancellationRequested) Watch();
             }
         }
 
@@ -264,6 +322,7 @@ public sealed class RealtimeClient : IRealtimeConnection, IAsyncDisposable
 
         public ValueTask DisposeAsync()
         {
+            disposed = true;
             owner.Forget(topic);
             return ValueTask.CompletedTask;
         }

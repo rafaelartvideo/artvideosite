@@ -1,3 +1,5 @@
+- Se o canal de avisos do computador cair (instabilidade do servidor), ele volta sozinho; antes o computador continuava online e só atendia o pedido de tela até um minuto depois.
+- Uma transmissão que conecta mas não abre o canal de dados agora é encerrada em segundos, com o motivo, em vez de ficar aberta.
 - O mecanismo de captura escolhido no CRM passa a ser respeitado: a reserva não é mais recriada a cada quadro e a troca vale durante a transmissão.
 - As estatísticas mostram o mecanismo configurado, o mecanismo em uso e o motivo de uma reserva.
 - Com a tela parada, a transmissão não reduz mais os quadros e a resolução por engano.

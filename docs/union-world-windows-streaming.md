@@ -70,6 +70,21 @@ docker stats --no-stream           # consumo por contêiner, se houver
 
 Conferir no painel do provedor a franquia mensal e a velocidade de envio. **Conta de banda por sessão em relay**: o servidor recebe e reenvia o fluxo; a 4 Mbps (1080p a 30 quadros/s medidos aqui) são cerca de 1,8 GB de entrada e 1,8 GB de saída por hora. O uso só ocorre nas sessões que não conseguem conexão direta. Só considerar coexistência se sobrar CPU, memória e banda com folga no pico; ainda assim, limitar `total-quota` e `bps-capacity`. **TURN só é considerado funcionando depois de uma sessão real aparecer como “relay”.**
 
+## Negociação, prazos e motivos de falha
+
+Conexão (WebRTC), início da captura e recebimento de vídeo são estados separados no CRM (“Negociando”, “Iniciando captura”, “Ao vivo”). Nenhum deles fica sem prazo:
+
+| Etapa | Prazo | Motivo gravado em `end_reason` |
+|---|---|---|
+| Computador aceitar o pedido | 75 s no CRM (aviso na tela aos 10 s) | `not_accepted` |
+| Da oferta até o canal de dados abrir | 20 s no CRM | `no_answer`, `ice_failed`, `secure_failed`, `channel_not_opened` |
+| Conexão estabelecida sem canal de dados | 25 s no agente (a partir da 0.1.29) | `channel_timeout` |
+| Canal aberto sem quadro de vídeo | 25 s no CRM | `capture_not_started`, `no_video` |
+
+O CRM tenta de novo no máximo duas vezes (o suporte remoto não repete, porque cada sessão pede consentimento) e o contador só zera quando chega vídeo. O agente envia o motivo por `bye` no canal `wslive:<sessão>`.
+
+**Canal de aviso (`wsdev:<estação>`).** Até a 0.1.28, um canal fechado ou recusado depois da primeira entrada (por exemplo, numa indisponibilidade do Realtime) nunca era reaberto: o computador continuava online, mas só via pedidos no sincronismo de 60 s. A partir da 0.1.29 o cliente Realtime reentra com espera crescente. Para uma estação antiga nesse estado, reiniciar o Union World restaura o canal.
+
 ## Captura no Windows e serviço do Windows
 
 A captura é independente do mecanismo. `ScreenCaptureService` escolhe a fonte de cada monitor (`IMonitorSource`), passa para a próxima quando uma falha e faz **uma única vez** a redução e a conversão para o codificador. Cada fonte só entrega a imagem em BGRA na memória, com o cursor, e um número que muda quando a imagem muda.

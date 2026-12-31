@@ -35,7 +35,7 @@ public sealed class ControlChannel
                     else if (name == "live_end") LiveEnded?.Invoke(id);
                 };
                 failures = 0;
-                // Mantém o canal; se a conexão cair o cliente reentra sozinho. Reentra por aqui só se o canal for recusado.
+                // Mantém o canal; se ele cair (conexão, erro ou fechamento pelo servidor) o cliente Realtime reentra sozinho.
                 await Task.Delay(Timeout.Infinite, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }

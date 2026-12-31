@@ -32,6 +32,8 @@ public sealed class LiveSessionManager
     public TimeSpan Tick { get; init; } = TimeSpan.FromMilliseconds(15);
     public TimeSpan NoOfferTimeout { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>Conexão estabelecida sem o canal de dados abrir: sem este limite a sessão ficava aberta para sempre.</summary>
+    public TimeSpan ChannelTimeout { get; init; } = TimeSpan.FromSeconds(25);
     public TimeSpan StallTimeout { get; init; } = TimeSpan.FromSeconds(15);
     public TimeSpan ReportEvery { get; init; } = TimeSpan.FromSeconds(5);
     public TimeSpan ConsentTimeout { get; init; } = TimeSpan.FromSeconds(60);
@@ -133,6 +135,7 @@ public sealed class LiveSessionManager
         VideoPump? pump = null; SupportController? controller = null;
         using var consentCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var shown = false;
+        var opened = false; var connected = false;
         try
         {
             var accept = await gateway.RpcAsync("workstation_live_accept_v1", new JsonObject { ["p_session_id"] = id.ToString() }, ct).ConfigureAwait(false);
@@ -162,7 +165,7 @@ public sealed class LiveSessionManager
             var pendingCandidates = new List<(string, string?, int?)>();
             var viewerMessages = new ConcurrentQueue<ControlMessages.Viewer>();
             var inflight = new Dictionary<uint, long>();
-            var opened = false; var connected = false; var failed = false; string? pumpFailure = null;
+            var failed = false; string? pumpFailure = null; long connectedAt = -1;
             var clock = Stopwatch.StartNew();
             long lastReady = -10_000, answeredAt = 0, lastSend = -10_000, lastReport = 0, lastStats = -1000;
             uint frameId = 0; double ackMs = 0; var window = new Queue<(long At, int Bytes)>(); var fps = 0; var framesInWindow = new Queue<long>();
@@ -237,6 +240,8 @@ public sealed class LiveSessionManager
                 {
                     if (failed) { reason = "connection_failed"; goto finished; }
                     if (!connected && now - answeredAt > ConnectTimeout.TotalMilliseconds) { reason = "connect_timeout"; goto finished; }
+                    if (connected && connectedAt < 0) connectedAt = now;
+                    if (connected && !opened && now - connectedAt > ChannelTimeout.TotalMilliseconds) { reason = "channel_timeout"; goto finished; }
                 }
 
                 while (viewerMessages.TryDequeue(out var message))
@@ -404,6 +409,7 @@ public sealed class LiveSessionManager
         finally
         {
             if (ct.IsCancellationRequested) reason = stopReason;
+            log($"live: sessão encerrada ({reason}); conexão {(connected ? "estabelecida" : "não estabelecida")}, canal de dados {(opened ? "aberto" : "não aberto")}");
             // O controle remoto é cortado antes de qualquer outra coisa.
             controller?.Dispose();
             consentCts.Cancel();
