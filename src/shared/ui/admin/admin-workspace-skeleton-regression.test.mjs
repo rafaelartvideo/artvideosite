@@ -200,9 +200,8 @@ test("Operação usa preparação centralizada e cabeçalhos sem barra fixa", as
  assert.ok(header.indexOf("<h1")<header.indexOf("ml-auto"));
  assert.doesNotMatch(header,/sticky bottom-0|data-admin-sticky-toolbar/);
  const feedback=read("src/shared/ui/admin/AdminFeedback.tsx");
- assert.match(feedback,/OPERATION_LOADING_DELAY_MS = ADMIN_LOADING_DELAY_MS/);
- assert.match(feedback,/window\.clearTimeout\(timer\)/);
- assert.match(feedback,/return visible \? <LoadingState text=\{text\} delayMs=\{0\}/);
+ assert.match(feedback,/OPERATION_LOADING_DELAY_MS = 0/);
+ assert.match(feedback,/return <AdminModuleLoading label=\{text\}/);
  for(const file of paths){const source=read("src/features/"+file+".tsx");assert.doesNotMatch(source,/if \((?:loading|query\.isPending)\) return <OperationPreparing/);}
  const audit=read("src/features/audit/presentation/TabAuditLog.tsx");
  assert.ok(audit.indexOf("<AdminSearchPanel")<audit.indexOf("logsQuery.isPending ? <OperationPreparing"));
@@ -339,7 +338,7 @@ test("skeletons de tabela não desenham linha de títulos das colunas", () => {
 });
 
 
-test("consultas de OS aguardam o atraso, mas preparação de cadastro e ações são imediatas", () => {
+test("contagens de OS aguardam o atraso, mas preparação de cadastro e ações são imediatas", () => {
   const feedback = read("src/shared/ui/admin/AdminFeedback.tsx");
   const header = read("src/features/orders/presentation/OrdersHeader.tsx");
   const table = read("src/features/orders/presentation/OrdersTable.tsx");
@@ -391,8 +390,8 @@ test("CRM usa o mesmo spinner em resultados, modais e controles, sem criar card 
  for(const src of [feedback,layout,fields,select])assert.match(src,/AdminLoadingSpinner/);
  assert.match(spinner,/data-admin-spinner="true"/);
  assert.match(spinner,/border-r-transparent/);
- assert.match(table,/<LoadingState text=\{pendingText\|\|"Consultando registros\.\.\."\} delayMs=\{pendingDelayMs\}/);
-  assert.match(table,/pendingDelayMs=ADMIN_LOADING_DELAY_MS/);
+ assert.match(table,/<AdminModuleLoading label=\{pendingText \|\| "Consultando registros"\}/);
+  assert.doesNotMatch(table,/pendingDelayMs=ADMIN_LOADING_DELAY_MS/);
   assert.match(table,/fill\?"flex min-h-0 flex-1 items-center justify-center"/);
   assert.match(read("src/features/telephony/presentation/UnionPbxOperatorWorkspace.tsx"),/pendingText="Consultando chamadas\.\.\." pendingDelayMs=\{0\}/);
  assert.match(feedback,/flex min-h-\[180px\] w-full flex-col items-center justify-center/);
@@ -400,4 +399,21 @@ test("CRM usa o mesmo spinner em resultados, modais e controles, sem criar card 
  assert.match(css,/--admin-field-border: #3d495c/);
  assert.match(css,/--admin-button-border: #3d495c/);
  assert.match(css,/prefers-reduced-motion: reduce\) \{ \[data-admin-spinner/);
+});
+
+test("abertura do módulo e estações usam spinner central sem texto nem atraso artificial", () => {
+  const feedback = read("src/shared/ui/admin/AdminFeedback.tsx");
+  const loader = feedback.slice(feedback.indexOf("export function AdminModuleLoading"), feedback.indexOf("export const OPERATION_LOADING_DELAY_MS"));
+  assert.match(loader, /items-center justify-center/);
+  assert.match(loader, /role="status" aria-label=\{label\}/);
+  assert.match(loader, /<LoadingSpinner size="md"/);
+  assert.doesNotMatch(loader, /setTimeout|useDelayedLoading|>\{label\}</);
+  const admin = read("src/app/Admin.tsx");
+  assert.match(admin, /<AdminModuleLoading className="flex-1"/);
+  assert.doesNotMatch(admin, /Preparando módulo\.\.\./);
+  for (const file of ["OverviewTab", "LiveTab", "StationsTab", "UpdatesTab", "CapturesTab", "WorkstationsPage", "LiveSessionsAudit", "InventoryDialog", "settings-draft"]) {
+    const source = read("src/features/workstations/presentation/" + file + ".tsx");
+    assert.match(source, /<AdminModuleLoading /, file);
+    assert.doesNotMatch(source, />Carregando…<|"Carregando…"/, file);
+  }
 });

@@ -1,5 +1,5 @@
 import { useDelayedLoading } from "./useDelayedLoading";
-import { LoadingState } from "./AdminFeedback";
+import { AdminModuleLoading } from "./AdminFeedback";
 import { Skeleton } from "@/shared/ui/primitives/skeleton";
 
 export type AdminWorkspaceSkeletonVariant = "table" | "cards" | "grid" | "details";
@@ -25,7 +25,7 @@ type AdminWorkspaceSkeletonProps = {
 };
 
 /**
- * Tabelas usam apenas feedback textual atrasado, sem superfície ou linhas fictícias.
+ * Tabelas usam o spinner imediato e sem texto, sem superfície ou linhas fictícias.
  * Cards e detalhes mantêm seus indicadores de conteúdo, sem bloco vazio antes do atraso.
  * Não bloquear filtros nem substituir conteúdo em atualizações em segundo plano.
  */
@@ -41,8 +41,8 @@ export function AdminWorkspaceSkeleton({
   className = "",
 }: AdminWorkspaceSkeletonProps) {
   const visible = useDelayedLoading();
+  if (variant === "table") return <div data-admin-passive-table-loading="true" className="min-w-0"><AdminModuleLoading label="Consultando registros" /></div>;
   if (!visible) return null;
-  if (variant === "table") return <div data-admin-passive-table-loading="true" className="min-w-0"><LoadingState text="Consultando registros..." delayMs={0} /></div>;
   const fieldCount = Math.max(0, Math.min(18, Math.floor(searchFields)));
   const rowCount = Math.max(1, Math.min(100, Math.floor(rows)));
   const columnCount = Math.max(1, Math.min(14, Math.floor(columns)));

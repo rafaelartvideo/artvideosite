@@ -6,7 +6,7 @@ import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
 import { AdminSearchClearButton, AdminSearchPanel, AdminSearchSortMenu, AdminSearchTextField } from "@/shared/ui/admin/AdminSearchPanel";
 import { PaginationBar } from "@/shared/ui/admin/AdminPagination";
 import { TopTableScrollbar } from "@/shared/ui/admin/TopTableScrollbar";
-import { ConfirmDialog, EmptyState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading, ConfirmDialog, EmptyState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { TableDateTime } from "@/shared/ui/primitives/table-date-time";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { ADMIN_PAGE_SIZE_STORAGE_KEY, DEFAULT_ADMIN_PAGE_SIZE_OPTIONS, initialPageSize } from "@/shared/domain/pagination-preferences";
@@ -126,10 +126,11 @@ export function StationsTab({ organizationId, canManage, canMonitor, canLive, ca
     {feature(item.monitoring && item.remote, "Suporte remoto", MousePointer2)}
   </span>;
 
+  if (list.isPending) return <AdminModuleLoading className="flex-1" label="Carregando estações" />;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-muted-foreground" role="status">
-        {list.isPending ? "Carregando…" : `${items.filter(i => i.online).length} online · ${items.filter(i => !i.online).length} offline`}
+        {`${items.filter(i => i.online).length} online · ${items.filter(i => !i.online).length} offline`}
         {list.data && list.data.pending_codes > 0 ? ` · ${list.data.pending_codes} código${list.data.pending_codes === 1 ? "" : "s"} de vínculo pendente${list.data.pending_codes === 1 ? "" : "s"}` : ""}
       </p>
       {canManage && <AdminButton onClick={() => setLinking(true)}><Link2 size={16} /> Vincular computador</AdminButton>}

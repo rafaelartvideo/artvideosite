@@ -1,6 +1,6 @@
 import { LoadingSpinner } from "./AdminLoadingSpinner";
 export { LoadingSpinner } from "./AdminLoadingSpinner";
-import { ADMIN_LOADING_DELAY_MS, useDelayedLoading } from "./useDelayedLoading";
+import { useDelayedLoading } from "./useDelayedLoading";
 import { getStatusTone, STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -221,16 +221,17 @@ export function LoadingState({ text = "Carregando...", delayMs }: { text?: React
   </div>;
 }
 
-/** Keep the result area stable, without flashing a loader on a fast request. */
-export const OPERATION_LOADING_DELAY_MS = ADMIN_LOADING_DELAY_MS;
+/** Immediate, silent loading for the initial content of a CRM module or section. */
+export function AdminModuleLoading({ label = "Carregando módulo", className = "" }: { label?: string; className?: string }) {
+  return <div data-admin-module-loading="true" className={cn("flex min-h-[180px] w-full items-center justify-center text-primary", className)}
+    role="status" aria-label={label} aria-busy="true">
+    <LoadingSpinner size="md" />
+  </div>;
+}
+
+export const OPERATION_LOADING_DELAY_MS = 0;
 export function OperationPreparing({ text = "Preparando operação..." }: { text?: string }) {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    setVisible(false);
-    const timer = window.setTimeout(() => setVisible(true), OPERATION_LOADING_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [text]);
-  return visible ? <LoadingState text={text} delayMs={0} /> : null;
+  return <AdminModuleLoading label={text} />;
 }
 
 /** Opt-in for full-page empty lists: measure the space beneath the real header and

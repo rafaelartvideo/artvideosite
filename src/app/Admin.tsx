@@ -11,9 +11,8 @@ import { AdminSidebar } from "@/features/admin-shell/presentation/AdminSidebar";
 import { PlatformCrmHub } from "@/features/admin-shell/presentation/PlatformCrmHub";
 import { isAdminModuleEnabled, operationItems, permissionForTab, siteItems } from "@/features/admin-shell/navigation-config";
 import { adminPath, parentAdminTab, resolveAdminRoute } from "@/features/admin-shell/admin-routes";
-import { DelayedLoadingText, LoadingState } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading } from "@/shared/ui/admin/AdminFeedback";
 import { WhatsAppInboxLoading } from "@/features/whatsapp-channels/presentation/WhatsAppInboxLoading";
-import { OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
 
 import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, PageHeader } from "@/shared/ui/admin/AdminLayout";
 import type { UnionPbxSection } from "@/features/telephony/presentation/UnionPbxSectionTabs";
@@ -624,12 +623,19 @@ export function AdminDashboard({
       )}
       <div ref={contentRef} data-admin-content="true" className={`relative flex-1 min-h-0 overflow-x-hidden p-4 sm:p-6 ${viewportWorkspace ? "flex flex-col overflow-hidden" : "overflow-y-auto [scrollbar-gutter:stable]"}${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
-          activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> : operationModule ? <div className="min-w-0 space-y-5"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div> : activeTab === "home" ? null : activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> : activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> : activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode)
-            ? <div className="space-y-4"><PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /></div>
-            : <div className="min-w-0 space-y-4">{workspaceFallbackTitle && !route.resourceId && <PageHeader title={workspaceFallbackTitle} />}{route.resourceId ? <LoadingState text="Preparando cadastro..." delayMs={0} /> : <div className="text-xs text-muted-foreground"><DelayedLoadingText text="Preparando módulo..." /></div>}</div>
+          activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> :
+            operationModule ? <div className="flex h-full min-h-0 min-w-0 flex-col gap-4"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><AdminModuleLoading className="flex-1" label={`Carregando ${operationTitle}`} /></div> :
+            <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
+              {activeTab === "tools" && route.resourceId === "workstations" ? <OperationPageHeader title="Estações de trabalho" onBack={()=>navigateAdmin("tools")} /> :
+                activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> :
+                activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> :
+                activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode) ? <PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em]" />} /> :
+                workspaceFallbackTitle && !route.resourceId ? <PageHeader title={workspaceFallbackTitle} /> : null}
+              <AdminModuleLoading className="flex-1" />
+            </div>
         }>
         <RetainedAdminWorkspace ownerKey={activeWorkspaceKey}>
-        {!canAccessCurrentRoute ? (fallbackTab ? <LoadingState text="Abrindo módulo permitido..." delayMs={0} /> : <NoEnabledModules />) : <Routes location={routeLocationSnapshot}>
+        {!canAccessCurrentRoute ? (fallbackTab ? <AdminModuleLoading className="h-full" label="Abrindo módulo permitido" /> : <NoEnabledModules />) : <Routes location={routeLocationSnapshot}>
             <Route index element={<AdminHomePage
               onNavigate={tab => navigateAdmin(tab, null, null, { crmMode: false })}
               canAccessTab={canAccessTab}
