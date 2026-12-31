@@ -98,12 +98,15 @@ test('PABX usa console do operador e modais protegidos mantendo a chamada', asyn
   }
 });
 
-test('filas tem ações no cabeçalho, atendentes recolhíveis e confirmações do CRM', async()=>{
+test('filas em tabela com ações por linha, atendentes recolhíveis e confirmações do CRM', async()=>{
  const root='src/features/telephony/presentation/';
  const queues=readFileSync(root+'UnionPbxQueuesPage.tsx','utf8');
  const reception=readFileSync(root+'UnionPbxReceptionSettings.tsx','utf8');
  const confirm=readFileSync(root+'PbxActionConfirmation.tsx','utf8');
- assert.match(queues,/<header[\s\S]*?Recepção[\s\S]*?Editar[\s\S]*?<\/header>/);
+ assert.match(queues,/<PbxSection title="Filas"[\s\S]*?<table/);
+ assert.match(queues,/<tr className="align-middle">[\s\S]*?Recepção[\s\S]*?Editar[\s\S]*?Excluir[\s\S]*?<\/tr>/);
+ assert.match(queues,/variant="quaternary" aria-label="Excluir fila"/);
+ assert.match(queues,/const monitoring=!wizard&&/,'o assistente inicial não mostra o acompanhamento ao vivo');
  assert.match(queues,/aria-expanded=\{expanded\}/);
  assert.match(queues,/compact hideMembers/);
  assert.match(queues,/!formOpen&&!receptionQueue/);
@@ -180,4 +183,15 @@ test('PABX table fills the same viewport while loading, empty or populated',asyn
  assert.ok(table.includes('relative flex min-w-0 flex-1 flex-col'));
  assert.ok(table.includes('flex flex-1 flex-col'));
  for(const [name,source] of [['nav',nav],['contacts',contacts],['viewport',viewport],['table',table]])await transformWithEsbuild(source,name+'.tsx',{loader:'tsx'});
+});
+
+test('ramais e grupos de saída ficam na mesma tela, e linhas e capacidade também',async()=>{
+ const root='src/features/telephony/presentation/';
+ const extensions=readFileSync(root+'UnionPbxExtensionsPage.tsx','utf8');
+ assert.doesNotMatch(extensions,/AdminSubsectionTabs/);
+ assert.match(extensions,/aria-label="Ramais cadastrados"[\s\S]*aria-label="Grupos de saída"/);
+ const trunks=readFileSync(root+'UnionPbxUniversalTelephony.tsx','utf8');
+ assert.doesNotMatch(trunks,/capacityView|id:'capacity'/);
+ assert.match(trunks,/<UnionPbxSimpleTrunkSetup[\s\S]*<PbxSection title="Capacidade"><PbxCapacityEditor/);
+ for(const name of ['UnionPbxFlowsPage','UnionPbxUniversalTelephony','UnionPbxSimpleTrunkSetup','PbxSettingsUi'])assert.ok((await transformWithEsbuild(readFileSync(root+name+'.tsx','utf8'),name+'.tsx',{loader:'tsx'})).code.length>100);
 });

@@ -28,11 +28,13 @@ test('simple screen offers the operator first and renders without the nine-step 
  const Toggle=({label,checked})=>React.createElement("button",{role:"switch","aria-checked":checked},label);const Footer=({children})=>React.createElement("footer",null,children);
  const Select=({options,value,ariaLabel})=>React.createElement('div',{'data-select':ariaLabel},options.find(option=>option.value===value)?.label);
  const Heading=({label})=>React.createElement('span',null,label);const Icon=()=>React.createElement('svg');
- const scope={React,useId:React.useId,useRef:React.useRef,useState:React.useState,Eye:Icon,EyeOff:Icon,Plus:Icon,Pencil:Icon,SlidersHorizontal:Icon,PhoneIncoming:Icon,PhoneOutgoing:Icon,Server:Icon,Check:Icon,Trash2:Icon,ArrowLeft:Icon,
+ const Section=({title,actions,children})=>React.createElement('section',{'aria-label':title},React.createElement('header',null,title,actions),children);
+ const scope={React,useId:React.useId,useRef:React.useRef,useState:React.useState,useEffect:React.useEffect,PbxSection:Section,Eye:Icon,EyeOff:Icon,Plus:Icon,Pencil:Icon,SlidersHorizontal:Icon,PhoneIncoming:Icon,PhoneOutgoing:Icon,Server:Icon,Check:Icon,Trash2:Icon,ArrowLeft:Icon,
   PbxTrunkStatus:Icon,ChannelUsage:Icon,freshObservation:()=>undefined,AdminButton:Button,AdminSelect:Select,FInput:Input,FToggle:Toggle,CrmFieldHeading:Heading,PbxSettingsFooter:Footer,usePbxWizardNavigationLock:()=>false,...m,...operators};
  const Form=new Function(...Object.keys(scope),compiled.code.replace(/^export /gm,'')+'\nreturn UnionPbxSimpleTrunkSetup;')(...Object.values(scope));
  const render=catalog=>renderToStaticMarkup(React.createElement(Form,{organizationId:org,document:empty(),extensions:[{id:extension,label:'Ramal 301'}],operators:catalog,disabled:false,onSave:async()=>true,onAdvanced(){}}));
  const manual=render([]);
+ assert.match(manual,/<header>Linhas SIP<button[^>]*>.*?Adicionar conta SIP<\/button><\/header>/,'o botão de nova conta fica no cabeçalho da seção');
  for(const text of ['Operadora','Configurar manualmente','Dados da operadora','Servidor SIP','Usuário SIP','Senha SIP','Ramal 301','Salvar linha'])assert.ok(manual.includes(text),text);
  assert.doesNotMatch(manual,/Etapa 1 de 9|Conferir e ativar|Número telefônico|IPs de sinalização/);assert.match(manual,/type="password"/);assert.match(manual,/role="switch"/);assert.match(manual,/<footer>/);assert.doesNotMatch(manual,/type="checkbox"|<select/);
  const fvx=render([fvxOperator()]);

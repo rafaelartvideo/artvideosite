@@ -19,7 +19,7 @@ import { listUniversalTelephony } from "../application/universal-telephony";
 
 const STEP_WIDTH: Record<SetupSection, string> = {
   ramais: "!max-w-[1000px]",
-  filas: "!max-w-[960px]",
+  filas: "!max-w-[1040px]",
   fluxos: "!max-w-[1040px]",
   troncos: "!max-w-[1100px]",
 };

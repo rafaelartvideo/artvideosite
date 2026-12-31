@@ -6,8 +6,7 @@ import { Fragment, useEffect, useRef, useMemo, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, Pencil, Plus, RefreshCw, Save, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
-import { PageHeader, AdminButton, AdminCard, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
-import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
+import { PageHeader, AdminButton, AdminCard, AdminCardHeader, AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { AdminWorkspaceSkeleton } from "@/shared/ui/admin/AdminWorkspaceSkeleton";
 import { PbxChoice, PbxHelp, PbxStatus, PbxSyncStatus } from "./PbxSettingsUi";
 
@@ -60,7 +59,6 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
   const [formOpen, setFormOpen] = useState(false);
   const [editingGroup,setEditingGroup]=useState<string|null>(null);
   const wizard=usePbxWizardNavigationLock(formOpen||saving||!!editingGroup);
-  const [section,setSection] = useState<"ramais"|"grupos">("ramais");
   const [expandedId,setExpandedId] = useState<string|null>(null);
   const [form, setForm] = useState<ExtensionForm>(emptyForm);
   const [reloadKey, setReloadKey] = useState(0);
@@ -206,7 +204,6 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
   }
 
   function beginNew() {
-    setSection("ramais");
     setEditingId(null);
     setForm(emptyForm);
     setNewGroup(groupSettings?.default_group_id||'');
@@ -215,7 +212,6 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
     setFormOpen(true);
   }
   function beginEdit(item: Extension) {
-    setSection("ramais");
     setEditingId(item.id);
     setForm({
       number: String(item.number),
@@ -309,13 +305,10 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
 
   return <div className="min-w-0 space-y-5">
     {!embedded&&<PageHeader title="Ramais" subtitle="Cadastre os ramais e escolha os funcionários que vão utilizá-los." />}
-    {!formOpen&&!editingGroup&&<AdminSubsectionTabs<"ramais"|"grupos"> countSize="md" ariaLabel="Subseções de ramais" value={section}
-      items={[{id:"ramais",label:"Ramais",count:loading?undefined:extensions.length},...(canManage?[{id:"grupos" as const,label:"Grupos de saída",count:groupSettings?.groups.length}]:[])]}
-      onChange={setSection}/>}
     {(!embedded||error||groupError||queueError)&&!formOpen&&<div className="flex justify-end"><AdminButton variant="secondary" type="button" size="sm" onClick={() => setReloadKey(key => key + 1)} disabled={saving||loading} aria-label="Atualizar ramais"><RefreshCw size={14}/> Atualizar</AdminButton></div>}
     {!formOpen&&!editingGroup&&<PbxSettingsFooter>
       {!wizard&&<AdminButton variant="secondary" disabled={saving} onClick={onBack}>Fechar</AdminButton>}
-      {section==="ramais"&&canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving||loading||formOpen}><Plus size={16}/> Novo ramal</AdminButton>}
+      {canManage && <AdminButton variant="primary" type="button" onClick={beginNew} disabled={saving||loading||formOpen}><Plus size={16}/> Novo ramal</AdminButton>}
     </PbxSettingsFooter>}
 
     {error && !formOpen && <p role="alert" className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-red-600 dark:text-red-400">{error}</p>}
@@ -323,20 +316,6 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
 
     {canManage&&queueError&&<p className="text-sm text-destructive">{queueError}</p>}
     {canManage&&groupError&&<p className="text-sm text-destructive">{groupError}</p>}
-    {section==="grupos"&&!formOpen&&canManage&&<section className="space-y-4">
-      <p className="text-sm text-muted-foreground">Defina quais linhas SIP os ramais podem utilizar para chamadas externas e como distribuir as chamadas entre essas linhas. As configurações técnicas permanecem em Troncos SIP.</p>
-      {!groupSettings ? (groupError?<AdminSectionEmpty>Grupos indisponíveis.</AdminSectionEmpty>:<PbxSettingsSpinner/>) : <>
-      {groupSettings.groups.length===0&&<AdminSectionEmpty>Nenhum grupo de saída configurado.</AdminSectionEmpty>}
-      {groupSettings.active&&!groupSettings.hot_ready&&<p className="text-sm text-muted-foreground">A atualização do agente da central é necessária para editar grupos com as rotas ativas.</p>}
-      {groupSettings.status!=='applied'&&<p className="text-sm text-muted-foreground">Aguardando confirmação da configuração atual. Atualize para conferir.</p>}
-      {!editingGroup&&<div className="flex flex-wrap items-end gap-2"><label className="min-w-52 flex-1 space-y-1 text-sm"><AdminFieldLabel label="Grupo padrão para novos ramais"/><AdminSelect ariaLabel="Grupo padrão" value={defaultDraft} onValueChange={setDefaultDraft} options={[{value:'',label:'Sem grupo padrão'},...editableGroups.map(g=>({value:g.id,label:g.name}))]}/></label><AdminButton type="button" variant="secondary" disabled={saving||defaultDraft===(groupSettings.default_group_id||'')} onClick={()=>void saveDefault()}>Salvar padrão</AdminButton></div>}
-      {editableGroups.map(group=>{const draft=strategyDrafts[group.id]||group;if(editingGroup&&editingGroup!==group.id)return null;return !editingGroup?<div key={group.id} className="flex items-center justify-between rounded-lg border border-border p-3"><span className="text-sm font-medium">{group.name} · {group.extension_ids.length} ramal(is)</span><AdminButton variant="secondary" size="sm" onClick={()=>setEditingGroup(group.id)}>Editar</AdminButton></div>:<section key={group.id} className="space-y-3"><header className="flex items-center gap-2 border-b border-border pb-3"><AdminButton variant="ghost" size="sm" disabled={saving} onClick={()=>{setEditingGroup(null);setStrategyDrafts(current=>{const next={...current};delete next[group.id];return next;});}} aria-label="Voltar aos grupos"><ArrowLeft size={16}/></AdminButton><h3 className="text-sm font-semibold">{group.name}</h3></header>
-       <label className="block text-sm"><AdminFieldLabel label="Distribuição"/><AdminSelect ariaLabel="Estratégia de saída" value={draft.strategy} disabled={saving||!canEditGroups} onValueChange={value=>setStrategyDrafts(current=>({...current,[group.id]:{...draft,strategy:value as OutboundGroup['strategy']}}))} options={[{value:'priority',label:'Prioridade'},{value:'round_robin',label:'Rodízio'},{value:'failover',label:'Contingência'}]}/></label>
-       {draft.members.map(member=><label key={member.connection_id} className="flex items-center gap-3 text-sm"><span className="flex-1">Linha {group.members.findIndex(m=>m.connection_id===member.connection_id)+1} — prioridade</span><div className="w-24"><FInput type="number" min={1} max={9999} value={member.priority} disabled={saving||!canEditGroups} onChange={event=>setStrategyDrafts(current=>({...current,[group.id]:{...draft,members:draft.members.map(m=>m.connection_id===member.connection_id?{...m,priority:Number(event.target.value)}:m)}}))}/></div></label>)}
-       <PbxSettingsFooter><AdminButton type="button" disabled={saving||!canEditGroups||!strategyDrafts[group.id]||draft.members.some(m=>!Number.isInteger(m.priority)||m.priority<1||m.priority>9999)} onClick={()=>void saveGroups(groupSettings.groups.map(g=>g.id===group.id?draft:g))}>Salvar distribuição</AdminButton></PbxSettingsFooter>
-      </section>;})}
-      </>}
-    </section>}
     {formOpen && canManage && <section className="space-y-4">
       <header className="flex items-center gap-3 border-b border-border pb-3"><AdminButton variant="ghost" size="sm" disabled={saving} onClick={cancelForm} aria-label="Voltar aos ramais"><ArrowLeft size={16}/></AdminButton><h3 className="text-sm font-semibold">{editingId?"Editar ramal":"Novo ramal"}</h3></header>
       {error&&<p role="alert" className="mb-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-sm text-destructive">{error}</p>}
@@ -358,10 +337,12 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
       <PbxSettingsFooter><AdminButton loading={saving} disabled={saving} onClick={()=>void save()}>{editingId?<Save size={16}/>:<Plus size={16}/>} {editingId?"Salvar":"Criar"}</AdminButton></PbxSettingsFooter>
     </section>}
 
-    {section==="ramais"&&!formOpen&&<section aria-label="Ramais cadastrados" className="min-w-0">
+    {!formOpen&&<AdminCard square>
+    {!editingGroup&&<section aria-label="Ramais cadastrados" className="min-w-0">
+      <AdminCardHeader><h3 className="flex items-center gap-2 text-sm font-semibold">Ramais{!loading&&<span className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">{extensions.length}</span>}</h3></AdminCardHeader>
       {loading ? (embedded?<PbxSettingsSpinner/>:<AdminWorkspaceSkeleton variant="cards" rows={3}/>)
       : extensions.length===0 ? <AdminSectionEmpty>Nenhum ramal cadastrado nesta empresa.</AdminSectionEmpty>
-      : <AdminCard square><div className="overflow-x-auto">
+      : <div className="overflow-x-auto">
         <table className="w-full min-w-[790px] border-collapse text-left text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs"><tr>
             {["Ramal","Nome / funcionário","Situação","Chamadas internas","Chamadas externas","Ações"].map(label=><th key={label} scope="col" className="whitespace-nowrap border-b border-border px-2.5 py-3 font-semibold">{label}</th>)}
@@ -424,8 +405,26 @@ export function UnionPbxExtensionsPage({ onBack }: { onBack: () => void }) {
             </Fragment>;
           })}</tbody>
         </table>
-      </div></AdminCard>}
+      </div>}
     </section>}
+    {canManage&&<section aria-label="Grupos de saída" className="border-t border-border first:border-t-0">
+      <AdminCardHeader><h3 className="flex items-center gap-2 text-sm font-semibold">Grupos de saída{groupSettings&&<span className="inline-flex min-w-6 items-center justify-center rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-primary">{groupSettings.groups.length}</span>}</h3></AdminCardHeader>
+      <div className="space-y-4 p-4">
+      <p className="text-sm text-muted-foreground">Defina quais linhas SIP os ramais podem utilizar para chamadas externas e como distribuir as chamadas entre essas linhas. As configurações técnicas permanecem em Troncos SIP.</p>
+      {!groupSettings ? (groupError?<AdminSectionEmpty>Grupos indisponíveis.</AdminSectionEmpty>:<PbxSettingsSpinner/>) : <>
+      {groupSettings.groups.length===0&&<AdminSectionEmpty>Nenhum grupo de saída configurado.</AdminSectionEmpty>}
+      {groupSettings.active&&!groupSettings.hot_ready&&<p className="text-sm text-muted-foreground">A atualização do agente da central é necessária para editar grupos com as rotas ativas.</p>}
+      {groupSettings.status!=='applied'&&<p className="text-sm text-muted-foreground">Aguardando confirmação da configuração atual. Atualize para conferir.</p>}
+      {!editingGroup&&<div className="flex flex-wrap items-end gap-2"><label className="min-w-52 flex-1 space-y-1 text-sm"><AdminFieldLabel label="Grupo padrão para novos ramais"/><AdminSelect ariaLabel="Grupo padrão" value={defaultDraft} onValueChange={setDefaultDraft} options={[{value:'',label:'Sem grupo padrão'},...editableGroups.map(g=>({value:g.id,label:g.name}))]}/></label><AdminButton type="button" variant="secondary" disabled={saving||defaultDraft===(groupSettings.default_group_id||'')} onClick={()=>void saveDefault()}>Salvar padrão</AdminButton></div>}
+      {editableGroups.map(group=>{const draft=strategyDrafts[group.id]||group;if(editingGroup&&editingGroup!==group.id)return null;return !editingGroup?<div key={group.id} className="flex items-center justify-between rounded-lg border border-border p-3"><span className="text-sm font-medium">{group.name} · {group.extension_ids.length} ramal(is)</span><AdminButton variant="secondary" size="sm" onClick={()=>setEditingGroup(group.id)}>Editar</AdminButton></div>:<section key={group.id} className="space-y-3"><header className="flex items-center gap-2 border-b border-border pb-3"><AdminButton variant="ghost" size="sm" disabled={saving} onClick={()=>{setEditingGroup(null);setStrategyDrafts(current=>{const next={...current};delete next[group.id];return next;});}} aria-label="Voltar aos grupos"><ArrowLeft size={16}/></AdminButton><h3 className="text-sm font-semibold">{group.name}</h3></header>
+       <label className="block text-sm"><AdminFieldLabel label="Distribuição"/><AdminSelect ariaLabel="Estratégia de saída" value={draft.strategy} disabled={saving||!canEditGroups} onValueChange={value=>setStrategyDrafts(current=>({...current,[group.id]:{...draft,strategy:value as OutboundGroup['strategy']}}))} options={[{value:'priority',label:'Prioridade'},{value:'round_robin',label:'Rodízio'},{value:'failover',label:'Contingência'}]}/></label>
+       {draft.members.map(member=><label key={member.connection_id} className="flex items-center gap-3 text-sm"><span className="flex-1">Linha {group.members.findIndex(m=>m.connection_id===member.connection_id)+1} — prioridade</span><div className="w-24"><FInput type="number" min={1} max={9999} value={member.priority} disabled={saving||!canEditGroups} onChange={event=>setStrategyDrafts(current=>({...current,[group.id]:{...draft,members:draft.members.map(m=>m.connection_id===member.connection_id?{...m,priority:Number(event.target.value)}:m)}}))}/></div></label>)}
+       <PbxSettingsFooter><AdminButton type="button" disabled={saving||!canEditGroups||!strategyDrafts[group.id]||draft.members.some(m=>!Number.isInteger(m.priority)||m.priority<1||m.priority>9999)} onClick={()=>void saveGroups(groupSettings.groups.map(g=>g.id===group.id?draft:g))}>Salvar distribuição</AdminButton></PbxSettingsFooter>
+      </section>;})}
+      </>}
+    </div>
+    </section>}
+    </AdminCard>}
     <p className="text-xs text-muted-foreground">{isPlatformOperatorOrganization ? "O ramal 301 existente permanece protegido." : null}</p>
     {!embedded&&<AdminButton variant="ghost" type="button" onClick={onBack} >Voltar para o telefone</AdminButton>}
   </div>;
