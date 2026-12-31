@@ -169,9 +169,9 @@ internal sealed class WgcMonitorSource : IMonitorSource
         finally { WindowsDeleteString(hstring); }
     }
 
-    public SourceUpdate Update(TimeSpan firstFrameWait)
+    public CaptureUpdate Update(TimeSpan firstFrameWait)
     {
-        if (closed) return SourceUpdate.Lost;
+        if (closed) return CaptureUpdate.Lost;
         Direct3D11CaptureFrame? newest;
         var deadline = DateTime.UtcNow + firstFrameWait;
         while (true)
@@ -180,7 +180,7 @@ internal sealed class WgcMonitorSource : IMonitorSource
             if (newest is not null || Serial != 0 || DateTime.UtcNow >= deadline) break;
             Thread.Sleep(8);
         }
-        if (newest is null) return Serial != 0 ? SourceUpdate.Frame : SourceUpdate.NoImage;
+        if (newest is null) return Serial != 0 ? CaptureUpdate.Frame : CaptureUpdate.NoImage;
         using (newest)
         {
             var size = newest.ContentSize;
@@ -193,7 +193,7 @@ internal sealed class WgcMonitorSource : IMonitorSource
             staging.CopyFrom(device, texture);
             Serial = ImageSerial.Next();
         }
-        return SourceUpdate.Frame;
+        return CaptureUpdate.Frame;
     }
 
     public void Read(PixelReader reader) => staging.Map(device, false, (data, width, height, stride) =>

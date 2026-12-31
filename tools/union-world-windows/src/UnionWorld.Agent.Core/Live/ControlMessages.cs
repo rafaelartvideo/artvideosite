@@ -21,25 +21,31 @@ public static class ControlMessages
             }).ToArray()),
         }.ToJsonString();
 
-    public static string Stats(double rttMs, double kbps, int fps, int width, string path, double cpuPct, string? capture = null, bool? border = null) =>
-        WithCapture(new JsonObject { ["t"] = "stats", ["rtt"] = Math.Round(rttMs), ["kbps"] = Math.Round(kbps), ["fps"] = fps, ["w"] = width, ["path"] = path, ["cpu"] = Math.Round(cpuPct, 1) }, capture, border).ToJsonString();
+    public static string Stats(double rttMs, double kbps, int fps, int width, string path, double cpuPct, CaptureState? capture = null) =>
+        WithCapture(new JsonObject { ["t"] = "stats", ["rtt"] = Math.Round(rttMs), ["kbps"] = Math.Round(kbps), ["fps"] = fps, ["w"] = width, ["path"] = path, ["cpu"] = Math.Round(cpuPct, 1) }, capture).ToJsonString();
 
-    /// <summary>Mecanismo que realmente produziu a imagem e se o Windows está mostrando a borda de captura.</summary>
-    static JsonObject WithCapture(JsonObject message, string? capture, bool? border)
+    /// <summary>Mecanismo pedido, o que realmente produziu a imagem, o motivo da reserva e se o Windows mostra a borda de captura.</summary>
+    static JsonObject WithCapture(JsonObject message, CaptureState? capture)
     {
-        if (capture is not null) message["capture"] = capture;
-        if (border is not null) message["border"] = border;
+        if (capture is null) return message;
+        message["capture_requested"] = capture.Requested;
+        if (capture.Effective is not null) message["capture"] = capture.Effective;
+        if (capture.Reason is not null) message["capture_note"] = Note(capture.Reason);
+        if (capture.Border is not null) message["border"] = capture.Border;
         return message;
     }
 
+    /// <summary>Motivo curto o bastante para o canal de dados e para o registro da sessão.</summary>
+    public static string Note(string reason) => reason.Length <= 160 ? reason : reason[..160];
+
     public static string VideoStats(double rttMs, string path, double cpuPct, long ramMb, PumpMetrics m, int targetFps, int targetKbps, string codec, int level,
-        string? capture = null, bool? border = null) =>
+        CaptureState? capture = null) =>
         WithCapture(new JsonObject
         {
             ["t"] = "stats", ["rtt"] = Math.Round(rttMs), ["kbps"] = m.Kbps, ["fps"] = m.Fps, ["w"] = m.Width, ["h"] = m.Height, ["path"] = path, ["cpu"] = Math.Round(cpuPct, 1),
             ["ram"] = ramMb, ["target_fps"] = targetFps, ["target_kbps"] = targetKbps, ["codec"] = codec, ["encoder"] = m.Encoder, ["hw"] = m.Hardware,
             ["capture_ms"] = m.CaptureMs, ["encode_ms"] = m.EncodeMs, ["dropped"] = m.Dropped, ["level"] = level,
-        }, capture, border).ToJsonString();
+        }, capture).ToJsonString();
 
     public static string Bye(string reason) => new JsonObject { ["t"] = "bye", ["reason"] = reason }.ToJsonString();
     public static string Consent(string state) => new JsonObject { ["t"] = "consent", ["state"] = state }.ToJsonString();

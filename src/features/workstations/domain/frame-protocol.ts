@@ -64,6 +64,7 @@ export type DeviceStats = {
   t: "stats"; rtt: number; kbps: number; fps: number; w: number; path: string; cpu: number;
   h?: number; ram?: number; targetFps?: number; targetKbps?: number; codec?: string; encoder?: string; hardware?: boolean; captureMs?: number; encodeMs?: number; dropped?: number; level?: number;
   capture?: "wgc" | "dxgi" | "gdi"; border?: boolean;
+  captureRequested?: "auto" | "wgc" | "dxgi" | "gdi"; captureNote?: string;
 };
 export type DeviceMessage =
   | { t: "hello"; monitors: number; monitor: number; notice: string; encoder: string; monitorSwitchAck?: boolean; mode?: "view" | "support"; grants?: DeviceGrants; displays?: DeviceDisplay[] }
@@ -99,6 +100,8 @@ export function parseDeviceMessage(text: string): DeviceMessage | null {
     if (value.t === "stats") return {
       t: "stats", rtt: Number(value.rtt) || 0, kbps: Number(value.kbps) || 0, fps: Number(value.fps) || 0, w: Number(value.w) || 0, path: ["direct", "relay"].includes(String(value.path)) ? String(value.path) : "unknown", cpu: Number(value.cpu) || 0,
       ...(["wgc", "dxgi", "gdi"].includes(String(value.capture)) ? { capture: value.capture as "wgc" | "dxgi" | "gdi", ...(typeof value.border === "boolean" ? { border: value.border } : {}) } : {}),
+      ...(["auto", "wgc", "dxgi", "gdi"].includes(String(value.capture_requested)) ? { captureRequested: value.capture_requested as "auto" | "wgc" | "dxgi" | "gdi" } : {}),
+      ...(typeof value.capture_note === "string" && value.capture_note ? { captureNote: short(value.capture_note, 160) } : {}),
       ...(value.encoder !== undefined ? {
         h: number(value.h), ram: number(value.ram), targetFps: number(value.target_fps), targetKbps: number(value.target_kbps), codec: short(value.codec, 10), encoder: short(value.encoder, 30),
         hardware: value.hw === true, captureMs: number(value.capture_ms), encodeMs: number(value.encode_ms), dropped: number(value.dropped), level: number(value.level),

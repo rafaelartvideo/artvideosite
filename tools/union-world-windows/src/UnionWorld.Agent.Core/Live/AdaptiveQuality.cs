@@ -90,8 +90,10 @@ public sealed class AdaptiveQuality
     static int Cap(int maxWidth) => maxWidth <= 0 ? 7680 : maxWidth;
 
     /// <summary>Relatório do visualizador de vídeo (perda, jitter e latência medidos no navegador).</summary>
-    public void ObserveVideo(double loss, double jitterMs, double rttMs)
+    /// <param name="steady">Falso quando os quadros saem em ritmo irregular: aí o jitter medido não diz nada sobre a rede.</param>
+    public void ObserveVideo(double loss, double jitterMs, double rttMs, bool steady = true)
     {
+        if (!steady) jitterMs = 0;
         var congested = loss > 0.03 || jitterMs > 200 || rttMs > 700;
         if (congested) { goodStreak = 0; if (level < MaxLevel) level++; return; }
         if (loss < 0.005 && jitterMs < 120 && level > 0 && ++goodStreak >= 3) { level--; goodStreak = 0; }

@@ -58,14 +58,14 @@ internal sealed class GdiMonitorSource : IMonitorSource
         finally { ReleaseDC(IntPtr.Zero, screen); }
     }
 
-    public unsafe SourceUpdate Update(TimeSpan firstFrameWait)
+    public unsafe CaptureUpdate Update(TimeSpan firstFrameWait)
     {
         var next = 1 - current;
         var screen = GetDC(IntPtr.Zero);
-        if (screen == IntPtr.Zero) return SourceUpdate.NoImage;
+        if (screen == IntPtr.Zero) return CaptureUpdate.NoImage;
         try
         {
-            if (!BitBlt(dcs[next], 0, 0, Bounds.Width, Bounds.Height, screen, Bounds.X, Bounds.Y, 0x00CC0020 /* SRCCOPY */)) return SourceUpdate.NoImage;
+            if (!BitBlt(dcs[next], 0, 0, Bounds.Width, Bounds.Height, screen, Bounds.X, Bounds.Y, 0x00CC0020 /* SRCCOPY */)) return CaptureUpdate.NoImage;
         }
         finally { ReleaseDC(IntPtr.Zero, screen); }
         DrawCursor(dcs[next]);
@@ -75,7 +75,7 @@ internal sealed class GdiMonitorSource : IMonitorSource
         {
             current = next; Serial = ImageSerial.Next();
         }
-        return SourceUpdate.Frame;
+        return CaptureUpdate.Frame;
     }
 
     void DrawCursor(IntPtr dc)
