@@ -1,6 +1,11 @@
 export type ElementKind = "text" | "qr" | "barcode" | "image" | "line" | "box";
 export type LabelElement = { id:string; kind:ElementKind; value:string; x:number; y:number; w:number; h:number; font:number; bold:boolean; italic?:boolean; underline?:boolean; align:"left"|"center"|"right"; rotation:number };
-export type LabelPaper = { width:number; height:number; columns:number; gap:number; margin:number; offset:number; maxWidth:number; horizontalOffset?:number; dpi?:203|300 };
+export type LabelPaper = { width:number; height:number; columns:number; gap:number; margin:number; offset:number; maxWidth:number; horizontalOffset?:number; dpi?:203|300; rowGap?:number; feed?:LabelFeed };
+/** "sensor": o driver para em cada intervalo (GAP/tarja); "continuous": o CRM informa o passo da fileira. */
+export type LabelFeed="sensor"|"continuous";
+export const MAX_ROW_GAP=20;
+export const MAX_PAGE_HEIGHT=297;
+export const isA4Paper=(p:LabelPaper)=>p.maxWidth===210&&p.width===190&&p.height===277;
 export type LabelDesign = { paper:LabelPaper; elements:LabelElement[] };
 export const DEFAULT_PAPER:LabelPaper = {width:32,height:23,columns:3,gap:3,margin:1,offset:0,maxWidth:104};
 export const PAPER_A4:LabelPaper = {width:190,height:277,columns:1,gap:0,margin:10,offset:0,maxWidth:210};
@@ -9,7 +14,21 @@ export const MAX_ELEMENTS=30;
 export const paperWidth=(p:LabelPaper)=>p.columns*p.width+(p.columns-1)*p.gap+2*p.margin;
 const finite=(n:unknown,min:number,max:number)=>typeof n==="number"&&Number.isFinite(n)&&n>=min&&n<=max;
 export function validPaper(p:LabelPaper) {
- return !!p&&finite(p.width,10,200)&&finite(p.height,10,297)&&Number.isInteger(p.columns)&&finite(p.columns,1,6)&&finite(p.gap,0,15)&&finite(p.margin,0,20)&&finite(p.offset,-5,5)&&finite(p.maxWidth,20,210)&&paperWidth(p)<=p.maxWidth+0.0001&&(p.horizontalOffset===undefined||finite(p.horizontalOffset,-5,5))&&(p.dpi===undefined||p.dpi===203||p.dpi===300);
+ return !!p&&finite(p.width,10,200)&&finite(p.height,10,297)&&Number.isInteger(p.columns)&&finite(p.columns,1,6)&&finite(p.gap,0,15)&&finite(p.margin,0,20)&&finite(p.offset,-5,5)&&finite(p.maxWidth,20,210)&&paperWidth(p)<=p.maxWidth+0.0001&&(p.horizontalOffset===undefined||finite(p.horizontalOffset,-5,5))&&(p.dpi===undefined||p.dpi===203||p.dpi===300)&&(p.rowGap===undefined||finite(p.rowGap,0,MAX_ROW_GAP))&&(p.feed===undefined||p.feed==="sensor"||p.feed==="continuous");
+}
+/**
+ * Geometria das páginas enviadas ao driver.
+ * Com sensor, cada fileira é uma página com a altura da etiqueta e a impressora encontra o próximo intervalo.
+ * Em avanço contínuo a página inclui o espaçamento; fileiras agrupadas evitam arredondar o passo a cada uma.
+ * Todas as páginas têm a mesma altura, por isso o grupo precisa dividir o total de fileiras.
+ */
+export function planFeed(p:LabelPaper,rows:number){
+ if(isA4Paper(p))return {rowsPerPage:1,pitch:MAX_PAGE_HEIGHT,pageHeight:MAX_PAGE_HEIGHT,top:(MAX_PAGE_HEIGHT-p.height)/2};
+ if(p.feed!=="continuous")return {rowsPerPage:1,pitch:p.height,pageHeight:p.height,top:0};
+ const pitch=p.height+(p.rowGap??0);
+ let rowsPerPage=Math.max(1,Math.min(rows,Math.floor(MAX_PAGE_HEIGHT/pitch)));
+ while(rowsPerPage>1&&rows%rowsPerPage)rowsPerPage--;
+ return {rowsPerPage,pitch,pageHeight:Math.min(MAX_PAGE_HEIGHT,rowsPerPage*pitch),top:0};
 }
 export function imageSource(value:string){return /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)&&value.length<=350000;}
 const chars="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";

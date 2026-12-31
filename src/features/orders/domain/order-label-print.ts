@@ -47,9 +47,12 @@ export function isValidOrderLabelLayout(value: OrderLabelLayout) {
     && 3 * value.width + 2 * value.gap + 2 * value.margin <= L42_MAX_PRINT_WIDTH_MM;
 }
 
-export function readOrderLabelLayout(): OrderLabelLayout {
+// Cada empresa grava o próprio ajuste; a chave antiga, sem empresa, continua como ponto de partida.
+const layoutKey = (org?: string) => org ? ORDER_LABEL_LAYOUT_KEY + ":" + org : ORDER_LABEL_LAYOUT_KEY;
+
+export function readOrderLabelLayout(org?: string): OrderLabelLayout {
   try {
-    const stored = JSON.parse(window.localStorage.getItem(ORDER_LABEL_LAYOUT_KEY) || "null");
+    const stored = JSON.parse(window.localStorage.getItem(layoutKey(org)) || window.localStorage.getItem(ORDER_LABEL_LAYOUT_KEY) || "null");
     if (stored && typeof stored === "object") {
       const candidate = { ...DEFAULT_LABEL_LAYOUT };
       (Object.keys(candidate) as (keyof OrderLabelLayout)[]).forEach(key => {
@@ -61,9 +64,9 @@ export function readOrderLabelLayout(): OrderLabelLayout {
   return { ...DEFAULT_LABEL_LAYOUT };
 }
 
-export function saveOrderLabelLayout(value: OrderLabelLayout) {
+export function saveOrderLabelLayout(value: OrderLabelLayout, org?: string) {
   if (!isValidOrderLabelLayout(value)) throw new Error("Confira as medidas da etiqueta e a largura total da bobina.");
-  window.localStorage.setItem(ORDER_LABEL_LAYOUT_KEY, JSON.stringify(value));
+  window.localStorage.setItem(layoutKey(org), JSON.stringify(value));
 }
 
 function cleanText(value: unknown) {
@@ -87,8 +90,9 @@ export function renderServiceOrderLabel(
   order: ServiceOrderLabelOrder,
   _qrCanvas?: HTMLCanvasElement,
   numberMode?: "both" | "external-only",
+  org?: string,
 ) {
-  const layout = readOrderLabelLayout();
+  const layout = readOrderLabelLayout(org);
   const totalWidth = 3 * layout.width + 2 * layout.gap + 2 * layout.margin;
   const osNumber = cleanText(order.os_number);
   if (!osNumber) throw new Error("Esta OS não possui número para impressão.");
