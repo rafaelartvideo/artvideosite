@@ -830,7 +830,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   const [linkedCustomers,setLinkedCustomers] = useState<Record<string,CrmConversationContext>>({});
   const [crmDetailsOpen,setCrmDetailsOpen]=useState(false);
   const [crmRefreshId,setCrmRefreshId]=useState<string|null>(null);
-  const [newContact,setNewContact]=useState<{owner:{id:string;name:string}|null;organizationId:string;conversationId:string;loading:boolean;error:string;previewName?:string;launch:number;initialName?:string;initialPhone?:string}|null>(null);
+  const [newContact,setNewContact]=useState<{owner:{id:string;name:string}|null;organizationId:string;conversationId:string;loading:boolean;error:string;previewName?:string;launch:number;initialName?:string;initialPhone?:string;orderNumber?:string}|null>(null);
   const [cardOrderLink,setCardOrderLink]=useState<{organizationId:string;name:string;phone:string}|null>(null);
   const contactLaunch=useRef(0);
   const contactOpenRef=useRef(false);
@@ -4190,14 +4190,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     </AdminDialog>
     {cardOrderLink && cardOrderLink.organizationId===activeOrganizationId && <ContactCardOrderLinkDialog organizationId={cardOrderLink.organizationId} contactName={cardOrderLink.name}
       onClose={()=>setCardOrderLink(null)}
-      onFound={(owner)=>{
+      onFound={(owner,orderNumber)=>{
         const card=cardOrderLink;setCardOrderLink(null);
         const launch=++contactLaunch.current;contactOpenRef.current=true;
-        setNewContact({owner,organizationId:card.organizationId,conversationId:selectedId||"",loading:false,error:"",launch,initialName:card.name,initialPhone:card.phone});
+        setNewContact({owner,organizationId:card.organizationId,conversationId:selectedId||"",loading:false,error:"",launch,initialName:card.name,initialPhone:card.phone,orderNumber});
       }}/>}
     {newContact && <CrmAdditionalContactDialog key={newContact.launch} initialName={newContact.initialName} initialPhone={newContact.initialPhone}
       organizationId={newContact.organizationId} owner={newContact.owner}
-      ownerLoading={newContact.loading} ownerError={newContact.error} previewName={newContact.previewName}
+      ownerLoading={newContact.loading} ownerError={newContact.error} previewName={newContact.previewName} orderNumber={newContact.orderNumber}
       onClose={closeNewContact}
       onRetryOwner={()=>{
         if(newContact.loading)return;

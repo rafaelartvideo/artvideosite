@@ -12,8 +12,10 @@ import { brazilianWhatsAppNumber, VerifiedWhatsAppPhoneInput } from "./WhatsAppN
 type Owner = { id: string; name: string };
 
 /** Verifies and saves CRM contact plus WhatsApp address-book identity atomically. */
-export function CrmAdditionalContactDialog({ organizationId, owner, ownerLoading, ownerError, previewName, initialName, initialPhone, onRetryOwner, onClose, onSaved }: {
+export function CrmAdditionalContactDialog({ organizationId, owner, ownerLoading, ownerError, previewName, orderNumber, initialName, initialPhone, onRetryOwner, onClose, onSaved }: {
   organizationId: string; owner: Owner | null; ownerLoading: boolean; ownerError: string; previewName?: string;
+  /** OS usada para localizar o cadastro ("Vincular a uma OS"), exibida apenas para conferência. */
+  orderNumber?: string;
   /** Preenchimento vindo de um cartão de contato do WhatsApp (o número ainda passa pela verificação). */
   initialName?: string; initialPhone?: string;
   onRetryOwner: () => void; onClose: () => void; onSaved: () => void;
@@ -58,6 +60,7 @@ export function CrmAdditionalContactDialog({ organizationId, owner, ownerLoading
     <div className="space-y-3">
       {ownerLoading && <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{previewName ? "Confirmando cadastro de " + previewName + "..." : "Identificando o cadastro do cliente..."}</p>}
       {ownerError && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive"><span>{ownerError}</span><button type="button" onClick={onRetryOwner} className="font-semibold text-primary underline underline-offset-2">Tentar novamente</button></div>}
+      {orderNumber && <FInput label="Número da OS" value={orderNumber} disabled />}
       <FInput label="Nome do contato" required maxLength={160} value={name} disabled={saving} onChange={event => { setManualName(event.target.value); setError(""); }} />
       <VerifiedWhatsAppPhoneInput label="WhatsApp" mobile required value={whatsapp} verificationMode="create" verificationEnabled={Boolean(owner) && !ownerLoading && !ownerError} onVerifiedName={setSuggestedName} disabled={saving}
         onChange={event => { if (brazilianWhatsAppNumber(event.target.value) !== brazilianWhatsAppNumber(whatsapp)) setSuggestedName(""); setWhatsapp(event.target.value); setError(""); }} />
