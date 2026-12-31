@@ -378,8 +378,9 @@ test("padrão de etiquetas pertence à estação, funciona com vínculo explíci
  assert.ok(panel.includes("<AdminCard square>"));
  assert.ok(panel.includes(">Estação / impressora</th>"));
  assert.equal(panel.split("<table ").length-1,1);
- assert.match(panel,/<AdminDialog open[\s\S]*?title="Configurar impressora"/);
- assert.match(panel,/default_label_printer:isDefault\?null:printer/);
+ const dialog=readFileSync(root+"presentation/PrinterCalibrationDialog.tsx","utf8");
+ assert.match(dialog,/<AdminDialog open[\s\S]*?title="Configurar impressora"/);
+ assert.match(dialog,/default_label_printer:isDefault\?null:printer/);
  assert.match(panel,/<Pause size=\{15\}/);
  assert.match(panel,/<Play size=\{15\}/);
  assert.match(panel,/archived:false,enabled:true/);

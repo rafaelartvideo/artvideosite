@@ -1,12 +1,14 @@
-import {validPaper,fitElement,barcode39,resolveVariables,type LabelDesign,type LabelPaper,type LabelElement} from "./label-design";
+import {validPaper,fitElement,barcode39,resolveVariables,MAX_ROW_GAP,type LabelDesign,type LabelPaper,type LabelElement,type LabelFeed} from "./label-design";
 import {calibratedLabelDesign,type SharedPrinterServer} from "./printer-preference";
 
-export type PrinterMedia={paper:LabelPaper|null;horizontalOffset:number;dpi:203|300};
+export type PrinterMedia={paper:LabelPaper|null;horizontalOffset:number;dpi:203|300;rowGap?:number;feed?:LabelFeed};
 export function printerMedia(server:SharedPrinterServer|undefined,printer:string):PrinterMedia|null{
  const media=server?.printer_media;
  if(!media||!Object.prototype.hasOwnProperty.call(media,printer))return null;
  const m=media[printer];
  if(!m||!Number.isFinite(m.horizontalOffset)||Math.abs(m.horizontalOffset)>5||![203,300].includes(m.dpi)||!(m.paper===null||validPaper(m.paper)))return null;
+ if(m.rowGap!==undefined&&!(Number.isFinite(m.rowGap)&&m.rowGap>=0&&m.rowGap<=MAX_ROW_GAP))return null;
+ if(m.feed!==undefined&&m.feed!=="sensor"&&m.feed!=="continuous")return null;
  return m;
 }
 export function printerPaper(paper:LabelPaper,server:SharedPrinterServer|undefined,printer:string):LabelPaper{
@@ -14,7 +16,7 @@ export function printerPaper(paper:LabelPaper,server:SharedPrinterServer|undefin
  const m=printerMedia(server,printer);
  const base=m?.paper?{...m.paper,offset:0}:paper;
  const calibrated=calibratedLabelDesign({paper:base},server,printer).paper;
- return {...calibrated,horizontalOffset:m?.horizontalOffset??0,dpi:m?.dpi??203};
+ return {...calibrated,horizontalOffset:m?.horizontalOffset??0,dpi:m?.dpi??203,...(m?.rowGap===undefined?{}:{rowGap:m.rowGap}),...(m?.feed===undefined?{}:{feed:m.feed})};
 }
 export function adaptDesignToPaper(design:LabelDesign,paper:LabelPaper):LabelDesign{
  const sx=paper.width/design.paper.width,sy=paper.height/design.paper.height;
@@ -41,11 +43,26 @@ export function safePrintDesign(design:LabelDesign,values:Record<string,string>=
  const left=Math.min(...elements.map(e=>e.x)),top=Math.min(...elements.map(e=>e.y));
  const right=Math.max(...elements.map(e=>e.x+e.w)),bottom=Math.max(...elements.map(e=>e.y+e.h));
  const bw=Math.max(.5,right-left),bh=Math.max(.5,bottom-top);
- const scale=Math.min(1,(p.width-2*pad)/bw,(p.height-2*pad)/bh);
- const w=bw*scale,h=bh*scale;
+ // O ajuste desloca o conteúdo exatamente o pedido. Para isso ele pode usar a margem de segurança,
+ // nunca sair do papel; o conteúdo só é reduzido quando não há espaço para o deslocamento.
+ // A redução para na menor escala em que QR Code e código de barras continuam legíveis.
  const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
- const x=clamp((left+right)/2+(p.horizontalOffset??0)-w/2,pad,p.width-pad-w);
- const y=clamp((top+bottom)/2+p.offset-h/2,pad,p.height-pad-h);
+ const dx=p.horizontalOffset??0,dy=p.offset;
+ const still=Math.min(1,(p.width-2*pad)/bw,(p.height-2*pad)/bh);
+ // Centro sem ajuste e centro pedido: a diferença entre eles é exatamente o ajuste.
+ const centerX=clamp((left+right)/2-bw*still/2,pad,p.width-pad-bw*still)+bw*still/2;
+ const centerY=clamp((top+bottom)/2-bh*still/2,pad,p.height-pad-bh*still)+bh*still/2;
+ const targetX=clamp(centerX+dx,0,p.width),targetY=clamp(centerY+dy,0,p.height);
+ const moved=Math.min(still,Math.max(.5,2*Math.min(targetX,p.width-targetX))/bw,Math.max(.5,2*Math.min(targetY,p.height-targetY))/bh);
+ const codeFloor=Math.max(0,...elements.map(e=>{
+  if(e.kind==="qr")return 8/Math.min(e.w,e.h);
+  const code=e.kind==="barcode"?barcode39(resolveVariables(e.value,values)):null;
+  return code?.25*code.width/e.w:0;
+ }));
+ const scale=Math.max(moved,Math.min(still,codeFloor*1.001));
+ const w=bw*scale,h=bh*scale;
+ const x=clamp(targetX-w/2,0,p.width-w);
+ const y=clamp(targetY-h/2,0,p.height-h);
  return {paper:{...p,offset:0,horizontalOffset:0},elements:elements.map(e=>({...e,x:x+(e.x-left)*scale,y:y+(e.y-top)*scale,w:e.w*scale,h:e.h*scale,font:Math.max(4,e.font*scale)}))};
 }
 export function assertPrintableCodes(design:LabelDesign,values:Record<string,string>){
@@ -105,6 +122,21 @@ export function fitLabelText(value:string,e:LabelElement,measure:Measure=(v,f)=>
 }
 export function printRasterRatio(width:number,height:number,dpi:number=203){
  return Math.min(dpi/25.4,2999/width,3499/height,Math.sqrt(8_990_000/(width*height)));
+}
+
+/**
+ * Teste de alinhamento: uma moldura a 4 mm de cada borda e a posição (fileira e coluna) em cada etiqueta.
+ * A folga permite ver o ajuste sem que a área segura reduza a moldura.
+ */
+export function alignmentTest(paper:LabelPaper,rows:number){
+ const inset=Math.min(4,paper.width/5,paper.height/5),w=paper.width-2*inset,h=paper.height-2*inset;
+ const at=(kind:"box"|"text",value:string):LabelElement=>({id:kind,kind,value,x:inset,y:inset,w,h,font:9,bold:true,align:"center",rotation:0});
+ const quantity=rows*paper.columns;
+ return {
+  design:{paper:{...paper},elements:[at("box",""),{...at("text","F{{fileira}} C{{coluna}}"),x:inset+.5,y:inset+.5,w:w-1,h:h-1}]},
+  quantity,
+  batch:Array.from({length:quantity},(_,i)=>({fileira:String(Math.floor(i/paper.columns)+1),coluna:String(i%paper.columns+1)})),
+ };
 }
 
 const browserKey=(org:string)=>"union-browser-label-paper:"+org;

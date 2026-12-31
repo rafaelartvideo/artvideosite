@@ -2,83 +2,21 @@ import {Fragment,useEffect,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
 import {Copy,Download,Printer,Server,ShieldCheck,Trash2,Link2,Pause,Play,Monitor,Settings2,Star} from "lucide-react";
 import {supabase} from "@/lib/supabase";
-import {AdminButton,AdminCard,AdminCardHeader,AdminDialog,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
+import {AdminButton,AdminCard,AdminCardHeader,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {AdminSelect,FInput} from "@/shared/ui/admin/AdminFormControls";
 import {notifyAdmin,StatusBadge} from "@/shared/ui/admin/AdminFeedback";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 
 const db=supabase as any;
-import {fetchSharedPrinters,dispatchSharedLabel} from "../application/shared-label-dispatch";
-import {printerMedia,readBrowserLabelPaper,saveBrowserLabelPaper,type PrinterMedia} from "../domain/adaptive-label";
-import {DEFAULT_PAPER,PAPER_A4,initialDesign,validPaper,paperWidth,type LabelPaper} from "../domain/label-design";
+import {fetchSharedPrinters} from "../application/shared-label-dispatch";
+import {PrinterCalibrationDialog,cleanPaper,paperPresets,type NamedPaper} from "./PrinterCalibrationDialog";
+import {printerMedia,readBrowserLabelPaper,saveBrowserLabelPaper} from "../domain/adaptive-label";
+import {DEFAULT_PAPER,validPaper,type LabelPaper} from "../domain/label-design";
 import {serverOnline,probeLocalPrintStation,localPrintProbeMessage,isMobilePrintClient,readBoundPrintStation,bindPrintStation,savePreferredPrinter,isDocumentPrinter,isVirtualPrinter,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
 export {serverOnline};
 export type PrintServer=SharedPrinterServer;
 export function usePrintServers(org:string,uid:string,enabled:boolean,autoRefresh=false){
  return useQuery({queryKey:["print-center",org,uid,"servers"],enabled,staleTime:30_000,refetchInterval:autoRefresh?30_000:false,refetchOnWindowFocus:autoRefresh,queryFn:()=>fetchSharedPrinters(org)});
-}
-type NamedPaper={id:string;name:string;paper:LabelPaper};
-const cleanPaper=(p:LabelPaper):LabelPaper=>({width:p.width,height:p.height,columns:p.columns,gap:p.gap,margin:p.margin,maxWidth:p.maxWidth,offset:0});
-const paperPresets:NamedPaper[]=[
- {id:"elgin",name:"32 × 23 mm · 3 colunas",paper:DEFAULT_PAPER},
- {id:"40x30",name:"40 × 30 mm · 1 coluna",paper:{width:40,height:30,columns:1,gap:0,margin:1,maxWidth:42,offset:0}},
- {id:"50x50",name:"50 × 50 mm · 1 coluna",paper:{width:50,height:50,columns:1,gap:0,margin:1,maxWidth:52,offset:0}},
- {id:"100x50",name:"100 × 50 mm · 1 coluna",paper:{width:100,height:50,columns:1,gap:0,margin:1,maxWidth:102,offset:0}},
- {id:"a4",name:"A4 · 210 × 297 mm",paper:PAPER_A4}
-];
-function PrinterCalibration({org,server,printer,profiles,canEdit,onSaved,onClose}:{org:string;server:PrintServer;printer:string;profiles:NamedPaper[];canEdit:boolean;onSaved:()=>Promise<unknown>;onClose:()=>void}){
- const stored=printerMedia(server,printer);
- const configured=server.printer_offsets&&Object.prototype.hasOwnProperty.call(server.printer_offsets,printer)?server.printer_offsets[printer]:undefined;
- const [draft,setDraft]=useState<{media:PrinterMedia;vertical:number|null}|null>(null),[saving,setSaving]=useState(false);
- const current=draft??{media:stored??{paper:null,horizontalOffset:0,dpi:203},vertical:configured??null};
- const media=current.media,vertical=current.vertical??0,paper=media.paper;
- const options=[...paperPresets,...profiles.filter(p=>validPaper(p.paper))];
- const selected=paper?options.find(p=>JSON.stringify(cleanPaper(p.paper))===JSON.stringify(cleanPaper(paper)))?.id??"custom":"model";
- const change=(patch:Partial<PrinterMedia>)=>setDraft({...current,media:{...media,...patch}});
- const changePaper=(patch:Partial<LabelPaper>)=>change({paper:cleanPaper({...(paper??DEFAULT_PAPER),...patch})});
- const valid=(!paper||validPaper(paper))&&Number.isFinite(vertical)&&Math.abs(vertical)<=5&&Number.isFinite(media.horizontalOffset)&&Math.abs(media.horizontalOffset)<=5;
- const save=async(reset=false)=>{
-  if(!canEdit||saving||(!reset&&!valid))return;setSaving(true);
-  try{const {error}=await db.rpc("set_union_printer_media",{p_organization_id:org,p_server_id:server.id,p_printer:printer,p_media:reset?null:{...media,paper:paper?cleanPaper(paper):null},p_vertical:reset?null:current.vertical});if(error)throw error;await onSaved();setDraft(null);notifyAdmin("Configuração da impressora salva.","success");}
-  catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setSaving(false);}
- };
- const test=async()=>{
-  if(saving||draft||!serverOnline(server))return;setSaving(true);
-  try{const d=initialDesign(stored?.paper??DEFAULT_PAPER);d.elements[0].value="TESTE DE IMPRESSÃO\n"+d.paper.width+" × "+d.paper.height+" mm";
-   await dispatchSharedLabel({org,destination:JSON.stringify([server.id,printer]),servers:[server],design:d,quantity:1,start:1,name:"Teste de calibração",values:{},labelOnly:false});notifyAdmin("Teste enviado à impressora selecionada.","success");}
-  catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setSaving(false);}
- };
- const number=(label:string,value:number,min:number,max:number,onChange:(n:number)=>void,step=.5)=><FInput label={label} type="number" min={min} max={max} step={step} value={Number.isFinite(value)?value:""} disabled={!canEdit||saving} onChange={e=>onChange(e.target.value===""?NaN:Number(e.target.value))}/>;
- const isDefault=server.default_label_printer===printer;
- const canSetDefault=!!stored?.paper&&!isDocumentPrinter(server,printer)&&!isVirtualPrinter(printer);
- const changeDefault=async()=>{
-  if(!canEdit||saving||draft||(!isDefault&&!canSetDefault))return;
-  setSaving(true);
-  try{
-   let request=db.from("union_print_servers").update({default_label_printer:isDefault?null:printer}).eq("organization_id",org).eq("id",server.id).eq("archived",false);
-   if(!isDefault)request=request.contains("printers",[printer]);else request=request.eq("default_label_printer",printer);
-   const {error}=await request.select("id").single();
-   if(error)throw error;
-   await onSaved();notifyAdmin(isDefault?"Padrão removido desta estação.":"Impressora padrão definida para esta estação.","success");
-  }catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setSaving(false);}
- };
- return <AdminDialog open onClose={()=>{if(!saving)onClose();}} closable={!saving} minimizable={false} showOverlay={false} modal={false} nestedScrollAssist title="Configurar impressora" description={server.name+" · "+printer} className="!max-w-[720px]" bodyClassName="space-y-4" footer={<div className="flex w-full flex-wrap items-center justify-end gap-2">{canEdit&&<AdminButton size="sm" variant="secondary" disabled={saving||(!stored&&configured===undefined&&!draft)} onClick={()=>void save(true)}>Restaurar modelo</AdminButton>}<AdminButton size="sm" variant="secondary" disabled={saving||!!draft||!serverOnline(server)||isVirtualPrinter(printer)} onClick={()=>void test()}><Printer size={14}/> Teste de impressão</AdminButton>{canEdit&&<AdminButton size="sm" loading={saving} disabled={saving||!valid||!draft} onClick={()=>void save()}>Salvar</AdminButton>}</div>}>
-  <section className="space-y-2 border-b border-border pb-4">
-   <div className="flex flex-wrap items-center justify-between gap-2">
-    <div><p className="text-sm font-semibold">Destino desta estação</p><p className="text-xs text-muted-foreground">{isDefault&&!canSetDefault?"Padrão incompatível com o papel atual. Remova ou ajuste o papel.":isDefault?"Padrão para etiquetas da OS, estoque e impressão rápida.":isVirtualPrinter(printer)?"Impressora virtual — não disponível para impressão direta.":isDocumentPrinter(server,printer)?"Documentos A4":!stored?.paper?"Configure e salve o papel para definir o padrão de etiquetas.":"Não definida como padrão de etiquetas."}</p></div>
-    {canEdit&&(isDefault||canSetDefault)&&<AdminButton size="sm" variant="secondary" disabled={saving||!!draft} onClick={()=>void changeDefault()}><Star size={15} className={isDefault?"fill-current":""}/>{isDefault?"Remover padrão":"Definir como padrão"}</AdminButton>}
-   </div>
-  </section>
-  <section className="space-y-3">
-   <h3 className="text-sm font-semibold">Papel</h3>
-   <div><label className="mb-1 block text-xs font-semibold">Papel ativo</label><AdminSelect disabled={!canEdit||saving} value={selected} onValueChange={id=>change({paper:id==="model"?null:id==="custom"?cleanPaper(paper??DEFAULT_PAPER):cleanPaper(options.find(p=>p.id===id)?.paper??DEFAULT_PAPER)})} options={[{value:"model",label:"Usar papel do modelo"},{value:"custom",label:"Personalizado"},...options.map(p=>({value:p.id,label:p.name}))]}/></div>
-   {paper&&<><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{number("Largura da etiqueta (mm)",paper.width,10,200,n=>changePaper({width:n}))}{number("Altura da etiqueta (mm)",paper.height,10,297,n=>changePaper({height:n}))}{number("Colunas",paper.columns,1,6,n=>changePaper({columns:n}),1)}{number("Intervalo (mm)",paper.gap,0,15,n=>changePaper({gap:n}))}{number("Margem lateral (mm)",paper.margin,0,20,n=>changePaper({margin:n}))}{number("Largura útil máxima (mm)",paper.maxWidth,20,210,n=>changePaper({maxWidth:n}))}</div><p className="text-xs text-muted-foreground">Bobina: {Number.isFinite(paperWidth(paper))?paperWidth(paper).toFixed(1):"—"} mm de largura por fileira.</p></>}
-  </section><section className="space-y-3 border-t border-border pt-4"><h3 className="text-sm font-semibold">Calibração</h3>
-   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{number("Vertical (mm)",vertical,-5,5,n=>setDraft({...current,vertical:n}))}{number("Horizontal (mm)",media.horizontalOffset,-5,5,n=>change({horizontalOffset:n}))}<div><label className="mb-1 block text-xs font-semibold">Resolução</label><AdminSelect disabled={!canEdit||saving} value={String(media.dpi)} onValueChange={v=>change({dpi:Number(v)===300?300:203})} options={[{value:"203",label:"203 dpi"},{value:"300",label:"300 dpi"}]}/></div></div>
-   <p className="text-xs text-muted-foreground">Vertical positivo desce; horizontal positivo move à direita. A área segura impede que o conteúdo ultrapasse o papel.</p>
-   {!valid&&<p className="text-xs text-destructive">Confira medidas, colunas e limites de calibração.</p>}
-  </section>
- </AdminDialog>;
 }
 export function PrintServersPanel({org,uid,canCreate,canEdit}:{org:string;uid:string;canCreate:boolean;canEdit:boolean}){
  const query=usePrintServers(org,uid,true,true),qc=useQueryClient();
@@ -181,7 +119,7 @@ export function PrintServersPanel({org,uid,canCreate,canEdit}:{org:string;uid:st
    </table>}
    {canEdit&&!!archived.data?.length&&<div className="border-t border-border px-4 py-2"><AdminButton variant="tertiary" size="sm" aria-expanded={showArchived} onClick={()=>setShowArchived(v=>!v)}>{showArchived?"Ocultar excluídas":"Estações excluídas"} ({archived.data.length})</AdminButton></div>}
   </AdminCard>
-  {configuring&&selectedServer&&<PrinterCalibration key={org+":"+configuring.server+":"+configuring.printer} org={org} server={selectedServer} printer={configuring.printer} profiles={profiles.data||[]} canEdit={canEdit} onSaved={refresh} onClose={()=>setConfiguring(null)}/>}
+  {configuring&&selectedServer&&<PrinterCalibrationDialog key={org+":"+configuring.server+":"+configuring.printer} org={org} server={selectedServer} printer={configuring.printer} profiles={profiles.data||[]} canEdit={canEdit} onSaved={refresh} onClose={()=>setConfiguring(null)}/>}
  </div>;
 }
 export function ServerPrinterPicker({servers,value,onChange}:{servers:PrintServer[];value:string;onChange:(value:string)=>void}){

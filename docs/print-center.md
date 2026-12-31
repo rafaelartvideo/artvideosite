@@ -10,6 +10,18 @@ A Elgin L-42 utiliza inicialmente papel 104 × 23 mm, 3 etiquetas de 32 × 23 mm
 
 Variáveis: empresa/data, produto/preco/sku/codigo, cliente, os/os_externa, equipamento/marca/modelo, além de colunas próprias de CSV (separador vírgula ou ponto e vírgula). Pesquisas no CRM são sob demanda e dependem das permissões da seção de origem. CSV tem limite de 500 registros. Escolher posição inicial para aproveitar fileiras parciais.
 
+## Avanço da bobina, ajustes e calibração (Elgin L-42)
+
+O CRM monta cada página em 203 ou 300 DPI e o agente a imprime no tamanho informado. A impressão pela OS, o **Teste de impressão** e o **Teste de alinhamento** do modal "Configurar impressora" usam o mesmo caminho; o teste só troca o conteúdo por dados demonstrativos.
+
+As configurações ficam na estação (`union_print_servers.printer_media`), por impressora:
+
+- **Sensor de intervalo (padrão):** cada fileira é uma página com a altura da etiqueta. Quem encontra a próxima etiqueta é a impressora, pelo sensor. O espaçamento vertical não entra no cálculo.
+- **Avanço contínuo:** a página inclui o espaçamento vertical (passo = altura + espaçamento). Fileiras do mesmo pedido são agrupadas em páginas de até 297 mm. Pedidos separados ainda podem acumular o arredondamento do driver, por isso o modo com sensor é o recomendado.
+- **Ajuste horizontal e vertical:** movem o conteúdo dentro da etiqueta, sem mudar o avanço. Não servem para corrigir deslocamento que cresce a cada fileira.
+
+O driver da L-42 não informa o tipo de sensor nem o intervalo: o modo de mídia fica gravado na própria impressora. O CRM não calibra o sensor. Conteúdo que sobe ou desce um pouco mais a cada fileira indica impressora em modo contínuo ou sensor não calibrado. No painel (manual da L42 PRO): segurar FEED até o LED verde piscar uma vez imprime o autoteste, que mostra o "Tipo de Etiqueta"; duas vezes inicia a calibração. Se a calibração falhar, a impressora passa sozinha para "Contínuo". Depois, conferir com o teste de alinhamento de 5, 10 e 20 fileiras.
+
 ## Union Print Agent (Windows)
 
 O projeto `tools/print-agent/UnionPrintAgent.csproj` é uma aplicação Windows .NET 8. O workflow Build Union Print Agent compila um instalador EXE x64 em português e o executável self-contained. A assinatura Authenticode ainda não foi contratada.

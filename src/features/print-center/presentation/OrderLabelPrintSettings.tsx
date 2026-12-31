@@ -5,8 +5,8 @@ import {notifyAdmin} from "@/shared/ui/admin/AdminFeedback";
 import {systemErrorMessage} from "@/shared/domain/error-message";
 import {DEFAULT_LABEL_LAYOUT,isValidOrderLabelLayout,readOrderLabelLayout,saveOrderLabelLayout,type OrderLabelLayout} from "@/features/orders/domain/order-label-print";
 
-export function OrderLabelPrintSettings({ canEdit }: { canEdit: boolean }) {
-  const [layout, setLayout] = useState<OrderLabelLayout>(() => readOrderLabelLayout());
+export function OrderLabelPrintSettings({ org, canEdit }: { org: string; canEdit: boolean }) {
+  const [layout, setLayout] = useState<OrderLabelLayout>(() => readOrderLabelLayout(org));
   const totalWidth = 3 * layout.width + 2 * layout.gap + 2 * layout.margin;
   const valid = isValidOrderLabelLayout(layout);
 
@@ -17,7 +17,7 @@ export function OrderLabelPrintSettings({ canEdit }: { canEdit: boolean }) {
   const saveSettings = () => {
     if (!valid) { notifyAdmin("Confira as medidas. A largura total não pode ultrapassar 104 mm.", "error"); return; }
     try {
-      saveOrderLabelLayout(layout);
+      saveOrderLabelLayout(layout, org);
       notifyAdmin("Configuração das etiquetas salva neste navegador.", "success");
     } catch (saveError) {
       notifyAdmin(systemErrorMessage(saveError, "Não foi possível salvar as configurações das etiquetas."), "error");

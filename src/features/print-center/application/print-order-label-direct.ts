@@ -13,14 +13,25 @@ export async function printOrderLabelDirect(org:string,uid:string,order:ServiceO
  let destination=resolveStationDestination(servers,saved,local,mobile);
  if(destination==="choose"){const own=stationScopedServers(servers,saved,local,mobile);const selected=choose?await choose(own):null;if(!selected)return "cancelled";destination=selected;}
  if(!availableLabelPrinter(stationScopedServers(servers,saved,local,mobile),destination))throw Error("Selecione uma impressora de etiquetas online na Central de impressão.");
- const layout=readOrderLabelLayout(),basePaper={...DEFAULT_PAPER,width:layout.width,height:layout.height,gap:layout.gap,margin:layout.margin,offset:layout.verticalOffset};
  const [serverId,printer]=JSON.parse(destination);
- const paper=printerPaper(basePaper,servers.find(s=>s.id===serverId),printer);
- const design=buildOrderLabelDesign(order,{...paper,offset:layout.verticalOffset,horizontalOffset:0},numberMode);
+ const job=buildOrderLabelJob({org,server:servers.find(s=>s.id===serverId),printer,order,numberMode});
  const number=String(order.os_number||"").trim();
- await dispatchSharedLabel({org,destination,servers,design,quantity:Math.min(layout.quantity,paper.columns),start:1,name:"Etiqueta OS "+number,values:{}});
+ await dispatchSharedLabel({org,destination,servers,design:job.design,quantity:job.quantity,start:1,name:"Etiqueta OS "+number,values:{}});
  try{savePreferredPrinter(org,uid,destination);}catch{/* the job has already been sent */}
  return true;
+}
+
+// Conteúdo demonstrativo do teste: tudo o mais vem do mesmo caminho da impressão pela OS.
+export const DEMO_LABEL_ORDER:ServiceOrderLabelOrder={os_number:"000000",external_os_number:"TESTE"};
+/**
+ * Papel, calibração, quantidade e desenho da etiqueta de OS para uma impressora.
+ * A impressão pela OS, o teste e a pré-visualização passam por aqui.
+ */
+export function buildOrderLabelJob({org,server,printer,order,numberMode="both"}:{org:string;server:SharedPrinterServer|undefined;printer:string;order:ServiceOrderLabelOrder;numberMode?:"both"|"external-only"}){
+ const layout=readOrderLabelLayout(org),basePaper={...DEFAULT_PAPER,width:layout.width,height:layout.height,gap:layout.gap,margin:layout.margin,offset:layout.verticalOffset};
+ const paper=printerPaper(basePaper,server,printer);
+ const design=buildOrderLabelDesign(order,{...paper,offset:layout.verticalOffset,horizontalOffset:0},numberMode);
+ return {design,paper,quantity:Math.min(layout.quantity,paper.columns)};
 }
 
 export function buildOrderLabelDesign(order:ServiceOrderLabelOrder,paper:LabelPaper,numberMode:"both"|"external-only"="both"):LabelDesign{
@@ -40,6 +51,6 @@ export function buildOrderLabelDesign(order:ServiceOrderLabelOrder,paper:LabelPa
 }
 export function renderOrderLabelForBrowser(popup:Window,org:string,order:ServiceOrderLabelOrder,numberMode:"both"|"external-only"="both"){
  const paper=readBrowserLabelPaper(org);
- if(!paper){renderServiceOrderLabel(popup,order,undefined,numberMode);return;}
- renderLabelPrint(popup,buildOrderLabelDesign(order,paper,numberMode),Math.min(readOrderLabelLayout().quantity,paper.columns),1,[],{},true);
+ if(!paper){renderServiceOrderLabel(popup,order,undefined,numberMode,org);return;}
+ renderLabelPrint(popup,buildOrderLabelDesign(order,paper,numberMode),Math.min(readOrderLabelLayout(org).quantity,paper.columns),1,[],{},true);
 }
