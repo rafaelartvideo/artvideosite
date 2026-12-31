@@ -16,6 +16,7 @@ using UnionWorld.Agent.Windows;
 // O Supabase é substituído por um servidor local de sinalização. No modo suporte, mouse/teclado, área de transferência e arquivos usam
 // implementações de teste: nada é injetado neste computador e a área de transferência real não é lida nem alterada.
 // Com --external nenhum navegador é aberto: o visualizador do CRM usa /session?mode=view|support, /signal e /signals (testes manuais).
+// Para os testes de falha: --monitors 2 (dois monitores sintéticos), --fault no-answer|no-route e a rota /drop (o computador derruba a conexão).
 // É loopback: valida codecs, protocolo e desempenho local, nunca a rede entre computadores.
 string Option(string name, string fallback) { var i = Array.IndexOf(args, "--" + name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback; }
 var seconds = int.Parse(Option("seconds", "10"));
@@ -28,11 +29,12 @@ var mode = Option("mode", "view");
 var browser = Option("browser", @"C:\Program Files\Google\Chrome\Application\chrome.exe");
 var port = int.Parse(Option("port", "5199"));
 var external = args.Contains("--external");
+var fault = Option("fault", "");
 var prefix = $"http://127.0.0.1:{port}/";
 if (args.Contains("--motion")) Motion.Start(monitor);
 
-IScreenCapture screen = source == "screen" ? new ScreenCaptureService(m => Console.WriteLine("agente: " + m)) : new Synthetic();
-var realtime = new Bridge();
+IScreenCapture screen = source == "screen" ? new ScreenCaptureService(m => Console.WriteLine("agente: " + m)) : new Synthetic(int.Parse(Option("monitors", "1")));
+var realtime = new Bridge { Fault = fault };
 var gateway = new Gateway(mode, codec, maxFps, maxWidth, maxKbps) { Capture = capture, Monitor = monitor };
 var factory = new VideoEncoderFactory((w, h, f, k) => new Vp8Encoder(w, h, f, k), m => Console.WriteLine("codificador: " + m));
 var input = new RecordedInput();
@@ -153,6 +155,7 @@ _ = Task.Run(async () =>
                 manager.Start(id);
                 response = new JsonObject { ["session"] = id.ToString(), ["topic"] = "wslive:" + id }.ToJsonString();
             }
+            else if (path == "/drop") manager.Stop("connection_failed");
             else if (path == "/signal") { var n = JsonNode.Parse(body)!.AsObject(); realtime.Raise(ctx.Request.QueryString["topic"], n["event"]!.GetValue<string>(), (JsonObject)n["payload"]!.DeepClone()); }
             else if (path == "/signals") { var list = new JsonArray(); var box = realtime.Channel(ctx.Request.QueryString["topic"]); while (box.Out.TryDequeue(out var s)) list.Add(new JsonObject { ["event"] = s.Event, ["payload"] = s.Payload.DeepClone() }); response = list.ToJsonString(); }
             else if (path == "/report") report.TrySetResult(body);
@@ -235,8 +238,9 @@ sealed class Bridge : IRealtimeConnection
     readonly ConcurrentDictionary<string, BridgeChannel> channels = new();
     volatile string latest = "";
     public bool Connected => true;
-    public BridgeChannel Channel(string? topic) => channels.GetOrAdd(topic ?? latest, t => new BridgeChannel(t));
-    public void Raise(string? topic, string name, JsonObject payload) => Channel(topic).Raise(name, payload);
+    public string Fault { get; init; } = "";
+    public BridgeChannel Channel(string? topic) => channels.GetOrAdd(topic ?? latest, t => new BridgeChannel(t) { Fault = Fault });
+    public void Raise(string? topic, string name, JsonObject payload) { if (Fault != "no-route" || name != "ice") Channel(topic).Raise(name, payload); }
     public Task<IRealtimeChannel> JoinAsync(string topic, CancellationToken ct) { latest = topic; return Task.FromResult<IRealtimeChannel>(Channel(topic)); }
 }
 
@@ -246,7 +250,17 @@ sealed class BridgeChannel(string topic) : IRealtimeChannel
     public string Topic => topic;
     public event Action<string, JsonObject>? Broadcast;
     public void Raise(string name, JsonObject payload) => Broadcast?.Invoke(name, payload);
-    public Task SendAsync(string eventName, JsonObject payload, CancellationToken ct) { Out.Enqueue((eventName, payload)); return Task.CompletedTask; }
+    public string Fault { get; init; } = "";
+    public Task SendAsync(string eventName, JsonObject payload, CancellationToken ct)
+    {
+        if (Fault == "no-answer" && eventName == "answer") return Task.CompletedTask;
+        if (Fault == "no-route")
+        {
+            if (eventName == "ice") return Task.CompletedTask;
+            if (eventName == "answer") payload = new JsonObject { ["sdp"] = string.Join("\r\n", payload["sdp"]!.GetValue<string>().Split("\r\n").Where(line => !line.StartsWith("a=candidate"))) };
+        }
+        Out.Enqueue((eventName, payload)); return Task.CompletedTask;
+    }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
@@ -324,13 +338,13 @@ static class Motion
     }
 }
 
-sealed class Synthetic : IScreenCapture
+sealed class Synthetic(int monitors = 1) : IScreenCapture
 {
     const int Width = 1920, Height = 1080;
     byte[]? tall; int offset;
     public string Backend => "synthetic";
     public void Release() { }
-    public IReadOnlyList<MonitorInfo> Monitors() => new[] { new MonitorInfo(0, "Sintético", Width, Height, true) };
+    public IReadOnlyList<MonitorInfo> Monitors() => Enumerable.Range(0, monitors).Select(i => new MonitorInfo(i, "Sintético " + (i + 1), Width, Height, i == 0)).ToArray();
     public ScreenFrame? Capture(int monitorIndex, int maxWidth, int quality) => null;
     public RawFrame? CaptureRaw(int monitorIndex, int maxWidth) => null;
 

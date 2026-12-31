@@ -89,7 +89,7 @@ sealed class FakePeer : IRtcPeer
     public event Action? ChannelOpened;
     public ConcurrentQueue<byte[]> Binary { get; } = new();
     public ConcurrentQueue<string> Text { get; } = new();
-    public bool Disposed; public string? Offer; public int Candidates; public bool AutoAck = true;
+    public bool Disposed; public bool OpensChannel = true; public string? Offer; public int Candidates; public bool AutoAck = true;
     public long BufferedBytes => 0;
     public string? VideoCodec { get; set; }
     public ConcurrentQueue<TimeSpan> Video { get; } = new();
@@ -100,7 +100,8 @@ sealed class FakePeer : IRtcPeer
     {
         Offer = offerSdp; Servers = servers; Codecs = codecs;
         LocalCandidate?.Invoke("candidate:1 1 udp 1 10.0.0.1 5000 typ host", "0", 0);
-        Task.Run(() => { StateChanged?.Invoke("connected"); ChannelOpened?.Invoke(); });
+        var opens = OpensChannel;
+        Task.Run(() => { StateChanged?.Invoke("connected"); if (opens) ChannelOpened?.Invoke(); });
         return Task.FromResult("v=0 answer");
     }
     public IReadOnlyList<IceServer> Servers = Array.Empty<IceServer>();
@@ -388,6 +389,26 @@ public class LiveSessionTests
         await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
         Assert.True(peers.Last!.Binary.Count <= 12, "no máximo 2 quadros em voo (3 blocos cada), mesmo sem confirmação");
         Assert.Equal("stalled", rig.Gateway.LastArgs["workstation_live_end_v1"]["p_reason"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Conexao_sem_canal_de_dados_encerra_com_o_motivo_e_sem_mostrar_indicador()
+    {
+        var rig = new Rig();
+        rig.Manager = new LiveSessionManager(rig.Gateway, rig.Realtime, rig.Screen, rig.Indicator, new ClosedChannelPeers(new FakePeers())) { ChannelTimeout = TimeSpan.FromMilliseconds(200) };
+        rig.Manager.Start(Session);
+        await Until(() => rig.Realtime.Channels.ContainsKey($"wslive:{Session}"));
+        rig.Channel.Raise("offer", new JsonObject { ["sdp"] = "v=0 offer" });
+        await rig.Manager.WaitIdleAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("channel_timeout", rig.Gateway.LastArgs["workstation_live_end_v1"]["p_reason"]!.GetValue<string>());
+        Assert.Contains(rig.Channel.Sent, m => m.Event == "bye" && m.Payload["reason"]!.GetValue<string>() == "channel_timeout");
+        Assert.Equal(0, rig.Indicator.Shown);
+        Assert.Equal(0, rig.Screen.Captures);
+    }
+
+    sealed class ClosedChannelPeers(FakePeers inner) : IRtcPeerFactory
+    {
+        public IRtcPeer Create() { var p = (FakePeer)inner.Create(); p.OpensChannel = false; return p; }
     }
 
     sealed class NoAckPeers(FakePeers inner) : IRtcPeerFactory

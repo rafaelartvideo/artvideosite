@@ -27,6 +27,11 @@ test("o visualizador usa canal privado só para sinalização e WebRTC para os q
 test("a sessão é sempre encerrada no banco e reportada periodicamente", () => {
   assert.ok(viewer.includes("endLive(session, reason)") && viewer.includes("reportLive(sessionId") && viewer.includes("this.sessionId !== sessionId"));
   assert.ok(viewer.includes("MAX_RECONNECTS"));
+  // a negociação tem prazo, o motivo vai para a auditoria e o contador só zera com vídeo (sem repetir para sempre)
+  assert.ok(viewer.includes("Date.now() - this.offeredAt > NEGOTIATION_TIMEOUT_MS") && viewer.includes("await this.teardown(code)"));
+  assert.ok(viewer.includes("this.gotFrame = true; this.reconnects = 0;") && !viewer.includes("this.channelOpenedAt = Date.now(); this.reconnects = 0;"));
+  // o "bye" do computador pelo canal de sinalização traz o motivo, e fechar durante a reconexão não reabre a sessão
+  assert.ok(viewer.includes('channel.on("broadcast", { event: "bye" }') && viewer.includes("if (generation !== this.monitorRestartGeneration) return;"));
   assert.ok(dialog.includes('addEventListener("pagehide"') && dialog.includes("void viewer.stop()"));
 });
 

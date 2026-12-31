@@ -5,6 +5,7 @@ import { LIVE_STATE_LABELS, type LiveVisualState } from "../domain/live-state";
 const DOT: Partial<Record<LiveVisualState, string>> = {
   online: "bg-emerald-500", offline: "bg-muted-foreground/50", ended: "bg-muted-foreground/50",
   negotiating: "bg-primary animate-pulse motion-reduce:animate-none",
+  starting: "bg-primary animate-pulse motion-reduce:animate-none",
   reconnecting: "bg-amber-500 animate-pulse motion-reduce:animate-none",
   streaming: "bg-red-500 animate-pulse motion-reduce:animate-none",
 };

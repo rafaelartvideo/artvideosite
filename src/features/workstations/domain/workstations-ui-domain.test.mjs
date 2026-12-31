@@ -43,6 +43,9 @@ test("estado do cartão: 'Ao vivo' somente com quadros recebidos; suporte espera
   assert.equal(state.stationLiveState({ online: true, session: { status: "active", mode: "support", consent: null } }), "awaiting_consent");
   assert.equal(state.stationLiveState({ online: true, session: { status: "active", receiving: true } }), "streaming");
   assert.equal(state.viewerLiveState("connecting"), "negotiating");
+  // conexão, início da captura e vídeo são estados diferentes
+  assert.equal(state.viewerLiveState("starting_capture"), "starting");
+  assert.equal(state.LIVE_STATE_LABELS.starting, "Iniciando captura");
   assert.equal(state.viewerLiveState("live"), "streaming");
 });
 
@@ -88,4 +91,32 @@ test("suporte remoto só é oferecido quando permitido, liberado no computador e
   assert.equal(screens.canSupport({ ...station, remote_allowed: false }, true, true), false);
   assert.equal(screens.canSupport({ ...station, session: { mine: false } }, true, true), false);
   assert.equal(screens.canSupport({ ...station, online: false }, true, true), false);
+});
+
+const failure = await load("live-failure");
+
+test("a negociação que não termina diz em qual etapa parou", () => {
+  const code = snapshot => failure.negotiationFailure(snapshot).code;
+  assert.equal(code({ answered: false, iceState: "new", connectionState: "new" }), "no_answer");
+  assert.equal(code({ answered: true, iceState: "checking", connectionState: "connecting" }), "ice_failed");
+  assert.equal(code({ answered: true, iceState: "connected", connectionState: "connecting" }), "secure_failed");
+  assert.equal(code({ answered: true, iceState: "completed", connectionState: "connected" }), "channel_not_opened");
+});
+
+test("canal aberto sem vídeo separa captura não iniciada de quadro que não chegou", () => {
+  assert.equal(failure.firstFrameFailure(false).code, "capture_not_started");
+  const noVideo = failure.firstFrameFailure(true, "acesso negado [0x80070005]");
+  assert.equal(noVideo.code, "no_video");
+  assert.ok(noVideo.message.includes("Captura: acesso negado [0x80070005]."));
+});
+
+test("os motivos do agente e do banco são explicados e só os passageiros são repetidos", () => {
+  for (const reason of ["no_offer", "connect_timeout", "channel_timeout", "connection_failed", "stalled", "error", "capture_failed", "encoder_failed"]) assert.equal(failure.endReason(reason).retry, true, reason);
+  for (const reason of ["not_accepted", "consent_denied", "policy_denied", "permission_lost", "local_user", "time_limit", "replaced"]) assert.equal(failure.endReason(reason).retry, false, reason);
+  assert.equal(failure.endReason("toString"), null);
+  assert.equal(failure.endReason(null), null);
+  // o banco só grava até 60 caracteres de motivo
+  for (const reason of ["no_answer", "ice_failed", "secure_failed", "channel_not_opened", "capture_not_started", "no_video"]) assert.match(reason, /^[a-z_]{1,60}$/);
+  // o visualizador espera o aceite por mais que um sincronismo (60 s) e menos que o limite do banco (90 s)
+  assert.ok(failure.DEVICE_WAIT_TIMEOUT_MS > 60_000 && failure.DEVICE_WAIT_TIMEOUT_MS < 90_000);
 });
