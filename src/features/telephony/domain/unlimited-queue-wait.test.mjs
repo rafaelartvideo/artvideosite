@@ -41,5 +41,5 @@ test('internal flow save is independent of SIP status and audio is visible on th
  assert.match(ui,/disabled=\{!writable\|\|lockedLink\|\|externalRouteBlocked\} onClick=\{save\}/);
  assert.match(ui,/if\(numbers.length\)\{[\s\S]*?telephony\?\.hot_inbound_ready/);
  assert.doesNotMatch(ui,/AdminSubsectionTabs|tab==='audio'/);
- assert.match(ui,/>Fluxos<\/h2>[\s\S]*>Áudios<\/h2>/);
+ assert.match(ui,/<PbxSection title="Fluxos"[\s\S]*<PbxSection title="Áudios"/);
 });

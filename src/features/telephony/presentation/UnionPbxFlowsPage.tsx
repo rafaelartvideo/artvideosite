@@ -3,12 +3,12 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PbxStandardVoicePreview } from './PbxStandardVoicePreview';
 import { UnionPbxReceptionAudioPublisher } from './UnionPbxReceptionSettings';
 import { ArrowLeft, Pencil, Power, Volume2, Plus, Trash2, LoaderCircle, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { PbxStatus, PbxSyncStatus } from './PbxSettingsUi';
+import { PbxStatus, PbxSyncStatus, PbxSection } from './PbxSettingsUi';
 import { formatPhone } from '@/shared/domain/formatters';
 import { useAuth } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { startForegroundPolling } from '@/infrastructure/query/foreground-polling';
-import { PageHeader, AdminButton, AdminCard, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
+import { PageHeader, AdminButton, AdminSectionEmpty } from '@/shared/ui/admin/AdminLayout';
 import { AdminSelect, FInput, FToggle, AdminFieldLabel } from '@/shared/ui/admin/AdminFormControls';
 import { AdminWorkspaceSkeleton } from '@/shared/ui/admin/AdminWorkspaceSkeleton';
 import { listUniversalTelephony, saveInboundDestination, type UniversalEnvelope } from '../application/universal-telephony';
@@ -403,11 +403,10 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
         <PbxSettingsFooter><AdminButton variant="secondary" disabled={busy||(maintenanceNumbers.length>0&&externalRouteBlocked)} onClick={maintenanceNumbers.length?restoreAndExit:()=>{setEditorOpen(false);setEntryNumber('');}}><ArrowLeft size={16}/>{maintenanceNumbers.length?"Restaurar vínculo e sair":"Voltar"}</AdminButton><AdminButton disabled={!writable||lockedLink||externalRouteBlocked} onClick={save}>{maintenanceNumbers.length?"Salvar e restabelecer entrada":entryNumber?"Salvar e vincular número":"Salvar fluxo"}</AdminButton></PbxSettingsFooter>
         </>}
       </section>}
-      {!editorOpen&&<section className="space-y-3">
-        <h2 className="text-sm font-semibold">Fluxos</h2>
-        <PbxSettingsFooter><AdminButton disabled={!writable} onClick={()=>{setPreview(null);beginNewFlow();}}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
+      {!editorOpen&&<section className="min-w-0">
+        <PbxSection title="Fluxos" count={flows.length} flush>
         {!flows.length && <AdminSectionEmpty>Nenhum fluxo cadastrado. Para atendimento direto, vincule a linha SIP à fila ou ao ramal.</AdminSectionEmpty>}
-        {flows.length>0&&<AdminCard square><div className="overflow-x-auto"><table className="w-full min-w-[800px] border-collapse text-left text-sm">
+        {flows.length>0&&<div className="overflow-x-auto"><table className="w-full min-w-[800px] border-collapse text-left text-sm">
           <thead className="bg-muted/40 text-muted-foreground text-xs"><tr>{['Fluxo','Número de entrada','Dentro do horário','Fora do horário','Situação','Ações'].map(label=><th key={label} scope="col" className="border-b border-border px-2.5 py-3 font-semibold whitespace-nowrap">{label}</th>)}</tr></thead>
           <tbody>{flows.map(flow=>{const numbers=linkedNumbers(flow.id);const status=flow.provisioning_status==='failed'||(numbers.length>0&&telephony?.status==='failed')?'failed':flow.provisioning_status==='pending'||(numbers.length>0&&telephony?.status!=='applied')?'pending':'applied';return <tr key={flow.id} className="border-b border-border/60 last:border-b-0 align-middle">
             <td className="px-2.5 py-3"><p className="font-semibold">{flow.name}</p><p className="mt-1 text-muted-foreground">{flow.config.mode==='direct'?'Encaminhamento direto':'Menu de opções'}</p></td>
@@ -416,12 +415,14 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
             <td className="px-2.5 py-3">{flow.config.schedule_enabled?destinationLabel(flow.config.closed_target):'Sem restrição'}</td>
             <td className="px-2.5 py-3"><div className="flex flex-col items-start gap-1"><PbxStatus tone={flow.enabled?'success':'neutral'}>{flow.enabled?'Ativo':'Inativo'}</PbxStatus><PbxSyncStatus status={status}/></div></td>
             <td className="px-2.5 py-3"><div className="flex flex-wrap items-center gap-1.5">{canManage&&<><AdminButton variant="tertiary" size="sm" disabled={!writable||!telephony||(numbers.length>0&&routePending)||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow)}><Pencil size={14}/> Editar</AdminButton><AdminButton variant={flow.enabled?'quaternary':'success'} size="sm" disabled={!writable||!telephony||(numbers.length>0&&routePending)||flow.provisioning_status==='pending'} onClick={()=>beginEdit(flow,flow.enabled?'deactivate':'activate')}><Power size={14}/> {flow.enabled?'Desativar':'Ativar'}</AdminButton>{flow.provisioning_status==='failed'&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>retryFlow(flow.id,flow.enabled)}>Tentar novamente</AdminButton>}</>}</div>{flow.last_error&&<p role="alert" className="mt-1 text-destructive">{flow.last_error}</p>}</td>
-          </tr>;})}</tbody></table></div></AdminCard>}
+          </tr>;})}</tbody></table></div>}
+      </PbxSection>
+        <PbxSettingsFooter><AdminButton disabled={!writable} onClick={()=>{setPreview(null);beginNewFlow();}}><Plus size={16}/> Novo fluxo</AdminButton></PbxSettingsFooter>
       </section>}
-      {!editorOpen&&<div className="space-y-3 border-t border-border pt-4"><h2 className="text-sm font-semibold">Áudios</h2><p className="text-xs text-muted-foreground">Biblioteca de saudações para fluxos e filas.</p>
+      {!editorOpen&&<PbxSection title="Áudios" actions={canPublishReception&&<AdminButton variant="secondary" size="sm" disabled={!writable} onClick={()=>setUploadOpen(value=>!value)}><Plus size={16}/> Novo áudio personalizado</AdminButton>}><div className="space-y-3"><p className="text-xs text-muted-foreground">Biblioteca de saudações para fluxos e filas.</p>
       <section className="space-y-3"><h2 className="text-sm font-semibold">Vozes padrão</h2><PbxStandardVoicePreview key={activeOrganizationId||'none'}/></section>
       <section className="space-y-3 border-t border-border pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Saudações personalizadas</h2>{canPublishReception&&<AdminButton variant="secondary" disabled={!writable} onClick={()=>setUploadOpen(value=>!value)}><Plus size={16}/> Novo áudio personalizado</AdminButton>}</div>
+        <h2 className="text-sm font-semibold">Saudações personalizadas</h2>
         {!canPublishReception&&<p className="text-xs text-muted-foreground">Solicite à Union World uma saudação exclusiva para sua empresa.</p>}
         {canPublishReception && (uploadOpen||pendingUpload) && <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2"><FInput id="pbx-prompt-label" label="Nome do aviso" value={label} maxLength={80} disabled={!writable || Boolean(pendingUpload)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setLabel(event.target.value)} /><FInput key={fileKey} id="pbx-prompt-file" label="Arquivo de áudio" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg" disabled={!writable || Boolean(pendingUpload)} onChange={(event: React.ChangeEvent<HTMLInputElement>) => setFile(event.target.files?.[0] || null)} /></div>
@@ -438,7 +439,7 @@ export function UnionPbxFlowsPage({ onBack, onSyncStateChange, onCloseBlockedCha
             {canPublishReception&&<AdminButton variant="danger" size="sm" disabled={!writable || receptionGrants.includes(prompt.id) || flows.some(flow => flow.enabled && [flow.config.prompt_id, flow.config.closed_prompt_id].includes(prompt.id))} onClick={() => void operate(async (api, current) => { await api.deletePrompt(prompt); if (current()) { if (pendingUpload?.prompt.id === prompt.id) setPendingUpload(null); setNotice('Aviso excluído.'); refresh(); } })} ><Trash2 size={16}/> Excluir</AdminButton>}
           </div>}
         </div>)}</div>
-      </section></div>}
+      </section></div></PbxSection>}
     </>}
   </div>;
 }
