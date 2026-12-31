@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, MonitorCheck, MonitorOff, Radio, RefreshCw } from "lucide-react";
 import { AdminButton, AdminCard, Section } from "@/shared/ui/admin/AdminLayout";
-import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { APPLICATION_CATALOG, fetchApplicationRelease } from "@/features/applications/domain/application-catalog";
 import { STATE_LABELS, isOutdated } from "../domain/screens-format";
@@ -40,7 +40,7 @@ export function OverviewTab({ organizationId, canUpdates }: { organizationId: st
   });
 
   if (overview.isError) return <p role="alert" className="text-sm text-red-600">Não foi possível carregar a visão geral. <button className="underline" onClick={() => void overview.refetch()}>Tentar novamente</button></p>;
-  if (!data) return <p className="text-sm text-muted-foreground" role="status">Carregando…</p>;
+  if (!data) return <AdminModuleLoading className="flex-1" label="Carregando visão geral" />;
   const alerts: string[] = [];
   if (!data.monitoring_enabled) alerts.push("O monitoramento está desligado nesta empresa: os computadores não enviam presença, estado nem telemetria.");
   if (data.offline_over_24h > 0) alerts.push(`${data.offline_over_24h} computador${data.offline_over_24h === 1 ? "" : "es"} sem conexão há mais de 24 horas.`);
@@ -61,7 +61,7 @@ export function OverviewTab({ organizationId, canUpdates }: { organizationId: st
     {alerts.length > 0 && <AdminCard className="border-amber-500/40 p-4"><div role="status" className="space-y-1">
       {alerts.map(text => <p key={text} className="flex items-start gap-2 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />{text}</p>)}
     </div></AdminCard>}
-    <Section title="Versões instaladas" description={latest.data ? `Última versão publicada: ${latest.data}.` : "Consultando a última versão publicada…"}
+    <Section title="Versões instaladas" description={latest.data ? `Última versão publicada: ${latest.data}.` : undefined}
       actions={canUpdates && outdated.length > 0 ? <AdminButton size="sm" onClick={() => update.mutateAsync()}><RefreshCw size={14} /> Atualizar {outdated.length} desatualizado{outdated.length === 1 ? "" : "s"}</AdminButton> : undefined}>
       {Object.keys(data.versions).length === 0 ? <p className="text-sm text-muted-foreground">Nenhum computador vinculado.</p> :
         <ul className="flex flex-wrap gap-2 text-sm">{Object.entries(data.versions).sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true })).map(([version, count]) =>

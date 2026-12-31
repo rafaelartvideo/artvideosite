@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 
 export type SettingsProps = { organizationId: string; onDirtyChange: (dirty: boolean) => void };
@@ -53,5 +53,5 @@ export function HeaderToggle({ label, checked, onChange }: { label: string; chec
 }
 
 export function Loading({ error }: { error: boolean }) {
-  return <p role={error ? "alert" : "status"} className="text-sm text-muted-foreground">{error ? "Não foi possível carregar estas configurações." : "Carregando…"}</p>;
+  return error ? <p role="alert" className="text-sm text-muted-foreground">Não foi possível carregar estas configurações.</p> : <AdminModuleLoading label="Carregando configurações" />;
 }

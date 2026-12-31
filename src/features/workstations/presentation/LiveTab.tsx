@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Eye, Monitor, MonitorOff, Square, Wrench } from "lucide-react";
 import { AdminButton, AdminCard } from "@/shared/ui/admin/AdminLayout";
-import { EmptyState } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading, LoadingSpinner, EmptyState } from "@/shared/ui/admin/AdminFeedback";
 import { canSupport, canWatch, STATE_LABELS, type ScreenStation } from "../domain/screens-format";
 import { formatLastSeen } from "../domain/workstation-format";
 import { isStaleCapture, stationLiveState } from "../domain/live-state";
@@ -39,7 +39,7 @@ function LiveTabSessions({ organizationId, canLive, canCaptures, canRemote }: Pr
     setSupporting(previous => previous && data?.stations.some(station => station.id === previous.id && canSupport(station, live, canRemote && data?.remote_enabled === true)) ? previous : null);
   }, [previewAllowed, data, live, canRemote]);
   if (overview.isError) return <p role="alert" className="text-sm text-red-600">Não foi possível carregar o monitoramento ao vivo. <button className="underline" onClick={() => void overview.refetch()}>Tentar novamente</button></p>;
-  if (!data) return <p className="text-sm text-muted-foreground" role="status">Carregando…</p>;
+  if (!data) return <AdminModuleLoading className="flex-1" label="Carregando monitoramento ao vivo" />;
   return <div className="space-y-3">
     {reason && <AdminCard className="p-3 text-sm"><p role="status">{reason}</p></AdminCard>}
     {data.stations.length === 0 ? <EmptyState icon={MonitorOff} title="Nenhum computador vinculado" message="Vincule um computador para acompanhar a tela." /> :
@@ -80,7 +80,7 @@ function StationCard({ organizationId, station, canCaptures, watchable, supporta
     <div className="relative aspect-video overflow-hidden border-b border-border bg-muted/40">
       {preview ? <>{expanded && <div className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">Transmissão aberta</div>}{preview}</> : <>{thumb.data
         ? <img src={thumb.data} alt={`Última captura de ${station.name}`} className="h-full w-full object-contain" loading="lazy" />
-        : <div className="grid h-full place-items-center text-muted-foreground"><span className="flex flex-col items-center gap-1 text-xs"><Monitor size={28} aria-hidden />{captureId && thumb.isPending ? "Carregando miniatura…" : "Sem captura recente"}</span></div>}
+        : <div className="grid h-full place-items-center text-muted-foreground">{captureId && thumb.isPending ? <span className="text-primary" role="status" aria-label="Carregando miniatura"><LoadingSpinner size="sm" /></span> : <span className="flex flex-col items-center gap-1 text-xs"><Monitor size={28} aria-hidden />Sem captura recente</span>}</div>}
       <LiveStateBadge state={state} className="absolute left-2 top-2" />
       {thumb.data && station.latest_capture && <span className={`absolute bottom-1 right-1 rounded bg-card/90 px-1.5 py-0.5 text-[11px] ${stale ? "font-semibold text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>
         {stale ? "Imagem antiga · " : "Captura · "}{formatLastSeen(station.latest_capture.taken_at)}</span>}</>}

@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, DownloadCloud, PauseCircle, PlayCircle, RefreshCw, Search } from "lucide-react";
 import { AdminButton, AdminCard, Section } from "@/shared/ui/admin/AdminLayout";
 import { FInput, FSelect, FToggle } from "@/shared/ui/admin/AdminFormControls";
-import { EmptyState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading, EmptyState, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { formatLastSeen } from "../domain/workstation-format";
 import {
@@ -54,7 +54,7 @@ export function UpdatesTab({ organizationId, canManage }: { organizationId: stri
   const stations = data?.stations ?? [];
   const outdated = useMemo(() => stations.filter(s => s.outdated === true), [stations]);
   if (query.isError) return <p role="alert" className="text-sm text-red-600">Não foi possível carregar as atualizações. <button className="underline" onClick={() => void query.refetch()}>Tentar novamente</button></p>;
-  if (!data) return <p className="text-sm text-muted-foreground" role="status">Carregando…</p>;
+  if (!data) return <AdminModuleLoading className="flex-1" label="Carregando atualizações" />;
 
   const toggle = (id: string) => setSelected(current => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const allSelected = stations.length > 0 && stations.every(s => selected.has(s.id));

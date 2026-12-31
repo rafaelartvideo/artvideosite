@@ -1,3 +1,4 @@
+import { AdminModuleLoading } from "@/shared/ui/admin/AdminFeedback";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, DownloadCloud, Image as ImageIcon, LayoutDashboard, Monitor, MonitorPlay, Settings2 } from "lucide-react";
@@ -42,7 +43,7 @@ export function WorkstationsPage({ onBack }: { onBack?: () => void }) {
   if (!activeOrganizationId || !hasPermission("workstations.view")) {
     return <p className="py-8 text-center text-sm text-muted-foreground">Sem permissão para acessar Estações de trabalho.</p>;
   }
-  return <div className="min-w-0 space-y-4">
+  return <div className="flex min-h-full min-w-0 flex-col gap-4">
     <OperationPageHeader onBack={onBack} title={<span className="inline-flex min-w-0 items-center gap-2">Estações de trabalho
       {canOpenSettings(settings) && <AdminIconButton ariaLabel="Configurações" onClick={() => setSettingsOpen(true)}><Settings2 size={17} /></AdminIconButton>}
     </span>} />
@@ -60,9 +61,10 @@ export function WorkstationsPage({ onBack }: { onBack?: () => void }) {
 function ActivityTab({ organizationId }: { organizationId: string }) {
   const events = useQuery({ queryKey: ["workstations", organizationId, "activity"], queryFn: () => listWorkstationActivity(organizationId), staleTime: 30_000 });
   const presence = useQuery({ queryKey: ["workstations", organizationId, "presence"], queryFn: () => listPresence(organizationId, dayText(-6), dayText(0)), staleTime: 60_000 });
+  if (presence.isPending && events.isPending) return <AdminModuleLoading className="flex-1" label="Carregando atividade" />;
   return <div className="space-y-4">
     <Section title="Presença nos últimos 7 dias" description="Totais agregados por computador. Sem teclas, sem títulos de janela e sem captura de tela.">
-      {presence.isPending ? <p role="status" className="text-sm text-muted-foreground">Carregando…</p>
+      {presence.isPending ? <AdminModuleLoading label="Carregando presença" />
         : presence.isError ? <p role="alert" className="text-sm text-red-600">Não foi possível carregar a presença.</p>
         : !presence.data?.length ? <p className="text-sm text-muted-foreground">Sem dados de presença. O monitoramento precisa estar ativo em Configurações → Monitoramento.</p>
         : <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-sm">
@@ -72,7 +74,7 @@ function ActivityTab({ organizationId }: { organizationId: string }) {
         </table></div>}
     </Section>
     <Section title="Histórico de atividade">
-      {events.isPending ? <p role="status" className="text-sm text-muted-foreground">Carregando…</p>
+      {events.isPending ? <AdminModuleLoading label="Carregando histórico" />
         : events.isError ? <p role="alert" className="text-sm text-red-600">Não foi possível carregar o histórico.</p>
         : !events.data?.length ? <p className="text-sm text-muted-foreground">Nenhuma atividade registrada.</p>
         : <ul className="divide-y divide-border text-sm">{events.data.map(event => <li key={event.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
