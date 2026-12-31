@@ -1,6 +1,7 @@
 import {Fragment,useEffect,useState} from "react";
+import {createPortal} from "react-dom";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {Copy,Download,Printer,Server,ShieldCheck,Trash2,Link2,Pause,Play,Monitor,Settings2,Star} from "lucide-react";
+import {ChevronDown,Printer,Trash2,Pause,Play,Monitor,Settings2,Star} from "lucide-react";
 import {supabase} from "@/lib/supabase";
 import {AdminButton,AdminCard,AdminCardHeader,AdminIconButton} from "@/shared/ui/admin/AdminLayout";
 import {AdminSelect,FInput} from "@/shared/ui/admin/AdminFormControls";
@@ -18,7 +19,7 @@ export type PrintServer=SharedPrinterServer;
 export function usePrintServers(org:string,uid:string,enabled:boolean,autoRefresh=false){
  return useQuery({queryKey:["print-center",org,uid,"servers"],enabled,staleTime:30_000,refetchInterval:autoRefresh?30_000:false,refetchOnWindowFocus:autoRefresh,queryFn:()=>fetchSharedPrinters(org)});
 }
-export function PrintServersPanel({org,uid,canCreate,canEdit}:{org:string;uid:string;canCreate:boolean;canEdit:boolean}){
+export function PrintServersPanel({org,uid,canEdit,headerSlot}:{org:string;uid:string;canEdit:boolean;headerSlot:HTMLElement|null}){
  const query=usePrintServers(org,uid,true,true),qc=useQueryClient();
  const [probe,setProbe]=useState<LocalStationProbe|null>(null),[probing,setProbing]=useState(false);
  const identify=async()=>{if(probing)return;setProbing(true);try{const result=await probeLocalPrintStation();setProbe(result);qc.setQueryData(["print-local-station",org,uid],result.station);await query.refetch();}finally{setProbing(false);}};
@@ -41,61 +42,48 @@ export function PrintServersPanel({org,uid,canCreate,canEdit}:{org:string;uid:st
  };
  const profiles=useQuery({queryKey:["print-center",org,uid,"printer-media-profiles"],queryFn:async()=>{const {data,error}=await db.from("union_printer_profiles").select("id,name,paper").eq("organization_id",org).eq("archived",false).order("name").limit(100);if(error)throw error;return (data||[]) as NamedPaper[];}});
  const [busy,setBusy]=useState(false);
- const [legacy,setLegacy]=useState(false);
- const [pair,setPair]=useState<{server_id:string;code:string;expires_at:string}|null>(null);
- const archived=useQuery({queryKey:["print-center",org,uid,"archived-servers"],enabled:canEdit,queryFn:async()=>{const {data,error}=await db.from("union_print_servers").select("id,name").eq("organization_id",org).eq("archived",true).order("name").limit(100);if(error)throw error;return (data||[]) as {id:string;name:string}[];}});
- const [showArchived,setShowArchived]=useState(false);
- const refresh=()=>Promise.all([qc.invalidateQueries({queryKey:["print-center",org,uid,"servers"],exact:true}),qc.invalidateQueries({queryKey:["print-center",org,uid,"archived-servers"],exact:true})]);
- const restoreServer=async(s:{id:string;name:string})=>{
-  if(!canEdit||busy||!window.confirm("Restaurar "+s.name+" à Central de impressão?"))return;
-  setBusy(true);
-  try{const {error}=await db.from("union_print_servers").update({archived:false,enabled:true}).eq("organization_id",org).eq("id",s.id).eq("archived",true).select("id").single();if(error)throw error;await refresh();notifyAdmin("Estação restaurada.","success");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setBusy(false);}
- };
- const issue=async(serverId:string|null)=>{
-  const {data,error}=await db.rpc("issue_union_print_pairing",{p_organization_id:org,p_server_id:serverId,p_name:serverId?null:"Nova estação · "+crypto.randomUUID().slice(0,8)});
-  if(error)throw error;setPair(data);await refresh();
- };
- const create=async()=>{
-  if(!canCreate||busy)return;setBusy(true);setPair(null);
-  try{await issue(null);}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setBusy(false);}
- };
- const change=async(s:PrintServer,rotate=false)=>{
+ const [expanded,setExpanded]=useState<ReadonlySet<string>>(new Set());
+ const toggle=(id:string)=>setExpanded(current=>{const next=new Set(current);if(!next.delete(id))next.add(id);return next;});
+ const refresh=()=>qc.invalidateQueries({queryKey:["print-center",org,uid,"servers"],exact:true});
+ const change=async(s:PrintServer)=>{
   if(!canEdit||busy)return;
-  if(!window.confirm(rotate?"Gerar código de pareamento? O agente atual será desconectado.":s.enabled?"Desativar servidor? Novos trabalhos serão bloqueados, mas o pareamento será preservado.":"Ativar este servidor?"))return;
-  setBusy(true);setPair(null);
-  try{if(rotate)await issue(s.id);else{const {error}=await db.from("union_print_servers").update({enabled:!s.enabled}).eq("organization_id",org).eq("id",s.id).select("id").single();if(error)throw error;await refresh();}}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setBusy(false);}
+  if(!window.confirm(s.enabled?"Desativar servidor? Novos trabalhos serão bloqueados, mas o pareamento será preservado.":"Ativar este servidor?"))return;
+  setBusy(true);
+  try{const {error}=await db.from("union_print_servers").update({enabled:!s.enabled}).eq("organization_id",org).eq("id",s.id).select("id").single();if(error)throw error;await refresh();}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setBusy(false);}
  };
  const removeServer=async(s:PrintServer)=>{
-  if(!canEdit||busy||!window.confirm("Excluir "+s.name+"? A estação será retirada apenas da Central de impressão. O vínculo do computador e o histórico serão preservados. Você poderá restaurá-la."))return;
-  setBusy(true);setPair(null);
+  if(!canEdit||busy||!window.confirm("Excluir "+s.name+"? A estação sai da Central de impressão e não pode ser restaurada por esta tela. O histórico de impressão é preservado."))return;
+  setBusy(true);
   try{const {error}=await db.from("union_print_servers").update({enabled:false,archived:true}).eq("organization_id",org).eq("id",s.id).select("id").single();if(error)throw error;await refresh();notifyAdmin("Servidor excluído.","success");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setBusy(false);}
  };
+ // Até a primeira resposta do agente não há o que escolher: o seletor não aparece para sumir em seguida.
+ const identifying=query.isPending||(!probe&&!isMobilePrintClient());
+ const identity=<div className="flex min-w-0 items-center gap-2 sm:mr-2">
+  <Monitor size={17} className="hidden shrink-0 text-muted-foreground sm:block"/>
+  {localServer?<div className="min-w-0 max-w-[6rem] sm:max-w-[18rem]"><p className="truncate text-sm font-semibold" title={localServer.name}>{localServer.name}</p><p className="hidden truncate text-xs text-muted-foreground sm:block">{serverOnline(localServer)?"Identificada automaticamente":"Identificada · sem conexão de impressão"}</p></div>
+  :identifying?<p role="status" className="text-xs text-muted-foreground">Identificando...</p>
+  :<><div className="w-28 sm:w-60"><AdminSelect ariaLabel="Estação deste navegador" value={boundStation||"none"} onValueChange={changeBinding} options={[{value:"none",label:"Selecione este computador"},...(query.data||[]).map(s=>({value:s.id,label:s.name+(s.enabled?"":" · pausada")})),...(boundStation&&!query.data?.some(s=>s.id===boundStation)?[{value:boundStation,label:"Estação vinculada indisponível"}]:[])]}/></div>
+  {!isMobilePrintClient()&&<AdminButton variant="secondary" size="sm" loading={probing} disabled={probing} onClick={()=>void identify()}><Monitor size={15}/> Identificar</AdminButton>}</>}
+ </div>;
  return <div className="space-y-4">
-  <section className="space-y-2 border-b border-border pb-3">
-   <div className="flex flex-wrap items-center justify-between gap-2">
-    <div className="flex min-w-0 items-center gap-2"><Monitor size={17} className="shrink-0 text-muted-foreground"/><div><p className="text-sm font-semibold">{localServer?.name||"Estação deste navegador"}</p>{localServer&&<p className="text-xs text-muted-foreground">{serverOnline(localServer)?"Identificada automaticamente":"Identificada · sem conexão de impressão"}</p>}</div></div>
-    {!isMobilePrintClient()&&!localServer&&<AdminButton variant="secondary" size="sm" loading={probing} disabled={probing} onClick={()=>void identify()}><Monitor size={15}/> Identificar</AdminButton>}
-   </div>
-   {!localServer&&<div className="max-w-md space-y-1"><AdminSelect ariaLabel="Estação deste navegador" value={boundStation||"none"} disabled={query.isPending} onValueChange={changeBinding} options={[{value:"none",label:"Selecione este computador"},...(query.data||[]).map(s=>({value:s.id,label:s.name+(s.enabled?"":" · pausada")})),...(boundStation&&!query.data?.some(s=>s.id===boundStation)?[{value:boundStation,label:"Estação vinculada indisponível"}]:[])]}/>{!boundStation&&<p className="text-xs text-muted-foreground">Selecione o computador correto se a identificação automática não estiver disponível.</p>}</div>}
-   {probe&&!localServer&&!boundStation&&probe.reason!=="mobile"&&<p role="status" className="text-xs text-muted-foreground">{localPrintProbeMessage(probe.reason)}</p>}
-  </section>
+  {headerSlot&&createPortal(identity,headerSlot)}
+  {probe&&!localServer&&!boundStation&&probe.reason!=="mobile"&&<p role="status" className="text-xs text-muted-foreground">{localPrintProbeMessage(probe.reason)}</p>}
   <AdminCard square>
-   <AdminCardHeader><h2 className="text-sm font-semibold">Estações de impressão</h2><AdminButton variant="tertiary" size="sm" onClick={()=>setLegacy(v=>!v)}><Server size={15}/> {legacy?"Ocultar legado":"Agente legado"}</AdminButton></AdminCardHeader>
-  {legacy&&<div className="space-y-2 border-b border-border px-4 py-3"><p className="text-xs text-muted-foreground">Somente para computadores que ainda usam o antigo Union Print Agent. O Union World Agent não aceita estes códigos.</p><div className="flex flex-wrap items-center gap-2"><a href="https://github.com/rafaelartvideo/artvideosite/releases/download/union-print-agent/UnionWorld-PrintAgent-Setup.exe" className="inline-flex items-center gap-2 text-sm text-primary hover:underline" target="_blank" rel="noopener noreferrer"><Download size={15}/> Instalador legado</a>{canCreate&&<AdminButton disabled={busy} size="sm" variant="secondary" onClick={()=>void create()}><Link2 size={15}/> Vincular agente legado</AdminButton>}</div></div>}
-  {pair&&<div className="space-y-2 border-b border-border px-4 py-3"><p className="text-xs font-bold"><ShieldCheck size={14} className="mr-1 inline"/> Código de pareamento · uso único</p><p className="text-xs text-muted-foreground">Cole este código no Union Print Agent do computador que deseja vincular. Expira às {new Date(pair.expires_at).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})}. Não é necessário cadastrar e-mail ou acessar o Supabase.</p><div className="flex flex-wrap items-center gap-2"><span className="text-xs text-muted-foreground">Código protegido · copie para o agente legado.</span><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(pair.code).then(()=>notifyAdmin("Código copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar.","error"))}><Copy size={15}/> Copiar código</AdminButton></div></div>}
-  {query.isPending?<div className="py-10 text-center text-sm text-muted-foreground">Consultando estações...</div>:query.isError?<div className="space-y-2 py-8 text-center"><p className="text-sm text-destructive">Não foi possível consultar estações.</p><AdminButton variant="secondary" size="sm" onClick={()=>void query.refetch()}>Tentar novamente</AdminButton></div>:!query.data?.length&&!(showArchived&&archived.data?.length)?<p className="py-8 text-center text-sm text-muted-foreground">Nenhuma estação cadastrada.</p>:
+   <AdminCardHeader><h2 className="text-sm font-semibold">Estações de impressão</h2></AdminCardHeader>
+  {query.isPending?<div className="py-10 text-center text-sm text-muted-foreground">Consultando estações...</div>:query.isError?<div className="space-y-2 py-8 text-center"><p className="text-sm text-destructive">Não foi possível consultar estações.</p><AdminButton variant="secondary" size="sm" onClick={()=>void query.refetch()}>Tentar novamente</AdminButton></div>:!query.data?.length?<p className="py-8 text-center text-sm text-muted-foreground">Nenhuma estação cadastrada.</p>:
    <table className="w-full table-fixed text-sm mobile-table-preserve">
-    <thead><tr><th className="text-left">Estação / impressora</th><th className="hidden w-[20%] text-left sm:table-cell">Tipo</th><th className="hidden w-[17%] text-left sm:table-cell">Papel</th><th className="hidden w-[8.5rem] text-left sm:table-cell">Situação</th><th className="w-[7rem] text-right sm:w-[9.5rem]">Ações</th></tr></thead>
+    <thead><tr><th className="text-left">Estação / impressora</th><th className="hidden w-[16%] text-left sm:table-cell">Tipo</th><th className="hidden w-[14%] text-left sm:table-cell">Papel</th><th className="hidden w-[8.5rem] text-left sm:table-cell">Situação</th><th className="w-[7rem] text-right sm:w-[9.5rem]">Ações</th></tr></thead>
     <tbody>{query.data?.map(s=>{
      const status=!s.enabled?"Pausada":serverOnline(s)?"Conectada":"Offline";
+     const opened=expanded.has(s.id);
      return <Fragment key={s.id}>
       <tr className="bg-muted/40">
-       <td><div className="flex min-w-0 items-center gap-2"><Monitor size={16} className="shrink-0 text-muted-foreground"/><div className="min-w-0"><h3 className="truncate text-sm font-semibold" title={s.name}>{s.name}</h3>{(!s.workstation_id||(localServer?.id||boundStation)===s.id)&&<p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">{!s.workstation_id&&<span>Legado</span>}{(localServer?.id||boundStation)===s.id&&<span className="font-medium text-primary">Neste navegador</span>}</p>}<p className="text-xs text-muted-foreground sm:hidden">{status}</p></div></div></td>
+       <td><div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 sm:flex-nowrap"><div className="flex min-w-0 items-center gap-2"><Monitor size={16} className="shrink-0 text-muted-foreground"/><div className="min-w-0"><h3 className="truncate text-sm font-semibold" title={s.name}>{s.name}</h3>{(!s.workstation_id||(localServer?.id||boundStation)===s.id)&&<p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">{!s.workstation_id&&<span>Legado</span>}{(localServer?.id||boundStation)===s.id&&<span className="font-medium text-primary">Neste navegador</span>}</p>}<p className="text-xs text-muted-foreground sm:hidden">{status}</p></div></div><AdminButton className="shrink-0" variant="tertiary" size="sm" aria-expanded={opened} aria-label={(opened?"Ocultar":"Mostrar")+" impressoras de "+s.name} onClick={()=>toggle(s.id)}>Impressoras <ChevronDown size={14} className={"motion-rotate"+(opened?" rotate-180":"")}/></AdminButton></div></td>
        <td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/>
        <td className="hidden sm:table-cell"><StatusBadge status={status} color={!s.enabled?"#d97706":status==="Conectada"?"#059669":"#64748b"}/></td>
-       <td><div className="flex flex-wrap justify-end gap-1">{canEdit&&<>{!s.workstation_id&&legacy&&<AdminIconButton ariaLabel="Parear servidor" title="Parear servidor" variant="secondary" disabled={busy||!s.enabled} onClick={()=>void change(s,true)}><Link2 size={15}/></AdminIconButton>}<AdminIconButton ariaLabel={s.enabled?"Pausar estação":"Ativar estação"} title={s.enabled?"Pausar":"Ativar"} variant={s.enabled?"warning":"success"} disabled={busy} onClick={()=>void change(s)}>{s.enabled?<Pause size={15}/>:<Play size={15}/>}</AdminIconButton><AdminIconButton ariaLabel="Excluir servidor" title="Excluir servidor" variant="quaternary" disabled={busy} onClick={()=>void removeServer(s)}><Trash2 size={15}/></AdminIconButton></>}</div></td>
+       <td><div className="flex flex-wrap justify-end gap-1">{canEdit&&<><AdminIconButton ariaLabel={s.enabled?"Pausar estação":"Ativar estação"} title={s.enabled?"Pausar":"Ativar"} variant={s.enabled?"warning":"success"} disabled={busy} onClick={()=>void change(s)}>{s.enabled?<Pause size={15}/>:<Play size={15}/>}</AdminIconButton><AdminIconButton ariaLabel="Excluir servidor" title="Excluir servidor" variant="quaternary" disabled={busy} onClick={()=>void removeServer(s)}><Trash2 size={15}/></AdminIconButton></>}</div></td>
       </tr>
-      {s.printers.length===0?<tr><td><span className="block pl-6 text-xs text-muted-foreground">Nenhuma impressora detectada.</span></td><td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/><td/></tr>:s.printers.map(printer=>{
+      {!opened?null:s.printers.length===0?<tr><td><span className="block pl-6 text-xs text-muted-foreground">Nenhuma impressora detectada.</span></td><td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/><td/></tr>:s.printers.map(printer=>{
        const media=printerMedia(s,printer),virtual=isVirtualPrinter(printer),document=isDocumentPrinter(s,printer),isDefault=s.default_label_printer===printer;
        const type=virtual?"Virtual":document?"Documentos A4":media?.paper?"Etiquetas":"Não configurada";
        const open=()=>setConfiguring({server:s.id,printer});
@@ -109,15 +97,8 @@ export function PrintServersPanel({org,uid,canCreate,canEdit}:{org:string;uid:st
       })}
      </Fragment>;
     })}
-    {showArchived&&archived.data?.map(s=><tr key={s.id}>
-     <td><div className="flex min-w-0 items-center gap-2 text-muted-foreground"><Monitor size={16} className="shrink-0"/><span className="min-w-0"><span className="block truncate" title={s.name}>{s.name}</span><span className="block text-xs sm:hidden">Excluída</span></span></div></td>
-     <td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/>
-     <td className="hidden sm:table-cell"><StatusBadge status="Excluída" color="#64748b"/></td>
-     <td><div className="flex justify-end"><AdminButton variant="secondary" size="sm" disabled={busy} onClick={()=>void restoreServer(s)}>Restaurar</AdminButton></div></td>
-    </tr>)}
     </tbody>
    </table>}
-   {canEdit&&!!archived.data?.length&&<div className="border-t border-border px-4 py-2"><AdminButton variant="tertiary" size="sm" aria-expanded={showArchived} onClick={()=>setShowArchived(v=>!v)}>{showArchived?"Ocultar excluídas":"Estações excluídas"} ({archived.data.length})</AdminButton></div>}
   </AdminCard>
   {configuring&&selectedServer&&<PrinterCalibrationDialog key={org+":"+configuring.server+":"+configuring.printer} org={org} server={selectedServer} printer={configuring.printer} profiles={profiles.data||[]} canEdit={canEdit} onSaved={refresh} onClose={()=>setConfiguring(null)}/>}
  </div>;

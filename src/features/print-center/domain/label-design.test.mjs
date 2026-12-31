@@ -328,14 +328,13 @@ test("impressão rápida ajusta a altura ao editor e mantém o label junto ao ca
 });
 
 
-test("impressão unificada usa o vínculo da estação e mantém modo legado separado",async()=>{
+test("impressão unificada usa o vínculo da estação e não cadastra mais o agente legado pela tela",async()=>{
  const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
  const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
  const worker=readFileSync("tools/union-world-windows/src/UnionWorld.Agent/UnifiedPrintWorker.cs","utf8");
  const sql=readFileSync("supabase/migrations/20261229030000_workstation_unified_print.sql","utf8");
  assert.match(page,/DropdownMenuTrigger asChild/);
- assert.match(panel,/!s.workstation_id&&legacy/);
- assert.match(panel,/O Union World Agent não aceita estes códigos/);
+ assert.doesNotMatch(panel,/Agente legado|issue_union_print_pairing|Estações excluídas/);
  assert.match(worker,/IPAddress.Loopback, 17631/);
  assert.match(worker,/context.Request.Headers.Origin.ToString\(\) != Origin/);
  assert.match(worker,/workstation_print_poll_v1/);
@@ -373,6 +372,7 @@ test("padrão de etiquetas pertence à estação, funciona com vínculo explíci
   assert.equal(p.readBoundPrintStation("empresa"),null);
  }finally{if(old===undefined)delete globalThis.localStorage;else globalThis.localStorage=old;}
  const panel=readFileSync(root+"presentation/PrintServersPanel.tsx","utf8");
+ const page=readFileSync(root+"presentation/PrintCenterPage.tsx","utf8");
  assert.match(panel,/refetchInterval:autoRefresh\?30_000:false/);
  assert.match(panel,/<table className="w-full table-fixed/);
  assert.ok(panel.includes("<AdminCard square>"));
@@ -383,6 +383,9 @@ test("padrão de etiquetas pertence à estação, funciona com vínculo explíci
  assert.match(dialog,/default_label_printer:isDefault\?null:printer/);
  assert.match(panel,/<Pause size=\{15\}/);
  assert.match(panel,/<Play size=\{15\}/);
- assert.match(panel,/archived:false,enabled:true/);
+ assert.ok(panel.includes("{!opened?null:s.printers.length===0?"),"impressoras só aparecem com a estação aberta");
+ assert.ok(panel.includes("aria-expanded={opened}"));
+ assert.ok(panel.includes("{headerSlot&&createPortal(identity,headerSlot)}"));
+ assert.ok(page.includes("headerSlot={stationSlot}"));
  assert.doesNotMatch(panel,/<details|Atualizar servidores|>Union World Agent<\/p>/);
 });

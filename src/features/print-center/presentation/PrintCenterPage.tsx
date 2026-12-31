@@ -61,6 +61,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  const qc=useQueryClient();
  const [tab,setTab]=useState<Tab>("editor");
  const [settings,setSettings]=useState<SettingsSection|null>(null);
+ const [stationSlot,setStationSlot]=useState<HTMLDivElement|null>(null);
  const [modelEditor,setModelEditor]=useState(false);
  const [design,setDesign]=useState(()=>{const paper=readBrowserLabelPaper(org)??fromCalibration(org);return initialLabel?inventoryLabelDesign(paper,initialLabel.values):initialDesign(paper);});
  const [selected,setSelected]=useState(()=>design.elements[0].id);
@@ -282,8 +283,8 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  </div>;
  if(quick&&onClose)return <AdminSectionDialog rootTitle="Impressão rápida" fitContent={tab==="editor"} title={tab==="templates"?"Modelos":"Impressão rápida"} onBack={tab==="templates"?()=>setTab("editor"):undefined} onClose={onClose} busy={busy} detachable={!mobile} actions={tab==="editor"?<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>{setModelSearch("");setTab("templates");}}><LayoutTemplate size={15}/> Modelos</AdminButton>:undefined} footer={tab==="editor"?<><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton>{printActions}</>:undefined} extra={destinationDialog.dialog}>{content}</AdminSectionDialog>;
  return <>{content}{destinationDialog.dialog}
- {settings&&<AdminSectionDialog rootTitle="Configurações de impressão" title={configItems.find(i=>i.id===settings)?.label||"Configurações"} onClose={()=>{setSavedPrinter(readPreferredPrinter(org,uid));setSettings(null);}} busy={busy} detachable={false}>
- {settings==="servers"&&<PrintServersPanel org={org} uid={uid} canCreate={canCreate} canEdit={canEdit}/>}
+ {settings&&<AdminSectionDialog rootTitle="Configurações de impressão" title={configItems.find(i=>i.id===settings)?.label||"Configurações"} onClose={()=>{setSavedPrinter(readPreferredPrinter(org,uid));setSettings(null);}} busy={busy} detachable={false} actions={settings==="servers"?<div ref={setStationSlot} className="min-w-0"/>:undefined}>
+ {settings==="servers"&&<PrintServersPanel org={org} uid={uid} canEdit={canEdit} headerSlot={stationSlot}/>}
  {settings==="browser"&&<BrowserPaperSettings org={org} uid={uid} canEdit={canEdit}/>}
  {settings==="order"&&<OrderLabelPrintSettings key={org} org={org} canEdit={canEdit}/>}
  {settings==="setup"&&<PrinterSetupPanel/>}

@@ -16,6 +16,54 @@ test("drag keeps the full window inside every viewport edge", () => {
   assert.ok(narrow.left+768<=800 && narrow.top+620<=700);
 });
 
+function dialogStack(parentSize, childMaxWidth = "720px", viewportWidth = 1280) {
+  const style = () => {
+    const values = {};
+    return { values, setProperty: (name, value, priority) => { values[name] = [value, priority]; }, removeProperty: name => { delete values[name]; } };
+  };
+  const observed = [];
+  const view = {
+    innerWidth: viewportWidth,
+    getComputedStyle: () => ({ maxWidth: childMaxWidth }),
+    ResizeObserver: class { observe(node) { observed.push(node); } disconnect() { observed.length = 0; } },
+    addEventListener() {}, removeEventListener() {},
+  };
+  const open = [];
+  const ownerDocument = { defaultView: view, querySelectorAll: () => open };
+  const node = () => ({ ownerDocument, style: style(), offsetWidth: parentSize.width, offsetHeight: parentSize.height });
+  const parent = node(), child = node();
+  return { open, parent, child, observed };
+}
+
+test("janela aberta sobre outra fica menor que ela, com sobra lateral e vertical", () => {
+  const { open, parent, child, observed } = dialogStack({ width: 772, height: 820 });
+  open.push(parent, child);
+  const release = fitNestedAdminDialog(child);
+  assert.deepEqual(child.style.values["max-width"], ["min(708px, 720px)", "important"]);
+  assert.match(child.style.values["max-height"][0], /^min\(756px, calc\(100dvh/);
+  assert.equal(child.style.values["max-height"][1], "important");
+  assert.deepEqual(observed, [parent]);
+  assert.deepEqual(parent.style.values, {}, "a janela de baixo não muda");
+  release();
+  assert.deepEqual(child.style.values, {});
+});
+
+test("a primeira janela não recebe limite e o celular usa uma sobra menor", () => {
+  const alone = dialogStack({ width: 772, height: 820 });
+  alone.open.push(alone.child);
+  fitNestedAdminDialog(alone.child);
+  assert.deepEqual(alone.child.style.values, {});
+  assert.deepEqual(nestedAdminDialogLimit({ width: 366, height: 700 }, 390), { width: 342, height: 676 });
+  assert.deepEqual(nestedAdminDialogLimit({ width: 1040, height: 820 }, 1366), { width: 976, height: 756 });
+  assert.deepEqual(nestedAdminDialogLimit({ width: 320, height: 220 }, 1366), { width: 300, height: 360 }, "janela pequena por baixo não esprime a de cima");
+});
+
+test("o AdminDialog aplica o limite, menos em janelas flutuantes e de tela inteira", () => {
+  const layout = readFileSync("src/shared/ui/admin/AdminLayout.tsx", "utf8");
+  assert.ok(layout.includes("if (!open || !dialogNode || floatingDesktop || coverShell) return;"));
+  assert.ok(layout.includes("return fitNestedAdminDialog(dialogNode);"));
+});
+
 test("clicking either floating window raises only that window", () => {
   const windows = [{style:{}},{style:{}}];
   const ownerDocument = {querySelectorAll: selector => {
@@ -53,6 +101,8 @@ test("floating mode shares desktop focus, preserves mobile modality and removes 
 import {
   activateAdminFloatingDialog,
   clampAdminDialogPosition,
+  fitNestedAdminDialog,
+  nestedAdminDialogLimit,
   dialogSizingClass,
   preventAdminDialogOutsideInteraction,
   resolveAdminBrowserBottomInset,

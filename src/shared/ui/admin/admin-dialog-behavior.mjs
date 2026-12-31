@@ -36,6 +36,45 @@ export function clampAdminDialogPosition({ left, top, width, height, viewportWid
   };
 }
 
+// Janela aberta sobre outra: menor que a de baixo, com uma sobra dos quatro lados.
+// O piso evita que uma janela pequena por baixo esprema o formulário de cima.
+export function nestedAdminDialogLimit(parent, viewportWidth) {
+  const gutter = viewportWidth >= 768 ? 32 : 12;
+  return {
+    width: Math.max(300, Math.round(parent.width - gutter * 2)),
+    height: Math.max(360, Math.round(parent.height - gutter * 2)),
+  };
+}
+
+export function fitNestedAdminDialog(node) {
+  const doc = node.ownerDocument;
+  const view = doc.defaultView;
+  const open = [...doc.querySelectorAll('[data-admin-dialog-content="true"][data-state="open"]')];
+  const parent = open[open.indexOf(node) - 1];
+  if (!parent) return () => {};
+  const clear = () => {
+    node.style.removeProperty("max-width");
+    node.style.removeProperty("max-height");
+  };
+  const fit = () => {
+    clear();
+    // O limite só reduz: a largura própria da janela continua valendo quando é menor.
+    const own = view.getComputedStyle(node).maxWidth;
+    const limit = nestedAdminDialogLimit({ width: parent.offsetWidth, height: parent.offsetHeight }, view.innerWidth);
+    node.style.setProperty("max-width", own && own !== "none" ? `min(${limit.width}px, ${own})` : `${limit.width}px`, "important");
+    node.style.setProperty("max-height", `min(${limit.height}px, calc(100dvh - var(--admin-shell-header-height, 4rem) - var(--admin-browser-bottom-inset, 0px) - 0.75rem))`, "important");
+  };
+  fit();
+  const observer = new view.ResizeObserver(fit);
+  observer.observe(parent);
+  view.addEventListener("resize", fit);
+  return () => {
+    observer.disconnect();
+    view.removeEventListener("resize", fit);
+    clear();
+  };
+}
+
 export function activateAdminFloatingDialog(node) {
   for (const dialog of node.ownerDocument.querySelectorAll('[data-admin-dialog-floating="true"]')) {
     // Keep ordinary dialogs at z-150 above parked windows and preserve their overlays.
