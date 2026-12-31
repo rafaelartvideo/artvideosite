@@ -271,7 +271,9 @@ test("PBX recordings navigate in the same modal and omit redundant number only f
  const recordings=read("src/features/customers/presentation/CustomerRecordings.tsx");
  assert.ok(operator.includes("Gravações do contato"));
  assert.ok(operator.includes("Voltar aos detalhes do contato"));
- assert.match(operator,/headerActions=\{!recordingsOpen&&canOpenContactRecordings/);
+ assert.match(operator,/headerActions=\{!recordingsOpen\?/);
+ assert.match(operator,/canOpenContactRecordings&&<AdminButton/);
+ assert.match(operator,/canLinkContactToOrder&&activeOrganizationId&&<AdminButton/);
  assert.ok(recordings.includes('phone?["Data / hora","Tipo","Duração","Funcionário","Ações"]'));
  assert.ok(recordings.includes("Nenhuma gravação encontrada para este contato."));
  assert.match(recordings,/q\.isError&&!rows\.length/);

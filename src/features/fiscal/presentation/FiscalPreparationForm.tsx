@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
+import { createPortal } from "react-dom";
+import { AdminButton, AdminDialog, Section } from "@/shared/ui/admin/AdminLayout";
 import { FSelect, FInput } from "@/shared/ui/admin/AdminFormControls";
 import { AdminSubsectionTabs } from "@/shared/ui/admin/AdminSubsectionTabs";
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
@@ -15,11 +16,12 @@ export class PreparationSaveError extends Error {
 // Ao criar outro perfil, a tributação do produto anterior nunca é reaproveitada.
 const KEPT_ON_NEW_PROFILE = ["operation_kind", "recipient_kind", "final_consumer", "payment_policy"];
 
-export function FiscalPreparationForm({ form, environment, newProfile, onSave, onClose, inline = false }: {
+export function FiscalPreparationForm({ form, environment, newProfile, onSave, onClose, inline = false, actionTarget }: {
   form: PreparationForm;
   environment: 1 | 2;
   newProfile: boolean;
   inline?: boolean;
+  actionTarget?: HTMLElement | null;
   onSave: (values: Record<string, string | boolean>) => Promise<void>;
   onClose: () => void;
 }) {
@@ -98,7 +100,7 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
   const render = (field: GuidedField) => {
     const error = errors[field.name];
     const id = "fiscal-preparation-" + field.name;
-    const span = field.wide || field.type === "checkbox" ? "min-w-0 sm:col-span-2" : "min-w-0";
+    const span = (field.wide && field.name !== "origin") || field.type === "checkbox" ? "min-w-0 sm:col-span-2" : "min-w-0";
     if (field.type === "checkbox") return <div key={field.name} className={span}>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={values[field.name] === true} disabled={busy} onChange={e => change(field, e.target.checked)} /><span>{field.label}</span></label>
       {error && <p role="alert" className="mt-1 text-xs text-destructive">{error}</p>}
@@ -115,10 +117,10 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
 
   const title=form.model==="55"?(newProfile?"Novo perfil de produto":"Editar preparação da NF-e"):form.model==="65"?"Preparação da NFC-e":form.model==="57"?"Preparação do CT-e":"Preparação da NFS-e";
   const actions=<div className="flex w-full flex-wrap items-center justify-between gap-2">
-    <AdminButton variant="tertiary" disabled={busy} onClick={close}><X size={16}/> Cancelar</AdminButton>
+    <AdminButton variant="secondary" disabled={busy} onClick={close}><X size={16}/> Cancelar</AdminButton>
     <div className="flex gap-2">
-      {step>0&&<AdminButton variant="tertiary" disabled={busy} onClick={()=>{setStep(step-1);setErrors({});}}><ArrowLeft size={16}/> Voltar</AdminButton>}
-      {step<last?<AdminButton variant="tertiary" disabled={busy} onClick={next}>Continuar <ArrowRight size={16}/></AdminButton>:<AdminButton variant="tertiary" loading={busy} disabled={busy} onClick={()=>void save()}><Check size={16}/> Salvar configuração</AdminButton>}
+      {step>0&&<AdminButton variant="secondary" disabled={busy} onClick={()=>{setStep(step-1);setErrors({});}}><ArrowLeft size={16}/> Anterior</AdminButton>}
+      {step<last?<AdminButton variant="primary" disabled={busy} onClick={next}>Próximo <ArrowRight size={16}/></AdminButton>:<AdminButton variant="primary" loading={busy} disabled={busy} onClick={()=>void save()}><Check size={16}/> Salvar configuração</AdminButton>}
     </div>
   </div>;
   const body=(
@@ -129,13 +131,10 @@ export function FiscalPreparationForm({ form, environment, newProfile, onSave, o
         <AdminSubsectionTabs ariaLabel="Etapas da preparação" value={String(step)} items={definition.steps.map((s,i)=>({id:String(i),label:s.title,disabled:busy||i>step+1}))} onChange={v=>{const target=Number(v);if(target<=step){setStep(target);setErrors({});}else if(target===step+1)next();}}/>
       </div>
       {step === 0 && form.warnings.map(warning => <p key={warning} role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">{warning}</p>)}
-      {groups.map(group => <div key={group} className="space-y-3">
-        {group && <h4 className="text-sm font-semibold">{group}</h4>}
-        <div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">{fields.filter(f => (f.group ?? "") === group).map(render)}</div>
-      </div>)}
+      {groups.map(group => {const grid=<div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">{fields.filter(f => (f.group ?? "") === group).map(render)}</div>;return group&&group!==definition.steps[step]?.title?<Section key={group} title={group} className="!shadow-none">{grid}</Section>:<div key={group}>{grid}</div>;})}
       {failure && <p role="alert" className="text-sm text-destructive">{failure}</p>}
     </div>
   );
-  if(inline)return <div ref={inlineRef} className="scroll-mt-4 space-y-4 border-t border-border pt-4"><h3 className="text-base font-semibold">{title}</h3>{body}<div className="border-t border-border pt-4">{actions}</div></div>;
+  if(inline)return <div ref={inlineRef} className="scroll-mt-4 space-y-4 border-t border-border pt-4"><h3 className="text-base font-semibold">{title}</h3>{body}{actionTarget?createPortal(actions,actionTarget):<div className="sticky bottom-0 z-20 border-t border-border bg-card py-3">{actions}</div>}</div>;
   return <AdminDialog open nestedScrollAssist minimizable={false} closable={!busy} onClose={close} className="max-w-3xl h-[min(760px,calc(100dvh-1.5rem))]" title={title} description={environment===1?"Produção: configuração de notas com validade fiscal.":"Homologação: somente notas de teste."} footer={actions}>{body}</AdminDialog>;
 }

@@ -1,3 +1,6 @@
+import { ContactCardOrderLinkDialog, type OrderContactOwner } from "@/features/whatsapp-channels/presentation/ContactCardOrderLinkDialog";
+import { CrmAdditionalContactDialog } from "@/features/whatsapp-channels/presentation/CrmAdditionalContactDialog";
+import { isValidBrazilianMobile } from "@/shared/domain/formatters";
 import { LoadingSpinner } from "@/shared/ui/admin/AdminFeedback";
 import { preferredPbxContactIdentity } from "../domain/pbx-contact-identity";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
@@ -6,7 +9,7 @@ import { useWhatsAppConversationModal } from "@/features/whatsapp-channels/prese
 import { ContactPhotoPreview } from "@/shared/ui/admin/ContactPhotoPreview";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownLeft, ArrowLeft, ChevronLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Settings2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowLeft, ChevronLeft, ArrowUpRight, Clock, CalendarDays, Network, PhoneOff, CircleHelp, ContactRound, Headphones, Link2, Phone, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Settings2, X } from "lucide-react";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { AdminProgressiveViewport } from "@/shared/ui/admin/AdminProgressiveViewport";
 import { RecordingsList } from "@/features/customers/presentation/CustomerRecordings";
@@ -121,6 +124,8 @@ export function UnionPbxOperatorWorkspace({
   const [selectedExtension, setSelectedExtension] = useState<Extension | null>(null);
   const [selectedExternal, setSelectedExternal] = useState<PbxDirectoryContact | null>(null);
   const [contactRevision, setContactRevision] = useState(0);
+  const [orderLink,setOrderLink]=useState<{organizationId:string;phone:string;name:string;owner?:OrderContactOwner}|null>(null);
+  useEffect(()=>setOrderLink(null),[activeOrganizationId,user?.id,isActive]);
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
   const [contactPhone, setContactPhone] = useState("");
   const [contactName, setContactName] = useState("");
@@ -319,6 +324,8 @@ export function UnionPbxOperatorWorkspace({
     ? avatarUrl : null;
   const identitySource = selectedIdentity?.source || (selectedExternal?.source === "crm" || selected?.contact_source==="crm" ? "crm" : null) || contactCard?.source || currentCallerCard?.source || selectedExternal?.source || selected?.contact_source || null;
   useEffect(()=>setRecordingsOpen(false),[selectedNumber,activeOrganizationId,detailsOpen]);
+  const canLinkContactToOrder=Boolean(activeOrganizationId&&hasPermission("registrations.contacts.manage")&&hasPermission("customers.view")&&hasPermission("orders.details.view")&&activity?.capabilities.create_contacts===true&&isValidBrazilianMobile(formatPbxNumber(selectedNumber))&&!isOwnPbxLine(selectedNumber,ownLineNumbers));
+  useEffect(()=>setOrderLink(null),[selectedNumber,detailsOpen]);
   const canOpenContactRecordings=Boolean(canRecordings&&activeOrganizationId&&pbxContactPhoneKey(selectedNumber)&&!isOwnPbxLine(selectedNumber,ownLineNumbers));
 
 
@@ -541,7 +548,7 @@ export function UnionPbxOperatorWorkspace({
       </div>
     <AdminDialog open={detailsOpen && isActive} onClose={() => setDetailsOpen(false)}
       title={recordingsOpen?<span className="flex min-w-0 items-center gap-2"><button type="button" aria-label="Voltar aos detalhes do contato" title="Voltar" onClick={()=>setRecordingsOpen(false)} className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border hover:bg-muted"><ChevronLeft size={18}/></button>Gravações do contato</span>:"Detalhes do contato"}
-      headerActions={!recordingsOpen&&canOpenContactRecordings?<AdminButton variant="secondary" size="sm" onClick={()=>setRecordingsOpen(true)}><Headphones size={16}/> Gravações</AdminButton>:undefined}
+      headerActions={!recordingsOpen?<div className="flex flex-wrap items-center justify-end gap-2">{canLinkContactToOrder&&activeOrganizationId&&<AdminButton variant="secondary" size="sm" onClick={()=>setOrderLink({organizationId:activeOrganizationId,phone:pbxContactPhoneKey(selectedNumber),name:selectedName===formatPbxNumber(selectedNumber)?"":selectedName})}><Link2 size={16}/> Vincular OS</AdminButton>}{canOpenContactRecordings&&<AdminButton variant="secondary" size="sm" onClick={()=>setRecordingsOpen(true)}><Headphones size={16}/> Gravações</AdminButton>}</div>:undefined}
       className="w-[min(760px,calc(100vw-1.5rem))] max-w-[760px] h-[min(680px,calc(100dvh_-_1.5rem))]"
       bodyClassName={recordingsOpen?"flex min-h-0 flex-col !overflow-hidden":undefined} minimizable={false}>
       {recordingsOpen&&canOpenContactRecordings&&activeOrganizationId&&detailsOpen&&isActive?<RecordingsList key={activeOrganizationId+":"+pbxContactPhoneKey(selectedNumber)} organizationId={activeOrganizationId} phone={pbxContactPhoneKey(selectedNumber)} inModal/>:
@@ -582,6 +589,7 @@ export function UnionPbxOperatorWorkspace({
 
       </div>}
     </AdminDialog>
+    {orderLink&&isActive&&detailsOpen&&canLinkContactToOrder&&orderLink.organizationId===activeOrganizationId&&(!orderLink.owner?<ContactCardOrderLinkDialog organizationId={orderLink.organizationId} contactName={orderLink.name||formatPbxNumber(orderLink.phone)} onClose={()=>setOrderLink(null)} onFound={owner=>setOrderLink(current=>current&&current.organizationId===orderLink.organizationId&&current.phone===orderLink.phone?{...current,owner}:current)}/>:<CrmAdditionalContactDialog organizationId={orderLink.organizationId} owner={orderLink.owner} ownerLoading={false} ownerError="" initialName={orderLink.name} initialPhone={formatPbxNumber(orderLink.phone)} onRetryOwner={()=>setOrderLink(null)} onClose={()=>setOrderLink(null)} onSaved={()=>{setOrderLink(null);setContactRevision(v=>v+1);void queryClient.invalidateQueries({queryKey:["pbx","crm-contact",activeOrganizationId]});void queryClient.invalidateQueries({queryKey:historyQueryKey});}}/>)}
     {canManage&&activeOrganizationId&&centralOpen&&isActive&&<AdminDialog open onClose={()=>setCentralOpen(false)} title="Central telefônica" minimizable={false} className="!w-[calc(100vw-1.5rem)] !max-w-[600px]">
       <UnionPbxAgentPanel key={activeOrganizationId} organizationId={activeOrganizationId} canConfigure/>
     </AdminDialog>}
