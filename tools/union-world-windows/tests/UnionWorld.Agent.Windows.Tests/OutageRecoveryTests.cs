@@ -204,7 +204,7 @@ public class OutageRecoveryTests(ITestOutputHelper output)
         var api = new SupabaseDeviceApi(http, credentials, clock);
         await using var realtime = new RealtimeClient(server.Url, "chave-publica", ct => api.AccessTokenAsync(ct), () => new LocalSocket(server.Url), Log)
         {
-            HeartbeatInterval = TimeSpan.FromMilliseconds(300), ReconnectDelay = TimeSpan.FromMilliseconds(100),
+            HeartbeatInterval = TimeSpan.FromSeconds(2), ReconnectDelay = TimeSpan.FromMilliseconds(100),
             RejoinDelay = TimeSpan.FromMilliseconds(100), ConnectTimeout = TimeSpan.FromSeconds(3),
         };
         var control = new ControlChannel(realtime, WorkstationId, Log, monitor, clock) { RetryDelay = TimeSpan.FromMilliseconds(100) };
@@ -286,7 +286,7 @@ public class OutageRecoveryTests(ITestOutputHelper output)
         var monitor = new HealthMonitor(clock, store);
         var api = new SupabaseDeviceApi(http, credentials, clock);
         await using var realtime = new RealtimeClient(server.Url, "chave-publica", ct => api.AccessTokenAsync(ct), () => new LocalSocket(server.Url))
-        { HeartbeatInterval = TimeSpan.FromMilliseconds(300), ReconnectDelay = TimeSpan.FromMilliseconds(100), RejoinDelay = TimeSpan.FromMilliseconds(100) };
+        { HeartbeatInterval = TimeSpan.FromSeconds(2), ReconnectDelay = TimeSpan.FromMilliseconds(100), RejoinDelay = TimeSpan.FromMilliseconds(100) };
         var control = new ControlChannel(realtime, WorkstationId, null, monitor, clock) { ProbeRetry = TimeSpan.FromSeconds(30), ProbeInterval = TimeSpan.FromSeconds(60) };
         var health = new HealthReporter(api, monitor, store, clock, control);
         using var cts = new CancellationTokenSource();
