@@ -111,10 +111,10 @@ test("etiqueta da OS não faz fallback automático para a impressora do Windows"
  assert.match(manual,/localPrintProbeMessage\(/);
 });
 
-test("retorno e descarte destacam a OS como na etiqueta normal e preservam a externa",async()=>{
+test("retorno, descarte e devolução destacam a OS como na etiqueta normal e preservam a externa",async()=>{
  const compiled=await transformWithEsbuild(source,"order-label-print.ts",{loader:"ts",format:"esm"});
  const m=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
- for(const fields of [{return_root_id:"root"},{service_type:{is_disposal:true}}]){
+ for(const fields of [{return_root_id:"root"},{service_type:{is_disposal:true}},{closure_outcome:"returned_unrepaired"}]){
   for(const external of [null,"EXT-123"]){
    const order={os_number:"549R1",external_os_number:external,...fields};
    const lines=m.specialOrderLabelLines(order,32,23);
@@ -138,7 +138,5 @@ test("retorno e descarte destacam a OS como na etiqueta normal e preservam a ext
  }
  const normal=await render({os_number:"549"});
  assert.match(normal,/font-size: 17pt">OS 549/);
- const devolucao=m.specialOrderLabelLines({os_number:"549",closure_outcome:"returned_unrepaired"},32,23);
- assert.equal(devolucao[1].h,23*.18);
- assert.ok(devolucao[1].font<12);
+
 });
