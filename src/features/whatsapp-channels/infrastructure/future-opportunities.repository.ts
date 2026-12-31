@@ -109,6 +109,21 @@ export async function locateServiceOrder(organizationId:string,number:string):Pr
   return data?{id:String(data.id),os_number:String(data.os_number)}:null;
 }
 
+export type ServiceOrderSuggestion={id:string;os_number:string;customer_name:string};
+
+/** Sugestões de OS da empresa por trecho do número, para os campos de busca. */
+export async function searchServiceOrders(organizationId:string,term:string):Promise<ServiceOrderSuggestion[]>{
+  const normalized=term.trim().slice(0,60);
+  if(!normalized)return [];
+  const {data,error}=await supabase.from("service_orders")
+    .select("id,os_number,customer:customers(full_name,trade_name)").eq("organization_id",organizationId)
+    .ilike("os_number","%"+normalized.replace(/[\\%_]/g,"\\$&")+"%")
+    .order("created_at",{ascending:false}).limit(20);
+  if(error)throw error;
+  return (data||[]).map((row:any)=>({id:String(row.id),os_number:String(row.os_number||""),
+    customer_name:String(row.customer?.trade_name||row.customer?.full_name||"")}));
+}
+
 export async function countAvailableFutureOpportunities(organizationId:string):Promise<number>{
   const {count,error}=await table().select("id",{count:"exact",head:true})
     .eq("organization_id",organizationId)

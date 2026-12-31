@@ -124,7 +124,7 @@ export function UnionPbxOperatorWorkspace({
   const [selectedExtension, setSelectedExtension] = useState<Extension | null>(null);
   const [selectedExternal, setSelectedExternal] = useState<PbxDirectoryContact | null>(null);
   const [contactRevision, setContactRevision] = useState(0);
-  const [orderLink,setOrderLink]=useState<{organizationId:string;phone:string;name:string;owner?:OrderContactOwner}|null>(null);
+  const [orderLink,setOrderLink]=useState<{organizationId:string;phone:string;name:string;owner?:OrderContactOwner;orderNumber?:string}|null>(null);
   useEffect(()=>setOrderLink(null),[activeOrganizationId,user?.id,isActive]);
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
   const [contactPhone, setContactPhone] = useState("");
@@ -589,7 +589,7 @@ export function UnionPbxOperatorWorkspace({
 
       </div>}
     </AdminDialog>
-    {orderLink&&isActive&&detailsOpen&&canLinkContactToOrder&&orderLink.organizationId===activeOrganizationId&&(!orderLink.owner?<ContactCardOrderLinkDialog organizationId={orderLink.organizationId} contactName={orderLink.name||formatPbxNumber(orderLink.phone)} onClose={()=>setOrderLink(null)} onFound={owner=>setOrderLink(current=>current&&current.organizationId===orderLink.organizationId&&current.phone===orderLink.phone?{...current,owner}:current)}/>:<CrmAdditionalContactDialog organizationId={orderLink.organizationId} owner={orderLink.owner} ownerLoading={false} ownerError="" initialName={orderLink.name} initialPhone={formatPbxNumber(orderLink.phone)} onRetryOwner={()=>setOrderLink(null)} onClose={()=>setOrderLink(null)} onSaved={()=>{setOrderLink(null);setContactRevision(v=>v+1);void queryClient.invalidateQueries({queryKey:["pbx","crm-contact",activeOrganizationId]});void queryClient.invalidateQueries({queryKey:historyQueryKey});}}/>)}
+    {orderLink&&isActive&&detailsOpen&&canLinkContactToOrder&&orderLink.organizationId===activeOrganizationId&&(!orderLink.owner?<ContactCardOrderLinkDialog organizationId={orderLink.organizationId} contactName={orderLink.name||formatPbxNumber(orderLink.phone)} onClose={()=>setOrderLink(null)} onFound={(owner,orderNumber)=>setOrderLink(current=>current&&current.organizationId===orderLink.organizationId&&current.phone===orderLink.phone?{...current,owner,orderNumber}:current)}/>:<CrmAdditionalContactDialog organizationId={orderLink.organizationId} owner={orderLink.owner} orderNumber={orderLink.orderNumber} ownerLoading={false} ownerError="" initialName={orderLink.name} initialPhone={formatPbxNumber(orderLink.phone)} onRetryOwner={()=>setOrderLink(null)} onClose={()=>setOrderLink(null)} onSaved={()=>{setOrderLink(null);setContactRevision(v=>v+1);void queryClient.invalidateQueries({queryKey:["pbx","crm-contact",activeOrganizationId]});void queryClient.invalidateQueries({queryKey:historyQueryKey});}}/>)}
     {canManage&&activeOrganizationId&&centralOpen&&isActive&&<AdminDialog open onClose={()=>setCentralOpen(false)} title="Central telefônica" minimizable={false} className="!w-[calc(100vw-1.5rem)] !max-w-[600px]">
       <UnionPbxAgentPanel key={activeOrganizationId} organizationId={activeOrganizationId} canConfigure/>
     </AdminDialog>}

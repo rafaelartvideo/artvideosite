@@ -1,9 +1,11 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { FInput } from "@/shared/ui/admin/AdminFormControls";
-import { locateServiceOrder } from "../infrastructure/future-opportunities.repository";
+import { Popover, PopoverAnchor, PopoverContent } from "@/shared/ui/primitives/popover";
+import { locateServiceOrder, searchServiceOrders } from "../infrastructure/future-opportunities.repository";
 
 export type OrderContactOwner = { id: string; name: string };
 
@@ -33,8 +35,25 @@ export function ContactCardOrderLinkDialog({ organizationId, contactName, onClos
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const gate = useRef(false);
-  const search = async () => {
-    const value = number.trim();
+  const [term, setTerm] = useState("");
+  const [listOpen, setListOpen] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const typed = number.trim();
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTerm(typed), 300);
+    return () => window.clearTimeout(timer);
+  }, [typed]);
+  const orders = useQuery({
+    queryKey: ["contact-card-order-search", organizationId, term],
+    enabled: Boolean(organizationId && term),
+    staleTime: 30_000,
+    retry: false,
+    queryFn: () => searchServiceOrders(organizationId, term),
+  });
+  const searching = Boolean(typed) && (term !== typed || orders.isFetching);
+  const settled = Boolean(typed) && !searching;
+  const search = async (chosen?: string) => {
+    const value = (chosen ?? number).trim();
     if (!value || gate.current) return;
     gate.current = true; setBusy(true); setError("");
     try {
@@ -54,9 +73,33 @@ export function ContactCardOrderLinkDialog({ organizationId, contactName, onClos
       <AdminButton disabled={!number.trim() || busy} loading={busy} onClick={() => void search()}>Continuar</AdminButton>
     </div>}>
     <div className="space-y-3">
-      <FInput label="Número da OS" required maxLength={60} value={number} disabled={busy}
-        onChange={event => { setNumber(event.target.value); setError(""); }}
-        onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void search(); } }} />
+      <Popover open={listOpen && settled && !busy} onOpenChange={setListOpen}>
+        <PopoverAnchor asChild>
+          <div ref={anchorRef}>
+            <FInput label="Número da OS" required maxLength={60} value={number} disabled={busy} loading={searching || busy}
+              autoComplete="off" placeholder="Digite o número da OS"
+              onFocus={() => setListOpen(true)}
+              onChange={event => { setNumber(event.target.value); setError(""); setListOpen(true); }}
+              onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); setListOpen(false); void search(); } }} />
+          </div>
+        </PopoverAnchor>
+        <PopoverContent align="center" side="bottom" sideOffset={4} collisionPadding={12}
+          onOpenAutoFocus={event => event.preventDefault()}
+          onInteractOutside={event => { if (anchorRef.current?.contains(event.target as Node)) event.preventDefault(); }}
+          className="z-[220] w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-32px)] border-border bg-popover p-1 text-popover-foreground shadow-xl">
+          <div className="max-h-48 overflow-y-auto overscroll-contain"
+            onWheelCapture={event => event.stopPropagation()} onTouchMoveCapture={event => event.stopPropagation()}>
+            {orders.isError ? <p role="alert" className="px-3 py-2.5 text-xs text-destructive">Não foi possível consultar as ordens de serviço.</p>
+              : !orders.data?.length ? <p className="px-3 py-2.5 text-xs text-muted-foreground">Nenhuma OS encontrada.</p>
+              : orders.data.map(order => <button key={order.id} type="button"
+                className="block w-full rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted"
+                onClick={() => { setNumber(order.os_number); setError(""); setListOpen(false); void search(order.os_number); }}>
+                <span className="font-semibold text-foreground">OS {order.os_number}</span>
+                {order.customer_name && <span className="ml-2 text-xs text-muted-foreground">{order.customer_name}</span>}
+              </button>)}
+          </div>
+        </PopoverContent>
+      </Popover>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     </div>
   </AdminDialog>;
