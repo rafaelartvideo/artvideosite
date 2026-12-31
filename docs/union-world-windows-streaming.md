@@ -78,12 +78,12 @@ Conexão (WebRTC), início da captura e recebimento de vídeo são estados separ
 |---|---|---|
 | Computador aceitar o pedido | 75 s no CRM (aviso na tela aos 10 s) | `not_accepted` |
 | Da oferta até o canal de dados abrir | 20 s no CRM | `no_answer`, `ice_failed`, `secure_failed`, `channel_not_opened` |
-| Conexão estabelecida sem canal de dados | 25 s no agente (a partir da 0.1.29) | `channel_timeout` |
+| Conexão estabelecida sem canal de dados | 25 s no agente (a partir da 0.1.31) | `channel_timeout` |
 | Canal aberto sem quadro de vídeo | 25 s no CRM | `capture_not_started`, `no_video` |
 
 O CRM tenta de novo no máximo duas vezes (o suporte remoto não repete, porque cada sessão pede consentimento) e o contador só zera quando chega vídeo. O agente envia o motivo por `bye` no canal `wslive:<sessão>`.
 
-**Canal de aviso (`wsdev:<estação>`).** Até a 0.1.28, um canal fechado ou recusado depois da primeira entrada (por exemplo, numa indisponibilidade do Realtime) nunca era reaberto: o computador continuava online, mas só via pedidos no sincronismo de 60 s. A partir da 0.1.29 o cliente Realtime reentra com espera crescente. Para uma estação antiga nesse estado, reiniciar o Union World restaura o canal.
+**Canal de aviso (`wsdev:<estação>`).** Até a 0.1.28, um canal fechado ou recusado depois da primeira entrada (por exemplo, numa indisponibilidade do Realtime) nunca era reaberto: o computador continuava online, mas só via pedidos no sincronismo de 60 s. A partir da 0.1.31 o cliente Realtime reentra com espera crescente. Para uma estação antiga nesse estado, reiniciar o Union World restaura o canal.
 
 ## Captura no Windows e serviço do Windows
 
