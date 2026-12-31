@@ -1,6 +1,6 @@
 import { LoadingSpinner } from "./AdminLoadingSpinner";
 export { LoadingSpinner } from "./AdminLoadingSpinner";
-import { useDelayedLoading } from "./useDelayedLoading";
+import { ADMIN_LOADING_DELAY_MS, useDelayedLoading } from "./useDelayedLoading";
 import { getStatusTone, STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -221,17 +221,25 @@ export function LoadingState({ text = "Carregando...", delayMs }: { text?: React
   </div>;
 }
 
-/** Immediate, silent loading for the initial content of a CRM module or section. */
+/** Módulo ou seção em carregamento: o que está acontecendo em cima, spinner embaixo, no centro. */
 export function AdminModuleLoading({ label = "Carregando módulo", className = "" }: { label?: string; className?: string }) {
-  return <div data-admin-module-loading="true" className={cn("flex min-h-[180px] w-full items-center justify-center text-primary", className)}
-    role="status" aria-label={label} aria-busy="true">
-    <LoadingSpinner size="md" />
+  return <div data-admin-module-loading="true" className={cn("flex min-h-[180px] w-full flex-col items-center justify-center gap-3 px-4 text-center", className)}
+    role="status" aria-live="polite" aria-busy="true">
+    <p className="text-sm font-semibold text-muted-foreground">{/(\.\.\.|…)$/.test(label) ? label : label + "..."}</p>
+    <span className="text-primary"><LoadingSpinner size="md" /></span>
   </div>;
 }
 
-export const OPERATION_LOADING_DELAY_MS = 0;
+/** Keep the result area stable, without flashing a loader on a fast request. */
+export const OPERATION_LOADING_DELAY_MS = ADMIN_LOADING_DELAY_MS;
 export function OperationPreparing({ text = "Preparando operação..." }: { text?: string }) {
-  return <AdminModuleLoading label={text} />;
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    setVisible(false);
+    const timer = window.setTimeout(() => setVisible(true), OPERATION_LOADING_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [text]);
+  return visible ? <LoadingState text={text} delayMs={0} /> : null;
 }
 
 /** Opt-in for full-page empty lists: measure the space beneath the real header and

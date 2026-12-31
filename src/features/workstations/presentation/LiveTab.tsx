@@ -80,7 +80,7 @@ function StationCard({ organizationId, station, canCaptures, watchable, supporta
     <div className="relative aspect-video overflow-hidden border-b border-border bg-muted/40">
       {preview ? <>{expanded && <div className="absolute inset-0 grid place-items-center text-xs text-muted-foreground">Transmissão aberta</div>}{preview}</> : <>{thumb.data
         ? <img src={thumb.data} alt={`Última captura de ${station.name}`} className="h-full w-full object-contain" loading="lazy" />
-        : <div className="grid h-full place-items-center text-muted-foreground">{captureId && thumb.isPending ? <span className="text-primary" role="status" aria-label="Carregando miniatura"><LoadingSpinner size="sm" /></span> : <span className="flex flex-col items-center gap-1 text-xs"><Monitor size={28} aria-hidden />Sem captura recente</span>}</div>}
+        : <div className="grid h-full place-items-center text-muted-foreground">{captureId && thumb.isPending ? <span className="flex flex-col items-center gap-2 text-xs" role="status"><span>Carregando miniatura...</span><span className="text-primary"><LoadingSpinner size="sm" /></span></span> : <span className="flex flex-col items-center gap-1 text-xs"><Monitor size={28} aria-hidden />Sem captura recente</span>}</div>}
       <LiveStateBadge state={state} className="absolute left-2 top-2" />
       {thumb.data && station.latest_capture && <span className={`absolute bottom-1 right-1 rounded bg-card/90 px-1.5 py-0.5 text-[11px] ${stale ? "font-semibold text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}>
         {stale ? "Imagem antiga · " : "Captura · "}{formatLastSeen(station.latest_capture.taken_at)}</span>}</>}

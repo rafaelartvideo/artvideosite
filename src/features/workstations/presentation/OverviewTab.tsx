@@ -61,7 +61,7 @@ export function OverviewTab({ organizationId, canUpdates }: { organizationId: st
     {alerts.length > 0 && <AdminCard className="border-amber-500/40 p-4"><div role="status" className="space-y-1">
       {alerts.map(text => <p key={text} className="flex items-start gap-2 text-sm"><AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" aria-hidden />{text}</p>)}
     </div></AdminCard>}
-    <Section title="Versões instaladas" description={latest.data ? `Última versão publicada: ${latest.data}.` : undefined}
+    <Section title="Versões instaladas" description={latest.data ? `Última versão publicada: ${latest.data}.` : "Consultando a última versão publicada…"}
       actions={canUpdates && outdated.length > 0 ? <AdminButton size="sm" onClick={() => update.mutateAsync()}><RefreshCw size={14} /> Atualizar {outdated.length} desatualizado{outdated.length === 1 ? "" : "s"}</AdminButton> : undefined}>
       {Object.keys(data.versions).length === 0 ? <p className="text-sm text-muted-foreground">Nenhum computador vinculado.</p> :
         <ul className="flex flex-wrap gap-2 text-sm">{Object.entries(data.versions).sort(([a], [b]) => b.localeCompare(a, undefined, { numeric: true })).map(([version, count]) =>

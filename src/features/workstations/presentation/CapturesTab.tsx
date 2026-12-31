@@ -81,13 +81,13 @@ export function CapturesTab({ organizationId, canDelete }: { organizationId: str
       {items.map(item => <figure key={item.id} className="min-w-0 space-y-1">
         <div className="relative aspect-video overflow-hidden rounded-md border border-border bg-muted/40">
           {urls.data?.[item.id] ? <button className="block h-full w-full" onClick={() => setOpen(item)} aria-label={`Abrir captura de ${item.workstation_name} às ${dateTime(item.taken_at)}`}><img src={urls.data[item.id]!} alt="" className="h-full w-full object-cover" loading="lazy" /></button>
-            : <div className="grid h-full place-items-center text-xs text-muted-foreground">{urls.isPending ? <span role="status" aria-label="Carregando captura" className="text-primary"><LoadingSpinner size="sm" /></span> : "Indisponível"}</div>}
+            : <div className="grid h-full place-items-center text-xs text-muted-foreground">{urls.isPending ? <span role="status" className="flex flex-col items-center gap-2"><span>Carregando captura...</span><span className="text-primary"><LoadingSpinner size="sm" /></span></span> : "Indisponível"}</div>}
           {canDelete && <input type="checkbox" className="absolute left-2 top-2 h-4 w-4" checked={selected.has(item.id)} onChange={() => toggle(item.id)} aria-label="Selecionar captura" />}
         </div>
         <figcaption className="break-words text-xs"><span className="font-medium">{item.workstation_name}</span><br /><span className="text-muted-foreground">{dateTime(item.taken_at)}{item.windows_user ? ` · ${item.windows_user}` : ""}{item.monitor_index > 0 ? ` · monitor ${item.monitor_index + 1}` : ""}</span></figcaption>
       </figure>)}
     </div>
-    {query.hasNextPage && <div className="flex justify-center"><AdminButton variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>{query.isFetchingNextPage && <LoadingSpinner size="sm" />} Carregar mais</AdminButton></div>}
+    {query.hasNextPage && <div className="flex justify-center"><AdminButton variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>{query.isFetchingNextPage ? <><LoadingSpinner size="sm" /> Carregando...</> : "Carregar mais"}</AdminButton></div>}
     {open && <ViewerDialog item={open} url={urls.data?.[open.id] ?? null} canDelete={canDelete} onDelete={() => setSelected(new Set([open.id])) } onClose={() => setOpen(null)} onConfirmDelete={() => remove.mutate([open.id])} />}
     {confirm && <ConfirmDialog message={`Excluir ${selected.size} captura${selected.size === 1 ? "" : "s"}? O arquivo é apagado e a ação é registrada na auditoria.`} onCancel={() => setConfirm(false)}
       onConfirm={async () => { setConfirm(false); await remove.mutateAsync([...selected]); }} />}

@@ -11,7 +11,8 @@ import { AdminSidebar } from "@/features/admin-shell/presentation/AdminSidebar";
 import { PlatformCrmHub } from "@/features/admin-shell/presentation/PlatformCrmHub";
 import { isAdminModuleEnabled, operationItems, permissionForTab, siteItems } from "@/features/admin-shell/navigation-config";
 import { adminPath, parentAdminTab, resolveAdminRoute } from "@/features/admin-shell/admin-routes";
-import { AdminModuleLoading } from "@/shared/ui/admin/AdminFeedback";
+import { AdminModuleLoading, DelayedLoadingText, LoadingState, OperationPreparing } from "@/shared/ui/admin/AdminFeedback";
+import { ADMIN_LOADING_DELAY_MS } from "@/shared/ui/admin/useDelayedLoading";
 import { WhatsAppInboxLoading } from "@/features/whatsapp-channels/presentation/WhatsAppInboxLoading";
 
 import { AdminDialog, AdminStickyToolbar, BtnSecondary, OperationPageHeader, PageHeader } from "@/shared/ui/admin/AdminLayout";
@@ -624,14 +625,16 @@ export function AdminDashboard({
       <div ref={contentRef} data-admin-content="true" className={`relative flex-1 min-h-0 overflow-x-hidden p-4 sm:p-6 ${viewportWorkspace ? "flex flex-col overflow-hidden" : "overflow-y-auto [scrollbar-gutter:stable]"}${mobileLabelModule ? " admin-operation-mobile-labels" : ""}`}>
         <Suspense fallback={
           activeTab === "tools" && route.resourceId === "union-whatsapp" ? <WhatsAppInboxLoading/> :
-            operationModule ? <div className="flex h-full min-h-0 min-w-0 flex-col gap-4"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><AdminModuleLoading className="flex-1" label={`Carregando ${operationTitle}`} /></div> :
+            operationModule ? <div className="flex h-full min-h-0 min-w-0 flex-col gap-4"><OperationPageHeader title={operationTitle} onBack={activeTab==="operation"?undefined:()=>navigateAdmin("operation")}/><div className="flex flex-1 items-center justify-center"><OperationPreparing text={`Preparando ${operationTitle.toLocaleLowerCase("pt-BR")}...`} /></div></div> :
             <div className="flex h-full min-h-0 min-w-0 flex-col gap-4">
               {activeTab === "tools" && route.resourceId === "workstations" ? <OperationPageHeader title="Estações de trabalho" onBack={()=>navigateAdmin("tools")} /> :
                 activeTab === "technicianPanel" ? <PageHeader title="Painel do Técnico" subtitle="Ordens de serviço e atividades atribuídas a você." /> :
                 activeTab === "dashboard" ? <PageHeader title="Dashboard" subtitle="Indicadores objetivos por área." /> :
-                activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode) ? <PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" />} /> :
+                activeTab === "orders" && !route.resourceId && !(isPlatformOperatorOrganization && !crmMode) ? <PageHeader title="Ordens de Serviço" subtitle={<span className="block min-h-[1.625em] tabular-nums" aria-live="polite"><DelayedLoadingText text="Consultando quantidade de OS..." /></span>} /> :
                 workspaceFallbackTitle && !route.resourceId ? <PageHeader title={workspaceFallbackTitle} /> : null}
-              <AdminModuleLoading className="flex-1" />
+              {activeTab === "home" ? null : <div className="flex flex-1 items-center justify-center">
+                {route.resourceId && route.resourceId !== "workstations" ? <LoadingState text="Preparando cadastro..." delayMs={0} /> : <LoadingState text="Preparando módulo..." delayMs={ADMIN_LOADING_DELAY_MS} />}
+              </div>}
             </div>
         }>
         <RetainedAdminWorkspace ownerKey={activeWorkspaceKey}>
