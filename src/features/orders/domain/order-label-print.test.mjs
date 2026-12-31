@@ -97,14 +97,15 @@ test("descarte, devolução e retorno conservam os dois números em três linhas
 });
 
 
-test("fallback para impressão pelo navegador não exibe erro de identificação do agente",()=>{
+test("etiqueta da OS não faz fallback automático para a impressora do Windows",()=>{
  const direct=readFileSync("src/features/print-center/application/print-order-label-direct.ts","utf8");
  assert.doesNotMatch(direct,/onDetectionIssue|localPrintProbeMessage/);
- assert.match(direct,/if\(destination==="browser"\)return false/);
- assert.match(direct,/if\(isUnavailableQueueRejection\(error\)\)return false;throw error/);
+ assert.match(direct,/availableLabelPrinter\(servers,destination\)/);
+ assert.doesNotMatch(direct,/isUnavailableQueueRejection/);
  for(const path of ["src/features/orders/presentation/OrdersTable.tsx","src/features/orders/presentation/OrderDetailsPage.tsx"]){
   const source=readFileSync(path,"utf8");
   assert.match(source,/await printOrderLabelDirect\([^\n]+,stationProbe\);/);
+  assert.doesNotMatch(source,/renderOrderLabelForBrowser/);
  }
  const manual=readFileSync("src/features/print-center/presentation/PrintServersPanel.tsx","utf8");
  assert.match(manual,/localPrintProbeMessage\(/);

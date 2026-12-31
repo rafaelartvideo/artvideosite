@@ -3,7 +3,7 @@ import {rasterizeLabelPages} from "../presentation/LabelCanvas";
 import {type LabelDesign} from "../domain/label-design";
 import {inventoryLabelDesign} from "../domain/inventory-label";
 import {preparePrinterLabel} from "../domain/adaptive-label";
-import {serverOnline,type SharedPrinterServer} from "../domain/printer-preference";
+import {serverOnline,isDocumentPrinter,type SharedPrinterServer} from "../domain/printer-preference";
 const db=supabase as any;
 export async function fetchSharedPrinters(org:string):Promise<SharedPrinterServer[]>{
  const legacyFields="id,name,enabled,last_seen_at,printers,printer_offsets,printer_media";
@@ -14,12 +14,13 @@ export async function fetchSharedPrinters(org:string):Promise<SharedPrinterServe
  if(error?.code==="42703"||error?.code==="PGRST204"){({data,error}=await db.from("union_print_servers").select(legacyFields).eq("organization_id",org).order("name").limit(100));}
  if(error)throw error;return (data||[]) as SharedPrinterServer[];
 }
-export async function dispatchSharedLabel({org,destination,design,quantity,start,name,values,inventory=false}:{org:string;destination:string;servers:SharedPrinterServer[];design:LabelDesign;quantity:number;start:number;name:string;values:Record<string,string>;inventory?:boolean}){
+export async function dispatchSharedLabel({org,destination,design,quantity,start,name,values,inventory=false,labelOnly=true}:{org:string;destination:string;servers:SharedPrinterServer[];design:LabelDesign;quantity:number;start:number;name:string;values:Record<string,string>;inventory?:boolean;labelOnly?:boolean}){
  if(destination==="none")throw Error("Selecione uma impressora compartilhada.");
  const [id,printer]=JSON.parse(destination);
  const fresh=await fetchSharedPrinters(org);
  const server=fresh.find(s=>s.id===id&&serverOnline(s)&&s.printers.includes(printer));
  if(!server)throw Object.assign(new Error("Printer unavailable"),{code:"P0001"});
+ if(labelOnly&&isDocumentPrinter(server,printer))throw Error("Esta impressora está configurada para documentos A4. Selecione uma impressora de etiquetas.");
  const prepared=preparePrinterLabel(design,server,printer);
  const payload=await rasterizeLabelPages(inventory?inventoryLabelDesign(prepared.paper,values):prepared,quantity,start,[],values);
  const dispatchId=crypto.randomUUID();

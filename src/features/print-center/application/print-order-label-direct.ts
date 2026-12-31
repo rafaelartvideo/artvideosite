@@ -1,24 +1,24 @@
 import {readOrderLabelLayout,renderServiceOrderLabel,specialOrderLabelLines,type ServiceOrderLabelOrder} from "@/features/orders/domain/order-label-print";
 import {createElement,DEFAULT_PAPER,type LabelDesign,type LabelPaper} from "../domain/label-design";
-import {resolveStationDestination,readPreferredPrinter,isUnavailableQueueRejection,isMobilePrintClient,probeLocalPrintStation,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
+import {resolveStationDestination,readPreferredPrinter,savePreferredPrinter,availableLabelPrinter,isMobilePrintClient,probeLocalPrintStation,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
 import {renderLabelPrint} from "../presentation/LabelCanvas";
 import {printerPaper,readBrowserLabelPaper} from "../domain/adaptive-label";
 import {dispatchSharedLabel,fetchSharedPrinters} from "./shared-label-dispatch";
 export async function printOrderLabelDirect(org:string,uid:string,order:ServiceOrderLabelOrder,choose?:(servers:SharedPrinterServer[])=>Promise<string|null>,numberMode:"both"|"external-only"="both",stationProbe?:Promise<LocalStationProbe>):Promise<boolean|"cancelled">{
  const [result,probe]=await Promise.all([fetchSharedPrinters(org).then(servers=>({servers,error:null as unknown})).catch(error=>({servers:[] as SharedPrinterServer[],error})),stationProbe??probeLocalPrintStation()]);
- if(result.error&&probe.station)throw result.error;
+ if(result.error)throw result.error;
  const servers=result.servers,local=probe.station;
- // Failure to identify the local station is an expected browser-print fallback, not a print failure.
+ // First use requires an explicit label-printer choice; never fall back to Windows.
  let destination=resolveStationDestination(servers,readPreferredPrinter(org,uid),local,isMobilePrintClient());
- if(destination==="choose"){const selected=choose?await choose(servers):null;if(!selected)return "cancelled";destination=selected;}
- if(destination==="browser")return false;
+ if(destination==="choose"){const own=local?servers.filter(s=>s.id===local.serverId):servers;const selected=choose?await choose(own):null;if(!selected)return "cancelled";destination=selected;}
+ if(!availableLabelPrinter(servers,destination))throw Error("Selecione uma impressora de etiquetas online na Central de impressão.");
  const layout=readOrderLabelLayout(),basePaper={...DEFAULT_PAPER,width:layout.width,height:layout.height,gap:layout.gap,margin:layout.margin,offset:layout.verticalOffset};
  const [serverId,printer]=JSON.parse(destination);
  const paper=printerPaper(basePaper,servers.find(s=>s.id===serverId),printer);
  const design=buildOrderLabelDesign(order,{...paper,offset:layout.verticalOffset,horizontalOffset:0},numberMode);
  const number=String(order.os_number||"").trim();
- try{await dispatchSharedLabel({org,destination,servers,design,quantity:Math.min(layout.quantity,paper.columns),start:1,name:"Etiqueta OS "+number,values:{}});}
- catch(error){if(isUnavailableQueueRejection(error))return false;throw error;}
+ await dispatchSharedLabel({org,destination,servers,design,quantity:Math.min(layout.quantity,paper.columns),start:1,name:"Etiqueta OS "+number,values:{}});
+ try{savePreferredPrinter(org,uid,destination);}catch{/* the job has already been sent */}
  return true;
 }
 

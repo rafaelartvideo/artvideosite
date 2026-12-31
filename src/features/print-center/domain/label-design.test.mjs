@@ -88,6 +88,8 @@ test("preferência da impressora é isolada por empresa e não redireciona impre
   assert.equal(p.defaultSharedPrinter([server],"none"),"none");
   assert.equal(p.defaultSharedPrinter([{...server,last_seen_at:null}],"none"),"none");
   assert.equal(p.defaultSharedPrinter([{...server,printers:["L42","A4"]}],"none"),"none");
+  localStorage.setItem("union-print-destination:empresa1:user",JSON.stringify(["one","A4"]));
+  assert.equal(p.readPreferredPrinter("empresa1","user"),"none");
   p.savePreferredPrinter("empresa1","user",chosen);
   assert.equal(p.readPreferredPrinter("empresa1","user"),chosen);
   assert.equal(p.readPreferredPrinter("empresa2","user"),"none");
@@ -123,30 +125,29 @@ test("etiquetas usam navegador quando destino preferencial desativado, offline o
  assert.equal(p.isUnavailableQueueRejection({code:"P0001",message:"Print queue full"}),false);
 });
 
-test("estação local é priorizada, celular escolhe destino e empresa alheia não interfere",async()=>{
+test("etiquetas exigem destino explícito e nunca usam o padrão A4 do Windows",async()=>{
  const src=readFileSync(root+"domain/printer-preference.ts","utf8");const compiled=await transformWithEsbuild(src,"printer-preference.ts",{loader:"ts"});
  const p=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
- const a={id:"a",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
- const b={...a,id:"b",name:"Bancada"};
- const va=JSON.stringify(["a","L42"]),vb=JSON.stringify(["b","L42"]);
- assert.equal(p.resolveStationDestination([a,b],va,{serverId:"b",printer:"L42"}),vb);
+ const a={id:"a",name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42","A4","Office"],printer_media:{Office:{paper:m.PAPER_A4,horizontalOffset:0,dpi:300}}};
+ const b={...a,id:"b"};
+ const va=JSON.stringify(["a","L42"]),vb=JSON.stringify(["b","L42"]),a4=JSON.stringify(["a","A4"]);
+ const local={serverId:"a",printer:"A4"};
+ assert.equal(p.resolveStationDestination([a,b],"none",local),"choose");
+ assert.equal(p.resolveStationDestination([a,b],a4,local),"choose");
+ assert.equal(p.resolveStationDestination([a,b],va,local),va);
+ assert.equal(p.resolveStationDestination([a,b],vb,local),"choose");
+ assert.equal(p.resolveStationDestination([a,b],va,null),va);
+ assert.equal(p.resolveStationDestination([{...a,enabled:false},b],va,local),"choose");
+ assert.equal(p.resolveStationDestination([{...a,last_seen_at:null},b],va,local),"choose");
  assert.equal(p.resolveStationDestination([a,b],"none",null,true),"choose");
- assert.equal(p.resolveStationDestination([a],"none",null,true),"choose");
- assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"foreign",printer:"L42"}),"browser");
- assert.equal(p.resolveStationDestination([a],"none",null),"browser");
- assert.equal(p.resolveStationDestination([a,b],va,null),"browser");
- assert.equal(p.resolveStationDestination([a,b],"none",{serverId:"a",printer:"L42"}),va);
- assert.equal(p.resolveStationDestination([{...a,enabled:false},b],vb,{serverId:"a",printer:"L42"}),"browser");
- assert.equal(p.resolveStationDestination([{...a,last_seen_at:null},b],vb,{serverId:"a",printer:"L42"}),"browser");
- assert.equal(p.resolveStationDestination([b],vb,{serverId:"foreign",printer:"L42"}),"browser");
+ assert.equal(p.resolveStationDestination([a,b],vb,null,true),vb);
+ assert.equal(p.resolveStationDestination([{...a,printers:["A4"]}],"none",local),"choose");
+ assert.deepEqual(p.labelPrinterOptions([a]).map(o=>o.value),[va]);
  assert.equal(p.canRememberStationPrinter(va,null,false),false);
  assert.equal(p.canRememberStationPrinter(va,{serverId:"b",printer:"L42"},false),false);
- assert.equal(p.canRememberStationPrinter(va,{serverId:"a",printer:"L42"},false),true);
+ assert.equal(p.canRememberStationPrinter(va,local,false),true);
  assert.equal(p.canRememberStationPrinter(va,null,true),true);
- assert.equal(p.resolveStationDestination([{...a,enabled:false}],va,null),"browser");
- assert.equal(p.resolveStationDestination([a,b],vb,null,true),vb);
 });
-
 
 test("calibração compartilhada é isolada por impressora e não soma deslocamentos",async()=>{
  const code=readFileSync(root+"domain/printer-preference.ts","utf8");
@@ -238,8 +239,8 @@ test("detecção local respeita permissões modernas e nunca infere estação pe
   state="granted";globalThis.fetch=async()=>{throw new TypeError("Failed to fetch");};
   assert.equal((await p.probeLocalPrintStation()).reason,"unavailable");
   const server={id,name:"Recepção",enabled:true,last_seen_at:new Date().toISOString(),printers:["L42"]};
-  assert.equal(p.resolveStationDestination([server],JSON.stringify([id,"L42"]),null),"browser");
-  assert.equal(p.resolveStationDestination([server],"none",{serverId:id,printer:"L42"}),JSON.stringify([id,"L42"]));
+  assert.equal(p.resolveStationDestination([server],JSON.stringify([id,"L42"]),null),JSON.stringify([id,"L42"]));
+  assert.equal(p.resolveStationDestination([server],"none",{serverId:id,printer:"L42"}),"choose");
  }finally{globalThis.fetch=oldFetch;if(oldNav)Object.defineProperty(globalThis,"navigator",oldNav);else delete globalThis.navigator;}
 });
 
@@ -272,7 +273,9 @@ test("personalização e configurações preservam a impressão direta",()=>{
  const canvas=readFileSync(root+"presentation/LabelCanvas.tsx","utf8");
  assert.match(canvas,/textDecoration=\{e\.underline/);
  assert.match(page,/probeLocalPrintStation\(\)/);
- assert.match(page,/!quick&&actualPrinter==="browser"&&fresh\.some/);
+ assert.match(page,/if\(actualPrinter==="choose"\)/);
+ assert.match(page,/availableLabelPrinter\(fresh,actualPrinter\)/);
+ assert.doesNotMatch(page,/openPrintWindow\(/);
  assert.match(page,/resolveQuickPrintDestination\(fresh,preferred,local,mobile\)/);
  assert.match(page,/if\(rememberDestination\)rememberPrinter\(actualPrinter\)/);
  assert.match(page,/Nenhuma impressão pelo navegador foi iniciada/);
@@ -300,12 +303,12 @@ test("impressão rápida reutiliza preferência explícita apenas enquanto dispo
  assert.equal(p.resolveQuickPrintDestination([a,b],va,null),va);
  assert.equal(p.resolveQuickPrintDestination([a], "none",null),"choose");
  assert.equal(p.resolveQuickPrintDestination([a,b], "none",null),"choose");
- assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"b",printer:"L42"}),vb);
- assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"foreign",printer:"L42"}),"browser");
- assert.equal(p.resolveQuickPrintDestination([{...a,enabled:false},b],va,null),"browser");
- assert.equal(p.resolveQuickPrintDestination([{...a,last_seen_at:null},b],va,null),"browser");
- assert.equal(p.resolveQuickPrintDestination([{...a,printers:["A4"]},b],va,null),"browser");
- assert.equal(p.resolveQuickPrintDestination([],va,null),"browser");
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"b",printer:"L42"}),"choose");
+ assert.equal(p.resolveQuickPrintDestination([a,b],va,{serverId:"foreign",printer:"L42"}),"choose");
+ assert.equal(p.resolveQuickPrintDestination([{...a,enabled:false},b],va,null),"choose");
+ assert.equal(p.resolveQuickPrintDestination([{...a,last_seen_at:null},b],va,null),"choose");
+ assert.equal(p.resolveQuickPrintDestination([{...a,printers:["A4"]},b],va,null),"choose");
+ assert.equal(p.resolveQuickPrintDestination([],va,null),"choose");
 });
 
 

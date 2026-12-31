@@ -1,11 +1,23 @@
 export type SharedPrinterServer={id:string;workstation_id?:string|null;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
 export const serverOnline=(s:SharedPrinterServer)=>s.enabled&&!!s.last_seen_at&&Date.now()-new Date(s.last_seen_at).getTime()<7*60*1000;
-const key=(org:string,uid:string)=>"union-print-destination:"+org+":"+uid;
+const key=(org:string,uid:string)=>"union-label-destination-v2:"+org+":"+uid;
 export function readPreferredPrinter(org:string,uid:string):string{
  try{const v=localStorage.getItem(key(org,uid));if(!v)return "none";const p=JSON.parse(v);return Array.isArray(p)&&p.length===2&&p.every(x=>typeof x==="string"&&x.length>0)?JSON.stringify(p):"none";}catch{return "none";}
 }
 export function savePreferredPrinter(org:string,uid:string,value:string){if(value==="none")localStorage.removeItem(key(org,uid));else localStorage.setItem(key(org,uid),value);}
 export function printerOptions(servers:SharedPrinterServer[]){return servers.filter(s=>s.enabled).flatMap(s=>s.printers.map(p=>({value:JSON.stringify([s.id,p]),label:s.name+" · "+p,online:serverOnline(s)})));}
+// A4/office documents are not operational label destinations. Unknown printers
+// remain selectable explicitly; do not infer their purpose from Windows defaults.
+export function isDocumentPrinter(server:SharedPrinterServer,printer:string):boolean{
+ const paper=server.printer_media?.[printer]?.paper;
+ return /\bA4\b/i.test(printer)||!!(paper&&Number.isFinite(paper.width)&&Number.isFinite(paper.height)&&paper.width>=180&&paper.height>=250);
+}
+export function labelPrinterOptions(servers:SharedPrinterServer[]){
+ return printerOptions(servers).filter(p=>{const [id,printer]=JSON.parse(p.value);const server=servers.find(s=>s.id===id);return !!server&&!isDocumentPrinter(server,printer);});
+}
+export function availableLabelPrinter(servers:SharedPrinterServer[],destination:string):boolean{
+ return labelPrinterOptions(servers).some(p=>p.online&&p.value===destination);
+}
 export function defaultSharedPrinter(servers:SharedPrinterServer[],saved:string):string{
  // A company-wide singleton is not evidence that the printer is local.
  return saved!=="none"?saved:"none";
@@ -76,29 +88,17 @@ export function localPrintProbeMessage(reason:LocalStationProbe["reason"]):strin
  }
 }
 export function resolveStationDestination(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):string{
- const available=printerOptions(servers).filter(p=>p.online);
- // Mobile devices have no local agent; a saved mobile preference or explicit choice is intentional.
- if(mobile){
-  if(saved!=="none")return available.some(p=>p.value===saved)?saved:"browser";
-  return available.length?"choose":"browser";
- }
- // A desktop may auto-print ONLY to a positively identified local station.
- // Missing, disabled, foreign or offline agent: use the Windows/browser print dialog.
- if(!local)return "browser";
- const own=available.filter(p=>JSON.parse(p.value)[0]===local.serverId);
- if(!own.length)return "browser";
+ const available=labelPrinterOptions(servers).filter(p=>p.online);
+ const own=local&&!mobile?available.filter(p=>JSON.parse(p.value)[0]===local.serverId):available;
+ // An explicitly saved label destination is the only automatic route. Never
+ // use local.printer: it is the Windows default and may be an office printer.
  if(own.some(p=>p.value===saved))return saved;
- const preferred=own.find(p=>JSON.parse(p.value)[1]===local.printer);
- if(preferred)return preferred.value;
- return own.length===1?own[0].value:"choose";
+ // Only choose manually; even a single unknown printer may be an A4 device.
+ return "choose";
 }
 
-// A deliberately chosen browser/user/company default can use the HTTPS queue
-// when loopback is blocked. Never infer a station from an online server alone.
 export function resolveQuickPrintDestination(servers:SharedPrinterServer[],saved:string,local:LocalPrintStation|null,mobile=false):string{
- if(local||mobile)return resolveStationDestination(servers,saved,local,mobile);
- if(saved!=="none")return availableSharedPrinter(servers,saved)?saved:"browser";
- return printerOptions(servers).some(p=>p.online)?"choose":"browser";
+ return resolveStationDestination(servers,saved,local,mobile);
 }
 
 // A configured physical-printer offset replaces the legacy/model offset, not adds to it.

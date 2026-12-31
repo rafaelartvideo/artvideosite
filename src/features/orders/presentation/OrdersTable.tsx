@@ -25,7 +25,6 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/primitives/dropdown-menu";
 import { filteredRowNumber } from "../domain/order-list-display.mjs";
-import { openPrintWindow } from "@/features/documents/domain/order-print-document";
 import { orderLabelHeading } from "../domain/order-label-print";
 import { printServiceOrderA4 } from "../application/printServiceOrderA4";
 import {
@@ -129,9 +128,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
           setActionToast({msg:"Etiqueta enviada ao servidor de impressão.",type:"success"});return;
         }
       }
-      const popup=openPrintWindow();
-      if(!popup)throw Error("Selecione uma impressora padrão na Central de impressão ou permita pop-ups.");
-      try{const {renderOrderLabelForBrowser}=await import("@/features/print-center/application/print-order-label-direct");renderOrderLabelForBrowser(popup,activeOrganizationId||order.organization_id||"",labelOrder,numberMode);}catch(e){popup.close();throw e;}
+      throw Error("Não foi possível enviar a etiqueta pelo agente de impressão. Confira a empresa e a impressora configurada.");
     }catch(error){setActionToast({msg:systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),type:"error"});}
     finally{setPrintingOrderId(null);}
   };

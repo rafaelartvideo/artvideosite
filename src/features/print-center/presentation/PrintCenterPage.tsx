@@ -14,17 +14,16 @@ import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useProgressivePageQuery } from "@/shared/application/useProgressivePageQuery";
 import { PrinterSetupPanel } from "@/features/documents/presentation/PrinterSetupPanel";
-import { openPrintWindow } from "@/features/documents/domain/order-print-document";
 import { readOrderLabelLayout } from "@/features/orders/domain/order-label-print";
 import { listServiceOrdersPage } from "@/features/orders/infrastructure/orders-list.repository";
 import { listExactCustomersPage } from "@/features/customers/infrastructure/customers-filtered-page.repository";
 import { searchInventoryProductRelations } from "@/features/products/infrastructure/products.repository";
-import { LabelCanvas, renderLabelPrint, rasterizeLabelPages } from "./LabelCanvas";
+import { LabelCanvas, rasterizeLabelPages } from "./LabelCanvas";
 import { inventoryLabelDesign, type InventoryLabelSeed } from "../domain/inventory-label";
 import { PrintServersPanel, BrowserPaperSettings, usePrintServers, serverOnline } from "./PrintServersPanel";
 import { fetchSharedPrinters } from "../application/shared-label-dispatch";
 import { preparePrinterLabel,adaptDesignToPaper,safePrintDesign,readBrowserLabelPaper,printerPaper } from "../domain/adaptive-label";
-import { resolveStationDestination, resolveQuickPrintDestination, savePreferredPrinter, detectLocalPrintStation, probeLocalPrintStation, localPrintProbeMessage, isMobilePrintClient, readPreferredPrinter, isUnavailableQueueRejection } from "../domain/printer-preference";
+import { resolveStationDestination, resolveQuickPrintDestination, availableLabelPrinter, savePreferredPrinter, detectLocalPrintStation, probeLocalPrintStation, isMobilePrintClient, readPreferredPrinter, isUnavailableQueueRejection } from "../domain/printer-preference";
 import { OrderLabelPrintSettings } from "./OrderLabelPrintSettings";
 import { createElement, initialDesign, fitElement, validDesign, validTemplate, validPaper, paperWidth, parseBatch, DEFAULT_PAPER, PAPER_A4, MAX_ELEMENTS, MAX_QUANTITY, type LabelDesign, type LabelPaper, type LabelElement, type ElementKind } from "../domain/label-design";
 
@@ -167,31 +166,30 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
   inFlight.current=true;setBusy(true);
   // Begin local detection directly on the click, including browser permission prompts.
   const preferred=readPreferredPrinter(org,uid);
-  const localCheck=Promise.all([fetchSharedPrinters(org),quick&&preferred!=="none"?probeLocalPrintStation(false):probeLocalPrintStation()]);
-  let popup:Window|null=null;
+  const localCheck=Promise.all([fetchSharedPrinters(org),probeLocalPrintStation()]);
   try {
    const [fresh,probe]=await localCheck;
    qc.setQueryData(["print-local-station",org,uid],probe.station);
    const local=probe.station;
    let actualPrinter=quick?resolveQuickPrintDestination(fresh,preferred,local,mobile):resolveStationDestination(fresh,preferred,local,mobile);
-   let rememberDestination=quick&&!!local&&actualPrinter!=="browser"&&actualPrinter!=="choose";
-   if(actualPrinter==="choose"||(!quick&&actualPrinter==="browser"&&fresh.some(s=>serverOnline(s)&&s.printers.length))){
-    const message=quick?"Escolha a impressora padrão para este navegador. As próximas impressões usarão esse destino enquanto estiver conectado.":actualPrinter==="browser"?localPrintProbeMessage(probe.reason)||"O agente identificado não tem uma impressora disponível nesta empresa. Escolha o destino manualmente.":undefined;
-    const selectedDestination=await destinationDialog.choose(actualPrinter==="choose"&&!mobile&&local?fresh.filter(s=>s.id===local.serverId):fresh,message);
+   let rememberDestination=false;
+   if(actualPrinter==="choose"){
+    const message="Escolha a impressora de etiquetas para este navegador. A impressora padrão do Windows não será usada.";
+    const selectedDestination=await destinationDialog.choose(!mobile&&local?fresh.filter(s=>s.id===local.serverId):fresh,message);
     if(!selectedDestination)return;
     actualPrinter=selectedDestination;
-    rememberDestination=quick&&actualPrinter!=="browser";
+    rememberDestination=true;
    }
+   if(!availableLabelPrinter(fresh,actualPrinter))throw Error("Impressora de etiquetas indisponível. Confira o agente e tente novamente.");
    let source=job;
    if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
    const d=source?.design||design,q=source?.quantity||count,s=source?.start_position||start;
-   const browserDesign=adaptDesignToPaper(d,readBrowserLabelPaper(org)??fromCalibration());
-   const browserStart=Math.min(s,browserDesign.paper.columns);
+   
    const referenced=new Set(d.elements.flatMap(e=>Array.from(e.value.matchAll(/\{\{([\w.-]+)\}\}/g),m=>m[1])));
    const onlyUsed=(values:Record<string,string>)=>Object.fromEntries(Object.entries(values).filter(([k])=>referenced.has(k)));
    const b=(source?.batch||batch).map(onlyUsed),v=onlyUsed(source?.variables||baseValues);
-   let dispatchId:string|null=null,remoteName="",remotePayload:{width:number;height:number;pages:string[]}|null=null,serverId="",printer="",actualStart=browserStart;
-   if(actualPrinter!=="browser"){
+   let dispatchId:string|null=null,remoteName="",remotePayload:{width:number;height:number;pages:string[]}|null=null,serverId="",printer="",actualStart=1;
+   {
     [serverId,printer]=JSON.parse(actualPrinter);
     const server=fresh.find(x=>x.id===serverId&&serverOnline(x)&&x.printers.includes(printer));
     if(server){
@@ -202,14 +200,12 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
      remotePayload=await rasterizeLabelPages(prepared,q,actualStart,b,v);dispatchId=crypto.randomUUID();
     }
    }
-   if(actualPrinter!=="browser"&&!remotePayload)throw Error("A impressora selecionada não está mais disponível. Identifique o agente e tente novamente.");
-   if(!remotePayload){popup=openPrintWindow();if(!popup)throw Error("Permita pop-ups para imprimir pelo navegador.");}
-   const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:source?.name||name.trim().slice(0,100)||"Etiqueta avulsa",printer_name:remotePayload?remoteName.slice(0,100):"Navegador",quantity:q,start_position:actualStart,design:d,variables:v,batch:b,dispatch_id:dispatchId});
+   if(!remotePayload)throw Error("A impressora selecionada não está mais disponível. Identifique o agente e tente novamente.");
+   const {error}=await db.from("union_print_jobs").insert({organization_id:org,name:source?.name||name.trim().slice(0,100)||"Etiqueta avulsa",printer_name:remoteName.slice(0,100),quantity:q,start_position:actualStart,design:d,variables:v,batch:b,dispatch_id:dispatchId});
    if(error)throw error;
    if(remotePayload&&dispatchId){const {error:queueError}=await db.rpc("queue_union_print_dispatch",{p_organization_id:org,p_server_id:serverId,p_printer:printer,p_width_mm:remotePayload.width,p_height_mm:remotePayload.height,p_pages:remotePayload.pages,p_request_id:dispatchId});if(queueError){void refresh();if(!isUnavailableQueueRejection(queueError))throw queueError;throw Error("O servidor ou a impressora ficou indisponível. Nenhuma impressão pelo navegador foi iniciada. Confira o agente e tente novamente.");}else {if(rememberDestination)rememberPrinter(actualPrinter);notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");}}
-   else if(popup){renderLabelPrint(popup,browserDesign,q,browserStart,b,v,true);}
    void refresh();
-  }catch(e){popup?.close();fail(e);}finally{inFlight.current=false;setBusy(false);}
+  }catch(e){fail(e);}finally{inFlight.current=false;setBusy(false);}
  };
  const importCsv=async(file?:File)=>{if(!file)return;try{if(file.size>200000)throw Error("Arquivo de lote muito grande.");const rows=parseBatch(await file.text());setBatch(rows);setBatchName(file.name);setStart(1);}catch(error){fail(error);}};
  const clearBatch=()=>{setBatch([]);setBatchName("");};
@@ -264,7 +260,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  <AdminCard className={quick?"space-y-2 p-3":"space-y-4 p-4"}><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-bold">Pré-visualização</h2><span className="text-xs text-muted-foreground">{paper.width} × {paper.height} mm</span></div>
  <div className={quick?"flex justify-center overflow-hidden rounded-lg bg-muted p-2":"flex justify-center overflow-hidden rounded-lg bg-muted p-4"}><div className={quick?"w-full max-w-[360px] overflow-hidden border border-border bg-white shadow-sm":"w-full max-w-[400px] overflow-hidden border border-border bg-white shadow-sm"} style={{aspectRatio:validPaper(paper)?paper.width+"/"+paper.height:"1",maxWidth:quick&&validPaper(paper)?`min(360px, ${Math.min(42,29*paper.width/paper.height)}dvh)`:undefined}}>{validPaper(paper)&&<LabelCanvas design={design} values={previewValues} selected={selected} onSelect={setSelected} onMove={(id,x,y)=>update(id,{x,y})}/>}</div></div>
  <div className={quick?"overflow-x-auto rounded-lg border border-border bg-muted/30 p-2":"overflow-x-auto rounded-lg border border-border bg-muted/30 p-3"}><div className="mx-auto flex bg-white" style={{width:"min(100%, "+Math.max(0,paperWidth(outputPaper))*3.78+"px)",maxWidth:quick&&validPaper(outputPaper)?`${Math.min(100,14*paperWidth(outputPaper)/outputPaper.height)}dvh`:undefined,gap:Math.max(0,outputPaper.gap)*3.78,paddingInline:Math.max(0,outputPaper.margin)*3.78}}>{validPaper(outputPaper)&&Array.from({length:outputPaper.columns},(_,i)=><div key={i} className="min-w-0 flex-1 border border-dashed border-slate-300 bg-white" style={{aspectRatio:outputPaper.width+"/"+outputPaper.height}}>{i>=start-1&&i-start+1<count&&<LabelCanvas design={safePrintDesign(outputDesign,{...baseValues,...(batch[i-start+1]||{})})} values={{...baseValues,...(batch[i-start+1]||{})}}/>}</div>)}</div></div>
- <div className="flex items-center justify-between gap-2"><p className="text-xs text-muted-foreground" role="status">{resolvingPrinter?"Identificando impressora...":inheritedServer&&inherited?"Impressora automática: "+inheritedServer.name+" · "+inherited[1]:quick&&automatic==="browser"?"Impressão pelo navegador.":servers.data?.some(s=>serverOnline(s)&&s.printers.length)?"Destino da impressão será confirmado ao imprimir.":"Impressão pelo navegador se não houver agente disponível."}</p>{quick&&savedPrinter!=="none"&&!station.data&&<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>rememberPrinter("none")}>Alterar</AdminButton>}</div>
+ <div className="flex items-center justify-between gap-2"><p className="text-xs text-muted-foreground" role="status">{resolvingPrinter?"Identificando impressora...":inheritedServer&&inherited?"Impressora automática: "+inheritedServer.name+" · "+inherited[1]:servers.data?.some(s=>serverOnline(s)&&s.printers.length)?"Destino da impressão será confirmado ao imprimir.":"Nenhuma impressora de etiquetas disponível."}</p>{savedPrinter!=="none"&&<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>rememberPrinter("none")}>Alterar impressora</AdminButton>}</div>
  <div className="grid grid-cols-2 gap-3">{inputNumber("Quantidade",count,n=>setQuantity(n),1,MAX_QUANTITY)}{inputNumber("Começar na posição",start,n=>setStart(n),1,Math.max(1,outputPaper.columns))}</div>
  {!validPaper(paper)&&<p role="alert" className="text-xs text-destructive">Medidas inválidas.</p>}
  {batch.length>0&&<p className="text-xs text-muted-foreground">Quantidade definida pelo lote.</p>}
@@ -272,7 +268,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  </AdminCard>
  {!quick&&<AdminCard className="space-y-3 p-4"><h2 className="text-sm font-bold">Medidas do papel</h2><p className="text-xs text-muted-foreground">O deslocamento do modelo é usado quando a impressora não tem uma calibração própria. Para o servidor, ajuste em Configurações de impressão.</p>{paperFields}{!validPaper(paper)&&<p className="text-xs text-destructive">Confira os limites da bobina e as dimensões.</p>}</AdminCard>}
  </div></div>;
- const configItems=[{id:"servers",label:"Servidores e impressoras",Icon:Server},{id:"browser",label:"Impressão pelo navegador",Icon:Monitor},{id:"order",label:"Etiquetas da OS",Icon:Tag},{id:"profiles",label:"Perfis de papel",Icon:LayoutTemplate},{id:"setup",label:"Configurar drivers",Icon:Wrench}] as const;
+ const configItems=[{id:"servers",label:"Servidores e impressoras",Icon:Server},{id:"browser",label:"Papel padrão do editor",Icon:Monitor},{id:"order",label:"Etiquetas da OS",Icon:Tag},{id:"profiles",label:"Perfis de papel",Icon:LayoutTemplate},{id:"setup",label:"Configurar drivers",Icon:Wrench}] as const;
  const content=<div className="min-w-0 space-y-4">{!quick&&<OperationPageHeader title={<span className="inline-flex items-center gap-2">Central de impressão <DropdownMenu><DropdownMenuTrigger asChild><button type="button" aria-label="Configurações de impressão" title="Configurações de impressão" className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><Settings2 size={17}/></button></DropdownMenuTrigger><DropdownMenuContent align="start" className="min-w-52">{configItems.map(({id,label,Icon})=><DropdownMenuItem key={id} onSelect={()=>setSettings(id)}><Icon size={16} className="mr-2"/>{label}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></span>} subtitle="Etiquetas, modelos e impressoras da empresa." onBack={onBack}/>}
  {!quick&&<AdminSubsectionTabs<Tab> value={tab} onChange={setTab} ariaLabel="Central de impressão" items={[{id:"editor",label:"Etiquetas",Icon:Tag},{id:"templates",label:"Modelos",Icon:LayoutTemplate},{id:"history",label:"Histórico",Icon:History}]}/>}
  {tab==="editor"&&editPanel}
@@ -286,7 +282,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  </div>;
  if(quick&&onClose)return <AdminSectionDialog rootTitle="Impressão rápida" fitContent={tab==="editor"} title={tab==="templates"?"Modelos":"Impressão rápida"} onBack={tab==="templates"?()=>setTab("editor"):undefined} onClose={onClose} busy={busy} detachable={!mobile} actions={tab==="editor"?<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>{setModelSearch("");setTab("templates");}}><LayoutTemplate size={15}/> Modelos</AdminButton>:undefined} footer={tab==="editor"?<><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton>{printActions}</>:undefined} extra={destinationDialog.dialog}>{content}</AdminSectionDialog>;
  return <>{content}{destinationDialog.dialog}
- {settings&&<AdminSectionDialog rootTitle="Configurações de impressão" title={configItems.find(i=>i.id===settings)?.label||"Configurações"} fitContent onClose={()=>setSettings(null)} busy={busy} detachable={false}>
+ {settings&&<AdminSectionDialog rootTitle="Configurações de impressão" title={configItems.find(i=>i.id===settings)?.label||"Configurações"} onClose={()=>{setSavedPrinter(readPreferredPrinter(org,uid));setSettings(null);}} busy={busy} detachable={false}>
  {settings==="servers"&&<PrintServersPanel org={org} uid={uid} canCreate={canCreate} canEdit={canEdit}/>}
  {settings==="browser"&&<BrowserPaperSettings org={org} uid={uid} canEdit={canEdit}/>}
  {settings==="order"&&<OrderLabelPrintSettings canEdit={canEdit}/>}

@@ -767,9 +767,7 @@ export function OrderDetailsPage(props: Props) {
           notifyAdmin("Etiqueta enviada ao servidor de impressão.","success");return;
         }
       }
-      const popup=openPrintWindow();
-      if(!popup){notifyAdmin("Selecione uma impressora padrão na Central de impressão ou permita pop-ups para imprimir.","error");return;}
-      try{const {renderOrderLabelForBrowser}=await import("@/features/print-center/application/print-order-label-direct");renderOrderLabelForBrowser(popup,activeOrganizationId||detail.organization_id||"",labelOrder,numberMode);}catch(error){popup.close();throw error;}
+      throw Error("Não foi possível enviar a etiqueta pelo agente de impressão. Confira a empresa e a impressora configurada.");
     }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível imprimir a etiqueta."),"error");}
     finally{setLabelPrinting(false);}
   };
