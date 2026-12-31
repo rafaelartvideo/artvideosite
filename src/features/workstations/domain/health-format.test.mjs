@@ -10,6 +10,7 @@ async function load(name) {
 const health = await load("health-format");
 const state = await load("live-state");
 const table = await load("stations-table");
+const failure = await load("live-failure");
 
 const failing = { id: "a", at: null, pilot: false, status: "degraded", down: [{ service: "control", reason: "probe_lost" }] };
 
@@ -52,4 +53,14 @@ test("telas usam a saúde dos serviços e a prévia por computador pede confirma
   const updates = readFileSync("src/features/workstations/presentation/UpdatesTab.tsx", "utf8");
   assert.ok(updates.includes("setStationPilot(ask.id, ask.pilot)"));
   assert.ok(updates.includes("pilotAsk && <ConfirmDialog"));
+});
+
+test("diagnóstico descreve todo encerramento gravado e não quebra com código desconhecido", () => {
+  const codes = ["viewer_closed", "ended", "reconnect", "failed", "no_answer", "ice_failed", "secure_failed", "channel_not_opened", "capture_not_started", "no_video",
+    "station_disabled", "maintenance", "policy_changed", "time_limit", "connection_failed"];
+  for (const code of codes) assert.ok(!failure.describeEndReason(code).includes("código"), code);
+  assert.equal(failure.describeEndReason("codigo_de_uma_versao_futura"), "Encerrada (código codigo_de_uma_versao_futura)");
+  assert.equal(failure.describeEndReason("toString"), "Encerrada (código toString)");
+  const dialog = readFileSync("src/features/workstations/presentation/DiagnosticsDialog.tsx", "utf8");
+  assert.ok(dialog.includes("describeEndReason(session.end_reason)") && !dialog.includes("endReason(session"));
 });

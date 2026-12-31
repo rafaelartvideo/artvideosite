@@ -5,7 +5,7 @@ import { AdminModuleLoading, notifyAdmin } from "@/shared/ui/admin/AdminFeedback
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { eventLabel, formatLastSeen } from "../domain/workstation-format";
 import { captureLabel } from "../domain/screens-format";
-import { endReason } from "../domain/live-failure";
+import { describeEndReason } from "../domain/live-failure";
 import { diagnosticEventText, FAULT_REASONS, serviceLabel, SERVICE_LABELS, SERVICE_STATE_LABELS } from "../domain/health-format";
 import { getStationDiagnostics, requestStationLog } from "../infrastructure/screens.gateway";
 
@@ -72,7 +72,7 @@ export function DiagnosticsDialog({ workstation, onClose }: { workstation: { id:
                     capture, text(session.connection.encoder), text(session.connection.capture_note) || null].filter(Boolean).join(" · ");
                   return <li key={session.id} className="py-1.5">
                     <div className="flex flex-wrap justify-between gap-2">
-                      <span className="min-w-0 break-words">{session.end_reason ? endReason(session.end_reason).message : session.status === "active" ? "Em andamento" : "Sem motivo registrado"}</span>
+                      <span className="min-w-0 break-words">{session.end_reason ? describeEndReason(session.end_reason) : session.status === "active" ? "Em andamento" : "Sem motivo registrado"}</span>
                       <span className="text-xs tabular-nums text-muted-foreground">{when(session.requested_at)}</span>
                     </div>
                     <p className="break-words text-xs text-muted-foreground">{detail}</p>
