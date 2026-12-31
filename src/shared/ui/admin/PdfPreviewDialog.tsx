@@ -1,3 +1,7 @@
+import { useAuth } from "@/lib/auth";
+import { printPdfDirect } from "@/features/print-center/application/document-print-direct";
+import { notifyAdmin } from "./AdminFeedback";
+import { systemErrorMessage } from "@/shared/domain/error-message";
 import { useEffect, useState } from "react";
 import { Download, ExternalLink, Printer } from "lucide-react";
 import { AdminButton, AdminDialog, BtnSecondary } from "./AdminLayout";
@@ -8,6 +12,7 @@ type PdfPreviewSource = Blob | string;
 type PdfPreviewDialogProps = {
   open: boolean;
   source: PdfPreviewSource | null;
+  organizationId: string;
   title?: string;
   fileName?: string;
   onClose: () => void;
@@ -21,10 +26,13 @@ function safePdfFileName(value?: string) {
 export function PdfPreviewDialog({
   open,
   source,
+  organizationId,
   title = "Pré-visualização do PDF",
   fileName = "documento.pdf",
   onClose,
 }: PdfPreviewDialogProps) {
+  const {activeOrganizationId}=useAuth();
+  const [printing,setPrinting]=useState(false);
   const [localUrl, setLocalUrl] = useState<string | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const currentSource = open ? source : null;
@@ -53,40 +61,18 @@ export function PdfPreviewDialog({
     window.open(usableUrl, "_blank", "noopener,noreferrer");
   };
 
-  const print = () => {
-    if (!usableUrl) return;
-    const frame = document.createElement("iframe");
-    frame.setAttribute("aria-hidden", "true");
-    Object.assign(frame.style, {
-      position: "fixed",
-      width: "1px",
-      height: "1px",
-      right: "0",
-      bottom: "0",
-      opacity: "0",
-      pointerEvents: "none",
-    });
-    frame.src = usableUrl;
-
-    let handled = false;
-    const fallback = () => {
-      if (handled) return;
-      handled = true;
-      frame.remove();
-      window.open(usableUrl, "_blank", "noopener,noreferrer");
-    };
-    frame.addEventListener("load", () => {
-      try {
-        frame.contentWindow?.focus();
-        frame.contentWindow?.print();
-        handled = true;
-        window.setTimeout(() => frame.remove(), 30000);
-      } catch {
-        fallback();
-      }
-    }, { once: true });
-    document.body.appendChild(frame);
-    window.setTimeout(() => { if (!handled && document.body.contains(frame)) fallback(); }, 8000);
+  const print=async()=>{
+    if(!usableUrl||printing)return;
+    setPrinting(true);
+    try{
+      if(!organizationId||organizationId!==activeOrganizationId)throw Error("O documento não pertence à empresa ativa.");
+      let blob:Blob;
+      if(currentSource instanceof Blob)blob=currentSource;
+      else{const response=await fetch(usableUrl);if(!response.ok)throw Error("PDF indisponível.");blob=await response.blob();}
+      await printPdfDirect({org:organizationId,name:safePdfFileName(fileName),blob});
+      notifyAdmin("PDF enviado à fila de impressão.","success");
+    }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível imprimir o PDF."),"error");}
+    finally{setPrinting(false);}
   };
 
   return <AdminDialog
@@ -101,7 +87,7 @@ export function PdfPreviewDialog({
       <div className="flex flex-wrap items-center justify-end gap-2">
         <AdminButton variant="secondary" onClick={download} disabled={!usableUrl}><Download size={15} /> Baixar</AdminButton>
         <AdminButton variant="secondary" onClick={openOriginal} disabled={!usableUrl}><ExternalLink size={15} /> Abrir</AdminButton>
-        <AdminButton onClick={print} disabled={!usableUrl}><Printer size={15} /> Imprimir</AdminButton>
+        <AdminButton onClick={print} disabled={!usableUrl||printing} loading={printing}><Printer size={15} /> Imprimir</AdminButton>
       </div>
     </div>}
   >

@@ -63,12 +63,14 @@ type SignatureContext = {
 };
 
 function AttachmentCard({
+  organizationId,
   document,
   canRemove,
   removing,
   onView,
   onRemove,
 }: {
+  organizationId: string;
   document: OrderSituationDocument;
   canRemove: boolean;
   removing: boolean;
@@ -109,6 +111,7 @@ function AttachmentCard({
 
   return (<>
     <PdfPreviewDialog
+      organizationId={organizationId}
       open={pdfPreviewOpen}
       source={pdfPreviewOpen ? url : null}
       title={`Pré-visualização · ${name}`}
@@ -436,7 +439,7 @@ export function OrderDocumentsPage({
                     {canUpload && <SituationQuickUploads situation={situation} controller={controller} onSuccess={text => setMessage({ text, type: "success" })} onError={text => setMessage({ text, type: "error" })} />}
                   </AdminCardHeader>
                   {situationImages.length > 0 ? (
-                    <div className="grid min-w-0 max-w-full grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">{situationImages.map(document => <AttachmentCard key={document.id} document={document} canRemove={!readOnly && controller.canRemove} removing={controller.removingId === document.id} onView={onView} onRemove={remove} />)}</div>
+                    <div className="grid min-w-0 max-w-full grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">{situationImages.map(document => <AttachmentCard key={document.id} organizationId={String(order.organization_id||"")} document={document} canRemove={!readOnly && controller.canRemove} removing={controller.removingId === document.id} onView={onView} onRemove={remove} />)}</div>
                   ) : (
                     <AdminSectionEmpty>Nenhuma imagem registrada nesta situação.</AdminSectionEmpty>
                   )}
@@ -473,7 +476,7 @@ export function OrderDocumentsPage({
               {typedAttachments.length === 0 ? (
                 <AdminSectionEmpty>Nenhum anexo registrado nesta OS.</AdminSectionEmpty>
               ) : (
-                <div className="grid min-w-0 max-w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{typedAttachments.map(document => <AttachmentCard key={document.id} document={document} canRemove={!readOnly && controller.canRemove} removing={controller.removingId === document.id} onView={onView} onRemove={remove} />)}</div>
+                <div className="grid min-w-0 max-w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{typedAttachments.map(document => <AttachmentCard key={document.id} organizationId={String(order.organization_id||"")} document={document} canRemove={!readOnly && controller.canRemove} removing={controller.removingId === document.id} onView={onView} onRemove={remove} />)}</div>
               )}
             </div>
           )}

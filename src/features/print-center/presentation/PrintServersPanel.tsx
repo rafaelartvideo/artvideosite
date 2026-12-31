@@ -13,7 +13,7 @@ import {fetchSharedPrinters} from "../application/shared-label-dispatch";
 import {PrinterCalibrationDialog,cleanPaper,paperPresets,type NamedPaper} from "./PrinterCalibrationDialog";
 import {printerMedia,readBrowserLabelPaper,saveBrowserLabelPaper} from "../domain/adaptive-label";
 import {DEFAULT_PAPER,validPaper,type LabelPaper} from "../domain/label-design";
-import {serverOnline,probeLocalPrintStation,localPrintProbeMessage,isMobilePrintClient,readBoundPrintStation,bindPrintStation,savePreferredPrinter,isDocumentPrinter,isVirtualPrinter,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
+import {serverOnline,probeLocalPrintStation,localPrintProbeMessage,isMobilePrintClient,readBoundPrintStation,bindPrintStation,savePreferredPrinter,isDocumentPrinter,isReceiptPrinter,isVirtualPrinter,type LocalStationProbe,type SharedPrinterServer} from "../domain/printer-preference";
 export {serverOnline};
 export type PrintServer=SharedPrinterServer;
 export function usePrintServers(org:string,uid:string,enabled:boolean,autoRefresh=false){
@@ -84,11 +84,11 @@ export function PrintServersPanel({org,uid,canEdit,headerSlot}:{org:string;uid:s
        <td><div className="flex flex-wrap justify-end gap-1">{canEdit&&<><AdminIconButton ariaLabel={s.enabled?"Pausar estação":"Ativar estação"} title={s.enabled?"Pausar":"Ativar"} variant={s.enabled?"warning":"success"} disabled={busy} onClick={()=>void change(s)}>{s.enabled?<Pause size={15}/>:<Play size={15}/>}</AdminIconButton><AdminIconButton ariaLabel="Excluir servidor" title="Excluir servidor" variant="quaternary" disabled={busy} onClick={()=>void removeServer(s)}><Trash2 size={15}/></AdminIconButton></>}</div></td>
       </tr>
       {!opened?null:s.printers.length===0?<tr><td><span className="block pl-6 text-xs text-muted-foreground">Nenhuma impressora detectada.</span></td><td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/><td className="hidden sm:table-cell"/><td/></tr>:s.printers.map(printer=>{
-       const media=printerMedia(s,printer),virtual=isVirtualPrinter(printer),document=isDocumentPrinter(s,printer),isDefault=s.default_label_printer===printer;
-       const type=virtual?"Virtual":document?"Documentos A4":media?.paper?"Etiquetas":"Não configurada";
+       const media=printerMedia(s,printer),virtual=isVirtualPrinter(printer),document=isDocumentPrinter(s,printer),receipt=isReceiptPrinter(s,printer),isDefault=[s.default_label_printer,s.default_document_printer,s.default_receipt_printer].includes(printer);
+       const type=virtual?"Virtual":document?"Documentos A4":receipt?"Cupons térmicos":media?.paper?"Etiquetas":"Não configurada";
        const open=()=>setConfiguring({server:s.id,printer});
        return <tr key={printer} onClick={open}>
-        <td><button type="button" className="flex w-full min-w-0 items-center gap-2 pl-6 text-left text-sm font-medium" onClick={e=>{e.stopPropagation();open();}}><Printer size={15} className="shrink-0 text-muted-foreground"/><span className="min-w-0"><span className="block truncate" title={printer}>{printer}</span><span className="block truncate text-xs font-normal text-muted-foreground sm:hidden">{type}</span></span>{isDefault&&<Star size={14} className="shrink-0 fill-primary text-primary" aria-label="Padrão de etiquetas"/>}</button></td>
+        <td><button type="button" className="flex w-full min-w-0 items-center gap-2 pl-6 text-left text-sm font-medium" onClick={e=>{e.stopPropagation();open();}}><Printer size={15} className="shrink-0 text-muted-foreground"/><span className="min-w-0"><span className="block truncate" title={printer}>{printer}</span><span className="block truncate text-xs font-normal text-muted-foreground sm:hidden">{type}</span></span>{isDefault&&<Star size={14} className="shrink-0 fill-primary text-primary" aria-label={"Padrão de "+type.toLowerCase()}/>}</button></td>
         <td className="hidden text-muted-foreground sm:table-cell">{type}</td>
         <td className="hidden text-muted-foreground sm:table-cell">{media?.paper?document?"A4 · 210 × 297":media.paper.width+" × "+media.paper.height+" mm":"—"}</td>
         <td className="hidden sm:table-cell"/>
@@ -123,4 +123,3 @@ export function BrowserPaperSettings({org,uid,canEdit}:{org:string;uid:string;ca
  {canEdit&&<div className="flex justify-end"><AdminButton size="sm" disabled={!dirty||!valid} onClick={()=>{try{saveBrowserLabelPaper(org,paper);setDirty(false);notifyAdmin("Papel local salvo. Use a mesma medida no driver.","success");}catch(e){notifyAdmin(systemErrorMessage(e),"error");}}}>Salvar papel padrão</AdminButton></div>}
  </div>;
 }
-

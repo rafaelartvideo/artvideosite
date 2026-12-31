@@ -257,7 +257,7 @@ export function OrderInvoiceField({
           {pdfSource && <AdminButton variant="secondary" size="sm" className="!h-8 shrink-0 !px-2" title="Visualizar DANFE" aria-label="Visualizar DANFE" onClick={() => setPdfOpen(true)}><Eye size={14} /><span className="hidden xl:inline">Visualizar</span></AdminButton>}
           <AdminButton variant="secondary" size="sm" className="!h-8 shrink-0" disabled={disabled} onClick={clear}><X size={14} /> Trocar nota</AdminButton>
         </div>
-        {pdfSource && <PdfPreviewDialog open={pdfOpen} source={pdfSource} title="DANFE da nota fiscal" fileName={`danfe-${draft.invoiceNumber || draft.accessKey}.pdf`} onClose={() => setPdfOpen(false)} />}
+        {pdfSource && <PdfPreviewDialog organizationId={organizationId} open={pdfOpen} source={pdfSource} title="DANFE da nota fiscal" fileName={`danfe-${draft.invoiceNumber || draft.accessKey}.pdf`} onClose={() => setPdfOpen(false)} />}
       </div>
     );
   }
@@ -342,6 +342,7 @@ export function OrderInvoiceField({
       />
 
       <OrderInvoiceFoundDialog
+        organizationId={organizationId}
         open={Boolean(found)}
         result={found?.result ?? null}
         warrantyMaxAgeDays={warrantyMaxAgeDays}

@@ -283,6 +283,7 @@ export function OrderSignatureRequestsSection({
 
   return <>
     <PdfPreviewDialog
+      organizationId={String(order.organization_id||"")}
       open={Boolean(pdfPreview)}
       source={pdfPreview?.source ?? null}
       title={pdfPreview?.title}

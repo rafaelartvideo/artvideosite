@@ -111,9 +111,10 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
     setSelected(null);
     onClose();
   };
-  const reprint = (receipt: Receipt) => {
+  const reprint = async (receipt: Receipt, download=false) => {
     try {
-      printGeneralFinancialReceipt(receipt);
+      await printGeneralFinancialReceipt(receipt,organizationId,download);
+      if(!download)notifyAdmin("Recibo enviado à fila de impressão.","success");
     } catch (error) {
       notifyAdmin(systemErrorMessage(error, "Não foi possível abrir a impressão do recibo."), "error");
     }
@@ -139,7 +140,7 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
     footer={<div className="flex items-center justify-end gap-2">
       {selected && <AdminButton variant="secondary" onClick={() => setSelected(null)}><ArrowLeft size={15} /> Voltar à lista</AdminButton>}
       <AdminButton variant="secondary" onClick={close}>Fechar</AdminButton>
-      {selected && <AdminButton onClick={() => reprint(selected)}><Printer size={15} /> Imprimir / PDF</AdminButton>}
+      {selected && <><AdminButton variant="secondary" onClick={()=>reprint(selected,true)}>Baixar PDF</AdminButton><AdminButton onClick={() => reprint(selected)}><Printer size={15} /> Imprimir</AdminButton></>}
     </div>}
   >
     {selected ? <div className="space-y-5">
@@ -235,7 +236,7 @@ export function FinanceReceiptHistoryDialog({ open, onClose }: { open: boolean; 
               <td><div className="flex justify-end gap-1">
                 <AdminIconButton ariaLabel={"Ver detalhes do recibo " + receiptLabel(receipt.receipt_number)} title="Detalhes"
                   onClick={() => setSelected(receipt)}><Eye size={15} /></AdminIconButton>
-                <AdminIconButton ariaLabel={"Reimprimir recibo " + receiptLabel(receipt.receipt_number)} title="Imprimir / PDF"
+                <AdminIconButton ariaLabel={"Reimprimir recibo " + receiptLabel(receipt.receipt_number)} title="Imprimir"
                   onClick={() => reprint(receipt)}><Printer size={15} /></AdminIconButton>
               </div></td>
             </tr>)}</tbody>

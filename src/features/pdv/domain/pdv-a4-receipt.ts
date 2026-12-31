@@ -1,3 +1,4 @@
+import { printHtmlDirect, downloadA4HtmlPdf } from "@/features/print-center/application/document-print-direct";
 import { formatCurrency } from "@/shared/domain/formatters";
 import type { PdvSaleDetail } from "../infrastructure/pdv.repository";
 
@@ -12,15 +13,11 @@ const conditionLabel = (value?: string) =>
  * Recibo não fiscal de quitação, ligado ao número imutável da venda do PDV.
  * A impressão pelo navegador permite papel A4 ou "Salvar como PDF".
  */
-export function printPdvA4Receipt(sale: PdvSaleDetail, fallbackOrganizationName: string, options?: { general?: boolean; direction?: "received" | "paid"; number?: string; reference?: string; reason?: string; detailDescription?: string | null; popup?: Window | null }) {
+export function buildPdvA4ReceiptHtml(sale: PdvSaleDetail, fallbackOrganizationName: string, options?: { general?: boolean; direction?: "received" | "paid"; number?: string; reference?: string; reason?: string; detailDescription?: string | null }) {
   if (sale.status !== "completed") throw new Error("Venda cancelada não permite emitir recibo de quitação.");
   if (sale.payments.some(payment => payment.settlement_status === "reversed")) {
     throw new Error("Há pagamento estornado nesta venda; não é possível emitir recibo de quitação.");
   }
-
-  const popup = options?.popup || window.open("", "_blank", "width=960,height=830");
-  if (!popup) throw new Error("O navegador bloqueou a janela do recibo.");
-  try { popup.opener = null; } catch { /* Isola janela quando suportado. */ }
 
   const number = options?.number || ("REC-" + String(sale.sale_number).padStart(6, "0"));
   const date = new Date(sale.sold_at).toLocaleString("pt-BR");
@@ -42,8 +39,7 @@ export function printPdvA4Receipt(sale: PdvSaleDetail, fallbackOrganizationName:
     `<div class="payment-entry"><span>${html(payment.payment_method_name)}</span><strong>${html(formatCurrency(payment.amount))}</strong></div>`
   ).join("");
 
-  popup.document.open();
-  popup.document.write(`<!doctype html>
+  return `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
@@ -165,14 +161,8 @@ export function printPdvA4Receipt(sale: PdvSaleDetail, fallbackOrganizationName:
   <aside class="disclaimer"><strong>Documento não fiscal.</strong> ${options?.general ? "Comprova a quitação do valor e da finalidade informados; não substitui documentação fiscal obrigatória." : "Comprova o recebimento da venda indicada; não substitui nota fiscal. Os direitos legais do consumidor permanecem preservados."}</aside>
   <footer class="footer">Emitido por ${html(companyName)} ${organizationDocument ? " · " + html(organizationDocument) : ""}</footer>
 </main>
-<script>
-  window.addEventListener("load", function () {
-    setTimeout(function () { window.focus(); window.print(); }, 250);
-  });
-</script>
 </body>
-</html>`);
-  popup.document.close();
+</html>`;
 }
 
 /** Reutiliza integralmente o modelo A4, P&B, do recibo de venda para recibos financeiros avulsos. */
@@ -195,7 +185,7 @@ export type GeneralReceiptA4 = {
   service_order_number?: string | null;
 };
 
-export function printGeneralFinancialReceipt(data: GeneralReceiptA4, printWindow?: Window | null) {
+export function buildGeneralFinancialReceiptHtml(data: GeneralReceiptA4) {
   const sale: PdvSaleDetail = {
     id: data.id,
     sale_number: data.receipt_number,
@@ -242,9 +232,20 @@ export function printGeneralFinancialReceipt(data: GeneralReceiptA4, printWindow
       settlement_status: "posted",
     }],
   };
-  printPdvA4Receipt(sale, data.organization_name, {
-    general: true, direction: data.direction, reason: data.description, detailDescription: data.detail_description, popup: printWindow,
+  return buildPdvA4ReceiptHtml(sale, data.organization_name, {
+    general: true, direction: data.direction, reason: data.description, detailDescription: data.detail_description,
     number: `REC-FIN-${String(data.receipt_number).padStart(6,"0")}`,
     reference: data.service_order_number ? `OS ${data.service_order_number}` : data.description,
   });
+}
+
+export async function printPdvA4Receipt(sale:PdvSaleDetail,organizationName:string,org:string,download=false){
+ const name="Recibo venda "+sale.sale_number;
+ const html=buildPdvA4ReceiptHtml(sale,organizationName);
+ return download?downloadA4HtmlPdf(html,name):printHtmlDirect({org,name,html,kind:"a4"});
+}
+export async function printGeneralFinancialReceipt(data:GeneralReceiptA4,org:string,download=false){
+ const name="Recibo financeiro "+data.receipt_number;
+ const html=buildGeneralFinancialReceiptHtml(data);
+ return download?downloadA4HtmlPdf(html,name):printHtmlDirect({org,name,html,kind:"a4"});
 }

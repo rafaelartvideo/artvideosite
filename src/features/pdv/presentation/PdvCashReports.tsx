@@ -94,10 +94,11 @@ export function PdvCashReports({
   const sessions = pageData?.items || [];
   const report = reportQuery.data || null;
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
     if (!report) return;
     try {
-      printPdvCashReport(report, organizationName);
+      await printPdvCashReport(report, organizationName,organizationId);
+      setToast({msg:"Relatório enviado à fila de impressão.",type:"success"});
     } catch (error) {
       setToast({
         msg: systemErrorMessage(error, "Não foi possível abrir a impressão do relatório."),

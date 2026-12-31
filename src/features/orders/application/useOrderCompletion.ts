@@ -1,3 +1,4 @@
+import { printPdfDirect } from "@/features/print-center/application/document-print-direct";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { buildInstallments } from "@/features/finance/domain/finance-integration.mjs";
@@ -11,7 +12,7 @@ import {
   getOrderCompletionEvidenceConfig,
   removeOrderSituationDocument,
 } from "../infrastructure/order-documents.repository";
-import { issueWarrantyCertificate, listWarrantyOptions, printWarrantyCertificate, type WarrantyOption, type WarrantyCertificate } from "./order-warranty";
+import { issueWarrantyCertificate, listWarrantyOptions, createWarrantyCertificatePdfFile, type WarrantyOption, type WarrantyCertificate } from "./order-warranty";
 import {
   completeServiceOrderWithFinance,
   getOrderCompletionFinanceOptions,
@@ -918,14 +919,13 @@ export function useOrderCompletion({
 
   const printCertificate = async () => {
     if (!completedSuccessfully || !issuedCertificate || certificateBusy) return;
-    const popup = window.open("", "_blank", "width=960,height=830");
-    if (!popup) {
-      setCertificateError("O navegador bloqueou a janela de impressão. Permita pop-ups para este site.");
-      return;
-    }
     setCertificateBusy(true);
     setCertificateError("");
-    try { await printWarrantyCertificate(issuedCertificate, popup); }
+    try {
+      const file=await createWarrantyCertificatePdfFile(issuedCertificate,String(issuedCertificate.snapshot.os_number||"OS"));
+      await printPdfDirect({org:issuedCertificate.organization_id,name:file.name,blob:file,kind:"a4"});
+      showToast({msg:"Certificado enviado à fila de impressão.",type:"success"});
+    }
     catch (error) { setCertificateError(formatError(error)); }
     finally { setCertificateBusy(false); }
   };
@@ -959,4 +959,3 @@ export function useOrderCompletion({
     openCompletion, closeCompletion, billingPreparing, billingError, submit,
   };
 }
-

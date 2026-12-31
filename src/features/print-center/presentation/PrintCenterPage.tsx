@@ -21,17 +21,18 @@ import { searchInventoryProductRelations } from "@/features/products/infrastruct
 import { LabelCanvas, rasterizeLabelPages } from "./LabelCanvas";
 import { inventoryLabelDesign, type InventoryLabelSeed } from "../domain/inventory-label";
 import { PrintServersPanel, BrowserPaperSettings, usePrintServers, serverOnline } from "./PrintServersPanel";
-import { fetchSharedPrinters } from "../application/shared-label-dispatch";
+import { chooseDocumentDestination } from "../domain/document-print-routing";
+import { fetchSharedPrinters,dispatchSharedLabel } from "../application/shared-label-dispatch";
 import { preparePrinterLabel,adaptDesignToPaper,safePrintDesign,readBrowserLabelPaper,printerPaper } from "../domain/adaptive-label";
-import { resolveStationDestination, stationScopedServers, resolveQuickPrintDestination, availableLabelPrinter, savePreferredPrinter, detectLocalPrintStation, probeLocalPrintStation, isMobilePrintClient, readPreferredPrinter, isUnavailableQueueRejection } from "../domain/printer-preference";
+import { resolveStationDestination, stationScopedServers, resolveQuickPrintDestination, availableLabelPrinter, savePreferredPrinter, detectLocalPrintStation, probeLocalPrintStation, isMobilePrintClient, readPreferredPrinter, readBoundPrintStation, isUnavailableQueueRejection } from "../domain/printer-preference";
 import { OrderLabelPrintSettings } from "./OrderLabelPrintSettings";
-import { createElement, initialDesign, fitElement, validDesign, validTemplate, validPaper, paperWidth, parseBatch, DEFAULT_PAPER, PAPER_A4, MAX_ELEMENTS, MAX_QUANTITY, type LabelDesign, type LabelPaper, type LabelElement, type ElementKind } from "../domain/label-design";
+import { createElement, initialDesign, fitElement, validDesign, validTemplate, validPaper, isA4Paper, paperWidth, parseBatch, DEFAULT_PAPER, PAPER_A4, MAX_ELEMENTS, MAX_QUANTITY, type LabelDesign, type LabelPaper, type LabelElement, type ElementKind } from "../domain/label-design";
 
 type Tab="editor"|"templates"|"history";
 type SettingsSection="servers"|"browser"|"order"|"profiles"|"setup";
 type Model={id:string;name:string;design:LabelDesign;archived:boolean};
 type Profile={id:string;name:string;paper:LabelPaper;archived:boolean};
-type Job={id:string;dispatch_id?:string|null;name:string;printer_name:string;quantity:number;start_position:number;created_at:string;user_id:string;design:LabelDesign;variables:Record<string,string>;batch:Record<string,string>[]};
+type Job={id:string;dispatch_id?:string|null;document_kind?:"a4"|"receipt"|null;name:string;printer_name:string;quantity:number;start_position:number;created_at:string;user_id:string;design:LabelDesign&{documentKind?:"a4"|"receipt"};variables:Record<string,string>;batch:Record<string,string>[]};
 const db=supabase as any;
 const PAGE=25;
 const kinds=[{kind:"text",label:"Texto",Icon:Type},{kind:"qr",label:"QR Code",Icon:QrCode},{kind:"barcode",label:"Código de barras",Icon:Barcode},{kind:"image",label:"Imagem",Icon:Image},{kind:"line",label:"Linha",Icon:Minus},{kind:"box",label:"Forma",Icon:Box}] as const;
@@ -45,9 +46,10 @@ function useRows<T extends {id:string}>(table:string,org:string,user:string,enab
  return useProgressivePageQuery<{rows:T[];total:number},T>({
   queryKey:["print-center",org,user,table,{page:1}],
   queryFn:async(page)=>{
-   let q=db.from(table).select(history?"id,name,printer_name,quantity,start_position,created_at,user_id,dispatch_id":"*",{count:"exact"}).eq("organization_id",org);
+   let q=db.from(table).select(history?"id,name,printer_name,quantity,start_position,created_at,user_id,dispatch_id,document_kind":"*",{count:"exact"}).eq("organization_id",org);
    if(!history)q=q.eq("archived",false);
-   const {data,error,count}=await q.order(history?"created_at":"name",{ascending:!history}).order("id").range((page-1)*PAGE,page*PAGE-1);
+   let {data,error,count}=await q.order(history?"created_at":"name",{ascending:!history}).order("id").range((page-1)*PAGE,page*PAGE-1);
+   if(history&&(error?.code==="42703"||error?.code==="PGRST204"))({data,error,count}=await db.from(table).select("id,name,printer_name,quantity,start_position,created_at,user_id,dispatch_id",{count:"exact"}).eq("organization_id",org).order("created_at",{ascending:false}).order("id").range((page-1)*PAGE,page*PAGE-1));
    if(error)throw error;return {rows:(data||[]) as T[],total:count||0};
   },pageSize:PAGE,enabled,staleTime:30000,
  },{rows:d=>d.rows,total:d=>d.total,rowKey:e=>e.id,merge:(first,rows)=>({...first,rows})});
@@ -158,7 +160,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  }catch(e){fail(e);}finally{setBusy(false);}};
  const saveProfile=async()=>{if(!canCreate||!profileName.trim()||!validPaper(design.paper)||busy)return;setBusy(true);try{const {error}=await db.from("union_printer_profiles").insert({organization_id:org,name:profileName.trim().slice(0,100),paper:design.paper});if(error)throw error;setProfileName("");await refresh();notifyAdmin("Perfil salvo.","success");}catch(e){fail(e);}finally{setBusy(false);}};
  const archive=async(table:string,id:string)=>{if(!canEdit||busy||!window.confirm("Excluir este registro? Ele deixará de aparecer na lista; o histórico será preservado."))return;setBusy(true);try{const {error}=await db.from(table).update({archived:true}).eq("organization_id",org).eq("id",id).select("id").single();if(error)throw error;await refresh();if(table==="union_label_templates"&&modelId===id)setModelId(null);notifyAdmin("Registro excluído da lista.","success");}catch(e){fail(e);}finally{setBusy(false);}};
- const outputDesign=validPaper(design.paper)?adaptDesignToPaper(design,inheritedPaper):design;
+ const outputDesign=validPaper(design.paper)&&!isA4Paper(design.paper)?adaptDesignToPaper(design,inheritedPaper):design;
  const outputPaper=outputDesign.paper;
  const count=batch.length||quantity;
  const valid=validPaper(design.paper)&&Number.isInteger(count)&&count>=1&&count<=MAX_QUANTITY&&Number.isInteger(start)&&start>=1&&start<=outputPaper.columns&&(batch.length?batch:[{}]).every(row=>{const values={...baseValues,...row};return validDesign(design,values)&&vars.every(k=>Object.prototype.hasOwnProperty.call(values,k));});
@@ -172,6 +174,15 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
    const [fresh,probe]=await localCheck;
    qc.setQueryData(["print-local-station",org,uid],probe.station);
    const local=probe.station;
+   let source=job;
+   if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
+   if(source?.document_kind||source?.design.documentKind)throw Error("Reimprima o documento pelo módulo de origem.");
+   if(isA4Paper((source?.design||design).paper)){
+    const target=chooseDocumentDestination(fresh,local,readBoundPrintStation(org),"a4");
+    const d=source?.design||design,q=source?.quantity||count;
+    await dispatchSharedLabel({org,destination:JSON.stringify([target.server.id,target.printer]),servers:fresh,design:d,quantity:q,start:1,name:source?.name||name.trim().slice(0,100)||"Documento A4",values:source?.variables||baseValues,batch:source?.batch||batch,labelOnly:false});
+    notifyAdmin("Documento A4 enviado à fila de impressão.","success");void refresh();return;
+   }
    let actualPrinter=quick?resolveQuickPrintDestination(fresh,preferred,local,mobile):resolveStationDestination(fresh,preferred,local,mobile);
    let rememberDestination=false;
    if(actualPrinter==="choose"){
@@ -182,8 +193,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
     rememberDestination=true;
    }
    if(!availableLabelPrinter(stationScopedServers(fresh,preferred,local,mobile),actualPrinter))throw Error("Impressora de etiquetas indisponível. Confira o agente e tente novamente.");
-   let source=job;
-   if(job){const {data,error}=await db.from("union_print_jobs").select("*").eq("organization_id",org).eq("id",job.id).single();if(error)throw error;source=data as Job;}
+
    const d=source?.design||design,q=source?.quantity||count,s=source?.start_position||start;
    
    const referenced=new Set(d.elements.flatMap(e=>Array.from(e.value.matchAll(/\{\{([\w.-]+)\}\}/g),m=>m[1])));
@@ -261,7 +271,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  <AdminCard className={quick?"space-y-2 p-3":"space-y-4 p-4"}><div className="flex items-center justify-between gap-2"><h2 className="text-sm font-bold">Pré-visualização</h2><span className="text-xs text-muted-foreground">{paper.width} × {paper.height} mm</span></div>
  <div className={quick?"flex justify-center overflow-hidden rounded-lg bg-muted p-2":"flex justify-center overflow-hidden rounded-lg bg-muted p-4"}><div className={quick?"w-full max-w-[360px] overflow-hidden border border-border bg-white shadow-sm":"w-full max-w-[400px] overflow-hidden border border-border bg-white shadow-sm"} style={{aspectRatio:validPaper(paper)?paper.width+"/"+paper.height:"1",maxWidth:quick&&validPaper(paper)?`min(360px, ${Math.min(42,29*paper.width/paper.height)}dvh)`:undefined}}>{validPaper(paper)&&<LabelCanvas design={design} values={previewValues} selected={selected} onSelect={setSelected} onMove={(id,x,y)=>update(id,{x,y})}/>}</div></div>
  <div className={quick?"overflow-x-auto rounded-lg border border-border bg-muted/30 p-2":"overflow-x-auto rounded-lg border border-border bg-muted/30 p-3"}><div className="mx-auto flex bg-white" style={{width:"min(100%, "+Math.max(0,paperWidth(outputPaper))*3.78+"px)",maxWidth:quick&&validPaper(outputPaper)?`${Math.min(100,14*paperWidth(outputPaper)/outputPaper.height)}dvh`:undefined,gap:Math.max(0,outputPaper.gap)*3.78,paddingInline:Math.max(0,outputPaper.margin)*3.78}}>{validPaper(outputPaper)&&Array.from({length:outputPaper.columns},(_,i)=><div key={i} className="min-w-0 flex-1 border border-dashed border-slate-300 bg-white" style={{aspectRatio:outputPaper.width+"/"+outputPaper.height}}>{i>=start-1&&i-start+1<count&&<LabelCanvas design={safePrintDesign(outputDesign,{...baseValues,...(batch[i-start+1]||{})})} values={{...baseValues,...(batch[i-start+1]||{})}}/>}</div>)}</div></div>
- <div className="flex items-center justify-between gap-2"><p className="text-xs text-muted-foreground" role="status">{resolvingPrinter?"Identificando impressora...":inheritedServer&&inherited?"Impressora da estação: "+inheritedServer.name+" · "+inherited[1]:servers.data?.some(s=>serverOnline(s)&&s.printers.length)?"Destino da impressão será confirmado ao imprimir.":"Nenhuma impressora de etiquetas disponível."}</p>{savedPrinter!=="none"&&!inheritedServer?.default_label_printer&&<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>rememberPrinter("none")}>Alterar impressora</AdminButton>}</div>
+ <div className="flex items-center justify-between gap-2"><p className="text-xs text-muted-foreground" role="status">{resolvingPrinter?"Identificando impressora...":isA4Paper(design.paper)?"Destino: documentos A4 desta estação":inheritedServer&&inherited?"Impressora da estação: "+inheritedServer.name+" · "+inherited[1]:servers.data?.some(s=>serverOnline(s)&&s.printers.length)?"Destino da impressão será confirmado ao imprimir.":"Nenhuma impressora de etiquetas disponível."}</p>{savedPrinter!=="none"&&!inheritedServer?.default_label_printer&&<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>rememberPrinter("none")}>Alterar impressora</AdminButton>}</div>
  <div className="grid grid-cols-2 gap-3">{inputNumber("Quantidade",count,n=>setQuantity(n),1,MAX_QUANTITY)}{inputNumber("Começar na posição",start,n=>setStart(n),1,Math.max(1,outputPaper.columns))}</div>
  {!validPaper(paper)&&<p role="alert" className="text-xs text-destructive">Medidas inválidas.</p>}
  {batch.length>0&&<p className="text-xs text-muted-foreground">Quantidade definida pelo lote.</p>}
@@ -278,7 +288,7 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
  {starterModels.filter(m=>m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m=><tr key={m.name}><td><button type="button" className="text-left font-semibold" onClick={()=>load(builtIn(org,m.text),m.name)}>{m.name}</button></td><td className="text-xs">{fromCalibration(org).width} × {fromCalibration(org).height} mm</td><td className="text-xs text-muted-foreground">Padrão</td><td><div className="flex justify-end"><AdminIconButton ariaLabel="Usar modelo" onClick={()=>load(builtIn(org,m.text),m.name)}><Printer size={15}/></AdminIconButton></div></td></tr>)}
  {(templates.data?.rows||[]).filter(m=>m.name.toLowerCase().includes(modelSearch.toLowerCase())).map(m=><tr key={m.id}><td><button type="button" className="text-left font-semibold" onClick={()=>load(m.design,m.name,m.id)}>{m.name}</button></td><td className="text-xs">{m.design.paper.width} × {m.design.paper.height} mm</td><td className="text-xs text-muted-foreground">Personalizado</td><td><div className="flex justify-end gap-1"><AdminIconButton ariaLabel="Usar modelo" onClick={()=>load(m.design,m.name,m.id)}><Printer size={15}/></AdminIconButton>{canEdit&&<><AdminIconButton ariaLabel="Editar modelo" onClick={()=>load(m.design,m.name,m.id,true)}><Edit2 size={15}/></AdminIconButton><AdminIconButton ariaLabel="Excluir modelo" variant="quaternary" onClick={()=>void archive("union_label_templates",m.id)}><Trash2 size={15}/></AdminIconButton></>}</div></td></tr>)}
  </tbody></table></div>}</AdminProgressiveTable></>}
- {tab==="history"&&<AdminProgressiveTable {...history.progressive} fadeBottom pending={history.isPending} pendingText="Consultando impressões..." countLabel="solicitações"><div className="divide-y divide-border">{history.isError?<div className="space-y-3 p-4 text-center"><p className="text-sm text-muted-foreground">Não foi possível consultar o histórico de impressão.</p><AdminButton variant="secondary" size="sm" onClick={()=>void history.refetch()}>Tentar novamente</AdminButton></div>:(history.data?.rows||[]).map(j=><div key={j.id} className="flex flex-wrap items-center justify-between gap-3 p-3"><div className="min-w-0 flex-1"><p className="text-sm font-bold">{j.name}</p><p className="text-xs text-muted-foreground">{new Date(j.created_at).toLocaleString("pt-BR")} · {j.printer_name} · {j.quantity} etiqueta(s)</p><p className="text-xs text-muted-foreground">Solicitação de impressão · {j.user_id===uid?"Você":j.user_id.slice(0,8)}</p>{j.dispatch_id&&<div className="mt-1 flex items-center gap-2"><span className="text-xs text-muted-foreground">{statuses[jobStatuses[j.id]]||"Status não consultado"}</span><AdminButton size="sm" variant="secondary" onClick={()=>void statusJob(j)}>Consultar situação</AdminButton></div>}</div><AdminButton variant="secondary" size="sm" disabled={busy||resolvingPrinter} onClick={()=>{if(j.dispatch_id&&!window.confirm("Confirme que o trabalho anterior não será duplicado. Reimprimir?"))return;void print(j);}}><Printer size={15}/> Reimprimir</AdminButton></div>)}{!history.isPending&&!history.isError&&!history.data?.rows.length&&<p className="p-5 text-center text-sm text-muted-foreground">Nenhuma impressão solicitada.</p>}</div></AdminProgressiveTable>}
+ {tab==="history"&&<AdminProgressiveTable {...history.progressive} fadeBottom pending={history.isPending} pendingText="Consultando impressões..." countLabel="solicitações"><div className="divide-y divide-border">{history.isError?<div className="space-y-3 p-4 text-center"><p className="text-sm text-muted-foreground">Não foi possível consultar o histórico de impressão.</p><AdminButton variant="secondary" size="sm" onClick={()=>void history.refetch()}>Tentar novamente</AdminButton></div>:(history.data?.rows||[]).map(j=><div key={j.id} className="flex flex-wrap items-center justify-between gap-3 p-3"><div className="min-w-0 flex-1"><p className="text-sm font-bold">{j.name}</p><p className="text-xs text-muted-foreground">{new Date(j.created_at).toLocaleString("pt-BR")} · {j.printer_name} · {j.quantity} {j.document_kind?"página(s)":"etiqueta(s)"}</p><p className="text-xs text-muted-foreground">Solicitação de impressão · {j.user_id===uid?"Você":j.user_id.slice(0,8)}</p>{j.dispatch_id&&<div className="mt-1 flex items-center gap-2"><span className="text-xs text-muted-foreground">{statuses[jobStatuses[j.id]]||"Status não consultado"}</span><AdminButton size="sm" variant="secondary" onClick={()=>void statusJob(j)}>Consultar situação</AdminButton></div>}</div>{j.design.documentKind?<span className="text-xs text-muted-foreground">Reimprima pelo módulo de origem</span>:<AdminButton variant="secondary" size="sm" disabled={busy||resolvingPrinter} onClick={()=>{if(j.dispatch_id&&!window.confirm("Confirme que o trabalho anterior não será duplicado. Reimprimir?"))return;void print(j);}}><Printer size={15}/> Reimprimir</AdminButton>}</div>)}{!history.isPending&&!history.isError&&!history.data?.rows.length&&<p className="p-5 text-center text-sm text-muted-foreground">Nenhuma impressão solicitada.</p>}</div></AdminProgressiveTable>}
 
  </div>;
  if(quick&&onClose)return <AdminSectionDialog rootTitle="Impressão rápida" fitContent={tab==="editor"} title={tab==="templates"?"Modelos":"Impressão rápida"} onBack={tab==="templates"?()=>setTab("editor"):undefined} onClose={onClose} busy={busy} detachable={!mobile} actions={tab==="editor"?<AdminButton variant="tertiary" size="sm" disabled={busy} onClick={()=>{setModelSearch("");setTab("templates");}}><LayoutTemplate size={15}/> Modelos</AdminButton>:undefined} footer={tab==="editor"?<><AdminButton variant="secondary" disabled={busy} onClick={onClose}>Cancelar</AdminButton>{printActions}</>:undefined} extra={destinationDialog.dialog}>{content}</AdminSectionDialog>;
@@ -296,4 +306,3 @@ export function PrintCenterPage({quick=false,onBack,onClose,initialLabel}:{quick
 export function QuickPrintDialog({onClose}:{onClose:()=>void}){
  return <PrintCenterPage quick onClose={onClose}/>;
 }
-

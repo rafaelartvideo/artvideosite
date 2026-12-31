@@ -149,11 +149,12 @@ export function PdvSalesHistory({
     setCancelOpen(true);
   };
 
-  const handlePrint = (mode: "a4" | "80mm" = "80mm") => {
+  const handlePrint = async (mode: "a4" | "80mm" | "pdf" = "80mm") => {
     if (!detail) return;
     try {
-      if (mode === "a4") printPdvA4Receipt(detail, organizationName);
-      else printPdvReceipt(detail, organizationName);
+      if (mode !== "80mm") await printPdvA4Receipt(detail, organizationName, organizationId, mode==="pdf");
+      else await printPdvReceipt(detail, organizationName, organizationId);
+      if(mode!=="pdf")setToast({msg:"Documento enviado à fila de impressão.",type:"success"});
     } catch (error) {
       setToast({ msg: systemErrorMessage(error, "Não foi possível abrir a impressão do comprovante."), type: "error" });
     }
@@ -301,8 +302,8 @@ export function PdvSalesHistory({
         </div>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
           {canCancel && detail.status === "completed" && <AdminButton variant="danger" onClick={openCancel}><Ban size={14} /> Cancelar venda</AdminButton>}
-          {detail.status === "completed" && <AdminButton variant="secondary" onClick={() => handlePrint("a4")}><ReceiptText size={14} /> Recibo A4 / PDF</AdminButton>}
-          <AdminButton variant="secondary" onClick={() => handlePrint("80mm")}><Printer size={14} /> Comprovante 80mm</AdminButton>
+          {detail.status === "completed" && <><AdminButton variant="secondary" onClick={() => handlePrint("a4")}><ReceiptText size={14} /> Recibo A4</AdminButton><AdminButton variant="secondary" onClick={()=>handlePrint("pdf")}>Baixar PDF</AdminButton></>}
+          <AdminButton variant="secondary" onClick={() => handlePrint("80mm")}><Printer size={14} /> Comprovante térmico</AdminButton>
         </div>
       </div> : undefined}
     >

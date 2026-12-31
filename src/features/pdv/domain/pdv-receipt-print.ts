@@ -1,3 +1,4 @@
+import { printHtmlDirect } from "@/features/print-center/application/document-print-direct";
 import { formatCurrency } from "@/shared/domain/formatters";
 import type { PdvSaleDetail } from "../infrastructure/pdv.repository";
 
@@ -14,11 +15,7 @@ function dateTime(value: string) {
   return new Date(value).toLocaleString("pt-BR");
 }
 
-export function printPdvReceipt(sale: PdvSaleDetail, organizationName: string) {
-  const popup = window.open("", "_blank", "width=520,height=760");
-  if (!popup) throw new Error("O navegador bloqueou a janela de impressão.");
-  try { popup.opener = null; } catch { /* janela de impressão isolada quando suportado */ }
-
+export function buildPdvReceiptHtml(sale: PdvSaleDetail, organizationName: string) {
   const itemRows = sale.items.map(item => `
     <div class="item">
       <div class="item-name">${escapeHtml(item.product_name)}</div>
@@ -41,8 +38,7 @@ export function printPdvReceipt(sale: PdvSaleDetail, organizationName: string) {
   `).join("");
 
   const cancelled = sale.status === "cancelled";
-  popup.document.open();
-  popup.document.write(`<!doctype html>
+  return `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
@@ -99,12 +95,10 @@ export function printPdvReceipt(sale: PdvSaleDetail, organizationName: string) {
   ${cancelled ? `<div class="rule"></div><div class="wrap"><strong>Cancelada em:</strong> ${escapeHtml(sale.cancelled_at ? dateTime(sale.cancelled_at) : "Não informado")}</div><div class="wrap"><strong>Motivo:</strong> ${escapeHtml(sale.cancellation_reason?.trim() || "Não informado")}</div>` : ""}
   <div class="rule"></div>
   <div class="center muted">Documento não fiscal.</div>
-  <script>
-    window.addEventListener("load", function () {
-      setTimeout(function () { window.focus(); window.print(); }, 250);
-    });
-  <\/script>
 </body>
-</html>`);
-  popup.document.close();
+</html>`;
+}
+
+export async function printPdvReceipt(sale:PdvSaleDetail,organizationName:string,org:string){
+ return printHtmlDirect({org,name:"Comprovante venda "+sale.sale_number,html:buildPdvReceiptHtml(sale,organizationName),kind:"receipt"});
 }
