@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {Plus,Pencil,Archive,X,Check} from "lucide-react";
+import {Plus,Pencil,Archive,X,Check,Search} from "lucide-react";
 import {AdminButton,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
 import {AdminFieldLabel,AdminSelect,FInput,FSelect} from "@/shared/ui/admin/AdminFormControls";
 import {fiscalWorkspaceCall} from "../infrastructure/fiscal-workspace.repository";

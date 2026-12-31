@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type ReactNode} from "react";
 import {useAuth} from "@/lib/auth";
 import {NfeHomologationPanel} from "./NfeHomologationPanel";
 import {useQuery,useQueryClient} from "@tanstack/react-query";
-import {Check,ExternalLink,RefreshCw,LoaderCircle,Trash2,Settings2,BookOpen,SlidersHorizontal,Layers,ClipboardCheck,Link2,FlaskConical,FileText} from "lucide-react";
+import {Check,ExternalLink,RefreshCw,LoaderCircle,Trash2,Settings2,BookOpen,SlidersHorizontal,Layers,ClipboardCheck,Link2,FlaskConical,FileText,Search} from "lucide-react";
 import {AdminButton,AdminDialog,AdminIconButton,Section} from "@/shared/ui/admin/AdminLayout";
 import {AdminSubsectionTabs} from "@/shared/ui/admin/AdminSubsectionTabs";
 import {AdminFieldLabel,AdminSelect,FInput} from "@/shared/ui/admin/AdminFormControls";
