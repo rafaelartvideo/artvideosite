@@ -66,7 +66,7 @@ export type DeviceStats = {
   capture?: "wgc" | "dxgi" | "gdi"; border?: boolean;
 };
 export type DeviceMessage =
-  | { t: "hello"; monitors: number; monitor: number; notice: string; encoder: string; mode?: "view" | "support"; grants?: DeviceGrants; displays?: DeviceDisplay[] }
+  | { t: "hello"; monitors: number; monitor: number; notice: string; encoder: string; monitorSwitchAck?: boolean; mode?: "view" | "support"; grants?: DeviceGrants; displays?: DeviceDisplay[] }
   | DeviceStats
   | { t: "bye"; reason: string }
   | { t: "consent"; state: "waiting" | "granted" | "denied" }
@@ -90,6 +90,7 @@ export function parseDeviceMessage(text: string): DeviceMessage | null {
     const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
     if (value.t === "hello") return {
       t: "hello", monitors: Number(value.monitors) || 1, monitor: Number(value.monitor) || 0, notice: short(value.notice, 300), encoder: short(value.encoder ?? "jpeg", 30),
+      ...(value.monitor_switch_ack === true ? { monitorSwitchAck: true } : {}),
       ...(value.mode !== undefined ? { mode: value.mode === "support" ? "support" as const : "view" as const, grants: grantsOf(value.grants) } : {}),
       ...(Array.isArray(value.displays) ? { displays: value.displays.slice(0, 8).map((d: any) => ({
         i: number(d?.i), name: short(d?.name, 80), w: number(d?.w), h: number(d?.h), primary: d?.primary === true, dpi: number(d?.dpi), hz: number(d?.hz),

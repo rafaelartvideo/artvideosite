@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ExternalLink, PanelTop, X, ClipboardCopy, ClipboardPaste, Download, Eye, Maximize2, Minimize2, MousePointer2, RefreshCw, Square, TriangleAlert, Upload, Wrench } from "lucide-react";
+import { Activity, Monitor, ExternalLink, PanelTop, X, ClipboardCopy, ClipboardPaste, Download, Eye, Maximize2, Minimize2, MousePointer2, RefreshCw, Square, TriangleAlert, Upload, Wrench } from "lucide-react";
 import { AdminButton, AdminDialog, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
 import { AdminSelect, FTextarea } from "@/shared/ui/admin/AdminFormControls";
 import { useDetachedAdminWindow } from "@/shared/ui/admin/useDetachedAdminWindow";
 import { getScreenConfig } from "../infrastructure/screens.gateway";
-import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { ConfirmDialog, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/shared/ui/primitives/dropdown-menu";
 import { PortalContainerProvider } from "@/shared/ui/primitives/portal-container";
 import { keyMessage, normalizedPoint, pointerMessage } from "../domain/remote-protocol";
 import { viewerLiveState } from "../domain/live-state";
@@ -41,7 +42,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const shellRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<LiveViewer | null>(null);
   const [status, setStatus] = useState<ViewerStatus>(initialStatus);
-  const [monitor, setMonitor] = useState(0);
+  const [confirmMonitor,setConfirmMonitor] = useState<number | null>(null);
   const [fps, setFps] = useState(preview ? 30 : 0);
   const [width, setWidth] = useState(preview ? 1280 : 0);
   const [quality, setQuality] = useState<ViewerProfile>("auto");
@@ -91,12 +92,12 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
 
   useEffect(() => {
     let cancelled = false;
-    setTransfers([]); setClipboardText(""); setStatus(initialStatus);
+    setTransfers([]); setClipboardText(""); setConfirmMonitor(null); setStatus(initialStatus);
     streamRef.current = null; setVideoReady(false); setHasSnapshot(false);
     if (videoRef.current) attachVideoStream(videoRef.current, null);
     if (canvasRef.current) { canvasRef.current.width = 0; canvasRef.current.height = 0; }
     const viewer = new LiveViewer(station.id, monitorRef.current, "auto", {
-      onStatus: next => { if (!cancelled) setStatus(next); },
+      onStatus: next => { if (!cancelled) { monitorRef.current = next.pendingMonitor ?? next.monitor; setStatus(next); } },
       onStream: stream => { if (cancelled) return; if (streamRef.current !== stream) setHasSnapshot(false); streamRef.current = stream; const video = videoRef.current; if (video) attachVideoStream(video, stream); },
       onFrame: bitmap => {
         const canvas = canvasRef.current;
@@ -125,7 +126,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   useEffect(() => { if (detachError) notifyAdmin(detachError, "error"); }, [detachError]);
 
   const live = status.state === "live";
-  const controlling = mode === "support" && live && control && status.grants.input && !compact;
+  const controlling = mode === "support" && live && control && status.grants.input && !compact && status.pendingMonitor === null;
   useEffect(() => { if (!controlling) viewerRef.current?.releaseInput(); }, [controlling]);
 
   useEffect(() => {
@@ -218,10 +219,27 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   };
 
   const display = status.displays.find(d => d.i === status.monitor);
-  const monitorOptions = Array.from({ length: Math.max(1, status.monitors) }, (_, index) => {
+  const monitorOptions = Array.from({ length: Math.max(1, Math.min(8, status.monitors)) }, (_, index) => {
     const info = status.displays.find(d => d.i === index);
     return { value: String(index), label: info ? `Monitor ${index + 1} · ${info.w}×${info.h}${info.primary ? " · principal" : ""}` : `Monitor ${index + 1}` };
   });
+  const requestMonitor = (index: number) => {
+    if (!viewerRef.current?.setMonitor(index)) notifyAdmin("Não foi possível solicitar a troca de monitor.", "error");
+  };
+  const selectMonitor = (value: string) => {
+    const index = Number(value);
+    if (mode === "support" && index !== status.monitor) { setConfirmMonitor(index); return; }
+    requestMonitor(index);
+  };
+  const switchingMonitor = status.pendingMonitor !== null;
+  const monitorMenu = status.monitors > 1 && <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild><AdminIconButton ariaLabel="Trocar monitor" title="Trocar monitor" disabled={!live || switchingMonitor}><Monitor size={16}/></AdminIconButton></DropdownMenuTrigger>
+    <DropdownMenuContent align="end" side="top" className="z-[170] min-w-52">
+      <DropdownMenuRadioGroup value={String(status.monitor)} onValueChange={selectMonitor}>
+        {monitorOptions.map(option => <DropdownMenuRadioItem key={option.value} value={option.value}>{option.label}</DropdownMenuRadioItem>)}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuContent>
+  </DropdownMenu>;
   const maxFps = policy?.live_max_fps ?? 60;
   const maxWidth = Math.min(policy?.live_max_width || 7680, display?.w || 7680);
   const fpsOptions = [{ value: "0", label: "FPS padrão" }, ...[...new Set([...FPS_OPTIONS, maxFps])].filter(n => n <= maxFps).sort((a, b) => a - b).map(n => ({ value: String(n), label: `${n} FPS` }))];
@@ -269,8 +287,8 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
   const content = <div ref={shellRef} onPointerMove={fullscreen ? e => { if (!toolbarHidden || e.clientY < 48) revealToolbar(); } : undefined} className={`relative flex min-h-0 flex-1 flex-col overflow-hidden bg-card ${fullscreen ? "h-dvh" : "h-full"}`}>
       <PortalContainerProvider container={fullscreen ? shellRef.current ?? undefined : detached?.host.ownerDocument.body}>
         <div ref={toolbarRef} role="toolbar" aria-label="Controles da transmissão" onPointerEnter={fullscreen ? () => window.clearTimeout(hideTimer.current) : undefined} onPointerLeave={fullscreen ? revealToolbar : undefined} onFocusCapture={fullscreen ? () => window.clearTimeout(hideTimer.current) : undefined} onBlurCapture={fullscreen ? revealToolbar : undefined} className={`shrink-0 flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 ${fullscreen && toolbarHidden ? "hidden" : "flex"}`}>
-          {status.monitors > 1 && <div className="w-44"><AdminSelect ariaLabel="Monitor" value={String(monitor)} options={monitorOptions} disabled={!live}
-            onValueChange={value => { const index = Number(value); monitorRef.current = index; setMonitor(index); viewerRef.current?.setMonitor(index); }} /></div>}
+          {status.monitors > 1 && <div className="w-44"><AdminSelect ariaLabel="Monitor" value={String(status.monitor)} options={monitorOptions} disabled={!live || switchingMonitor}
+            onValueChange={selectMonitor} /></div>}
           {!status.legacy && <div className="w-48"><AdminSelect ariaLabel="Resolução" value={String(effectiveWidth)} options={widthOptions} disabled={!live || config.isPending} onValueChange={value => tune({ width: Number(value) })} /></div>}
           {!status.legacy && <div className="w-32"><AdminSelect ariaLabel="Quadros por segundo" value={String(effectiveFps)} options={fpsOptions} disabled={!live || config.isPending} onValueChange={value => tune({ fps: Number(value) })} /></div>}
           <div className="w-36"><AdminSelect ariaLabel="Qualidade" value={quality} options={status.legacy ? LEGACY_QUALITY_OPTIONS : [{ value: "auto", label: "Automática" }, ...PRESET_OPTIONS]} disabled={!live} onValueChange={value => tune({ quality: value as ViewerProfile })} /></div>
@@ -300,6 +318,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
           <canvas ref={bindCanvas} {...surfaceProps} className={`${surfaceClass} ${showingSnapshot ? "absolute inset-0 z-10 pointer-events-none" : showCanvas ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name}`} />
           <video ref={bindVideo} autoPlay muted playsInline onPlaying={() => setVideoReady(true)} {...surfaceProps} onResize={event => setSize({ width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
             className={`${surfaceClass} ${showVideo ? "" : "invisible absolute"} ${controlling ? "cursor-crosshair touch-none" : ""}`} aria-label={`Tela de ${station.name} (vídeo)`} />
+          {live && switchingMonitor && <div role="status" className="absolute inset-0 z-20 grid place-items-center bg-black/75 p-6 text-sm text-white">Trocando de monitor…</div>}
           {!live && <p role="status" className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white/80">{status.message ?? (status.state === "ended" ? "Transmissão encerrada." : "Conectando…")}</p>}
         </div>
 
@@ -324,6 +343,7 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
           {status.state === "failed" && <p role="alert" className="break-words text-xs font-semibold text-red-600 dark:text-red-400">{status.message}{status.iceState ? ` (estado ICE: ${status.iceState})` : ""}</p>}
           {mode === "support" && <p className="text-xs text-muted-foreground">Nada é executado sem a autorização da pessoa no computador, que pode encerrar a qualquer momento. Telas protegidas do Windows (UAC, bloqueio) não são controladas.</p>}
         </div>}
+        {confirmMonitor !== null && <ConfirmDialog title="Trocar monitor" message="O suporte remoto será reiniciado e precisará de nova autorização no computador." confirmLabel="Trocar monitor" tone="primary" onCancel={() => setConfirmMonitor(null)} onConfirm={() => { const index = confirmMonitor; setConfirmMonitor(null); requestMonitor(index); }} />}
       </PortalContainerProvider>
     </div>;
   if (compact) return <div className="relative h-full w-full overflow-hidden bg-black">
@@ -331,9 +351,11 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
     <video ref={bindVideo} autoPlay muted playsInline onPlaying={() => setVideoReady(true)} className={`h-full w-full object-contain ${showVideo ? "" : "invisible absolute inset-0"}`} aria-label={`Vídeo de ${station.name}`} />
     <LiveStateBadge state={viewerLiveState(status.state)} className="absolute left-2 top-2" />
     {!live && <p role="status" className="absolute inset-0 grid place-items-center p-8 text-center text-xs text-white/80 pointer-events-none">{status.message ?? "Conectando…"}</p>}
-    {live && <span className="absolute bottom-2 left-2 rounded bg-card/90 px-2 py-1 text-xs tabular-nums">{status.fps} FPS{agent?.targetFps ? ` / ${agent.targetFps}` : ""}</span>}
+    {live && switchingMonitor && <div role="status" className="absolute inset-0 z-10 grid place-items-center bg-black/75 text-xs text-white">Trocando de monitor…</div>}
+    {live && <span className="absolute bottom-2 left-2 rounded bg-card/90 px-2 py-1 text-xs tabular-nums">{status.monitors > 1 ? `Monitor ${status.monitor + 1} · ` : ""}{status.fps} FPS{agent?.targetFps ? ` / ${agent.targetFps}` : ""}</span>}
     <div className="absolute bottom-2 right-2 flex gap-1">
       {(status.state === "failed" || status.state === "ended") && <AdminIconButton ariaLabel="Tentar novamente" title="Tentar novamente" onClick={() => setAttempt(n => n + 1)}><RefreshCw size={16}/></AdminIconButton>}
+      {monitorMenu}
       <AdminIconButton ariaLabel="Expandir transmissão" title="Expandir transmissão" disabled={!preview?.canExpand} onClick={() => preview?.onExpand()}><Maximize2 size={16}/></AdminIconButton>
     </div>
   </div>;

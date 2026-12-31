@@ -52,6 +52,8 @@ test("mensagens de controle do computador são validadas e limitadas", () => {
   assert.equal(frames.parseDeviceMessage("a".repeat(3000)), null);
   assert.equal(frames.parseDeviceMessage('{"t":"stats","path":"hack"}').path, "unknown");
   assert.equal(frames.ackMessage(5), '{"t":"ack","id":5}');
+  assert.equal(frames.monitorMessage(1), '{"t":"monitor","i":1}');
+  assert.equal(frames.parseDeviceMessage('{"t":"hello","monitors":2,"monitor":1,"monitor_switch_ack":true}').monitorSwitchAck, true);
 });
 
 test("comparação de versões e detecção de desatualizado", () => {

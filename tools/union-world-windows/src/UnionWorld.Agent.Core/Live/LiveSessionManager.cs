@@ -170,7 +170,7 @@ public sealed class LiveSessionManager
             var monitors = screen.Monitors();
             var self = Process.GetCurrentProcess(); var cpuAt = self.TotalProcessorTime; long cpuClock = 0; var cpuPct = 0.0;
             var reportEvery = mode == "support" && ReportEvery > TimeSpan.FromSeconds(4) ? TimeSpan.FromSeconds(4) : ReportEvery;
-            Task<bool>? consent = null; var streaming = false;
+            Task<bool>? consent = null; var streaming = false; var monitorSwitchPending = false;
 
             async Task SendSignal(string name, JsonObject payload) { try { await channel!.SendAsync(name, payload, ct).ConfigureAwait(false); } catch (Exception e) when (e is not OperationCanceledException) { log("live: sinal " + name + " falhou: " + e.Message); } }
             MonitorInfo? Current() => monitor >= 0 && monitor < monitors.Count ? monitors[monitor] : monitors.Count > 0 ? monitors[0] : null;
@@ -247,7 +247,16 @@ public sealed class LiveSessionManager
                         case "rx": lastRx = now; quality.ObserveVideo(message.Loss, message.JitterMs, message.RttMs); break;
                         case "profile": quality.SetProfile(ControlMessages.ProfileOf(message.Profile)); break;
                         case "tune": quality.Request(message.Fps, message.Width, message.Profile is null ? null : ControlMessages.ProfileOf(message.Profile)); break;
-                        case "monitor": UseMonitor(message.Monitor ?? 0); pump?.RequestKeyFrame(); break;
+                        case "monitor":
+                            if (!streaming || message.Monitor is not int requestedMonitor) break;
+                            if (requestedMonitor < 0 || requestedMonitor >= monitors.Count) { SendHello(); break; }
+                            if (requestedMonitor == monitor && !monitorSwitchPending) { SendHello(); break; }
+                            UseMonitor(requestedMonitor);
+                            monitorSwitchPending = true;
+                            lastSend = -10_000; // JPEG precisa enviar o primeiro quadro, mesmo se a tela estiver parada.
+                            pump?.Update(Settings());
+                            pump?.RequestKeyFrame();
+                            break;
                         case "bye": reason = "viewer_closed"; goto finished;
                     }
                 }
@@ -299,6 +308,7 @@ public sealed class LiveSessionManager
                     {
                         // Vídeo real (trilha WebRTC): o visualizador informa perda/jitter a cada ~2 s; sem esses relatórios a transmissão é encerrada.
                         pump.Update(Settings());
+                        if (monitorSwitchPending && pump.HasSentCurrentMonitor) { monitorSwitchPending = false; SendHello(); }
                         if (now - lastRx > StallTimeout.TotalMilliseconds) { reason = "stalled"; goto finished; }
                     }
                     else if (streaming && now >= due && inflight.Count < 2 && peer.BufferedBytes < 256 * 1024)
@@ -310,6 +320,7 @@ public sealed class LiveSessionManager
                             frameId++;
                             foreach (var chunk in FrameProtocol.Split(frameId, frame.Jpeg, frame.Width, frame.Height)) peer.SendBinary(chunk);
                             inflight[frameId] = now; lastSend = now; width = frame.Width; height = frame.Height;
+                            if (monitorSwitchPending) { monitorSwitchPending = false; SendHello(); }
                             window.Enqueue((now, frame.Jpeg.Length)); framesInWindow.Enqueue(now);
                             while (window.Count > 0 && now - window.Peek().At > 4000) window.Dequeue();
                             while (framesInWindow.Count > 0 && now - framesInWindow.Peek() > 4000) framesInWindow.Dequeue();
@@ -327,7 +338,7 @@ public sealed class LiveSessionManager
                         lastStats = now;
                         // Monitores conectados, removidos ou com resolução alterada durante a sessão.
                         var seen = screen.Monitors();
-                        if (!seen.SequenceEqual(monitors)) { monitors = seen; UseMonitor(monitor); pump?.RequestKeyFrame(); SendHello(); }
+                        if (!seen.SequenceEqual(monitors)) { monitors = seen; UseMonitor(monitor); pump?.Update(Settings()); pump?.RequestKeyFrame(); if (!monitorSwitchPending) SendHello(); }
                         var cpuNow = self.TotalProcessorTime;
                         if (now > cpuClock) cpuPct = Math.Clamp((cpuNow - cpuAt).TotalMilliseconds / (now - cpuClock) / Environment.ProcessorCount * 100, 0, 100);
                         cpuAt = cpuNow; cpuClock = now;

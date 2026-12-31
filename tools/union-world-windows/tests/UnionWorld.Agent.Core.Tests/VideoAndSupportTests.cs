@@ -458,6 +458,27 @@ public class SupportSessionTests
     }
 
     [Fact]
+    public async Task Troca_monitor_parado_confirma_depois_de_enviar_o_primeiro_quadro()
+    {
+        var rig = new Rig(mode: "view", notice: "full");
+        rig.Screen.Changing = false;
+        var peer = await rig.ConnectAsync();
+        try
+        {
+            await Until(() => peer.Video.Count >= 1);
+            var count = peer.Video.Count;
+            peer.Viewer("""{"t":"monitor","i":1}""");
+            await Until(() => peer.Text.Any(t => t.Contains("\"hello\"") && t.Contains("\"monitor\":1") && t.Contains("\"monitor_switch_ack\":true")));
+            Assert.Contains(rig.Screen.Asked, a => a.Monitor == 1);
+            Assert.True(peer.Video.Count > count);
+            peer.Viewer("""{"t":"monitor","i":0}""");
+            await Until(() => peer.Text.Count(t => t.Contains("\"hello\"") && t.Contains("\"monitor\":0")) >= 2);
+            Assert.Equal(1, rig.Indicator.Shown);
+        }
+        finally { await rig.StopAsync(); }
+    }
+
+    [Fact]
     public async Task Monitor_conectado_ou_removido_durante_a_sessao_atualiza_o_visualizador()
     {
         var rig = new Rig(mode: "view");

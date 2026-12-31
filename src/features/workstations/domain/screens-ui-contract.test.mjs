@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 
 const read = path => readFileSync(`src/features/workstations/${path}`, "utf8");
 const viewer = read("infrastructure/live-viewer.ts");
@@ -24,7 +25,7 @@ test("o visualizador usa canal privado só para sinalização e WebRTC para os q
 });
 
 test("a sessão é sempre encerrada no banco e reportada periodicamente", () => {
-  assert.ok(viewer.includes("endLive(session, reason)") && viewer.includes("reportLive(this.sessionId"));
+  assert.ok(viewer.includes("endLive(session, reason)") && viewer.includes("reportLive(sessionId") && viewer.includes("this.sessionId !== sessionId"));
   assert.ok(viewer.includes("MAX_RECONNECTS"));
   assert.ok(dialog.includes('addEventListener("pagehide"') && dialog.includes("void viewer.stop()"));
 });
@@ -163,4 +164,57 @@ test("expandir monta a superfície com o mesmo MediaStream, preserva o quadro e 
   assert.ok(dialog.includes("onPlaying={() => setVideoReady(true)}"));
   assert.ok(dialog.includes("[station.id, mode, attempt, attachVideoStream]"));
   assert.ok(!dialog.includes("effectiveFps = compact") && !dialog.includes("effectiveWidth = compact"));
+});
+
+test("seletor da miniatura e do modal usam o monitor confirmado, sem trocar de sessão ao expandir", () => {
+  assert.ok(dialog.includes('ariaLabel="Trocar monitor"'));
+  assert.ok(dialog.includes('DropdownMenuRadioGroup value={String(status.monitor)} onValueChange={selectMonitor}'));
+  assert.ok(dialog.includes('value={String(status.monitor)} options={monitorOptions} disabled={!live || switchingMonitor}'));
+  assert.ok(dialog.includes('{monitorMenu}\n      <AdminIconButton ariaLabel="Expandir transmissão"'));
+  assert.ok(dialog.includes('status.pendingMonitor !== null') && dialog.includes('Trocando de monitor…'));
+  assert.ok(viewer.includes('this.set({ pendingMonitor: index })'));
+  assert.ok(!viewer.includes('this.set({ monitor: index })'));
+  assert.ok(viewer.includes('await this.teardown("viewer_closed")') && viewer.includes('generation !== this.monitorRestartGeneration'));
+  assert.ok(viewer.includes('monitorSwitchAck: message.monitorSwitchAck === true'));
+});
+
+function monitorHarness(ack, mode = "view") {
+  const methods=viewer.slice(viewer.indexOf("  private clearMonitorSwitchTimer()"),viewer.indexOf("  /** Mouse e teclado",viewer.indexOf("  private clearMonitorSwitchTimer()")));
+  const onText=viewer.slice(viewer.indexOf("  private onText("),viewer.indexOf("  private onFileMessage("));
+  const code=stripTypeScriptTypes("class Harness {"+methods+onText+"}");
+  const Instance=new Function("monitorMessage","parseDeviceMessage","legacyProfile","profileMessage","NO_GRANTS",code+";return Harness;")(
+    index=>JSON.stringify({t:"monitor",i:index}),JSON.parse,()=>"normal",()=>null,{input:false,clipboard:false,files_send:false,files_receive:false});
+  const instance=new Instance();
+  const calls=[];
+  Object.assign(instance,{mode,monitor:0,status:{state:"live",monitor:0,monitors:2,pendingMonitor:null,monitorSwitchAck:ack},monitorSwitchTimer:null,monitorRestartGeneration:0,
+    set(patch){this.status={...this.status,...patch};},
+    send(value){calls.push(JSON.parse(value));return true;},
+    releaseInput(){}, async teardown(){calls.push("end");}, async start(){calls.push(["start",this.monitor]);}
+  });
+  return {instance,calls};
+}
+
+test("troca confirmada: seleciona apenas quando o agente responde e não aceita índice inválido",()=>{
+  const {instance,calls}=monitorHarness(true);
+  assert.equal(instance.setMonitor(2),false);
+  assert.equal(instance.setMonitor(1),true);
+  assert.equal(instance.status.monitor,0);
+  assert.equal(instance.status.pendingMonitor,1);
+  assert.deepEqual(calls,[{t:"monitor",i:1}]);
+  assert.equal(instance.setMonitor(0),false);
+  instance.onText(JSON.stringify({t:"hello",monitors:2,monitor:1,monitorSwitchAck:true,mode:"view"}));
+  assert.equal(instance.status.monitor,1);
+  assert.equal(instance.status.pendingMonitor,null);
+  assert.equal(instance.monitorSwitchTimer,null);
+});
+
+test("agente antigo e suporte remoto encerram a sessão anterior antes de abrir outra com o monitor escolhido",async()=>{
+  for (const [ack,mode] of [[false,"view"],[true,"support"]]) {
+    const {instance,calls}=monitorHarness(ack,mode);
+    assert.equal(instance.setMonitor(1),true);
+    assert.equal(instance.status.state,"reconnecting");
+    assert.equal(instance.status.pendingMonitor,1);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(calls,["end",["start",1]]);
+  }
 });

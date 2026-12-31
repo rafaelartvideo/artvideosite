@@ -1,3 +1,4 @@
+- A troca de monitor força um quadro novo da tela escolhida e confirma o monitor ao CRM sem interromper a transmissão autorizada.
 - Novo mecanismo de captura DXGI Desktop Duplication, além do Windows Graphics Capture e do GDI, com troca automática quando um deles falha.
 - No Windows 11, a captura deixa de mostrar a borda amarela quando o Windows autoriza; no Windows 10, o modo automático usa o DXGI, que não desenha borda.
 - O ícone na bandeja ganha um ponto vermelho enquanto houver transmissão ou suporte remoto.

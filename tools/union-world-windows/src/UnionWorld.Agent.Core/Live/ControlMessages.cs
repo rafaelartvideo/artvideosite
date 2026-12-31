@@ -13,7 +13,7 @@ public static class ControlMessages
     public static string Hello(int monitors, int monitor, string viewerNotice, string encoder, string mode = "view", SupportGrants? grants = null, IReadOnlyList<MonitorInfo>? displays = null) =>
         new JsonObject
         {
-            ["t"] = "hello", ["monitors"] = monitors, ["monitor"] = monitor, ["notice"] = viewerNotice, ["encoder"] = encoder, ["v"] = 2, ["mode"] = mode,
+            ["t"] = "hello", ["monitors"] = monitors, ["monitor"] = monitor, ["monitor_switch_ack"] = true, ["notice"] = viewerNotice, ["encoder"] = encoder, ["v"] = 2, ["mode"] = mode,
             ["grants"] = (grants ?? SupportGrants.None).ToJson(),
             ["displays"] = new JsonArray((displays ?? Array.Empty<MonitorInfo>()).Select(m => (JsonNode?)new JsonObject
             {
