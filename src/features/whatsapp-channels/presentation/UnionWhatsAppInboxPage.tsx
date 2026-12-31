@@ -538,7 +538,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     refetchOnWindowFocus:false,retry:false,
   });
   const [conversations, setConversations] = useState<UnionWhatsAppConversation[]>([]);
-  const [messages, setMessages] = useState<UnionWhatsAppMessage[]>([]);
+  const [messageSnapshot,setMessageSnapshot]=useState<{scope:string;items:UnionWhatsAppMessage[]}|null>(null);
   const [messagesHasMore,setMessagesHasMore]=useState(false);
   const [messagesOlderLoading,setMessagesOlderLoading]=useState(false);
   const messageCursorRef=useRef<UnionWhatsAppMessageCursor|null>(null);
@@ -801,6 +801,14 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   const emptyMode = emptyChannelMode({ canConfigure: canConfigureChannels, connectionCount });
   const [activeChannelId,setActiveChannelId]=useState<string|null>(null);
   const [activeChannelPhone,setActiveChannelPhone]=useState<string|null>(null);
+  // A response and its rendered rows belong to exactly one selected history.
+  const selectedMessageScope=canView && channelReady===true && activeOrganizationId && activeChannelId && activeChannelPhone && selectedId
+    ? JSON.stringify([user?.id,activeOrganizationId,activeChannelId,activeChannelPhone,selectedId,protocolFilter?.id||null]) : null;
+  const selectedMessageScopeRef=useRef(selectedMessageScope);
+  selectedMessageScopeRef.current=selectedMessageScope;
+  const messages=useMemo(()=>messageSnapshot && messageSnapshot.scope===selectedMessageScope && selectedMessageScope
+    ? messageSnapshot.items.filter(item=>item.organization_id===activeOrganizationId && item.conversation_id===selectedId) : [],
+    [messageSnapshot,selectedMessageScope,activeOrganizationId,selectedId]);
   useEffect(()=>{
     setFinishedFirstMessage("");setFinishedStartError("");
     finishedSendRef.current=null;finishedSendGate.current=null;setSendingFinishedMessage(false);
@@ -845,6 +853,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   useEffect(()=>{if(!newOrder&&detachedNewOrder.detached)detachedNewOrder.reintegrate();},[newOrder,detachedNewOrder.detached]);
   useEffect(()=>{setCrmDetailsOpen(false);newOrderGateRef.current=false;},[selectedId,activeOrganizationId]);
   const messageIdentity = useRef(0);
+  const olderMessageIdentity=useRef(0);
 
   const organizationRef = useRef(activeOrganizationId);
   organizationRef.current=activeOrganizationId;
@@ -1009,14 +1018,18 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
 
   const refreshMessages=useCallback(async(conversationId:string,silent=false)=>{
     if(!activeOrganizationId||!activeChannelId||!activeChannelPhone||channelReady!==true||!canView)return;
+    const scope=JSON.stringify([user?.id,activeOrganizationId,activeChannelId,activeChannelPhone,conversationId,protocolFilter?.id||null]);
+    // An earlier send or realtime callback can run after a different chat opened.
+    // It must not supersede the newer chat's request, even before awaiting.
+    if(selectedMessageScopeRef.current!==scope)return;
     const identity=++messageIdentity.current;
+    const isCurrent=()=>identity===messageIdentity.current && selectedMessageScopeRef.current===scope;
     if(!silent)setMessagesLoading(true);
     try{
       const page=await listUnionWhatsAppMessages(activeOrganizationId,conversationId,
         activeChannelId,activeChannelPhone,protocolFilter?.id,null,silent&&messageHistoryLoadedRef.current);
-      if(identity!==messageIdentity.current ||
-        organizationRef.current!==activeOrganizationId ||
-        accountRef.current!==activeChannelPhone)return;
+      if(!isCurrent())return;
+      const items=page.items.filter(item=>item.organization_id===activeOrganizationId && item.conversation_id===conversationId);
       // A realtime refresh can supersede the initial request; it must also unlock the chat.
       if(!silent || !messageHistoryLoadedRef.current){
         messageHistoryLoadedRef.current=true;
@@ -1024,33 +1037,38 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
         setMessagesErrorId(null);
         setHistoryUnavailableId(page.historyUnavailable?conversationId:null);
       }
-      setMessages(current=>{
-        if(!silent)return page.items;
-        const merged=new Map<string,UnionWhatsAppMessage>(current.map(item=>[item.id,item]));
-        for(const item of page.items)merged.set(item.id,item);
-        return [...merged.values()].sort((a,b)=>
-          Date.parse(a.sent_at)-Date.parse(b.sent_at)||a.id.localeCompare(b.id));
+      setMessageSnapshot(current=>{
+        if(!silent || current?.scope!==scope)return {scope,items};
+        const merged=new Map<string,UnionWhatsAppMessage>(current.items.map(item=>[item.id,item]));
+        for(const item of items)merged.set(item.id,item);
+        return {scope,items:[...merged.values()].sort((a,b)=>
+          Date.parse(a.sent_at)-Date.parse(b.sent_at)||a.id.localeCompare(b.id))};
       });
       if(!silent||!messageCursorRef.current){
         messageCursorRef.current=page.nextCursor;
         setMessagesHasMore(page.hasMore);
       }
     }catch(reason){
-      if(identity===messageIdentity.current && organizationRef.current===activeOrganizationId){
-        if(!silent)setMessagesErrorId(conversationId);
+      if(isCurrent()){
+        if(!silent || !messageHistoryLoadedRef.current)setMessagesErrorId(conversationId);
         reportError(systemErrorMessage(reason,"Não foi possível consultar as mensagens."));
       }
     }finally{
-      if(identity===messageIdentity.current)setMessagesLoading(false);
+      if(isCurrent())setMessagesLoading(false);
     }
-  },[activeOrganizationId,activeChannelId,activeChannelPhone,channelReady,canView,protocolFilter?.id,reportError]);
+  },[activeOrganizationId,activeChannelId,activeChannelPhone,channelReady,canView,protocolFilter?.id,reportError,user?.id]);
 
   const loadOlderMessages=async()=>{
     if(!selectedId||!activeOrganizationId||!activeChannelId||!activeChannelPhone ||
+      !selectedMessageScope||messageSnapshot?.scope!==selectedMessageScope||
       !messagesHasMore||messagesOlderLoading||!messageCursorRef.current)return;
+    const scope=selectedMessageScope;
     const cursor={...messageCursorRef.current};
     const threadId=selectedId;
     const identity=messageIdentity.current;
+    const olderIdentity=++olderMessageIdentity.current;
+    const ownsRequest=()=>olderIdentity===olderMessageIdentity.current && selectedMessageScopeRef.current===scope;
+    const isCurrent=()=>ownsRequest() && identity===messageIdentity.current;
     const scroll=scrollRef.current;
     const previousHeight=scroll?.scrollHeight||0;
     const previousTop=scroll?.scrollTop||0;
@@ -1059,22 +1077,25 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     try{
       const page=await listUnionWhatsAppMessages(activeOrganizationId,threadId,
         activeChannelId,activeChannelPhone,protocolFilter?.id,cursor);
-      if(identity!==messageIdentity.current||accountRef.current!==activeChannelPhone)return;
-      setMessages(current=>{
+      if(!isCurrent())return;
+      const items=page.items.filter(item=>item.organization_id===activeOrganizationId && item.conversation_id===threadId);
+      setMessageSnapshot(current=>{
+        if(current?.scope!==scope)return current;
         const joined=new Map<string,UnionWhatsAppMessage>();
-        for(const item of [...page.items,...current])joined.set(item.id,item);
-        return [...joined.values()].sort((a,b)=>
-          Date.parse(a.sent_at)-Date.parse(b.sent_at)||a.id.localeCompare(b.id));
+        for(const item of [...items,...current.items])joined.set(item.id,item);
+        return {scope,items:[...joined.values()].sort((a,b)=>
+          Date.parse(a.sent_at)-Date.parse(b.sent_at)||a.id.localeCompare(b.id))};
       });
       messageCursorRef.current=page.nextCursor;
       setMessagesHasMore(page.hasMore);
       requestAnimationFrame(()=>{
+        if(!isCurrent())return;
         const area=scrollRef.current;
         if(area)area.scrollTop=area.scrollHeight-previousHeight+previousTop;
       });
     }catch(reason){
-      reportError(systemErrorMessage(reason,"Não foi possível carregar mensagens anteriores."));
-    }finally{setMessagesOlderLoading(false);}
+      if(isCurrent())reportError(systemErrorMessage(reason,"Não foi possível carregar mensagens anteriores."));
+    }finally{if(ownsRequest())setMessagesOlderLoading(false);}
   };
 
   useEffect(() => {
@@ -1091,7 +1112,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     setQuery("");
     setDebouncedQuery("");
     setConversationCounts({waiting:0,in_att:0,forwarded:0,finished:0,total:0,unread:0,unanswered:0});
-    setMessages([]);
+    setMessageSnapshot(null);
     setProtocolFilter(null);
     setProtocolsOpen(false);
     setProtocols([]);
@@ -1136,7 +1157,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     listQueryRef.current={filter:"waiting",department:"all",operator:"all",search:"",page:0};
     setConversations([]);setMessagesHasMore(false);messageCursorRef.current=null;
     setConversationHasMore(false);setConversationPage(0);setQuery("");setDebouncedQuery("");
-    setMessages([]);setSelectedId(null);setSelectedFallback(null);setProtocolFilter(null);setProtocolsOpen(false);setProtocols([]);
+    setMessageSnapshot(null);setSelectedId(null);setSelectedFallback(null);setProtocolFilter(null);setProtocolsOpen(false);setProtocols([]);
     setLinkedCustomers({});setContactsOpen(false);
     setQueueSettings(DEFAULT_WHATSAPP_QUEUE_SETTINGS);
     setNewConversationOpen(false);setNewConversationDraft(null);newDraftRef.current=null;firstNewSendRef.current=null;setNewDraftError("");
@@ -1503,6 +1524,9 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
       checkChannel, embedded, sharedActivity?.isPageOpen, sharedActivity?.subscribe]);
 
   useLayoutEffect(() => {
+    messageIdentity.current+=1;
+    olderMessageIdentity.current+=1;
+    setMessagesLoading(false);
     messageCursorRef.current=null;
     messageHistoryLoadedRef.current=false;
     setHistoryUnavailableId(null);
@@ -1513,13 +1537,13 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     setShowJumpToLatest(false);
     setMessagesHasMore(false);
     setMessagesOlderLoading(false);
-    if (!selectedId || channelReady!==true || !activeChannelId || !activeChannelPhone) {
-      setMessages([]);
+    if (!selectedId || !selectedMessageScope) {
+      setMessageSnapshot(null);
       return;
     }
-    setMessages([]);
+    setMessageSnapshot(null);
     void refreshMessages(selectedId);
-  }, [selectedId, channelReady,activeChannelId,activeChannelPhone, refreshMessages]);
+  }, [selectedId, selectedMessageScope, refreshMessages]);
   useEffect(() => {setProtocolFilter(null);setProtocolsOpen(false);setProtocols([]);setProtocolsHasMore(false);setProtocolsPage(0);setProtocolsVisiblePage(0);setProtocolsCursor(null);setHandoffs([]);}, [selectedId]);
   const selectedNameSource=conversations.find(item=>item.id===selectedId)?.contact_name_source ||
     (selectedFallback?.id===selectedId?selectedFallback?.contact_name_source:undefined);
@@ -2056,7 +2080,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   const canOperateSelected = Boolean(selected && (isMine || canManage));
   const isActiveCollaborator = Boolean(user?.id && selected && participantsResolvedId===selected.id &&
     participants.some(item=>item.user_id===user.id && item.status==="active"));
-  const conversationOpening = Boolean(selectedId && (!selected || messagesResolvedId!==selectedId ||
+  const conversationOpening = Boolean(selectedId && (!selected || messageSnapshot?.scope!==selectedMessageScope || messagesResolvedId!==selectedId ||
     (selected.status==="in_att" && !isMine && !canManage && participantsResolvedId!==selectedId)));
   const conversationOpeningError = Boolean(selectedId && (messagesErrorId===selectedId || participantsErrorId===selectedId || fallbackErrorId===selectedId));
   // O modal controla um unico loading ate o historico inicial ficar pronto.
@@ -2836,7 +2860,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
       } catch (reason) {
         if (organizationRef.current !== organizationId) return;
         const detail = systemErrorMessage(reason, "Não foi possível confirmar o envio.");
-        if (/mensagem ou anexo inv[aá]lido|assuma o atendimento|conversa n[aã]o atribu[ií]da|ponte WhatsApp da VPS precisa ser atualizada/i.test(detail)) {
+        if (/mensagem ou anexo inv[aá]lido|assuma o atendimento|conversa n[aã]o atribu[ií]da|ponte WhatsApp da VPS precisa ser atualizada/i.test(detail) && selectedIdRef.current===threadId && selectedMessageScopeRef.current===selectedMessageScope) {
           if (!file) setDraft(current => current || text);
           if(quoted)setReplyTarget(current=>current||quoted);
           setPending(current => current.filter(item => item.id !== requestId));
@@ -3458,7 +3482,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                  (item.department_id
                    ? businessClock.data.departments?.[item.department_id]===false
                    : businessClock.data.company_open===false);
-              return <button key={item.id} type="button" onClick={() => {if(newStartGate.current)return;closeNewConversationDraft();setSelectedFallback(item);setSelectedId(item.id);}}
+              return <button key={item.id} type="button" onClick={() => {if(newStartGate.current)return;closeNewConversationDraft();if(item.id!==selectedId)setProtocolFilter(null);setSelectedFallback(item);setSelectedId(item.id);}}
                 className={`box-border flex w-full min-w-0 items-start gap-2.5 border-b border-border px-2.5 py-2.5 text-left transition-colors last:border-b-0 md:gap-2.5 md:px-3 md:py-2 [@media(max-height:800px)]:py-1.5 ${selected ? "border-l-[3px] border-l-primary bg-primary-soft" : item.unread_count > 0 ? "border-l-[3px] border-l-emerald-500/70 bg-emerald-500/10 hover:bg-emerald-500/15" : "bg-card hover:bg-muted/55"}`}>
                 <WhatsAppContactAvatar key={item.id} name={name} selected={selected}
                   identity={{organizationId:item.organization_id,accountPhone:item.account_phone,
@@ -3683,7 +3707,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                 style={{ backgroundImage: "url('/assets/crm/whatsapp-chat-pattern.svg')", backgroundRepeat:"repeat", backgroundSize:"270px 270px", overflowAnchor:"none" }}>
               <div ref={messagesContentRef} className="min-h-full">
               {historyUnavailableId===selectedId&&selectedId&&<div role="status" className="mx-auto mb-3 flex max-w-md flex-wrap items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-center text-xs">Não foi possível consultar as mensagens anteriores.<AdminButton size="sm" variant="secondary" onClick={()=>void refreshMessages(selectedId)}>Tentar novamente</AdminButton></div>}
-              {messagesHasMore && <div className="mb-3 flex justify-center">
+              {messageSnapshot?.scope===selectedMessageScope && messagesHasMore && <div className="mb-3 flex justify-center">
                 <button type="button" disabled={messagesOlderLoading}
                   onClick={()=>void loadOlderMessages()}
                   className="rounded-full border border-border bg-card px-4 py-2 text-xs font-semibold shadow-sm hover:bg-muted disabled:opacity-50">
@@ -3698,7 +3722,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                   if(selectedId){void refreshMessages(selectedId);setParticipantsRevision(value=>value+1);}
                 }}>Tentar novamente</AdminButton>
               </div>}
-              {(messagesLoading || (messagesResolvedId!==selectedId && !conversationOpeningError)) && timeline.length===0
+              {(messagesLoading || ((messageSnapshot?.scope!==selectedMessageScope && !conversationOpeningError) || (messagesResolvedId!==selectedId && !conversationOpeningError))) && timeline.length===0
                 ? <LoadingState text="Carregando mensagens..." delayMs={0}/>
                 : timeline.length===0 ?
                   conversationOpeningError
