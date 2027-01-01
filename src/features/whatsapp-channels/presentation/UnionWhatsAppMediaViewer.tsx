@@ -19,6 +19,7 @@ type WhatsAppMediaViewerProps = {
   onSaveRotation?: (degrees:number)=>Promise<void>;
   navigation?: ReactNode;
   imageDownloads?: ReactNode;
+  attribution?: { name: string; createdAt?: string | null };
   /** Match the already-loaded thumbnail request; conversion can fetch on demand. */
   reuseImageCache?: boolean;
   onRefreshImage?: () => Promise<unknown>;
@@ -51,7 +52,7 @@ const clampZoom=(value:number)=>Math.min(MAX_ZOOM,Math.max(MIN_ZOOM,value));
 // A mesma visualização para imagens da conversa e arquivos do perfil do contato.
 // Tocar na imagem nunca abre outra guia: zoom, movimento e abertura do arquivo são ações separadas.
 export function UnionWhatsAppMediaViewer({
-  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,initialRotation=0,onSaveRotation,navigation,imageDownloads,reuseImageCache=false,onRefreshImage,
+  url,downloadUrl,type,name,onClose,placement="viewport",onDocumentAction,pdfSource,initialRotation=0,onSaveRotation,navigation,imageDownloads,attribution,reuseImageCache=false,onRefreshImage,
 }:WhatsAppMediaViewerProps){
   const isImage=type==="image"||type==="sticker";
   const isPhoto=type==="image";
@@ -384,7 +385,13 @@ export function UnionWhatsAppMediaViewer({
       </div>
     </div>}
     <div className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-3 rounded-lg bg-black/65 px-3 py-2">
-      <span className="min-w-0 max-w-[60vw] truncate text-sm font-semibold text-white">{name}</span>
+      <div className="min-w-0 max-w-full text-white">
+        <span className="block max-w-[60vw] truncate text-sm font-semibold">{name}</span>
+        {attribution && <div className="break-words text-xs text-white/90" aria-live="polite">
+          <span>Anexado por: <strong>{attribution.name}</strong></span>
+          {attribution.createdAt && <span className="block text-white/75">{new Date(attribution.createdAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"})}</span>}
+        </div>}
+      </div>
       {isPhoto ? <>
         {navigation}
         <button type="button" onClick={detached?reintegrate:detach} title={detached?"Reintegrar ao CRM":"Abrir arquivo em janela destacada"}

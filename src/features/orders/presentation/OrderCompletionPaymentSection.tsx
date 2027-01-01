@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
 import { LoadingSpinner } from "@/shared/ui/admin/AdminLoadingSpinner";
 import { listOrderSituationDocuments } from "../infrastructure/order-documents.repository";
-import { situationDocumentMedia, situationDocumentType, type OrderSituationDocument } from "../domain/order-situation-document";
+import { situationDocumentAttribution, situationDocumentMedia, situationDocumentType, type OrderSituationDocument } from "../domain/order-situation-document";
 import { Camera, Check, CheckCircle2, ChevronDown, CircleHelp, FileText, LoaderCircle, Plus, Trash2, Upload, Video, X } from "lucide-react";
 import { isVideoUploadFile } from "@/shared/application/upload-file-optimizer";
 import { AdminButton, AdminIconButton } from "@/shared/ui/admin/AdminLayout";
@@ -135,7 +135,7 @@ function OrderCompletionEvidencePicker({ completion, saving, kind, documents, do
         </button>
         {(file || (saved && completion.canRemoveEvidence && savedMedia?.bucket_id !== "logistics-evidence")) && <AdminIconButton variant="danger" onClick={() => {if(file)choose(null);else if(saved)void completion.removeSavedEvidence(saved.id);}} disabled={saving||Boolean(completion.removingEvidenceId)} loading={Boolean(saved&&!file&&completion.removingEvidenceId===saved.id)} ariaLabel={`Remover arquivo de ${title.toLowerCase()}`} title="Remover arquivo" className="shrink-0"><Trash2 size={16}/></AdminIconButton>}
       </div>}
-      {viewerHost && displayUrl && (isImage ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : isVideo ? "video" : "file"} pdfSource={isPdf ? displayUrl : undefined} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
+      {viewerHost && displayUrl && (isImage || isVideo ? <OrderImageLightbox image={{key:file?displayUrl:saved?.media_id||displayUrl,url:displayUrl,mediaId:file?undefined:saved?.media_id,file:file||undefined,name:displayName,mimeType:file?.type||savedMedia?.mime_type,attribution:!file&&saved?situationDocumentAttribution(saved):undefined}} onClose={()=>setViewerHost(null)} description={title} onSaveRotation={file&&!saving?rotated=>choose(rotated):undefined}/> : createPortal(<UnionWhatsAppMediaViewer url={displayUrl} name={displayName} type={isImage ? "image" : isVideo ? "video" : "file"} pdfSource={isPdf ? displayUrl : undefined} placement={viewerHost === document.body ? "viewport" : "drawer"} onClose={() => setViewerHost(null)} />, viewerHost))}
       {payment && file && completion.paymentProofTypeError && <p role="alert" className="text-xs font-semibold text-destructive">{completion.paymentProofTypeError}</p>}
     </>}
   </div>;

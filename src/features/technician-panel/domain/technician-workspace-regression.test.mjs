@@ -53,7 +53,13 @@ for (const [name, baseline] of [
   test(`${name}: permission caching preserves every authorization and response expression`, () => {
     const optimized = latestTechnicianRead(name);
     const original = functionBody(read(migrationFile(baseline)), name);
-    assert.equal(expandPermissionCache(optimized), original.replace(/\s+/g, " ").trim());
+    let expanded = expandPermissionCache(optimized);
+    if (name === "get_my_technician_order_details_v1") {
+      const attribution = "'media_id',media.id,'created_at',media.created_at,'uploaded_by',media.uploaded_by, 'uploaded_by_name',(select p.full_name from public.profiles p where p.id=media.uploaded_by), ";
+      assert.ok(expanded.includes(attribution), "expected attribution from the actual media record");
+      expanded = expanded.replace(attribution, "");
+    }
+    assert.equal(expanded, original.replace(/\s+/g, " ").trim());
     assert.doesNotMatch(optimized, /set_config|statement_timeout|disable row level security/i);
   });
 }

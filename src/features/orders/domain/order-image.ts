@@ -1,10 +1,14 @@
 export type OrderImageKind = "equipment" | "label" | "solution";
 
+export type OrderImageAttribution = { name?: string | null; actorId?: string | null; createdAt?: string | null };
+
 export type OrderImage = {
+  attribution?: OrderImageAttribution;
+  mimeType?: string | null;
   key: string;
   mediaId?: string;
   storageImage?: {bucket:"logistics-evidence"|"logistics-vehicle-files"|"quote-images";path:string};
-  media?: { id: string; bucket_id?: string | null; storage_path: string; mime_type?: string | null; file_name?: string | null; uploaded_by_name?: string | null; created_at?: string | null } | null;
+  media?: { id: string; bucket_id?: string | null; storage_path: string; mime_type?: string | null; file_name?: string | null; uploaded_by_name?: string | null; uploaded_by?: string | null; created_at?: string | null } | null;
   url?: string;
   file?: File;
   name: string;
@@ -48,9 +52,9 @@ export function isOrderVideoFile(file: { type?: string | null; name?: string | n
   return VIDEO_EXTENSIONS.has(extension);
 }
 
-export function isOrderVideoImage(image: { file?: { type?: string | null; name?: string | null } | null; media?: { mime_type?: string | null; file_name?: string | null } | null; name?: string | null }) {
+export function isOrderVideoImage(image: { mimeType?: string | null; file?: { type?: string | null; name?: string | null } | null; media?: { mime_type?: string | null; file_name?: string | null } | null; name?: string | null }) {
   if (image.file) return isOrderVideoFile(image.file);
-  if (image.media?.mime_type) return isOrderVideoMimeType(image.media.mime_type);
+  if (image.mimeType || image.media?.mime_type) return isOrderVideoMimeType(image.mimeType || image.media?.mime_type);
   return isOrderVideoFile({ type: "", name: image.media?.file_name || image.name });
 }
 

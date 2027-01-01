@@ -44,6 +44,11 @@ export type OrderSituationDocument = {
 export const orderSituationUploadPermission = (situationId: string) =>
   `orders.images.situation.${situationId}.upload`;
 
+export function situationDocumentAttribution(document: OrderSituationDocument) {
+  const profile = Array.isArray(document.uploaded_by_profile) ? document.uploaded_by_profile[0] : document.uploaded_by_profile;
+  return { name: profile?.full_name, actorId: document.uploaded_by, createdAt: document.created_at };
+}
+
 export function situationDocumentMedia(document: OrderSituationDocument) {
   return Array.isArray(document.media) ? document.media[0] : document.media;
 }
