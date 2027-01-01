@@ -159,7 +159,9 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
   const [orderRecipients,setOrderRecipients] = useState<Recipient[]>([]);
   const [chosenRecipient,setChosenRecipient] = useState<Recipient|null>(null);
   const [starting, setStarting] = useState(false);
-  const [embeddedReady, setEmbeddedReady] = useState(false);
+  const [embeddedReadiness, setEmbeddedReady] = useState<"loading" | "conversation" | "fallback">("loading");
+  const embeddedReady = embeddedReadiness !== "loading";
+  const conversationVisible = state.status === "ready" && embeddedReadiness === "conversation";
   const [embeddedSlow, setEmbeddedSlow] = useState(false);
   // Do not hide the entire inbox forever if its readiness callback never fires.
   useEffect(() => {
@@ -180,7 +182,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
   const chooseOrderRecipient=useCallback(async(recipient:Recipient)=>{
     if(!open||!orderId||!canViewInbox||organizationId!==activeOrganizationId)return;
     setChosenRecipient(recipient);
-    setState({status:"loading",message:"Abrindo a conversa selecionada..."});setEmbeddedReady(false);
+    setState({status:"loading",message:"Abrindo a conversa selecionada..."});setEmbeddedReady("loading");
     try{
       const found=await operateUnionWhatsAppInbox(organizationId,crypto.randomUUID(),"os_join",{
         service_order_id:orderId,
@@ -213,7 +215,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     set({ status: "loading", message: source.kind==="order" ? "Consultando os números da OS..." : "Carregando atendimento..." });
     setOrderRecipients([]);
     setChosenRecipient(null);
-    setEmbeddedReady(false);
+    setEmbeddedReady("loading");
     setStartError("");
     firstSendIdRef.current = null;
 
@@ -359,7 +361,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         : await startUnionWhatsAppWithFirstMessage(organizationId,number,name,message,firstSendIdRef.current.id,confirmNotification,undefined,state.shortcutToken,orderId||undefined);
       firstSendIdRef.current=null;
       if(signatureLink)setNotificationSent(true);
-      setEmbeddedReady(false);
+      setEmbeddedReady("loading");
       setState({status:"ready",conversationId,shortcutToken:state.shortcutToken});
     }catch(reason){
       setStartError(systemErrorMessage(reason,"Não foi possível enviar a primeira mensagem."));
@@ -414,7 +416,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         </div>
       </div>
     </div> : state.status === "ready" ? <div className="flex h-full min-h-0 flex-col">
-      {state.participating && <div role="status" className="flex shrink-0 items-center gap-2 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-800 dark:border-sky-900 dark:bg-sky-950/45 dark:text-sky-200">
+      {conversationVisible && state.participating && <div role="status" className="flex shrink-0 items-center gap-2 border-b border-sky-200 bg-sky-50 px-4 py-2 text-xs text-sky-800 dark:border-sky-900 dark:bg-sky-950/45 dark:text-sky-200">
         <span className="h-2 w-2 shrink-0 rounded-full bg-sky-500" />
         <span>{state.responsibleName ? `Atendimento com ${state.responsibleName}.` : "Atendimento com outro operador."} Você entrou como <strong>Participando</strong>, sem alterar o responsável.</span>
       </div>}
@@ -437,7 +439,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             onNotificationSent={source.kind==="order"&&(source.onNotificationSent||signatureLink)&&!notificationSent?confirmNotification:undefined}
             onEmbeddedReady={setEmbeddedReady}
             onChangeRecipient={source.kind==="order" && orderRecipients.length>1 && !signatureLink
-              ? ()=>{setEmbeddedReady(false);setChosenRecipient(null);setState({status:"choosing",recipients:orderRecipients});}
+              ? ()=>{setEmbeddedReady("loading");setChosenRecipient(null);setState({status:"choosing",recipients:orderRecipients});}
               : undefined}
             onEmbeddedNewOrder={!signatureLink && canCreateOrder && organizationId===activeOrganizationId && canViewInbox ? openNewOrder : undefined}
             embeddedNewOrderDisabled={Boolean(newOrder)}
@@ -551,8 +553,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         <main className="min-h-0 flex-1 overflow-hidden">{conversationBody}</main>
       </section>
     : <AdminDialog
-        open={open} onClose={onClose} title={<span className="sr-only">Atendimento WhatsApp</span>}
-        floating modal={false} hideHeader={state.status==="ready" && embeddedReady && !signatureLink} headerActions={headerActions} minimizable={false}
+        open={open} onClose={onClose} title="Atendimento WhatsApp"
+        floating modal={false} hideHeader={conversationVisible && !signatureLink} headerActions={headerActions} minimizable={false}
         className="!h-[min(80dvh,760px)] !min-h-0 !w-[calc(100vw-1rem)] !max-w-[1080px] sm:!w-[calc(100vw-2rem)] max-md:!left-0 max-md:!right-0 max-md:!top-[var(--admin-shell-header-height,4rem)] max-md:!bottom-0 max-md:!h-[calc(100dvh-var(--admin-shell-header-height,4rem))] max-md:!max-h-none max-md:!w-screen max-md:!max-w-none max-md:!translate-x-0 max-md:!translate-y-0 max-md:!rounded-none max-md:!border-0 max-md:!shadow-none"
         bodyClassName="!flex !min-h-0 !flex-col !overflow-hidden !p-0">
         {conversationBody}

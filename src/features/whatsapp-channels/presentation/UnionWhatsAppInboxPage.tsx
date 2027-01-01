@@ -477,7 +477,7 @@ function WhatsAppIcon({size=19}:{size?:number}={}) {
 export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, settingsOpen = false, onOpenCustomer, onOpenOrder, embedded = false, embeddedFullControls = false, compactSignatureControls = false, initialConversationId, onEmbeddedReady, onChangeRecipient, detachedWindow = false, orderDocumentOptions, orderDocumentsLoading=false, onPrepareOrderDocument, sourceOrderId, onEmbeddedNewOrder, embeddedNewOrderDisabled=false, initialMessage, onNotificationSent, embeddedDraft, shortcutToken, orderContactBlocked=false, orderContactFeedback }: {
   onBack: () => void; onConfigure: () => void; onOpenSection?: (section: "configuration"|"connections") => void; settingsOpen?: boolean; onOpenCustomer?: (customerId:string) => void; onOpenOrder?: (orderId:string) => void;
   embedded?: boolean; embeddedFullControls?: boolean; compactSignatureControls?:boolean; initialConversationId?: string | null;
-  onEmbeddedReady?: (ready: boolean) => void;
+  onEmbeddedReady?: (ready: "conversation" | "fallback") => void;
   onChangeRecipient?: () => void;
   initialMessage?:string;
   /** Read-only recipient resolved by the OS modal; the parent owns first send. */
@@ -2092,13 +2092,15 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   // O modal controla um unico loading ate o historico inicial ficar pronto.
   useEffect(() => {
     if(!embedded || !onEmbeddedReady)return;
-    if(channelReady===false){onEmbeddedReady(true);return;}
+    if(channelReady===false){onEmbeddedReady("fallback");return;}
     if(channelReady!==true || !initialConversationId || selectedId!==initialConversationId ||
        readyAccount!==accountIdentity)return;
-    // Uncover the conversation when its scoped metadata is available.
-    // Messages and participation still load with sending disabled until verified.
-    if(conversationOpeningError || selected?.id===initialConversationId)
-      onEmbeddedReady(true);
+    // Metadata alone is not ready: the outer modal must reveal the conversation,
+    // its first message snapshot and participation state together, without a
+    // second header/banner transition while the timeline is still loading.
+    if(conversationOpeningError){onEmbeddedReady("fallback");return;}
+    if(selected?.id===initialConversationId && !conversationOpening)
+      onEmbeddedReady("conversation");
   },[embedded,onEmbeddedReady,channelReady,initialConversationId,selectedId,readyAccount,
      accountIdentity,selected?.id,conversationOpening,conversationOpeningError]);
   const canReply = Boolean(selected && !conversationOpening && !protocolFilter && canSend && selected.status === "in_att" &&

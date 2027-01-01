@@ -79,7 +79,7 @@ test("WhatsApp da OS antecipa codigo sem antecipar consultas e revela a conversa
   // A conversa continua protegida pelo os_join; nao prefetch de mensagens/contatos.
   assert.match(modal, /"order_recipients"/);
   assert.match(modal, /"os_join"/);
-  assert.match(inbox, /if\(conversationOpeningError \|\| selected\?\.id===initialConversationId\)/);
+  assert.match(inbox, /if\(selected\?\.id===initialConversationId && !conversationOpening\)/);
   assert.match(inbox, /!conversationOpening && \(!embedded \|\| embeddedFullControls/);
   assert.match(inbox, /conversationOpening \? <div role="status"/);
   assert.match(inbox, /messagesResolvedId!==selectedId && !conversationOpeningError/);
@@ -112,7 +112,7 @@ test("WhatsApp e Nova OS usam modais moviveis sem duplicar fundo escuro", () => 
   assert.match(dialog, /ref=\{dragHeaderRef\}/);
   assert.match(dialog, /data-admin-dialog-drag-handle=\{draggable \? "true" : undefined\}/);
   assert.match(dialog, /showOverlay=\{floatingDesktop \? false : showOverlay\}/);
-  assert.match(modal, /hideHeader=\{state.status==="ready" && embeddedReady && !signatureLink\}/);
+  assert.match(modal, /hideHeader=\{conversationVisible && !signatureLink\}/);
   assert.match(modal, /Nova OS/);
   assert.match(modal, /<EmbeddedNewOrder/);
   assert.match(modal, /initialCustomerId=\{newOrder\.customerId\}/);
@@ -1985,4 +1985,20 @@ test("WhatsApp: menu de importação valida empresa, conversa, cliente e OS; bar
   assert.match(inbox,/navigator\.geolocation\.getCurrentPosition/);
   assert.match(inbox,/mobileWhatsApp:selected.id/);
   assert.ok((await transformWithEsbuild(media,"WhatsAppImportOrderMedia.tsx",{loader:"tsx"})).code);
+});
+
+
+test("modal mantém título durante consultas e só revela participação com o histórico inicial", async()=>{
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  assert.match(modal, /title="Atendimento WhatsApp"/);
+  assert.doesNotMatch(modal, /title=\{<span className="sr-only">Atendimento WhatsApp/);
+  assert.match(modal, /const conversationVisible = state.status === "ready" && embeddedReadiness === "conversation"/);
+  assert.match(modal, /conversationVisible && state.participating && <div role="status"/);
+  assert.match(modal, /hideHeader=\{conversationVisible && !signatureLink\}/);
+  assert.match(modal, /setEmbeddedReady\("loading"\)/);
+  assert.match(inbox, /if\(channelReady===false\)\{onEmbeddedReady\("fallback"\);return;\}/);
+  assert.match(inbox, /if\(conversationOpeningError\)\{onEmbeddedReady\("fallback"\);return;\}/);
+  assert.match(inbox, /if\(selected\?\.id===initialConversationId && !conversationOpening\)\s*onEmbeddedReady\("conversation"\)/);
+  assert.ok((await transformWithEsbuild(modal,"WhatsAppConversationModal.tsx",{loader:"tsx"})).code);
+  assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
 });
