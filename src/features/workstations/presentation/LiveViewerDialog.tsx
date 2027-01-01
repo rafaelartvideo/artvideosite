@@ -367,6 +367,6 @@ export function LiveViewerDialog({ organizationId, station, initialMode, canSupp
         </div></header>{content}
       </section></PortalContainerProvider>, detached.host)
     : <AdminDialog open title={title} onClose={closeDialog} minimizable={false}
-        headerActions={<AdminButton size="sm" variant="secondary" className="hidden md:inline-flex" onClick={detach}><ExternalLink size={16}/> Destacar janela</AdminButton>}
+        headerActions={<AdminButton size="sm" variant="secondary" className="admin-desktop-window-control hidden md:inline-flex" onClick={detach}><ExternalLink size={16}/> Destacar janela</AdminButton>}
         className="!w-[calc(100vw-1.5rem)] !max-w-[1200px] !h-[min(860px,calc(100dvh-1.5rem))]" bodyClassName="flex min-h-0 flex-col !overflow-hidden !p-0">{content}</AdminDialog>;
 }

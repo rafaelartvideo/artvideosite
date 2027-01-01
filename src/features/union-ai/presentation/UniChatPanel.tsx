@@ -449,7 +449,7 @@ function UniChatView({organizationId,orderId,orderNumber:givenNumber,technicianC
     {!newConversationInSidebar&&<AdminIconButton variant="ghost" ariaLabel="Nova conversa" title="Nova conversa" disabled={disabled||!status} onClick={newThread}><Plus size={17}/></AdminIconButton>}
     <AdminIconButton variant="ghost" ariaLabel="Configurações do Uni" title="Configurações" disabled={recording} onClick={()=>{voice.stopSpeech();setShowSettings(true);}}><Settings2 size={17}/></AdminIconButton>
     {detached?<AdminButton variant="secondary" size="sm" aria-label="Voltar ao CRM" title="Voltar ao CRM" disabled={busy||recording} onClick={detached.onReturn}><PanelTop size={14}/> <span className="hidden sm:inline">Voltar ao CRM</span></AdminButton>
-     :<AdminIconButton variant="ghost" className="!hidden md:!inline-flex" ariaLabel="Destacar janela" title="Abrir o Uni numa janela separada" disabled={disabled||!status} onClick={detach}><ExternalLink size={16}/></AdminIconButton>}
+     :<AdminIconButton variant="ghost" className="admin-desktop-window-control !hidden md:!inline-flex" ariaLabel="Destacar janela" title="Abrir o Uni numa janela separada" disabled={disabled||!status} onClick={detach}><ExternalLink size={16}/></AdminIconButton>}
     {onToggleMaximize&&<AdminIconButton variant="ghost" className="!hidden md:!inline-flex" ariaLabel={maximized?"Restaurar tamanho":"Maximizar"} title={maximized?"Restaurar tamanho":"Maximizar"} onClick={onToggleMaximize}>{maximized?<Copy size={15}/>:<Square size={15}/>}</AdminIconButton>}
     {inDialog&&<DialogMinimizeButton title="Uni"/>}
     {onClose&&<AdminIconButton ariaLabel="Fechar" title="Fechar" onClick={onClose} data-admin-modal-control="true"><X size={15}/></AdminIconButton>}

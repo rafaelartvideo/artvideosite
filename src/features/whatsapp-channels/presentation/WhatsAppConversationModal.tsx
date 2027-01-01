@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ClipboardCopy, ExternalLink, PanelTop, QrCode, X, LockKeyhole } from "lucide-react";
+import { ClipboardCopy, PanelTop, QrCode, X, LockKeyhole } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
@@ -13,7 +13,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstAttachment, startUnionWhatsAppWithFirstMessage, type WhatsAppOrderAttachment } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
 import { formatWhatsAppPhone, WhatsAppContactAvatar } from "./WhatsAppInboxVisuals";
 import {
-  addDetachedReattachListener, detachedWhatsAppOrderUrl, detachedWhatsAppPopupName,
+  addDetachedReattachListener,
   registerDetachedWhatsAppWindow, reuseDetachedWhatsAppWindow,
 } from "./DetachedWhatsAppWindowManager";
 
@@ -75,6 +75,7 @@ export type WhatsAppModalContext = {
         loadDocumentOptions?: ()=>Promise<Array<{id:string;label:string}>>;
         prepareDocument?: (templateId:string)=>Promise<File>;
         onOpenQuote?:()=>void;
+        preferredConversationId?:string;
         preferredRecipient?: {kind:"registered"|"linked";phone:string;field?:"whatsapp"|"phone";conversation_id?:string;entity_contact_id?:string};
       }
     | {
@@ -98,7 +99,7 @@ type Props = {
   onReintegrate?: (recipient: Recipient | null, draft?:string) => void;
 };
 
-export function WhatsAppConversationModal({ open, onClose, context, detached=false, onDetach, onReintegrate }: Props) {
+export function WhatsAppConversationModal({ open, onClose, context, detached=false, onReintegrate }: Props) {
   const { organizationId, source } = context;
   const documentLoader=source.kind==="order"?source.loadDocumentOptions:undefined;
   const [loadedDocumentOptions,setLoadedDocumentOptions]=useState<Array<{id:string;label:string}>|null>(null);
@@ -249,7 +250,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
             (item.kind==="linked"
               ? item.conversation_id===preferred.conversation_id
               : item.field===preferred.field && item.entity_contact_id===preferred.entity_contact_id));
-          if(matching)void chooseOrderRecipient(matching);
+          const mobileMatching=source.preferredConversationId && recipients.find((item:Recipient)=>item.conversation_id===source.preferredConversationId);
+          if(matching||mobileMatching)void chooseOrderRecipient(matching||mobileMatching!);
           else if(recipients.length>1)set({status:"choosing",recipients});
           else if(recipients.length===1)void chooseOrderRecipient(recipients[0]);
           else set({status:"empty",canStart:false,
@@ -367,32 +369,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     }
   };
 
-  const canDetach=source.kind==="order" && !source.onNotificationSent && !detached && Boolean(onDetach)
-    && organizationId===activeOrganizationId && canViewInbox;
-  const detachOrder=()=>{
-    if(!canDetach || source.kind!=="order")return;
-    // A stable window name prevents duplicate floating windows for each OS.
-    // Browsers can ignore "resizable=no" (an advisory feature, not a lock).
-    // The actual window is opened synchronously inside the operator's click.
-    const popup=window.open(detachedWhatsAppOrderUrl(context),
-      detachedWhatsAppPopupName(),
-      "popup=yes,width=1120,height=850,resizable=no,scrollbars=yes");
-    if(!popup){
-      notifyAdmin("O navegador bloqueou a janela. Permita pop-ups da Union World e tente novamente.","error");
-      return;
-    }
-    onDetach?.(popup,signatureLink?currentSignatureDraft():undefined,documentOptions);
-    popup.focus();
-    onClose();
-  };
   const headerActions=<>
     {signatureLink&&<><AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}><ClipboardCopy size={15}/> Copiar link</AdminButton></>}
-    {canDetach && <AdminButton variant="secondary" size="sm" className="hidden md:inline-flex" aria-label="Destacar janela"
-      title="Abrir o Atendimento WhatsApp em uma janela independente"
-      disabled={documentsLoading}
-      onClick={detachOrder}>
-      <ExternalLink size={15}/> <span>Destacar janela</span>
-    </AdminButton>}
     {detached && onReintegrate && <AdminButton variant="secondary" size="sm"
       title="Reintegrar o atendimento ao modal na OS"
       onClick={()=>onReintegrate(chosenRecipient,signatureLink?currentSignatureDraft():undefined)}>
@@ -573,8 +551,8 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
         <main className="min-h-0 flex-1 overflow-hidden">{conversationBody}</main>
       </section>
     : <AdminDialog
-        open={open} onClose={onClose} title="Atendimento WhatsApp"
-        draggable floating headerActions={headerActions}
+        open={open} onClose={onClose} title={<span className="sr-only">Atendimento WhatsApp</span>}
+        floating modal={false} hideHeader={state.status==="ready" && embeddedReady && !signatureLink} headerActions={headerActions} minimizable={false}
         className="!h-[min(80dvh,760px)] !min-h-0 !w-[calc(100vw-1rem)] !max-w-[1080px] sm:!w-[calc(100vw-2rem)] max-md:!left-0 max-md:!right-0 max-md:!top-[var(--admin-shell-header-height,4rem)] max-md:!bottom-0 max-md:!h-[calc(100dvh-var(--admin-shell-header-height,4rem))] max-md:!max-h-none max-md:!w-screen max-md:!max-w-none max-md:!translate-x-0 max-md:!translate-y-0 max-md:!rounded-none max-md:!border-0 max-md:!shadow-none"
         bodyClassName="!flex !min-h-0 !flex-col !overflow-hidden !p-0">
         {conversationBody}

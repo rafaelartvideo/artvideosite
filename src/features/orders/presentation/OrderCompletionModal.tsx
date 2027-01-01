@@ -2,7 +2,7 @@ import { WhatsAppValidatedMark } from "@/features/customers/presentation/WhatsAp
 import { AdminSectionEmpty } from "@/shared/ui/admin/AdminLayout";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
 import { useEffect, useMemo, useState } from "react";
-import { CircleHelp, Check, FileCheck2, MapPin, Package, Printer, Wrench } from "lucide-react";
+import { CircleHelp, Check, FileCheck2, MapPin, Package, Pencil, Printer, Wrench } from "lucide-react";
 import { getAddressMapUrl, type Address } from "@/lib/address";
 import {
   AdminButton,
@@ -318,7 +318,7 @@ export function OrderCompletionModal({
     || (!completion.coverageFree && Boolean(completion.servicePriceValidationMessage))
     || completion.financeOptionsLoading
     || completion.commercialItemsLoading
-    || (completion.generatesWarranty && completion.warrantyLoading)
+    || (completion.generatesWarranty && (completion.warrantyLoading || !completion.warrantyStart || Boolean(completion.warrantyStartError)))
     || (completion.generatesWarranty && Boolean(completion.warrantyError || completion.warrantyPriceError))
     || (completion.commercialPricing && Boolean(completion.commercialItemsError))
     || completion.paymentProofRequirementLoading
@@ -476,6 +476,20 @@ export function OrderCompletionModal({
                 ? "Retorno sem cobrança: será emitido um certificado próprio do R1/R2, mantendo o prazo de garantia do certificado original, sem reiniciar sua contagem."
                 : "Escolha a garantia que será aplicada nesta OS. O certificado ficará disponível para imprimir novamente após a conclusão."}
             </p>
+            <div className="mb-3">
+              <label htmlFor="warranty-start-date" className="mb-1 block text-xs font-semibold">Data de início da garantia</label>
+              <div className="flex items-center gap-2">
+                <input id="warranty-start-date" type="date" className="admin-input min-w-0 flex-1 rounded-lg border border-border px-3 py-2 text-sm"
+                  value={completion.warrantyStart?.starts_on||""} min={completion.warrantyStart?.min_date} max={completion.warrantyStart?.max_date}
+                  disabled={saving||!completion.warrantyStart||completion.warrantyStart.locked||!completion.warrantyStartEditing}
+                  onChange={event=>completion.setWarrantyStartDate(event.target.value)}/>
+                {!completion.warrantyStart?.locked&&<AdminIconButton ariaLabel={completion.warrantyStartEditing?"Confirmar data":"Editar data de início da garantia"}
+                  disabled={saving||!completion.warrantyStart} onClick={()=>completion.setWarrantyStartEditing(!completion.warrantyStartEditing)}>
+                  {completion.warrantyStartEditing?<Check size={16}/>:<Pencil size={16}/>}
+                </AdminIconButton>}
+              </div>
+              {completion.warrantyStartError&&<p role="alert" className="mt-1 text-xs text-destructive">{completion.warrantyStartError}</p>}
+            </div>
             <FSelect label="Prazo da garantia" value={completion.warrantyOptionId}
               disabled={saving || Boolean(detail.return_root_id && ["covered", "courtesy"].includes(detail.return_classification))} loading={completion.warrantyLoading}
               options={completion.warrantyOptions.length ? completion.warrantyOptions.map(option => ({
