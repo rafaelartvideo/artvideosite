@@ -145,7 +145,7 @@ export function DashboardOrderSelectionDialog(props: Props) {
     draggable floating minimizable={false}
     className="!h-[min(74dvh,680px)] !max-h-[calc(100dvh-1rem)] !w-[calc(100vw-1rem)] !max-w-[820px]"
     bodyClassName="!flex !min-h-0 !flex-1 !flex-col !overflow-hidden !p-0"
-    headerActions={<div className="flex flex-wrap items-center gap-2">{closureControl}<AdminButton variant="secondary" size="sm" aria-label="Destacar janela" onClick={detach} className="hidden md:inline-flex"><ExternalLink size={15}/> Destacar janela</AdminButton></div>}>
+    headerActions={<div className="flex flex-wrap items-center gap-2">{closureControl}<AdminButton variant="secondary" size="sm" aria-label="Destacar janela" onClick={detach} className="admin-desktop-window-control hidden md:inline-flex"><ExternalLink size={15}/> Destacar janela</AdminButton></div>}>
     {body}
   </AdminDialog>;
 }

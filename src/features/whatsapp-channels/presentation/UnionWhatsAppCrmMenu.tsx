@@ -189,7 +189,7 @@ export function UnionWhatsAppCrmMenu({
 
   const mainRow = "flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary";
 
-  return <section aria-label="Dados do cliente no CRM" className="attendance-crm-section relative z-40 shrink-0 border-b border-border bg-muted/20 px-3 py-2">
+  return <section aria-label="Dados do cliente no CRM" className="attendance-crm-section relative z-20 shrink-0 border-b border-border bg-card px-3 py-2">
     <div ref={menuRef} className="relative">
       <div className="attendance-crm-toolbar flex min-w-0 flex-wrap items-center gap-2">
       <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={regionId}

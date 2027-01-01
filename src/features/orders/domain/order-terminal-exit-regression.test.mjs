@@ -419,7 +419,7 @@ test("assinatura de OS e encerramentos prepara rascunho no atendimento, com QR e
  for(const [name,source] of [["signature",signature],["page",page],["terminal",terminal],["documents",documents],["modal",modal]])assert.ok((await transformWithEsbuild(source,name+".tsx",{loader:"tsx"})).code);
 });
 
-test("atendimento de assinatura mantém somente ações necessárias, documentos, QR e destacamento seguro",async()=>{
+test("atendimento de assinatura mantém somente ações necessárias, documentos, QR e reintegração legada segura",async()=>{
  const page=read("src/features/orders/presentation/OrderDetailsPage.tsx");
  const docs=read("src/features/orders/presentation/OrderDocumentsPage.tsx");
  const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
@@ -430,7 +430,7 @@ test("atendimento de assinatura mantém somente ações necessárias, documentos
  assert.match(modal,/!signatureLink && canCreateOrder/);
  assert.match(modal,/signature_invite:true/);
  assert.match(modal,/found.signature_next_action==="assume".*operateUnionWhatsAppInbox/);
- assert.match(modal,/const canDetach=source.kind==="order" && !source.onNotificationSent && !detached/);
+ assert.doesNotMatch(modal,/aria-label="Destacar janela"/);
  assert.match(modal,/currentSignatureDraft/);
  assert.match(modal,/const conversationBody=signatureLink\?/);
  assert.match(modal,/showSignatureQr&&<aside/);

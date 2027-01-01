@@ -95,7 +95,7 @@ test("floating mode shares desktop focus, preserves mobile modality and removes 
   assert.doesNotMatch(layout, /md:cursor-move/);
   const whatsapp = readFileSync("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx", "utf8");
   const editor = readFileSync("src/features/orders/presentation/OrderEditorPage.tsx", "utf8");
-  assert.match(whatsapp,/title="Atendimento WhatsApp"\s+draggable\s+floating/);
+  assert.match(whatsapp,/floating modal=\{false\} hideHeader=/);
   assert.match(editor,/draggable floating modal showOverlay=\{false\}/);
 });
 import {
