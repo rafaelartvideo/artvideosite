@@ -29,7 +29,7 @@ type CaptureSession = {
   id: string;
   organization_id: string;
   created_by: string;
-  capture_context: "order" | "product" | "registration" | "quote" | "invoice" | "customer_request";
+  capture_context: "order" | "product" | "registration" | "quote" | "invoice" | "customer_request" | "whatsapp";
   quote_targets: Array<{id:string;label:string}>;
   service_order_id:string|null;
   product_photo_count: number;
@@ -157,7 +157,14 @@ async function canCaptureCustomerRequest(admin: AdminClient, organizationId: str
     ((await memberHasPermission(admin, organizationId, userId, "customer_requests.create"))
     || (await memberHasPermission(admin, organizationId, userId, "customer_requests.update")));
 }
+async function canCaptureWhatsApp(admin: AdminClient, organizationId: string, userId: string) {
+  const { data, error } = await admin.from("organization_modules")
+    .select("is_enabled").eq("organization_id", organizationId).eq("module_key", "whatsapp").maybeSingle();
+  if (error) throw error;
+  return data?.is_enabled === true && await memberHasPermission(admin, organizationId, userId, "whatsapp.inbox.send");
+}
 async function canUseCapture(admin: AdminClient, session: CaptureSession, userId: string) {
+  if(session.capture_context === "whatsapp")return canCaptureWhatsApp(admin,session.organization_id,userId);
   if(session.capture_context === "customer_request")return canCaptureCustomerRequest(admin,session.organization_id,userId);
   if(session.capture_context === "quote")return (await canCaptureOrderPhotos(admin,session.organization_id,userId)) && (await memberHasPermission(admin,session.organization_id,userId,"orders.section.images"));
   if(session.capture_context === "registration")return canCaptureRegistration(admin,session.organization_id,userId);
@@ -247,8 +254,8 @@ Deno.serve(async (request) => {
       if (!user) return json({ success: false, error: "Usuário não autenticado." });
       const organizationId = String(input.organization_id || "").trim();
       if (!organizationId) return json({ success: false, error: "Empresa ativa não informada." });
-      const captureContext = input.context === "customer_request" ? "customer_request" : input.context === "quote" ? "quote" : input.context === "registration" ? "registration" : input.context === "product" ? "product" : input.context === "invoice" ? "invoice" : "order";
-      const allowed = captureContext === "customer_request" ? await canCaptureCustomerRequest(admin,organizationId,user.id) : captureContext === "quote" ? (await canCaptureOrderPhotos(admin,organizationId,user.id)) && (await memberHasPermission(admin,organizationId,user.id,"orders.section.images")) : captureContext === "registration" ? await canCaptureRegistration(admin,organizationId,user.id) : captureContext === "product"
+      const captureContext = input.context === "whatsapp" ? "whatsapp" : input.context === "customer_request" ? "customer_request" : input.context === "quote" ? "quote" : input.context === "registration" ? "registration" : input.context === "product" ? "product" : input.context === "invoice" ? "invoice" : "order";
+      const allowed = captureContext === "whatsapp" ? await canCaptureWhatsApp(admin,organizationId,user.id) : captureContext === "customer_request" ? await canCaptureCustomerRequest(admin,organizationId,user.id) : captureContext === "quote" ? (await canCaptureOrderPhotos(admin,organizationId,user.id)) && (await memberHasPermission(admin,organizationId,user.id,"orders.section.images")) : captureContext === "registration" ? await canCaptureRegistration(admin,organizationId,user.id) : captureContext === "product"
         ? await canEditProducts(admin, organizationId, user.id)
         : await canCaptureOrderPhotos(admin, organizationId, user.id);
       if (!allowed) {
@@ -523,6 +530,7 @@ Deno.serve(async (request) => {
       const {data:event,error}=await admin.from("device_capture_events").select("id,quote_item_id,quote_received_at").eq("session_id",session.id).eq("id",eventId).eq("event_type","photo").maybeSingle();
       if(error)throw error;
       if(session.capture_context!=="quote"){
+        if(session.capture_context==="whatsapp")return json({success:false,error:"Remova o anexo no computador."},403);
         if(!event)return json({success:true});
         if(!event.quote_received_at)return json({success:false,error:"Aguarde a confirmação da foto no computador."},409);
         const {error}=await admin.from("device_capture_events").update({quote_remove_requested:true,quote_remove_error:null,quote_remove_requested_at:new Date().toISOString()}).eq("id",eventId).eq("session_id",session.id);
@@ -613,19 +621,22 @@ Deno.serve(async (request) => {
           videoCount=visible.filter(event=>String(event.mime_type||"").startsWith("video/")).length;
         }
       }
-      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount, video_count: videoCount, quote_photos:quotePhotos,quote_can_remove:quoteCanRemove,capture_photos:capturePhotos,capture_can_remove:session.capture_context!=="quote",
+      return json({ success: true, expires_at: session.expires_at, photo_count: photoCount, video_count: videoCount, quote_photos:quotePhotos,quote_can_remove:quoteCanRemove,capture_photos:capturePhotos,capture_can_remove:session.capture_context!=="quote"&&session.capture_context!=="whatsapp",
         has_cover: Boolean(session.product_has_cover), capture_context: session.capture_context, quote_targets:session.capture_context==="quote"?session.quote_targets:[] });
     }
 
-    if (action === "send_serial") {
+    if (action === "send_serial" || action === "send_location") {
       const sessionId = String(input.session_id || "").trim();
       const token = String(input.token || "").trim();
       const session = await sessionByToken(admin, sessionId, token);
       if (!session) return json({ success: false, error: "A conexão expirou ou foi encerrada." });
       await requireCaptureAccess(admin, session);
+      if ((action === "send_location") !== (session.capture_context === "whatsapp")) return json({success:false,error:"Destino de captura inválido."},400);
+      const latitude = input.latitude, longitude = input.longitude;
+      if(action==="send_location" && (typeof latitude!=="number"||typeof longitude!=="number"||!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180))return json({success:false,error:"Localização inválida."},400);
       if(session.capture_context === "registration"||session.capture_context==="quote"||session.capture_context==="customer_request")return json({success:false,error:"Esta sessão recebe somente fotos."},400);
       // A sessão de nota fiscal recebe a chave de acesso ou a URL do QR Code (até 600 caracteres), nunca fotos.
-      const serial = cleanSerial(input.serial, session.capture_context === "invoice" ? 600 : 160);
+      const serial = action==="send_location" ? `https://maps.google.com/?q=${latitude},${longitude}` : cleanSerial(input.serial, session.capture_context === "invoice" ? 600 : 160);
       if (!serial) return json({ success: false, error: session.capture_context === "invoice" ? "Leitura vazia." : "Número de série vazio." });
       const { error } = await admin.from("device_capture_events").insert({
         session_id: session.id,
@@ -646,6 +657,7 @@ Deno.serve(async (request) => {
       if (!session) return json({ success: false, error: "A conexão expirou ou foi encerrada." });
       await requireCaptureAccess(admin, session);
       if (session.capture_context === "invoice") return json({ success: false, error: "Esta sessão recebe somente a leitura da nota fiscal." }, 400);
+      if (session.capture_context === "whatsapp" && kind !== "equipment") return json({success:false,error:"Destino de mídia inválido."},400);
       if (kind !== "label" && kind !== "equipment") {
         return json({ success: false, error: "Tipo de foto inválido." });
       }
@@ -657,6 +669,7 @@ Deno.serve(async (request) => {
       if (!isVideo && !ACCEPTED_IMAGE_TYPES.has(file.type)) {
         return json({ success: false, error: "Formato não suportado. Use JPG, PNG, WebP, MP4, MOV ou WebM." });
       }
+      if(session.capture_context==="whatsapp" && (isVideo ? file.type!=="video/mp4"||file.size>25*1024*1024 : !["image/jpeg","image/png"].includes(file.type)))return json({success:false,error:"Use fotos JPG/PNG ou vídeos MP4 de até 25 MB."},400);
       if (file.size <= 0 || file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
         return json({ success: false, error: isVideo ? "O vídeo deve ter no máximo 50 MB." : "A foto deve ter no máximo 10 MB." });
       }

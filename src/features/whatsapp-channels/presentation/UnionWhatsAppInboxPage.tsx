@@ -1,7 +1,7 @@
 import "./attendance-responsive.css";
 import { WhatsAppImportOrderMedia, useWhatsAppImportTargets } from "./WhatsAppImportOrderMedia";
-import { QRCodeSVG } from "qrcode.react";
-import { Camera, Smartphone, Video } from "lucide-react";
+import { DeviceCaptureBridge } from "@/features/orders/presentation/DeviceCaptureBridge";
+import { Camera, Video } from "lucide-react";
 import { useCompactWhatsAppLayout } from "./useCompactWhatsAppLayout";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router";
@@ -638,7 +638,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   const [finishedStartError,setFinishedStartError] = useState("");
   const [sendingFinishedMessage,setSendingFinishedMessage] = useState(false);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [actionPanel, setActionPanel] = useState<"actions"|"quick"|"documents"|"images"|"mobile"|null>(null);
+  const [actionPanel, setActionPanel] = useState<"actions"|"quick"|"documents"|"images"|null>(null);
   const [quickReplies,setQuickReplies] = useState<WhatsAppQuickReply[]>([]);
   const [quickReplyHasOperator,setQuickReplyHasOperator]=useState(false);
   const [quickLoading,setQuickLoading] = useState(false);
@@ -658,6 +658,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   const [stickerBusy,setStickerBusy]=useState<string|null>(null);
   const stickerFileInputRef=useRef<HTMLInputElement|null>(null);
   const [attachment, setAttachment] = useState<File | null>(null);
+  const [mobileMediaQueue,setMobileMediaQueue]=useState<Array<{scope:string;file:File}>>([]);
   const [mediaPreview, setMediaPreview] = useState<string | null>(null);
   const [imageOptimizing, setImageOptimizing] = useState(false);
   const optimizeSeq = useRef(0);
@@ -666,7 +667,6 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   const cameraPhotoRef = useRef<HTMLInputElement | null>(null);
   const cameraVideoRef = useRef<HTMLInputElement | null>(null);
   const compactConversation = useCompactWhatsAppLayout();
-  useEffect(()=>{if(compactConversation)setActionPanel(current=>current==="mobile"?null:current);},[compactConversation]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const discardRecordingRef = useRef(false);
@@ -821,7 +821,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     setFinishedFirstMessage("");setFinishedStartError("");
     finishedSendRef.current=null;finishedSendGate.current=null;setSendingFinishedMessage(false);
     orderImageGate.current=null;setOrderImagePreparing(false);setActionPanel(null);
-    optimizeSeq.current++;setImageOptimizing(false);setAttachment(null);
+    optimizeSeq.current++;setImageOptimizing(false);setAttachment(null);setMobileMediaQueue([]);
     setMediaPreview(current=>{if(current && !pendingMediaPreviewUrlsRef.current.has(current))previewUrls.release(current);return null;});
   },[selectedId,activeOrganizationId,activeChannelId,activeChannelPhone]);
   useEffect(()=>setGroupConversationsOpen(false),[activeOrganizationId,activeChannelPhone]);
@@ -3055,6 +3055,21 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     finally{setStickerBusy(null);}
   };
 
+  // Captured files are already validated in the mobile gateway. Preserve an
+  // existing attachment, then promote each received file in order for review.
+  useEffect(()=>{
+    if(!selectedMessageScope || orderContactBlocked || !(canReply||canStartFinished)){
+      if(mobileMediaQueue.length)setMobileMediaQueue([]);
+      return;
+    }
+    const next=mobileMediaQueue.find(item=>item.scope===selectedMessageScope);
+    if(!next || attachment || imageOptimizing || recording || replyTarget || orderImagePreparing || sendingFinishedMessage)return;
+    orderAttachmentRef.current=null;
+    setAttachment(next.file);
+    setMediaPreview(previewUrls.create(next.file));
+    setMobileMediaQueue(current=>current.filter(item=>item!==next));
+  },[selectedMessageScope,orderContactBlocked,canReply,canStartFinished,mobileMediaQueue,attachment,imageOptimizing,recording,replyTarget,orderImagePreparing,sendingFinishedMessage]);
+
   // Shared conversation composer, including the first message.
   const renderConversationComposer=(first:boolean,finished=false)=>{
     const restricted=Boolean(orderContactBlocked);
@@ -3063,7 +3078,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
     const busy=orderImagePreparing || (first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting));
     const mediaEnabled=!first || finished || Boolean(canSend && ((osDraft && (canAction("start") || shortcutToken)) || (newConversationDraft && canAction("start"))));
-    const mobileAvailable=Boolean(!compactConversation && activeOrganizationId && mediaEnabled && selected && (!first || finished));
+    const mobileAvailable=Boolean(!compactConversation && !restricted && selectedMessageScope && mediaEnabled && selected && (canReply || canStartFinished) && (!first || finished));
     const localCaptureAvailable=Boolean(compactConversation && !restricted && mediaEnabled);
     const insertLocation=()=>{
       if(restricted || !navigator.geolocation || busy)return;
@@ -3114,6 +3129,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                     <X size={18}/>
                   </button>
                 </div>}
+                {mediaEnabled && !restricted && mobileMediaQueue.some(item=>item.scope===selectedMessageScope) && <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <span>Mais {mobileMediaQueue.filter(item=>item.scope===selectedMessageScope).length} mídia(s) recebida(s) do celular, aguardando revisão.</span>
+                  <button type="button" className="font-semibold text-primary" onClick={()=>setMobileMediaQueue([])}>Limpar fila</button>
+                </div>}
                 {mediaEnabled && attachment && <WhatsAppAttachmentPreview file={attachment} url={mediaPreview} disabled={busy}
                   onRemove={()=>{setAttachment(null);if(mediaPreview)previewUrls.release(mediaPreview);setMediaPreview(null);if(mediaInputRef.current)mediaInputRef.current.value="";}}/>}
                 <form ref={actionPanelRef} className={`attendance-composer relative flex min-w-0 flex-wrap items-end rounded-xl border border-border bg-muted/55 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 xl:flex-nowrap ${detachedWindow ? "md:flex-nowrap" : ""}`}
@@ -3133,11 +3152,21 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                     className={`attendance-composer-tools order-1 flex h-10 w-11 shrink-0 items-center justify-center border-r border-border text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40 xl:order-none xl:h-12 xl:w-12 xl:rounded-l-[11px] ${detachedWindow ? "md:order-none md:h-12 md:w-12 md:rounded-l-[11px]" : ""}`}>
                     <Paperclip size={22}/>
                   </button>
-                  {mobileAvailable && <button type="button" aria-label="Usar celular" title="Usar celular" aria-expanded={actionPanel==="mobile"} disabled={busy}
-                    onClick={()=>{setEmojiOpen(false);setStickerOpen(false);setActionPanel(current=>current==="mobile"?null:"mobile");}}
-                    className={`attendance-composer-tools order-1 flex h-10 shrink-0 items-center justify-center gap-1.5 border-r border-border px-2 text-xs font-semibold text-foreground hover:bg-muted xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""} ${actionPanel==="mobile"?"bg-primary-soft text-primary":""}`}>
-                    <Smartphone size={18}/> <span>Usar celular</span>
-                  </button>}
+                  {mobileAvailable && selectedMessageScope && <DeviceCaptureBridge
+                    key={selectedMessageScope}
+                    context="whatsapp" standalonePhotos
+                    disabled={busy}
+                    buttonClassName="attendance-composer-tools order-1 !rounded-none !border-y-0 !border-l-0 !border-r-border !bg-transparent xl:order-none xl:!h-12"
+                    onPhoto={file=>{
+                      if(selectedMessageScopeRef.current!==selectedMessageScope || restricted)throw Error("A conversa mudou. Conecte novamente.");
+                      setMobileMediaQueue(current=>[...current,{scope:selectedMessageScope,file}]);
+                    }}
+                    onSerial={link=>{
+                      if(selectedMessageScopeRef.current!==selectedMessageScope || restricted || !/^https:\/\/maps\.google\.com\/\?q=-?[0-9.eE+]+,-?[0-9.eE+]+$/.test(link))return;
+                      if(finished)setFinishedFirstMessage(current=>[current,link].filter(Boolean).join("\n"));
+                      else setDraft(current=>[current,link].filter(Boolean).join("\n"));
+                    }}
+                  />}
                   {localCaptureAvailable && <>
                     <input ref={cameraPhotoRef} type="file" accept="image/jpeg,image/png" capture="environment" className="hidden" aria-label="Tirar foto para a conversa"
                       onChange={event=>{const file=event.currentTarget.files?.[0]||null;event.currentTarget.value="";setActionPanel(null);void onChooseMedia(file);}}/>
@@ -3203,16 +3232,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
                             <ChevronLeft size={18}/>
                           </button>
-                          <p className="text-sm font-bold">{actionPanel==="quick"?"Mensagens rápidas":actionPanel==="images"?"Imagens da OS":actionPanel==="mobile"?"Usar celular":"Documentos da OS"}</p>
+                          <p className="text-sm font-bold">{actionPanel==="quick"?"Mensagens rápidas":actionPanel==="images"?"Imagens da OS":"Documentos da OS"}</p>
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto">
-                        {actionPanel==="mobile" && mobileAvailable ? <div className="space-y-2">
-                          {activeOrganizationId && selected && <div className="space-y-2 text-center">
-                            <div className="mx-auto w-fit rounded-md bg-white p-2"><QRCodeSVG value={new URL((sourceOrderId?"/admin/orders/"+encodeURIComponent(sourceOrderId):"/admin/tools/union-whatsapp")+"?"+new URLSearchParams(sourceOrderId?{org:activeOrganizationId,mobileWhatsApp:selected.id}:{org:activeOrganizationId,conversation:selected.id}).toString(),window.location.origin).href} size={164} level="M" marginSize={2}/></div>
-                            <p className="text-xs text-muted-foreground">Escaneie o QR Code e entre no CRM pelo celular para abrir esta conversa e enviar fotos, vídeos ou localização.</p>
-                            {restricted && <p className="text-xs text-muted-foreground">Orçamento pendente: o bloqueio de envio continua valendo no celular.</p>}
-                          </div>}
-                        </div> : actionPanel==="images" && activeOrganizationId ? <WhatsAppOrderImages
+                        {actionPanel==="images" && activeOrganizationId ? <WhatsAppOrderImages
                           key={JSON.stringify([activeOrganizationId,selectedId,sourceOrderId,activeChannelPhone])}
                           organizationId={activeOrganizationId} conversationId={selectedId||null} orderId={sourceOrderId}
                           linkedOrderId={selected?.service_order_id} busy={orderImagePreparing || imageOptimizing || Boolean(documentPreparing)}

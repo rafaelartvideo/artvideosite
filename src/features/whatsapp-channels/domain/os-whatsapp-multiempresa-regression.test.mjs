@@ -1985,7 +1985,7 @@ test("WhatsApp: menu de importação valida empresa, conversa, cliente e OS; bar
   assert.match(media,/<PopoverTrigger asChild>/);
   assert.match(styles,/@media \(max-width: 1023px\), \(pointer: coarse\)\s*\{\s*\.admin-desktop-window-control \{ display: none !important;/);
   assert.match(inbox,/navigator\.geolocation\.getCurrentPosition/);
-  assert.match(inbox,/mobileWhatsApp:selected.id/);
+  assert.match(inbox,/context="whatsapp" standalonePhotos/);
   assert.ok((await transformWithEsbuild(media,"WhatsAppImportOrderMedia.tsx",{loader:"tsx"})).code);
 });
 
@@ -2012,16 +2012,45 @@ test("Usar celular fica visível na barra, preservando bloqueio e destino da con
  assert.match(hook,/useSyncExternalStore\(subscribe, snapshot/);
  assert.match(modal,/minimizable=\{!compactWindow\}/);
  const composer=inbox.slice(inbox.indexOf("  const renderConversationComposer="),inbox.indexOf("  const renderConversationComposer=")+30000);
- assert.match(composer,/mobileAvailable && <button type="button" aria-label="Usar celular"/);
- assert.ok(composer.indexOf('aria-label="Usar celular"')<composer.indexOf('aria-label="Mais opções da conversa"'));
+ assert.match(composer,/mobileAvailable && selectedMessageScope && <DeviceCaptureBridge/);
+ assert.ok(composer.indexOf('<DeviceCaptureBridge')<composer.indexOf('aria-label="Mais opções da conversa"'));
  assert.match(composer,/capture="environment" className="hidden" aria-label="Tirar foto para a conversa"/);
  assert.match(composer,/capture="environment" className="hidden" aria-label="Gravar vídeo para a conversa"/);
- assert.match(composer,/mobileWhatsApp:selected.id/);
- assert.match(composer,/conversation:selected.id/);
+ assert.match(composer,/key=\{selectedMessageScope\}/);
+ assert.match(composer,/selectedMessageScopeRef.current!==selectedMessageScope/);
+ assert.doesNotMatch(composer,/mobileWhatsApp:selected.id|QRCodeSVG/);
  assert.match(composer,/if\(restricted \|\| !navigator.geolocation \|\| busy\)return;/);
- assert.match(composer,/const mobileAvailable=Boolean\(!compactConversation &&/);
+ assert.match(composer,/const mobileAvailable=Boolean\(!compactConversation && !restricted &&/);
  assert.match(composer,/const localCaptureAvailable=Boolean\(compactConversation && !restricted && mediaEnabled\)/);
- assert.match(composer,/restricted && <p[^>]*>Orçamento pendente/);
+ assert.match(composer,/restricted && !authorizedAttachment/);
  assert.match(composer,/onClick=\{insertLocation\}/);
  assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
+});
+
+test("WhatsApp usa captura temporária compartilhada, recebe mídias em fila e só aceita localização validada", async()=>{
+ const bridge=read("src/features/orders/presentation/DeviceCaptureBridge.tsx");
+ const mobile=read("src/features/device-capture/presentation/MobileDeviceCapturePage.tsx");
+ const edge=read("supabase/functions/device-capture/index.ts");
+ const gateway=read("src/features/orders/infrastructure/device-capture.gateway.ts");
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const migration=read("supabase/migrations/20270102130000_whatsapp_mobile_capture_context.sql");
+ assert.match(bridge,/createDeviceCaptureSession\(activeOrganizationId/);
+ assert.match(bridge,/captureUrl.*[\s\S]*\/captura\?session=/);
+ assert.match(bridge,/<QRCodeSVG value=\{captureUrl\}/);
+ assert.match(bridge,/disposeDeviceCaptureOwner\(owner\)/);
+ assert.match(mobile,/result.capture_context === "whatsapp"/);
+ assert.match(mobile,/sendDeviceCaptureLocation\(pairing.sessionId,pairing.token,position.coords.latitude,position.coords.longitude\)/);
+ assert.match(mobile,/whatsappVideoRef.*capture="environment"/);
+ assert.match(inbox,/mobileMediaQueue.find\(item=>item.scope===selectedMessageScope\)/);
+ assert.match(inbox,/if\(!next \|\| attachment \|\| imageOptimizing/);
+ assert.match(inbox,/setAttachment\(next.file\)/);
+ assert.match(gateway,/whatsapp \? "whatsapp-image"/);
+ assert.match(edge,/canCaptureWhatsApp[\s\S]*"whatsapp.inbox.send"/);
+ assert.match(edge,/action === "send_location"\) !== \(session.capture_context === "whatsapp"\)/);
+ assert.match(edge,/Math.abs\(latitude\)>90\|\|Math.abs\(longitude\)>180/);
+ assert.match(edge,/session.capture_context==="whatsapp" && \(isVideo/);
+ assert.match(migration,/'customer_request','whatsapp'/);
+ for(const [source,name,loader] of [[bridge,"DeviceCaptureBridge.tsx","tsx"],[mobile,"MobileDeviceCapturePage.tsx","tsx"],[gateway,"device-capture.gateway.ts","ts"],[edge,"index.ts","ts"]]){
+  assert.ok((await transformWithEsbuild(source,name,{loader})).code);
+ }
 });

@@ -87,7 +87,7 @@ export async function bindDeviceCaptureChecklist(sessionId: string, equipmentTyp
 export async function createDeviceCaptureSession(
   organizationId: string,
   equipmentTypeId?: string | null,
-  context: "order" | "product" | "registration" | "quote" | "invoice" | "customer_request" = "order",
+  context: "order" | "product" | "registration" | "quote" | "invoice" | "customer_request" | "whatsapp" = "order",
   quoteTargets:QuoteCaptureTarget[] = [],
   quoteOrderId?:string,
 ): Promise<DeviceCaptureSession> {
@@ -181,6 +181,10 @@ export async function sendDeviceCaptureSerial(sessionId: string, token: string, 
   return invoke({ action: "send_serial", session_id: sessionId, token, serial });
 }
 
+export async function sendDeviceCaptureLocation(sessionId: string, token: string, latitude: number, longitude: number) {
+  return invoke({ action: "send_location", session_id: sessionId, token, latitude, longitude });
+}
+
 export async function uploadDeviceCapturePhoto(
   sessionId: string,
   token: string,
@@ -188,11 +192,15 @@ export async function uploadDeviceCapturePhoto(
   file: File,
   quoteItemId?:string,
   uploadId?:string,
+  whatsapp = false,
 ) {
   const isVideo = isOrderVideoFile(file);
   if (isVideo && file.size > MAX_ORDER_VIDEO_BYTES) throw new Error("O vídeo deve ter no máximo 50 MB.");
   // Fotos e vídeos são otimizados antes de enviar pelo link de captura.
-  const preparedFile = isVideo ? await prepareVideoForUpload(file) : await prepareImageForUpload(file, kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
+  const preparedFile = isVideo ? await prepareVideoForUpload(file) : await prepareImageForUpload(file, whatsapp ? "whatsapp-image" : kind === "label" ? "service-label" : "service-photo", 10 * 1024 * 1024);
+  if (whatsapp && (isVideo ? preparedFile.type !== "video/mp4" || preparedFile.size > 25 * 1024 * 1024 : !["image/jpeg","image/png"].includes(preparedFile.type))) {
+    throw new Error(isVideo ? "Envie um vídeo MP4 de até 25 MB." : "Envie uma foto JPG ou PNG.");
+  }
   const body = new FormData();
   body.append("action", "upload_photo");
   body.append("session_id", sessionId);
