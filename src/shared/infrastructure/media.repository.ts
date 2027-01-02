@@ -13,7 +13,7 @@ export type MediaPreviewSource = {
   storage_path: string;
 };
 
-export type MediaBucket = "service-images" | "product-images" | "brand-images" | "avatars" | "public-assets" | "registration-files";
+export type MediaBucket = "service-images" | "product-images" | "brand-images" | "avatars" | "public-assets" | "registration-files" | "sales-delivery-proofs";
 
 export async function getAuthenticatedSession() {
   const { data: { session }, error } = await supabase.auth.getSession();
@@ -90,6 +90,13 @@ export async function uploadRegistrationRecordMediaFile(
   const extension = extensionForUploadFile(preparedFile);
   const path = `${organizationId}/registrations/${entityId}/${recordId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
   return uploadMediaAtPath("registration-files", path, preparedFile, organizationId);
+}
+
+/** Comprovante de entrega de venda: bucket privado, nunca o catálogo público de serviços. */
+export async function uploadSalesDeliveryProofFile(organizationId: string, orderId: string, file: File) {
+  const preparedFile = await prepareFileForUpload(file, "service-photo");
+  const path = `${organizationId}/${orderId}/${crypto.randomUUID()}.${extensionForUploadFile(preparedFile)}`;
+  return uploadMediaAtPath("sales-delivery-proofs", path, preparedFile, organizationId);
 }
 
 export async function createStorageSignedUrl(

@@ -77,7 +77,14 @@ begin
   assert pg_temp.sees(a_none) = 0, 'sem permissão de documentos não vê';
   assert pg_temp.sees(b_mgr) = 1, 'B vê só o próprio arquivo';
   assert pg_temp.sees(null) = 0, 'sem sessão não vê';
+  perform set_config('test.uid', a_mgr::text, true);
+  update storage.objects set name = b || 'movido.pdf' where name = a || 'nota.pdf';
+  assert not found, 'sem política de UPDATE, renomear para outra empresa não afeta nenhuma linha';
 end $$;
+reset role;
+insert into storage.objects (bucket_id, name) values ('financial-documents', 'aaaaaaaa-0000-4000-8000-000000000001/aaaaaaaa-0000-4000-8000-0000000000e2/receber.pdf');
+set role authenticated;
+do $$ begin assert pg_temp.sees('aaaaaaaa-0000-4000-8000-0000000000a1') = 2, 'gestor de documentos sem acesso a receber não vê o arquivo de receber'; end $$;
 reset role;
 insert into public.financial_attachments (organization_id, financial_entry_id, storage_path) values
  ('aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-0000000000e1', 'aaaaaaaa-0000-4000-8000-000000000001/aaaaaaaa-0000-4000-8000-0000000000e1/nota.pdf');

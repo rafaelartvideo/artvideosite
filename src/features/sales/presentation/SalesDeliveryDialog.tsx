@@ -6,7 +6,7 @@ import { formatSalesDate } from "../domain/sales-order-display";
 import { systemErrorMessage } from "@/shared/domain/error-message";
 import { AdminButton, AdminDialog } from "@/shared/ui/admin/AdminLayout";
 import { LoadingState } from "@/shared/ui/admin/AdminFeedback";
-import { uploadMediaFile } from "@/shared/infrastructure/media.repository";
+import { uploadSalesDeliveryProofFile } from "@/shared/infrastructure/media.repository";
 import {
   completeSalesDelivery, configureSalesDelivery, getSalesDelivery,
 } from "../infrastructure/sales-operations.repository";
@@ -73,8 +73,7 @@ export function SalesDeliveryDialog({
     mutationFn:async()=>{
       let mediaId:string|undefined;
       if(proofFile){
-        const media=await uploadMediaFile("service-images",proofFile,organizationId);
-        mediaId=media.id;
+        mediaId=await uploadSalesDeliveryProofFile(organizationId,orderId,proofFile);
       }
       await completeSalesDelivery(organizationId,orderId,{
         recipient,document:recipientDocument,pin:enteredPin,

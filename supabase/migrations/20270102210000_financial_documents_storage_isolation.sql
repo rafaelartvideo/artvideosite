@@ -1,6 +1,7 @@
 -- Documentos financeiros: o isolamento passa a usar o caminho do arquivo (<empresa>/<lançamento>/<arquivo>).
 -- As políticas anteriores comparavam a pasta com o.name, o NOME da empresa: negavam o anexo legítimo e
 -- abririam o bucket inteiro para uma empresa cujo nome começasse com o próprio ID seguido de "/".
+-- Reversão segura: remover as 3 políticas (o bucket fica fechado). Não restaurar as do baseline.
 
 create or replace function private.financial_document_access_v1(p_name text, p_mode text)
 returns boolean language plpgsql stable security definer set search_path to '' as $$
