@@ -29,6 +29,7 @@ BEGIN
   if v_rpc<>2 then raise exception 'document RPCs are incomplete'; end if;
 
   if not exists(select 1 from pg_policies where schemaname='storage' and tablename='objects' and policyname='financial_documents_delete_orphan' and cmd='DELETE') then raise exception 'orphan cleanup storage policy is missing'; end if;
+  if exists(select 1 from pg_policies where schemaname='storage' and tablename='objects' and policyname like 'financial\_documents\_%' and coalesce(qual,with_check) not like '%financial_document_access_v1(name,%') then raise exception 'financial document storage policies must check the object path'; end if;
 END $$;
 
 select 'finance documents structural test ok' as result;
