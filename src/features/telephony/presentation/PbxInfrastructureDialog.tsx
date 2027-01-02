@@ -7,13 +7,15 @@ import { FInput } from "@/shared/ui/admin/AdminFormControls";
 import { notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { STATUS_TONE_CLASSES } from "@/shared/domain/status-tone";
 import { fetchInfrastructure, registerVps, renewVpsEnrollment, revokeVps, setVpsEnabled, type InfraCentral, type InfraHost, type Infrastructure } from "../application/pbx-central";
-import { ACTION_LABEL, CENTRAL_STATUS_LABEL, STEP_LABEL, hostState, hostSummary, infraDiagnostics, infraRefreshMs, type CentralActionKind, type CentralStatus } from "../domain/central-status";
+import { ACTION_LABEL, CENTRAL_STATUS_LABEL, STEP_LABEL, hostState, hostSummary, infraDiagnostics, infraRefreshMs, type CentralActionKind, type CentralStatus, type VpsReconcile } from "../domain/central-status";
 import { CentralStatusBadge } from "./PbxCentralSteps";
 import { PbxCentralActions } from "./PbxCentralActions";
 import { PbxCentralActivationDialog } from "./PbxCentralActivationDialog";
 import { PbxActionConfirmation } from "./PbxActionConfirmation";
 import { PbxManualRecoveryPanel } from "./PbxManualRecoveryPanel";
 import { PbxReleasePanel } from "./PbxReleasePanel";
+import { PbxVpsStorage } from "./PbxVpsStorage";
+import { fetchVpsStorage } from "../application/pbx-storage";
 
 type Tab = "overview" | "companies" | "release" | "history";
 type Token = { token: string; vpsId: string; expiresAt: string };
@@ -37,6 +39,8 @@ export function PbxInfrastructureDialog({ open, onClose }: { open: boolean; onCl
   const [registering, setRegistering] = useState(false);
   const [confirmRevoke, setConfirmRevoke] = useState<InfraHost | null>(null);
   const dataRef = useRef<Infrastructure | null>(null);
+  const [reserves, setReserves] = useState<Record<string, number>>({});
+  const [reconciles, setReconciles] = useState<Record<string, VpsReconcile | null>>({});
   const refresh = useCallback(() => setRevision(value => value + 1), []);
 
   useEffect(() => {
@@ -56,6 +60,16 @@ export function PbxInfrastructureDialog({ open, onClose }: { open: boolean; onCl
   }, [open, revision]);
 
   useEffect(() => { if (!open) { setRecovery(null); setToken(null); setTab("overview"); } }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void fetchVpsStorage().then(result => {
+      if (cancelled || !result.data) return;
+      setReserves(Object.fromEntries(result.data.map(item => [item.id, Number(item.recording_min_free_bytes)])));
+      setReconciles(Object.fromEntries(result.data.map(item => [item.id, item.reconcile ?? null])));
+    });
+    return () => { cancelled = true; };
+  }, [open, revision]);
 
   async function addVps() {
     if (registering) return;
@@ -82,7 +96,7 @@ export function PbxInfrastructureDialog({ open, onClose }: { open: boolean; onCl
 
   const hosts = data?.hosts ?? [];
   const centrals = data?.centrals ?? [];
-  const diagnostics = data ? infraDiagnostics(hosts, centrals) : [];
+  const diagnostics = data ? infraDiagnostics(hosts, centrals, reserves, reconciles) : [];
 
   return <AdminModalMenu open={open} onClose={onClose} viewKey={recovery ? "recovery:" + recovery.organization_id : tab} minimizable={false}
     title={recovery ? "Recuperação técnica · " + recovery.organization_name : "Infraestrutura PABX"}
@@ -118,6 +132,7 @@ export function PbxInfrastructureDialog({ open, onClose }: { open: boolean; onCl
                 <dt className="text-muted-foreground">Empresas vinculadas</dt><dd className="text-right text-foreground">{host.centrals_total} de {host.max_centrals}</dd>
                 <dt className="text-muted-foreground">Ativas · desconectadas · suspensas</dt><dd className="text-right text-foreground">{host.centrals_active - disconnected} · {disconnected} · {host.centrals_suspended}</dd>
               </dl>
+              {!host.revoked && <PbxVpsStorage vpsId={host.id} metrics={host.metrics} reserve={reserves[host.id] ?? null} onSaved={refresh} />}
               {!host.revoked && <div className="flex flex-wrap gap-2">
                 {host.enrolled && <AdminButton size="sm" variant="secondary" onClick={() => void toggleHost(host)}>{host.enabled ? "Pausar ativações" : "Retomar"}</AdminButton>}
                 <AdminButton size="sm" variant="secondary" onClick={() => void newToken(host)}>{host.enrolled ? "Reinstalar (novo token)" : "Gerar token"}</AdminButton>

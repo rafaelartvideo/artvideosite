@@ -12,7 +12,7 @@ import {
   type CatalogAdmin, type CatalogAudio, type CatalogCompany, type CatalogHistory,
 } from "../application/pbx-audio-catalog";
 import {
-  AUDIO_CATEGORIES, AVAILABILITY_LABEL, EMPTY_FILTERS, ROLE_LABEL, audienceLabel, categoryLabel, filterCatalog, formatDuration,
+  AUDIO_CATEGORIES, AVAILABILITY_LABEL, DEFAULT_ROLE_LABEL, EMPTY_FILTERS, ROLE_LABEL, audienceLabel, categoryLabel, filterCatalog, formatDuration, isInUse, usingCompanies,
   type AudioAvailability, type CatalogFilters,
 } from "../domain/pbx-audio-catalog";
 import { PbxAudioFileField, type PreparedAudio } from "./PbxAudioFileField";
@@ -142,8 +142,11 @@ export function PbxAudioCatalogDialog({ open, onClose }: { open: boolean; onClos
           {current && <>
             <section className="space-y-2 border-t border-border pt-3" aria-label="Onde é usado">
               <h3 className="text-sm font-semibold text-foreground">Onde é usado</h3>
-              {current.usage.length === 0 ? <p className="text-xs text-muted-foreground">Nenhuma fila ou fluxo usa este áudio.</p>
-                : <ul className="divide-y divide-border rounded-lg border border-border">{current.usage.map((use, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+              {!isInUse(current) ? <p className="text-xs text-muted-foreground">Nenhuma fila ou fluxo usa este áudio.</p>
+                : <ul className="divide-y divide-border rounded-lg border border-border">{(current.defaults ?? []).map(item => <li key={item.organization_id + item.role + item.voice} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                  <span className="text-foreground">{companyName(item.organization_id)} · Aviso padrão · {DEFAULT_ROLE_LABEL[item.role]}</span>
+                  <span className="text-muted-foreground">Voz {item.voice === "feminino" ? "feminina" : "masculina"}</span>
+                </li>)}{current.usage.map((use, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                   <span className="text-foreground">{companyName(use.organization_id)} · {use.kind === "queue" ? "Fila" : "Fluxo"} · {ROLE_LABEL[use.role]}</span>
                   <span className={use.revoked || use.status === "failed" ? STATUS_TONE_CLASSES.waiting.text : "text-muted-foreground"}>
                     {use.revoked ? "Sem acesso: mantém a versão anterior" : use.status === "applied" ? "Aplicado" : use.status === "failed" ? "Falhou na central" : "Aguardando a central"}</span>
@@ -159,7 +162,7 @@ export function PbxAudioCatalogDialog({ open, onClose }: { open: boolean; onClos
                 const result = await fetchCatalogHistory(current.id);
                 if (result.error !== null) notifyAdmin(result.error, "error"); else setHistory(result.data);
               }}>Ver histórico</AdminButton>
-              <AdminButton variant="danger" size="sm" disabled={saving || current.usage.length > 0} title={current.usage.length > 0 ? "Áudio em uso: desative em vez de excluir" : undefined}
+              <AdminButton variant="danger" size="sm" disabled={saving || isInUse(current)} title={current.defaults?.length ? "Aviso padrão de uma empresa: publique uma nova versão em vez de excluir" : current.usage.length > 0 ? "Áudio em uso: desative em vez de excluir" : undefined}
                 onClick={() => setRemoving(true)}><Trash2 size={14} /> Excluir</AdminButton>
             </div>
             {history && <ul className="space-y-1 text-xs text-muted-foreground">{history.map((entry, index) => <li key={index}>{when(entry.created_at)} · {HISTORY_LABEL[entry.action] ?? entry.action}{entry.actor ? " · " + entry.actor : ""}</li>)}</ul>}
@@ -185,7 +188,7 @@ export function PbxAudioCatalogDialog({ open, onClose }: { open: boolean; onClos
                   <td className="px-3 py-2 text-xs">{audienceLabel(audio, companies)}</td>
                   <td className="px-3 py-2 text-xs tabular-nums">{formatDuration(audio.duration_seconds ?? 0)}</td>
                   <td className="px-3 py-2 text-xs tabular-nums">{audio.version ?? "—"}</td>
-                  <td className="px-3 py-2 text-xs tabular-nums">{new Set(audio.usage.map(use => use.organization_id)).size || "—"}</td>
+                  <td className="px-3 py-2 text-xs tabular-nums">{usingCompanies(audio) || "—"}</td>
                   <td className="px-3 py-2 text-xs"><span className={"rounded-md border px-2 py-0.5 font-semibold " + STATUS_TONE_CLASSES[audio.active ? "success" : "waiting"].badge}>{audio.active ? "Ativo" : "Inativo"}</span></td>
                 </tr>)}</tbody>
               </table></div>}

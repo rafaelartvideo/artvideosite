@@ -48,6 +48,8 @@ except ImportError:  # instalacao anterior ao manifesto
 URL = "https://wmjmtcjpunmzvonlkjcu.supabase.co/functions/v1/union-pbx-provisioner"
 AGENT_DIR = Path("/opt/union-pbx-agent")
 AGENT_SCRIPT = AGENT_DIR / "agent.py"
+RECONCILE_SCRIPT = AGENT_DIR / "reconcile.py"
+RECONCILE_REPORT = Path("/var/lib/union-pbx-agent/reconcile.json")
 UNIT_TEMPLATE = Path("/etc/systemd/system/union-pbx-agent@.service")
 TENANT_ROOT = Path("/etc/union-pbx-agent/tenants")
 AGENT_STATE_ROOT = Path("/var/lib/union-pbx-agent/tenants")
@@ -63,6 +65,11 @@ ASTERISK_FILES = (Path("/etc/asterisk/pjsip.conf"), Path("/etc/asterisk/extensio
 LEGACY_UNIT = "union-pbx-agent.service"
 UPDATER_UNIT = "union-pbx-updater.service"
 UPDATES_DIR = Path("/var/lib/union-pbx-agent/updates")
+HOST_SETTINGS = Path("/etc/asterisk/union-host.json")
+SOUNDS_DIR = Path("/var/lib/asterisk/sounds/union")
+# Onde o PABX consome disco, para o painel da infraestrutura.
+STORAGE_PATHS = {"spool_gb": ("/var/spool/asterisk/union-recordings",), "cache_gb": ("/var/lib/union-pbx-agent/audio-cache",),
+                 "backups_gb": ("/var/lib/union-pbx-agent/backups", "/root/union-provisioner-install-*")}
 
 JOB_KINDS = {"provision", "restart", "validate", "suspend", "resume", "revoke", "rotate_key", "update_agent"}
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
@@ -130,6 +137,17 @@ def tenant_dir(org: str, root: Path = TENANT_ROOT) -> Path:
     return root / canonical_org(org)
 
 
+def legacy_organization(tenant_root: Path = TENANT_ROOT) -> str | None:
+    """Empresa do perfil principal (unit sem sufixo); nula se ela tambem tiver perfil isolado."""
+    try:
+        org = json.loads((tenant_root.parent / "agent.json").read_text()).get("organization_id")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(org, str) or not UUID_RE.match(org) or (tenant_root / org / "agent.json").is_file():
+        return None
+    return org
+
+
 def context_name(org: str) -> str:
     return "uwi-" + uuid.UUID(canonical_org(org)).hex
 
@@ -173,6 +191,9 @@ def validate_argv(argv: list[str]) -> list[str]:
             return argv
         raise ProvisionerError("Comando openssl nao permitido.")
     if head == "python3":
+        # Conferencia dos arquivos gerenciados: argumentos fixos, nada vindo do CRM.
+        if argv == ["python3", str(RECONCILE_SCRIPT), "--report", str(RECONCILE_REPORT)]:
+            return argv
         # python3 <agent.py> --profile <uuid> <acao> [id empresa]
         if len(argv) >= 5 and argv[1] == str(AGENT_SCRIPT) and argv[2] == "--profile" and argv[4] in _AGENT_ACTIONS:
             canonical_org(argv[3])
@@ -256,6 +277,20 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def directory_bytes(pattern: str) -> int:
+    """Soma dos arquivos de cada pasta que casa o padrao; links nao sao seguidos."""
+    path = Path(pattern)
+    total = 0
+    for folder in ([path] if "*" not in pattern else path.parent.glob(path.name)):
+        for root, _, names in os.walk(folder):
+            for name in names:
+                try:
+                    total += os.lstat(os.path.join(root, name)).st_size
+                except OSError:
+                    pass
+    return total
+
+
 class Sampler:
     """Coleta barata de metricas (a cada 60 s) e inventario dos perfis da VPS."""
 
@@ -276,6 +311,9 @@ class Sampler:
                 found.append(child.name)
         return found[:200]
 
+    def legacy_organization(self) -> str | None:
+        return legacy_organization(self.tenant_root)
+
     def observed(self, desired_orgs=()) -> list[dict]:
         orgs = self.tenants()
         states = {}
@@ -285,8 +323,11 @@ class Sampler:
             for org, state in zip(orgs, lines):
                 states[org] = "active" if state == "active" else "inactive"
         result = [{"organization_id": org, "service": states.get(org, "inactive")} for org in orgs]
+        legacy = self.legacy_organization()
+        if legacy:
+            result.append({"organization_id": legacy, "service": "active" if self.legacy_active() else "inactive"})
         for org in desired_orgs:
-            if org not in states and UUID_RE.match(str(org)):
+            if org not in states and org != legacy and UUID_RE.match(str(org)):
                 result.append({"organization_id": org, "service": "missing"})
         return result[:200]
 
@@ -302,6 +343,9 @@ class Sampler:
             metrics["uptime_s"] = float((self.proc_root / "uptime").read_text().split()[0])
             usage = shutil.disk_usage("/")
             metrics["disk_total_gb"], metrics["disk_used_gb"] = round(usage.total / 1e9, 1), round(usage.used / 1e9, 1)
+            metrics["disk_free_gb"] = round(usage.free / 1e9, 2)
+            for name, patterns in STORAGE_PATHS.items():
+                metrics[name] = round(sum(directory_bytes(pattern) for pattern in patterns) / 1e9, 2)
             metrics["load1"] = round(os.getloadavg()[0], 2)
         except (OSError, ValueError, IndexError, AttributeError):
             pass
@@ -332,7 +376,9 @@ class Sampler:
             except ProvisionerError:
                 pass
             observed = self.observed(desired_orgs)
-            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active") + self.legacy_active())
+            # O perfil principal ja esta no inventario quando a empresa dele e conhecida.
+            metrics["agents_running"] = float(sum(1 for item in observed if item["service"] == "active")
+                                              + (0 if self.legacy_organization() else self.legacy_active()))
             self._cache, self._at = (metrics, observed), time.monotonic()
         return self._cache
 
@@ -461,12 +507,14 @@ class Provisioner:
     def __init__(self, api, runner, sampler, *, tenant_root: Path = TENANT_ROOT, state_dir: Path = STATE_DIR,
                  asterisk_files=ASTERISK_FILES, agent_script: Path = AGENT_SCRIPT, unit_template: Path = UNIT_TEMPLATE,
                  sleep=time.sleep, monotonic=time.monotonic, agent_state_root: Path = AGENT_STATE_ROOT,
-                 updates_dir: Path = UPDATES_DIR,
+                 updates_dir: Path = UPDATES_DIR, host_settings: Path = HOST_SETTINGS, sounds: Path = SOUNDS_DIR,
                  universal_dir: Path = UNIVERSAL_DIR, universal_dropin: Path = UNIVERSAL_DROPIN):
         self.api, self.runner, self.sampler = api, runner, sampler
         self.agent_state_root, self.universal_dir, self.universal_dropin = agent_state_root, universal_dir, universal_dropin
         self.prepare_attempts: dict[str, tuple[float, int]] = {}
-        self.updates_dir = Path(updates_dir)
+        self.updates_dir, self.host_settings = Path(updates_dir), Path(host_settings)
+        self.sounds, self._next_audio, self._audio_report = Path(sounds), 0.0, {}
+        self._next_reconcile, self._reconcile = 0.0, None
         self.tenant_root, self.state_dir, self.asterisk_files = tenant_root, state_dir, tuple(asterisk_files)
         self.agent_script, self.unit_template, self.sleep, self.monotonic = agent_script, unit_template, sleep, monotonic
         self.state_file = state_dir / "state.json"
@@ -509,13 +557,17 @@ class Provisioner:
     def poll_once(self, idle: bool = True) -> int:
         """Um ciclo: batimento, trabalho (se houver) e reconciliacao. Devolve a espera sugerida."""
         metrics, observed = self.sampler.snapshot([item["organization_id"] for item in self.desired])
+        metrics = {**metrics, **self.maintain_audio(metrics)}
+        reconcile = self.reconcile_files(metrics)
         reply = self.api.call({"action": "poll", "idle": idle, "agent_version": self.agent_version(),
                                "asterisk_version": self.sampler.asterisk_version(), "metrics": metrics, "observed": observed,
-                               "desired_hash": self.desired_hash, "release": self.installed_release(), "updater": True})
+                               "desired_hash": self.desired_hash, "release": self.installed_release(), "updater": True,
+                               **({"reconcile": reconcile} if reconcile else {})})
         if isinstance(reply.get("desired"), list):
             self.desired = [item for item in reply["desired"] if isinstance(item, dict)][:200]
             self.desired_hash = reply.get("desired_hash") if isinstance(reply.get("desired_hash"), str) else None
             self._save_state()
+        self.apply_host_settings(reply.get("settings"))
         self.flush_update_status()
         update = reply.get("update")
         if isinstance(update, dict):
@@ -528,6 +580,54 @@ class Provisioner:
         self.prepare_telephony(observed)
         wait = reply.get("next_poll_seconds")
         return int(wait) if isinstance(wait, int) and 2 <= wait <= 120 else 30
+
+    def apply_host_settings(self, settings) -> None:
+        """Grava para a captura (que roda como asterisk) a reserva de disco definida no CRM."""
+        value = settings.get("recording_min_free_bytes") if isinstance(settings, dict) else None
+        if type(value) is not int or not 1024 ** 3 <= value <= 50 * 1024 ** 3:
+            return
+        content = json.dumps({"recording_min_free_bytes": value}).encode()
+        try:
+            if self.host_settings.is_file() and self.host_settings.read_bytes() == content:
+                return
+            write_atomic(self.host_settings, content, 0o644)
+            os.chmod(self.host_settings, 0o644)
+        except OSError:
+            self.rate_limited_log("Reserva de disco nao gravada.")
+
+    def maintain_audio(self, metrics: dict) -> dict:
+        """Uma vez por dia, sem chamadas: uma copia por conteudo e limpeza do que ficou sem referencia."""
+        if self.monotonic() >= self._next_audio and metrics.get("active_calls") == 0 and self.sounds.is_dir():
+            self._next_audio = self.monotonic() + 24 * 3600
+            try:
+                import audio_store
+                self._report_audio(audio_store.dedupe(self.sounds))
+                audio_store.clean(self.sounds, state=self.state_dir.parent / "audio-unused.json")
+                self._report_audio(audio_store.usage(self.sounds))
+            except (ImportError, OSError, ValueError) as error:
+                self.rate_limited_log("Manutencao dos audios adiada: " + type(error).__name__)
+        return self._audio_report
+
+    def reconcile_files(self, metrics: dict) -> dict | None:
+        """A cada 6 horas, sem chamadas: confere os arquivos gerenciados e corrige so formatos conhecidos."""
+        if self.monotonic() >= self._next_reconcile and metrics.get("active_calls") == 0 \
+                and (self.agent_script.parent / RECONCILE_SCRIPT.name).is_file():
+            self._next_reconcile = self.monotonic() + 6 * 3600
+            try:
+                self.runner.run(["python3", str(RECONCILE_SCRIPT), "--report", str(RECONCILE_REPORT)], timeout=900)
+                report = json.loads(RECONCILE_REPORT.read_text())
+                if isinstance(report, dict) and isinstance(report.get("profiles"), list):
+                    self._reconcile = report
+                    for item in report["profiles"]:
+                        if item.get("status") in ("repaired", "attention"):
+                            log("Conferencia de arquivos " + str(item.get("profile")) + ": " + str(item.get("status")))
+            except (ProvisionerError, OSError, ValueError, AttributeError) as error:
+                self.rate_limited_log("Conferencia de arquivos adiada: " + type(error).__name__)
+        return self._reconcile
+
+    def _report_audio(self, report: dict) -> None:
+        self._audio_report = {"audio_mb": round(report["physical_bytes"] / 1e6, 2),
+                              "audio_saved_mb": round(report["saved_bytes"] / 1e6, 2)}
 
     def flush_update_status(self) -> None:
         """Reenvia o resultado final que o atualizador nao conseguiu entregar ao CRM."""
@@ -687,6 +787,12 @@ class Provisioner:
             if isinstance(job.get("id"), str):
                 self.finish(job, False, str(error), False)
             return
+        if org == legacy_organization(self.tenant_root):
+            # A central principal usa a unit sem sufixo: criar um perfil para ela duplicaria o agente.
+            if kind != "validate":
+                self.finish(job, False, "A central principal desta VPS e gerenciada fora deste fluxo; somente a validacao e aceita.", False)
+                return
+            job = {**job, "is_platform": True}
         log("Operacao " + kind + " iniciada (" + org[:8] + ", tentativa " + str(job.get("attempt")) + ")")
         handlers = {"provision": self.job_provision, "restart": self.job_restart, "validate": self.job_validate,
                     "suspend": self.job_suspend, "resume": self.job_resume, "revoke": self.job_revoke,

@@ -1266,7 +1266,9 @@ def apply_managed_queue_job(job,org_id):
                 raise AgentError('Aviso de outra empresa.')
         from standard_reception import standard_assets
         group=grp.getgrnam('asterisk').gr_gid
-        chosen=catalog.overrides(runtime_api(),audio,catalog.RECEPTION_ROLES) if audio else {}
+        # Aviso padrao do catalogo primeiro; a escolha feita na fila tem prioridade.
+        chosen=catalog.default_overrides(runtime_api(),config['voice']) if catalog is not None else {}
+        if audio:chosen.update(catalog.overrides(runtime_api(),audio,catalog.RECEPTION_ROLES))
         if 'welcome' in chosen:meta=None
         local.update(standard_assets(org_id,config['voice'],group,include_welcome=meta is None,**({'overrides':chosen} if chosen else {})))
         if audio and 'music' in audio:music=catalog.fetch(runtime_api(),audio['music'],catalog.MAX_MUSIC_SECONDS)
@@ -1841,12 +1843,22 @@ def cycle(dry_run=False):
             catalog=catalog_support()
             if catalog is not None and catalog.capability():
                 capabilities["features"].append("audio-catalog-v1")
-                manifest=None if dry_run else catalog.sync_request(config["organization_id"])
+                if len(capabilities["features"])<32:
+                    capabilities["audio_defaults"]=catalog.defaults_report(runtime_api(),config["organization_id"])
+                    capabilities["features"].append("audio-defaults-v1")
+                manifest=None if dry_run else catalog.sync_request(config["organization_id"],
+                                                                  defaults=catalog.catalog_defaults(runtime_api()))
                 if manifest is not None:capabilities["audio_sync"]=manifest
         except Exception as exc:
             print("Catalogo de audios indisponivel: "+type(exc).__name__,file=sys.stderr)
     payload = signed_request({"action":"poll", "telemetry": telemetry, **capabilities})
     if catalog is not None and not dry_run:
+        # Antes dos trabalhos: a fila e sempre aplicada com o aviso padrao vigente.
+        try:
+            catalog.apply_defaults(runtime_api(),payload.get("audio_defaults"))
+            catalog.publish_defaults(runtime_api(),config,payload.get("audio_defaults_publish"))
+        except Exception as exc:
+            print("Avisos padrao nao sincronizados: "+type(exc).__name__,file=sys.stderr)
         try:
             catalog.publish_requested(runtime_api(),config,payload.get("preview_publish"))
         except Exception as exc:

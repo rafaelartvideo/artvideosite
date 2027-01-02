@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import stat
 import subprocess
 import sys
@@ -18,6 +19,10 @@ import recordings
 
 CONFIG_ROOT = Path(recordings.POLICY_ROOT)
 SPOOL_ROOT = Path(recordings.SPOOL_ROOT)
+# Reserva de disco da VPS inteira, definida na administracao da Union e gravada pelo provisionador.
+HOST_SETTINGS = Path('/etc/asterisk/union-host.json')
+MIN_FREE_DEFAULT = 5 * 1024 ** 3
+MIN_FREE_RANGE = (1024 ** 3, 50 * 1024 ** 3)
 CHANNEL = re.compile(r'(?:PJSIP/[A-Za-z0-9_-]{1,100}-[a-fA-F0-9]{8,16}|Local/[A-Za-z0-9_@/-]{1,180}-[a-fA-F0-9]{8};[12])')
 MONITOR = re.compile(r'0x[a-fA-F0-9]{1,32}')
 
@@ -100,6 +105,24 @@ def stop_command(channel, monitor_id):
     return ['/usr/sbin/asterisk', '-rx', 'mixmonitor stop ' + channel + ' ' + monitor_id]
 
 
+def min_free_bytes():
+    """Sem arquivo confiavel vale o padrao: a protecao do disco nao depende da configuracao."""
+    try:
+        safe_path(HOST_SETTINGS)
+        info = HOST_SETTINGS.stat()
+        if stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022 and info.st_size <= 1000:
+            value = json.loads(HOST_SETTINGS.read_text())['recording_min_free_bytes']
+            if type(value) is int and MIN_FREE_RANGE[0] <= value <= MIN_FREE_RANGE[1]:
+                return value
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return MIN_FREE_DEFAULT
+
+
+def disk_free(path):
+    return shutil.disk_usage(str(path)).free
+
+
 def reserve(value, unique_id, scope, channel):
     import fcntl
     policy = value['policy']
@@ -145,6 +168,9 @@ def reserve(value, unique_id, scope, channel):
         amount = policy['max_duration_seconds'] * 16000 + 44
         if used + amount > policy['quota_bytes'] or target.exists():
             raise CaptureError('Recording spool quota exceeded')
+        # So a gravacao deixa de comecar; a ligacao segue (main() nunca propaga a falha da captura).
+        if disk_free(root) - amount < min_free_bytes():
+            raise CaptureError('Recording disk reserve')
         reservation = target.with_suffix('.reserve')
         started_at=time.time()
         raw = json.dumps({'reserved_bytes': amount, 'channel': channel, 'unique_id': unique_id,

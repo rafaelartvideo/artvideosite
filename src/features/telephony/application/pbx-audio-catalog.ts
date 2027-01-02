@@ -1,7 +1,7 @@
 // Acesso ao catálogo central de áudios. Toda autorização é do banco (RPCs, políticas do bucket e da função
 // de publicação); este módulo nunca decide quem pode ver ou alterar um áudio.
 import { supabase } from "@/lib/supabase";
-import type { AudioAvailability, AudioRole, AudioSelectionRow, CompanyAudio, InstalledRelease } from "../domain/pbx-audio-catalog";
+import type { AudioAvailability, AudioDefault, AudioRole, AudioSelectionRow, CompanyAudio, InstalledRelease } from "../domain/pbx-audio-catalog";
 
 export type CatalogVersion = { version: number; sha256: string; duration_seconds: number; created_at: string };
 export type CatalogUsage = { organization_id: string; kind: "queue" | "flow"; role: AudioRole; revoked: boolean; status: string | null };
@@ -9,7 +9,7 @@ export type CatalogAudio = {
   id: string; name: string; category: string; description: string | null; voice: "feminino" | "masculino" | null;
   availability: AudioAvailability; active: boolean; owner_organization_id: string | null; created_at: string; updated_at: string;
   published_by: string | null; version: number | null; sha256: string | null; duration_seconds: number | null; size_bytes: number | null;
-  companies: string[]; versions: CatalogVersion[] | null; usage: CatalogUsage[];
+  companies: string[]; versions: CatalogVersion[] | null; usage: CatalogUsage[]; defaults?: AudioDefault[];
 };
 export type CatalogCompany = { id: string; name: string; own_uploads: boolean; ready: boolean; used_bytes: number; limit_bytes: number | null };
 export type CatalogAdmin = { audios: CatalogAudio[]; companies: CatalogCompany[] };

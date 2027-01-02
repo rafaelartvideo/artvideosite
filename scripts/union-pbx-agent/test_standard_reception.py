@@ -49,6 +49,16 @@ class StandardReceptionTests(unittest.TestCase):
         with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value={'busy':raw,'periodic':raw}),patch.object(standard,'queue_timeout_asset',return_value=None),patch.object(standard,'store',side_effect=['old_wait','timeout','welcome','busy','periodic']):
             self.assertEqual(standard.standard_assets(org,'feminino',0),{'wait':'old_wait','periodic':'periodic','timeout':'timeout','welcome':'welcome','busy':'busy'})
 
+    def test_catalog_default_produces_the_same_installed_files_as_the_local_pack(self):
+        org=standard.QUEUE_SUPPLEMENT_ORG
+        busy,periodic,closing=(wav(bytes([n,0])*8000) for n in (1,2,3))
+        def build(supplement,timeout,overrides):
+            with patch.object(standard,'verified_pack',return_value=self.fixture()),patch.object(standard,'queue_supplement',return_value=supplement),patch.object(standard,'queue_timeout_asset',return_value=timeout),patch.object(standard,'store',side_effect=lambda o,data,g:hashlib.sha256(data).hexdigest()):
+                return standard.standard_assets(org,'feminino',0,overrides=overrides)
+        legacy=build({'busy':busy,'periodic':periodic},closing,None)
+        catalog=build(None,None,{'busy':standard.samples(busy),'periodic':standard.samples(periodic),'timeout':standard.samples(closing)})
+        self.assertEqual(catalog,legacy)
+
     def test_timeout_supplement_is_verified_and_tenant_scoped(self):
         org=standard.QUEUE_SUPPLEMENT_ORG
         raw=wav(b'\x01\x00'*8000)

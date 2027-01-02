@@ -7,8 +7,10 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
+import audio_store
 import provisioner
 import release
 import release_signing as signing
@@ -289,6 +291,89 @@ class ProvisionerUpdateTest(unittest.TestCase):
             worker.flush_update_status()
             worker.flush_update_status()
             self.assertEqual([(item['update_id'], item['state']) for item in sent], [(UPDATE_ID, 'validating')])
+
+    def test_provisioner_writes_the_disk_reserve_only_when_valid(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'union-host.json'
+            worker = provisioner.Provisioner(None, None, None, state_dir=Path(folder), host_settings=target)
+            for value in (None, {}, {'recording_min_free_bytes': 10}, {'recording_min_free_bytes': '10737418240'}):
+                worker.apply_host_settings(value)
+            self.assertFalse(target.exists())
+            worker.apply_host_settings({'recording_min_free_bytes': 10737418240, 'command': 'id'})
+            self.assertEqual(json.loads(target.read_text()), {'recording_min_free_bytes': 10737418240})
+
+    def test_managed_files_are_checked_every_six_hours_only_without_calls(self):
+        report = {'checked_at': 1, 'profiles': [{'profile': 'legacy', 'status': 'repaired'}]}
+        target = Path(tempfile.mkdtemp()) / 'reconcile.json'
+        self.addCleanup(shutil.rmtree, target.parent)
+        calls, clock = [], [1.0]
+
+        class Runner:
+            def run(self, argv, timeout=60, **_):
+                provisioner.validate_argv(argv)
+                calls.append(argv)
+                target.write_text(json.dumps(report))
+                return 0, ''
+
+        with patch.object(provisioner, 'RECONCILE_REPORT', target):
+            worker = provisioner.Provisioner(None, Runner(), None, monotonic=lambda: clock[0],
+                                             agent_script=target.parent / 'agent.py')
+            self.assertIsNone(worker.reconcile_files({'active_calls': 0.0}), 'instalacao sem o conferidor')
+            (target.parent / 'reconcile.py').write_text('')
+            self.assertIsNone(worker.reconcile_files({'active_calls': 1.0}))
+            self.assertEqual(worker.reconcile_files({'active_calls': 0.0}), report)
+            self.assertEqual(worker.reconcile_files({'active_calls': 0.0}), report)
+            self.assertEqual(len(calls), 1)
+            clock[0] += 6 * 3600
+            worker.reconcile_files({'active_calls': 0.0})
+        self.assertEqual(len(calls), 2)
+
+    def test_main_profile_is_inventoried_but_never_provisioned_again(self):
+        org = '00000000-0000-4000-8000-0000000000c3'
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / 'tenants').mkdir()
+        (root / 'agent.json').write_text(json.dumps({'organization_id': org}))
+        calls = []
+
+        class Runner:
+            def run(self, argv, timeout=60, **_):
+                calls.append(argv)
+                return 0, 'active\n'
+
+        sampler = provisioner.Sampler(Runner(), tenant_root=root / 'tenants', proc_root=root)
+        self.assertEqual(sampler.observed([org]), [{'organization_id': org, 'service': 'active'}])
+        finished = []
+        worker = provisioner.Provisioner(None, Runner(), sampler, tenant_root=root / 'tenants')
+        with patch.object(worker, 'finish', side_effect=lambda job, ok, error=None, retry=False: finished.append((ok, error))):
+            calls.clear()
+            for kind in ('provision', 'rotate_key', 'revoke', 'suspend'):
+                worker.execute({'id': '10000000-0000-4000-8000-000000000001', 'kind': kind, 'organization_id': org})
+        self.assertEqual([ok for ok, _ in finished], [False] * 4)
+        self.assertIn('somente a validacao', finished[0][1])
+        self.assertEqual(calls, [], 'nenhum comando na VPS para a central principal')
+        # Com perfil isolado, a empresa segue o fluxo normal e nao aparece duas vezes.
+        (root / 'tenants' / org).mkdir()
+        (root / 'tenants' / org / 'agent.json').write_text('{}')
+        self.assertIsNone(provisioner.legacy_organization(root / 'tenants'))
+        self.assertEqual(len(sampler.observed([org])), 1)
+
+    def test_audio_maintenance_runs_once_a_day_only_without_calls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            clock = [100.0]
+            sounds = Path(folder) / 'sounds'
+            (sounds / ('a' * 32)).mkdir(parents=True)
+            (sounds / ('a' * 32) / 'x.wav').write_bytes(b'x' * 2000000)
+            worker = provisioner.Provisioner(None, None, None, state_dir=Path(folder) / 'provisioner', sounds=sounds,
+                                             monotonic=lambda: clock[0])
+            with patch.object(audio_store, 'clean', side_effect=audio_store.UnreadableReference('x')) as clean:
+                self.assertEqual(worker.maintain_audio({'active_calls': 1.0}), {})
+                expected = {'audio_mb': 2.0, 'audio_saved_mb': 0.0}
+                self.assertEqual(worker.maintain_audio({'active_calls': 0.0}), expected, 'limpeza recusada nao perde a medida')
+                self.assertEqual(worker.maintain_audio({'active_calls': 0.0}), expected)
+                clock[0] += 24 * 3600
+                worker.maintain_audio({'active_calls': 0.0})
+                self.assertEqual(clean.call_count, 2)
 
     def test_one_presented_version(self):
         self.assertEqual(provisioner.VERSION, release.VERSION)

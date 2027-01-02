@@ -66,6 +66,18 @@ test('métricas, diagnóstico e estado da VPS não inventam valores', () => {
   assert.equal(m.hostState({ ...host, enrolled: false }).label, 'Aguardando instalação');
   assert.equal(m.hostState({ ...host, online: true }).label, 'Conectada');
   assert.deepEqual(m.infraDiagnostics([{ ...host, revoked: true }], []), []);
+  const disk = free => m.infraDiagnostics([{ ...host, online: true, metrics: { disk_free_gb: free } }], [], { h: 5 * 1024 ** 3 });
+  assert.equal(disk(4)[0].level, 'danger');
+  assert.ok(disk(4)[0].text.includes('as ligações seguem'));
+  assert.equal(disk(7)[0].level, 'warning');
+  assert.deepEqual(disk(40), []);
+  assert.deepEqual(m.storageRows({ disk_free_gb: 40 }).map(row => row.value), ['40 GB', '—', '—', '—', '—', '—']);
+  const reconciled = profiles => m.infraDiagnostics([{ ...host, online: true, metrics: {} }],
+    [{ organization_id: ORG, organization_name: 'Empresa A', status: 'ready', error: null }], {}, { h: { checked_at: 1, profiles } });
+  assert.deepEqual(reconciled([{ profile: ORG, status: 'repaired', items: [], repaired: ['x'] }, { profile: ORG, status: 'ok', items: [], repaired: [] }]), []);
+  const preserved = reconciled([{ profile: ORG, status: 'attention', items: [{ class: 'unknown_change', file: 'q.conf' }, { class: 'missing', file: 's.conf' }], repaired: [] }]);
+  assert.match(preserved[0].text, /Empresa A: q\.conf foi alterado fora do Union World e foi mantido como está; s\.conf está ausente\./);
+  assert.match(reconciled([{ profile: 'legacy', status: 'attention', items: [], repaired: [] }])[0].text, /central principal/);
   assert.equal(m.infraRefreshMs([{ status: 'running' }], false), 5000);
   assert.equal(m.infraRefreshMs([], false), 30000);
   assert.equal(m.infraRefreshMs([{ status: 'running' }], true), 60000);
@@ -75,4 +87,21 @@ test('erros do servidor chegam à tela sem detalhes internos', () => {
   assert.equal(m.friendlyCentralError({ code: '42501', message: 'secret detail' }), 'Sem permissão para esta operação.');
   assert.doesNotMatch(m.friendlyCentralError({ code: 'XX000', message: 'relation pbx_centrals private.key' }), /pbx_centrals|private/);
   assert.match(m.friendlyCentralError({ code: '55P03' }), /operação em andamento/);
+});
+
+test('ponte da VPS: a conferência de arquivos só aceita classes e nomes fechados', async () => {
+  const source = readFileSync('supabase/functions/union-pbx-provisioner/index.ts', 'utf8').replace(/\r\n/g, '\n');
+  const body = source.slice(source.indexOf('function cleanReconcile('), source.indexOf('Deno.serve('));
+  const { code } = await transformWithEsbuild("const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);\n"
+    + 'const uuid = /^[0-9a-f-]{36}$/i;\n' + body + '\nexport { cleanReconcile };', 'reconcile.ts', { loader: 'ts' });
+  const { cleanReconcile } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
+  const clean = cleanReconcile({ checked_at: 1, profiles: [
+    { profile: 'legacy', status: 'attention', items: [{ class: 'unknown_change', file: 'q.conf', detail: 'password=x' }, { class: 'outra', file: 'a' },
+      { class: 'runtime', file: '../../etc/passwd' }], repaired: ['toque-sem-pausa', 'texto livre!'] },
+    { profile: 'nao-e-central', status: 'ok' }, { profile: 'legacy', status: 'inventado' },
+  ] });
+  assert.deepEqual(clean, { checked_at: 1, profiles: [{ profile: 'legacy', status: 'attention',
+    items: [{ class: 'unknown_change', file: 'q.conf' }, { class: 'runtime', file: null }], repaired: ['toque-sem-pausa'] }] });
+  assert.equal(cleanReconcile({ profiles: [] }), null);
+  assert.equal(cleanReconcile(undefined), null);
 });

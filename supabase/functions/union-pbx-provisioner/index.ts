@@ -33,7 +33,8 @@ async function verify(publicKey: string, signature: string, message: string) {
 
 // Somente números finitos e conhecidos: métricas nunca viram canal para texto livre.
 function cleanMetrics(value: unknown) {
-  const allowed = ["cpu_percent", "load1", "mem_total_mb", "mem_used_mb", "disk_total_gb", "disk_used_gb", "uptime_s", "active_calls", "agents_running"];
+  const allowed = ["cpu_percent", "load1", "mem_total_mb", "mem_used_mb", "disk_total_gb", "disk_used_gb", "disk_free_gb", "spool_gb", "cache_gb", "backups_gb", "audio_mb", "audio_saved_mb",
+    "uptime_s", "active_calls", "agents_running"];
   const result: Record<string, number> = {};
   if (!isRecord(value)) return result;
   for (const name of allowed) {
@@ -61,6 +62,22 @@ function cleanRelease(value: unknown) {
   const drift = (Array.isArray(value.drift) ? value.drift : []).filter((name): name is string =>
     typeof name === "string" && /^[A-Za-z0-9_@.-]{1,60}$/.test(name)).slice(0, 80);
   return { version: value.version, digest: value.digest, drift };
+}
+
+// Conferência dos arquivos gerenciados: classes fechadas e nomes de arquivo; o detalhe fica no log da VPS.
+function cleanReconcile(value: unknown) {
+  if (!isRecord(value) || !Number.isSafeInteger(value.checked_at) || !Array.isArray(value.profiles)) return null;
+  const profiles = value.profiles.slice(0, 100).flatMap((item) => {
+    if (!isRecord(item) || !(item.profile === "legacy" || typeof item.profile === "string" && uuid.test(item.profile))) return [];
+    if (!["ok", "waiting", "repaired", "attention"].includes(String(item.status))) return [];
+    const items = (Array.isArray(item.items) ? item.items : []).slice(0, 12).flatMap((entry) =>
+      isRecord(entry) && ["known_format", "missing", "unknown_change", "runtime"].includes(String(entry.class))
+        ? [{ class: String(entry.class), file: typeof entry.file === "string" && /^[A-Za-z0-9_@.-]{1,80}$/.test(entry.file) ? entry.file : null }] : []);
+    const repaired = (Array.isArray(item.repaired) ? item.repaired : []).filter((rule): rule is string =>
+      typeof rule === "string" && /^[a-z0-9-]{1,60}$/.test(rule)).slice(0, 12);
+    return [{ profile: item.profile, status: String(item.status), items, repaired }];
+  });
+  return { checked_at: value.checked_at as number, profiles };
 }
 
 Deno.serve(async (request) => {
@@ -146,6 +163,14 @@ Deno.serve(async (request) => {
           if (!saved.error) await admin.from("pbx_release_history").insert({ vps_id: id, version: release.version, digest: release.digest, drift: release.drift.length });
         }
       }
+      const reconcile = cleanReconcile(body.reconcile);
+      if (reconcile) {
+        const current = await admin.from("pbx_vps_hosts").select("reconcile").eq("id", id).maybeSingle();
+        const saved = current.data?.reconcile as { checked_at?: number } | null | undefined;
+        if (!current.error && saved?.checked_at !== reconcile.checked_at) {
+          await admin.from("pbx_vps_hosts").update({ reconcile, reconcile_at: new Date().toISOString() }).eq("id", id);
+        }
+      }
       let job: unknown = null;
       // Só busca trabalho se o provisionador declarou que está livre (uma operação por vez).
       if (body.idle !== false) {
@@ -164,7 +189,10 @@ Deno.serve(async (request) => {
           } else update = next.data;
         }
       }
+      // Reserva de disco para gravações, por VPS.
+      const host = await admin.from("pbx_vps_hosts").select("recording_min_free_bytes").eq("id", id).maybeSingle();
       return respond({
+        settings: !host.error && host.data ? { recording_min_free_bytes: Number(host.data.recording_min_free_bytes) } : null,
         update,
         next_poll_seconds: Number(beat.data.next_poll_seconds) || 30,
         desired_hash: beat.data.desired_hash ?? null,

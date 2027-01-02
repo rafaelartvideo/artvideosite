@@ -5,6 +5,7 @@
 * Os audios continuam sendo materializados no namespace de cada empresa pelo mecanismo existente.
 * Musica de espera: uma secao por empresa em um unico arquivo incluido pelo musiconhold.conf.
 * Previas: o proprio agente publica o que a telefonia realmente usa; nenhum script manual.
+* Avisos padrao da empresa: o catalogo manda; o pacote local e enviado uma unica vez e fica de reserva.
 """
 import base64
 import hashlib
@@ -37,6 +38,8 @@ FLOW_ROLES = ('welcome', 'closed', 'holiday')
 MAX_NOTICE_SECONDS = 60
 MAX_MUSIC_SECONDS = 180
 MAX_BYTES = 44 + MAX_MUSIC_SECONDS * 16000
+DEFAULT_ROLES = ('busy', 'periodic', 'timeout')
+DEFAULT_KEYS = tuple(role + '_' + voice for role in DEFAULT_ROLES for voice in VOICES)
 SYNC_INTERVAL_SECONDS = 600
 _SHA = re.compile(r'^[a-f0-9]{64}$')
 _next_sync = 0.0
@@ -229,29 +232,134 @@ def install_music(agent, org, queue_id, content, group):
     return undo
 
 
+# -- Avisos padrao da empresa ------------------------------------------------------------------------------
+def defaults_file(agent):
+    return agent.STATE_DIR / 'audio-defaults.json'
+
+
+def stored_defaults(agent):
+    """{chave: metadados} do que o catalogo ja entregou a esta central."""
+    path = defaults_file(agent)
+    if not path.exists():
+        return {}
+    if path.is_symlink() or not path.is_file():
+        raise CatalogError('Estado local dos avisos padrao inseguro.')
+    document = json.loads(path.read_text())
+    if not isinstance(document, dict) or set(document) - set(DEFAULT_KEYS):
+        raise CatalogError('Estado local dos avisos padrao invalido.')
+    for meta in document.values():
+        check_meta(meta)
+    return document
+
+
+def _stored_bytes(agent, meta):
+    content = (agent.STATE_DIR / 'audio-defaults' / (meta['sha256'] + '.wav')).read_bytes()
+    if not _matches(content, meta):
+        raise CatalogError('Aviso padrao local divergente.')
+    return content
+
+
+def local_defaults(org):
+    """{chave: bytes} dos pacotes instalados na VPS, exatamente como sao tocados hoje."""
+    result = {}
+    for voice in VOICES:
+        supplement = standard.queue_supplement(org, voice)
+        if supplement is not None:
+            result['busy_' + voice], result['periodic_' + voice] = supplement['busy'], supplement['periodic']
+        timeout = standard.queue_timeout_asset(org, voice)
+        if timeout is not None:
+            result['timeout_' + voice] = timeout
+    return result
+
+
+def defaults_report(agent, org):
+    """O que esta central usa hoje por funcao e voz; a ponte responde o que falta."""
+    stored = stored_defaults(agent)
+    report = {key: {'sha': hashlib.sha256(raw).hexdigest(), 'origin': 'local'}
+              for key, raw in local_defaults(org).items() if key not in stored}
+    report.update({key: {'sha': meta['sha256'], 'origin': 'catalog'} for key, meta in stored.items()})
+    return report
+
+
+def apply_defaults(agent, incoming):
+    """Baixa e guarda os avisos padrao publicados; um arquivo com falha mantem o anterior."""
+    global _next_sync
+    if not isinstance(incoming, dict) or not incoming:
+        return 0
+    if set(incoming) - set(DEFAULT_KEYS):
+        raise CatalogError('Aviso padrao desconhecido.')
+    folder = agent.STATE_DIR / 'audio-defaults'
+    folder.mkdir(mode=0o700, exist_ok=True)
+    stored, applied, failure = stored_defaults(agent), 0, None
+    for key, meta in incoming.items():
+        try:
+            content = fetch(agent, meta)
+            agent.write_atomic(folder / (meta['sha256'] + '.wav'), content, 0o600)
+            stored[key] = {'sha256': meta['sha256'], 'size_bytes': meta['size_bytes']}
+            agent.write_atomic(defaults_file(agent), agent.json_bytes(stored), 0o600)
+            applied += 1
+        except (CatalogError, OSError) as error:
+            failure = error
+    if applied:
+        _next_sync = 0.0  # as previas passam a refletir o aviso novo ja no proximo ciclo
+    if failure is not None:
+        raise failure
+    return applied
+
+
+def default_overrides(agent, voice):
+    """{funcao: amostras PCM} dos avisos padrao do catalogo para esta voz."""
+    stored = stored_defaults(agent)
+    return {role: frames(_stored_bytes(agent, stored[role + '_' + voice]))
+            for role in DEFAULT_ROLES if role + '_' + voice in stored}
+
+
+def publish_defaults(agent, config, keys):
+    """Envia ao catalogo, byte a byte, o que o pacote local toca hoje."""
+    if not isinstance(keys, list) or not keys:
+        return 0
+    local = local_defaults(config['organization_id'])
+    published = 0
+    for key in keys[:len(DEFAULT_KEYS)]:
+        if key in local:
+            role, voice = key.split('_', 1)
+            _signed_upload(agent, config, 'default_' + role, voice, local[key])
+            published += 1
+    return published
+
+
 # -- Previas ----------------------------------------------------------------------------------------------
-def preview_assets(org):
-    """{chave: (origem, bytes)} exatamente como a telefonia desta empresa usa os avisos padrao."""
+def preview_assets(org, defaults=None):
+    """{chave: (origem, bytes)} exatamente como a telefonia desta empresa usa os avisos padrao.
+
+    `defaults`: avisos padrao do catalogo por chave; valem sobre o pacote local."""
+    defaults = defaults or {}
     result = {}
     with zipfile.ZipFile(io.BytesIO(standard.verified_pack())) as pack:
         for voice in VOICES:
             wait = standard.wav(standard.samples(pack.read('catalogo/aguarde_atendimento_' + voice + '.wav')))
             supplement = standard.queue_supplement(org, voice)
-            periodic = supplement['periodic'] if supplement is not None else wait
-            result['periodic_' + voice] = ('custom' if supplement is not None else 'standard', periodic)
+            own = defaults.get('periodic_' + voice) or (supplement['periodic'] if supplement is not None else None)
+            periodic = own if own is not None else wait
+            result['periodic_' + voice] = ('custom' if own is not None else 'standard', periodic)
             if wait != periodic:
                 result['wait_' + voice] = ('custom', wait)
             result['standard_' + voice] = ('custom', wait)
     return result
 
 
-def sync_request(org, force=False):
+def catalog_defaults(agent):
+    """{chave: bytes} dos avisos padrao ja entregues pelo catalogo."""
+    return {key: _stored_bytes(agent, meta) for key, meta in stored_defaults(agent).items()}
+
+
+def sync_request(org, force=False, defaults=None):
     """Manifesto das previas a cada 10 minutos (e na partida); None fora da janela."""
     global _next_sync
     if not force and time.monotonic() < _next_sync:
         return None
     manifest = {key: {'source': source, 'sha': hashlib.sha256(raw).hexdigest()}
-                for key, (source, raw) in preview_assets(org).items()}
+                for key, (source, raw) in preview_assets(org, defaults).items()}
     _next_sync = time.monotonic() + SYNC_INTERVAL_SECONDS
     return manifest
 
@@ -261,7 +369,10 @@ def publish_preview(agent, config, key, raw):
     match = re.fullmatch(r'(periodic|wait|standard)_(feminino|masculino)', key)
     if not match:
         raise CatalogError('Previa desconhecida.')
-    notice, voice = match.groups()
+    _signed_upload(agent, config, *match.groups(), raw)
+
+
+def _signed_upload(agent, config, notice, voice, raw):
     parsed = urllib.parse.urlsplit(config['url'])
     if parsed.scheme != 'https' or parsed.path != '/functions/v1/union-pbx-agent' or parsed.query or parsed.fragment or parsed.username or parsed.password:
         raise CatalogError('Endereco da ponte inesperado.')
@@ -286,7 +397,7 @@ def publish_requested(agent, config, keys):
     """Publica o que a ponte pediu; falha isolada e tentada de novo no proximo ciclo de sincronizacao."""
     if not isinstance(keys, list) or not keys:
         return 0
-    assets = preview_assets(config['organization_id'])
+    assets = preview_assets(config['organization_id'], catalog_defaults(agent))
     published = 0
     for key in keys[:8]:
         if key in assets:

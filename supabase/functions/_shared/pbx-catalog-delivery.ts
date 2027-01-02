@@ -9,6 +9,7 @@ type Selection = { target_id: string; role: string; version_id: string };
 
 const sha = /^[a-f0-9]{64}$/;
 const previewKey = /^(periodic|wait|standard)_(feminino|masculino)$/;
+const defaultKey = /^(busy|periodic|timeout)_(feminino|masculino)$/;
 
 // Devolve os trabalhos com `audio` por função. Um agente sem suporte não recebe (e não confirma) um
 // trabalho com áudio do catálogo: ele fica pendente até a VPS ser atualizada.
@@ -64,4 +65,38 @@ export async function syncPreviews(admin: SupabaseClient, org: string, isPlatfor
     } else if (row?.sha256 !== item.sha || row.source !== "custom") publish.push(key);
   }
   return publish;
+}
+
+// Avisos padrão da empresa. O agente informa o que usa hoje por função e voz; a ponte devolve o que o
+// catálogo publicou de diferente e o que ainda não foi importado do pacote local. `stale` segura a
+// reaplicação das filas até o agente ter o aviso vigente, para nenhuma fila ser confirmada com o antigo.
+export async function syncDefaults(admin: SupabaseClient, org: string, isPlatform: boolean, value: unknown):
+  Promise<{ send: Record<string, unknown>; publish: string[]; stale: boolean }> {
+  const held = { send: {}, publish: [] as string[], stale: true };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return held;
+  const reported = value as Record<string, { sha?: unknown; origin?: unknown } | null>;
+  const found = await admin.from("pbx_audio_org_defaults").select("role,voice,version_id").eq("organization_id", org);
+  if (found.error) return held;
+  const rows = (found.data || []) as { role: string; voice: string; version_id: string }[];
+  const send: Record<string, unknown> = {};
+  let stale = false;
+  if (rows.length) {
+    const list = await admin.from("pbx_catalog_audio_versions").select("id,sha256,duration_seconds,size_bytes")
+      .in("id", [...new Set(rows.map((row) => row.version_id))]);
+    if (list.error) return held;
+    for (const row of rows) {
+      const key = row.role + "_" + row.voice;
+      const version = ((list.data || []) as Version[]).find((entry) => entry.id === row.version_id);
+      if (!defaultKey.test(key) || !version || !sha.test(version.sha256)) { stale = true; continue; }
+      if (reported[key]?.origin === "catalog" && reported[key]?.sha === version.sha256) continue;
+      stale = true;
+      const signed = await admin.storage.from("pbx-audio-catalog").createSignedUrl(version.sha256 + ".wav", 120);
+      if (signed.error || !signed.data?.signedUrl) continue;
+      send[key] = { sha256: version.sha256, size_bytes: version.size_bytes, url: signed.data.signedUrl };
+    }
+  }
+  const known = new Set(rows.map((row) => row.role + "_" + row.voice));
+  const publish = !isPlatform ? [] : Object.keys(reported).slice(0, 6)
+    .filter((key) => defaultKey.test(key) && !known.has(key) && reported[key]?.origin === "local");
+  return { send, publish, stale };
 }

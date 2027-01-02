@@ -246,6 +246,65 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(list(self.catalog.music_classes(self.agent)), [queue])
         self.assertNotIn('union/pbx-audio', (self.root / 'queue-reception.json').read_text())
 
+    def test_org_default_notices_move_to_the_catalog_without_changing_what_plays(self):
+        standard = self.catalog.standard
+        local = {'busy': wav(level=11), 'periodic': wav(level=22)}
+        closing = wav(level=33)
+        host = self.agent.URL.split('/functions/')[0]
+
+        def meta(raw):
+            sha = hashlib.sha256(raw).hexdigest()
+            return {'sha256': sha, 'size_bytes': len(raw),
+                    'url': host + '/storage/v1/object/sign/pbx-audio-catalog/' + sha + '.wav?token=x'}
+
+        with patch.object(standard, 'queue_supplement', return_value=local), \
+                patch.object(standard, 'queue_timeout_asset', return_value=closing):
+            report = self.catalog.defaults_report(self.agent, ORG)
+            self.assertEqual(set(report), set(self.catalog.DEFAULT_KEYS))
+            self.assertEqual({item['origin'] for item in report.values()}, {'local'})
+            self.assertEqual(self.catalog.default_overrides(self.agent, 'feminino'), {})
+            sent = {}
+            with patch.object(self.catalog, '_signed_upload',
+                              side_effect=lambda agent, config, notice, voice, raw: sent.update({notice + '_' + voice: raw})):
+                self.assertEqual(self.catalog.publish_defaults(self.agent, {'organization_id': ORG},
+                                                               ['busy_feminino', 'timeout_feminino', 'inexistente']), 2)
+            self.assertEqual(sent, {'default_busy_feminino': local['busy'], 'default_timeout_feminino': closing})
+
+            published = {'busy_feminino': local['busy'], 'periodic_feminino': local['periodic'], 'timeout_feminino': closing}
+            by_url = {meta(raw)['url']: raw for raw in published.values()}
+            with patch.object(self.catalog, '_download', side_effect=by_url.__getitem__):
+                self.assertEqual(self.catalog.apply_defaults(self.agent, {k: meta(v) for k, v in published.items()}), 3)
+            chosen = self.catalog.default_overrides(self.agent, 'feminino')
+            # Mesmos bytes, mesmo nome de arquivo instalado: a configuracao gerada nao muda.
+            self.assertEqual({role: standard.wav(data) for role, data in chosen.items()},
+                             {'busy': local['busy'], 'periodic': local['periodic'], 'timeout': closing})
+            self.assertEqual(self.catalog.default_overrides(self.agent, 'masculino'), {})
+            report = self.catalog.defaults_report(self.agent, ORG)
+            self.assertEqual(report['busy_feminino'], {'sha': meta(local['busy'])['sha256'], 'origin': 'catalog'})
+            self.assertEqual(report['busy_masculino']['origin'], 'local')
+
+            # Download com falha mantem o aviso anterior.
+            newer = wav(level=44)
+            with patch.object(self.catalog, '_download', side_effect=lambda url: b'corrompido'):
+                with self.assertRaises(self.catalog.CatalogError):
+                    self.catalog.apply_defaults(self.agent, {'periodic_feminino': meta(newer)})
+            self.assertEqual(self.catalog.catalog_defaults(self.agent)['periodic_feminino'], local['periodic'])
+            with self.assertRaises(self.catalog.CatalogError):
+                self.catalog.apply_defaults(self.agent, {'welcome_feminino': meta(newer)})
+
+    def test_previews_follow_the_catalog_default(self):
+        import zipfile
+        pack = io.BytesIO()
+        with zipfile.ZipFile(pack, 'w') as archive:
+            for voice in ('feminino', 'masculino'):
+                archive.writestr('catalogo/aguarde_atendimento_' + voice + '.wav', wav())
+        own = wav(level=55)
+        with patch.object(self.catalog.standard, 'verified_pack', return_value=pack.getvalue()), \
+                patch.object(self.catalog.standard, 'queue_supplement', return_value=None):
+            assets = self.catalog.preview_assets(ORG, {'periodic_feminino': own})
+        self.assertEqual(assets['periodic_feminino'], ('custom', own))
+        self.assertEqual(assets['periodic_masculino'][0], 'standard')
+
     def test_previews_cover_both_voices_with_their_origin(self):
         import zipfile
         pack = io.BytesIO()
