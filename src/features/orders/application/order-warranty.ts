@@ -20,6 +20,13 @@ export async function loadWarrantyCertificate(org:string,orderId:string):Promise
  const {data,error}=await supabase.from("service_order_warranty_certificates").select("*").eq("organization_id",org).eq("service_order_id",orderId).maybeSingle();
  if(error)throw error;return data as WarrantyCertificate|null;
 }
+export type WarrantyStartSelection = { starts_on:string; locked:boolean; min_date:string; max_date:string };
+export async function selectWarrantyStart(org:string,orderId:string,date?:string):Promise<WarrantyStartSelection> {
+ const {data,error}=await (supabase as any).rpc("order_warranty_start_v1",{p_organization_id:org,p_service_order_id:orderId,p_starts_on:date||null});
+ if(error)throw error;
+ if(!data?.starts_on)throw new Error("Data da garantia não encontrada.");
+ return data as WarrantyStartSelection;
+}
 export async function issueWarrantyCertificate(org:string,orderId:string,optionId:string|null) {
  const {data,error}=await supabase.rpc("issue_service_order_warranty_v1",{p_organization_id:org,p_service_order_id:orderId,p_warranty_option_id:optionId});
  if(error)throw error;return data as WarrantyCertificate;

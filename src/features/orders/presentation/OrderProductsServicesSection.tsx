@@ -1435,7 +1435,7 @@ export function OrderProductsServicesSection({ order, canEdit, commercialLocked 
           </button>)}
       </div>
     </AdminDialog>
-    {selectedTaskPhoto&&photoUrls[selectedTaskPhoto.path]&&<OrderImageLightbox image={{key:selectedTaskPhoto.id,url:photoUrls[selectedTaskPhoto.path],name:"Foto da execução técnica"}} onClose={()=>setViewTaskPhoto(null)}/>}
+    {selectedTaskPhoto&&photoUrls[selectedTaskPhoto.path]&&<OrderImageLightbox image={{key:selectedTaskPhoto.id,attribution:{actorId:selectedTaskPhoto.uploaded_by,name:selectedTaskPhoto.uploaded_by_name,createdAt:selectedTaskPhoto.created_at},url:photoUrls[selectedTaskPhoto.path],name:"Foto da execução técnica"}} onClose={()=>setViewTaskPhoto(null)}/>}
 
     <OrderServiceScheduleDraftDialog
       open={serviceScheduleOpen && Boolean(selectedService)}

@@ -12,7 +12,7 @@ import {
   getOrderCompletionEvidenceConfig,
   removeOrderSituationDocument,
 } from "../infrastructure/order-documents.repository";
-import { issueWarrantyCertificate, listWarrantyOptions, createWarrantyCertificatePdfFile, type WarrantyOption, type WarrantyCertificate } from "./order-warranty";
+import { issueWarrantyCertificate, listWarrantyOptions, createWarrantyCertificatePdfFile, selectWarrantyStart, type WarrantyStartSelection, type WarrantyOption, type WarrantyCertificate } from "./order-warranty";
 import {
   completeServiceOrderWithFinance,
   getOrderCompletionFinanceOptions,
@@ -190,6 +190,11 @@ export function useOrderCompletion({
   const [commercialItemsError, setCommercialItemsError] = useState("");
   const [warrantyOptions, setWarrantyOptions] = useState<WarrantyOption[]>([]);
   const [warrantyOptionId, setWarrantyOptionIdState] = useState("");
+  const [warrantyStart,setWarrantyStart]=useState<WarrantyStartSelection|null>(null);
+  const [warrantyStartEditing,setWarrantyStartEditing]=useState(false);
+  const [warrantyStartError,setWarrantyStartError]=useState("");
+  const setWarrantyStartDate=(date:string)=>setWarrantyStart(current=>current?{...current,starts_on:date}:null);
+
   const [warrantyPriceOverride, setWarrantyPriceInput] = useState<string | null>(null);
   const warrantyRequestRef = useRef(0);
   const [warrantyLoading, setWarrantyLoading] = useState(false);
@@ -610,6 +615,7 @@ export function useOrderCompletion({
     setWarrantyPriceInput(null);
     setWarrantyError("");
     setWarrantyLoading(false);
+    setWarrantyStart(null);setWarrantyStartEditing(false);setWarrantyStartError("");
     setCompletedSuccessfully(false);
     setIssuedCertificate(null);
     setCertificateError("");
@@ -653,6 +659,12 @@ export function useOrderCompletion({
     if (organizationId) {
       void loadFinanceOptions(String(organizationId), targetOrderId ? String(targetOrderId) : undefined);
       if (generatesWarranty) void loadWarrantyOptions(String(organizationId), String(target?.equipment_type_id || detail?.equipment_type_id || ""));
+      if (generatesWarranty && targetOrderId) {
+        void selectWarrantyStart(String(organizationId),String(targetOrderId))
+          .then(value=>{if(requestId===completionBillingRequestRef.current)setWarrantyStart(value);})
+          .catch(error=>{if(requestId===completionBillingRequestRef.current)setWarrantyStartError(formatError(error));});
+      }
+
       if (targetOrderId) {
         void loadPaymentProofRequirement(String(organizationId), String(targetOrderId), requirementRequestId, targetCoverageFree || targetNoCustomerCharge);
       } else {
@@ -784,6 +796,9 @@ export function useOrderCompletion({
       return;
     }
     if (financeValidationMessage || warrantyPriceError) return;
+    if (generatesWarranty && (!warrantyStart || warrantyStartError || !warrantyStart.starts_on || warrantyStart.starts_on<warrantyStart.min_date || warrantyStart.starts_on>warrantyStart.max_date)) {
+      showToast({msg:warrantyStartError||"Confira a data de início da garantia.",type:"error"});return;
+    }
     if (generatesWarranty && (warrantyLoading || warrantyError || (warrantyOptionId && !selectedWarranty))) {
       showToast({ msg: warrantyError || "Carregando opções de garantia.", type: "error" });
       return;
@@ -863,6 +878,8 @@ export function useOrderCompletion({
         void queryClient.invalidateQueries({ queryKey: [...documentsKey, "situation-documents-count"] });
       }
 
+      if(generatesWarranty && warrantyStart && !warrantyStart.locked)
+        await selectWarrantyStart(String(detail.organization_id),String(detail.id),warrantyStart.starts_on);
       const priceOverride = commercialPricing ? null : priceAtCompletion ? (coverageFree ? 0 : servicePrice) : null;
       const response = (financeEnabled || noCustomerCharge)
         ? await completeServiceOrderWithFinance(detail.id, priceOverride, discountMode, discountValue, { ...buildFinancePayload(), ...(selectedPaidWarranty ? {warranty:{option_id:warrantyOptionId,amount:warrantyAmount}} : {}) })
@@ -953,6 +970,7 @@ export function useOrderCompletion({
     financeOptions, financeOptionsLoading, financeOptionsError, financeValidationMessage, completionAttempted,
     commercialItems, commercialItemsLoading, commercialItemsError,
     warrantyOptions:selectableWarrantyOptions, warrantyOptionId, setWarrantyOptionId, warrantyLoading, warrantyError,
+    warrantyStart,warrantyStartEditing,setWarrantyStartEditing,setWarrantyStartDate,warrantyStartError,
     selectedPaidWarranty, paidWarrantyAllowed, warrantyPriceInput, setWarrantyPriceInput, automaticWarrantyPrice, warrantyPercentage: selectedWarranty?.percentage, warrantyPriceOverridden: warrantyPriceOverride !== null, resetWarrantyPrice: () => setWarrantyPriceInput(null), warrantyAmount, canEditWarrantyPrice, warrantyPriceError,
     completedSuccessfully, issuedCertificate, certificateError, certificateBusy, retryCertificate, printCertificate,
     reloadCommercialItems: () => detail?.id ? loadCommercialItems(String(detail.id)) : Promise.resolve(),

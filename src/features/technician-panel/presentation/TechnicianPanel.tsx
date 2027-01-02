@@ -50,7 +50,7 @@ const technicianSummaryTitles: Record<TechnicianSummaryFilter, string> = {
 };
 
 type Notice = { kind: "success" | "error"; text: string };
-type PhotoPreview = { id: string; url: string };
+type PhotoPreview = { id: string; url: string; attribution?: OrderImage["attribution"] };
 type ServicePhotoCache = { count: number; photos: PhotoPreview[]; expiresAt: number };
 type TechnicianDetailsCache = {
   data: TechnicianOrderDetails;
@@ -459,6 +459,7 @@ export function TechnicianPanel() {
               const attachments = await listMyTechnicianPhotos(selectedId);
               return Promise.all(attachments.map(async attachment => ({
                 id: attachment.id,
+                attribution: {actorId:attachment.uploaded_by,name:attachment.uploaded_by_name,createdAt:attachment.created_at},
                 ...await signTaskPhoto(attachment.path),
               })));
             })()
@@ -643,6 +644,7 @@ export function TechnicianPanel() {
             const attachments = await listMyTechnicianPhotos(serviceId);
             return Promise.all(attachments.map(async attachment => ({
               id: attachment.id,
+                attribution: {actorId:attachment.uploaded_by,name:attachment.uploaded_by_name,createdAt:attachment.created_at},
               ...await signTaskPhoto(attachment.path),
             })));
           })()
@@ -681,7 +683,7 @@ export function TechnicianPanel() {
     if (!files.length) return <AdminSectionEmpty compact>{kind === "label" ? "Nenhuma foto da etiqueta cadastrada." : "Nenhum registro do sintoma cadastrado."}</AdminSectionEmpty>;
     return <div className="flex flex-wrap gap-3">
       {files.map(image => {
-        const view = { key: image.id, name: image.name || "Imagem do equipamento", kind, url: equipmentPhotoUrls[image.path] };
+        const view = { key: image.id, mediaId: image.media_id, attribution: {actorId:image.uploaded_by,name:image.uploaded_by_name,createdAt:image.created_at}, name: image.name || "Imagem do equipamento", kind, url: equipmentPhotoUrls[image.path] };
         return <OrderImageThumb key={image.id} image={view}
           onView={() => { if (view.url) setViewEquipmentImage(view); }} />;
       })}
@@ -958,7 +960,7 @@ export function TechnicianPanel() {
             {canSeePhotos && (photoLoading ? <LoadingState />
               : photos.length ? <div className="flex flex-wrap gap-3">
                 {photos.map(photo => {
-                  const image: OrderImage = { key: photo.id, name: "Foto da execução técnica", url: photo.url };
+                  const image: OrderImage = { key: photo.id, attribution:photo.attribution, name: "Foto da execução técnica", url: photo.url };
                   return <OrderImageThumb key={photo.id} image={image}
                     onView={() => setViewEquipmentImage(image)} />;
                 })}

@@ -83,6 +83,8 @@ export type OrderTaskPhoto = {
   id: string;
   item_id: string;
   path: string;
+  uploaded_by?: string | null;
+  uploaded_by_name?: string | null;
   created_at: string;
 };
 

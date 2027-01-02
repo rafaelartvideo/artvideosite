@@ -18,16 +18,32 @@ export function orderLabelHeading(order: ServiceOrderLabelOrder): "DESCARTE" | "
   return "";
 }
 
-// Keep the special three-line block compact so calibration does not cut the last line.
+// Keep special labels centered with room for calibration.
 export function specialOrderLabelLines(order:ServiceOrderLabelOrder,width:number,height:number){
  const heading=orderLabelHeading(order);
  if(!heading)return [];
  const external=String(order.external_os_number??"").trim();
  const number=String(order.os_number??"").trim();
- const scale=Math.max(.65,Math.min(5,width/32,height/23));
- const lines=[{value:heading,font:10*scale},{value:"OS "+number,font:12*scale},...(external?[{value:external,font:10*scale}]:[])];
- const rowHeight=Math.min(height/lines.length-1,Math.max(3.5,height*.18),Math.max(3.5,width*.14));
- return lines.map((line,i)=>({...line,font:Math.max(4,Math.min(72,line.font,(width-2)*72/(25.4*.62*Math.max(1,Array.from(line.value).length)),rowHeight*72/25.4*.85)),y:(height-rowHeight*lines.length)/2+i*rowHeight,h:rowHeight}));
+ // Etiquetas especiais dão prioridade ao número interno, como na OS normal.
+ // Reservar espaço para a calibração e para a altura real da linha no rasterizador.
+ const scale=Math.max(.65,Math.min(4,width/32,height/23));
+ const fitWidth=(value:string,font:number)=>Math.max(4,Math.min(72,font*scale,
+  (width-2)*72/(25.4*Math.max(1,Array.from(value).reduce((sum,ch)=>sum+(/[WM@%]/.test(ch) ? .95 : .62),0)))));
+ const lines=[
+  {value:heading,font:fitWidth(heading,external?7.5:9)},
+  {value:"OS "+number,font:fitWidth("OS "+number,17)},
+  ...(external?[{value:external,font:fitWidth(external,7.5)}]:[])
+ ];
+ const lineHeight=(font:number)=>font*25.4/72*1.22+.4;
+ const maxBlock=height-2*Math.min(4,height*4/23);
+ const total=lines.reduce((sum,line)=>sum+lineHeight(line.font),0);
+ const factor=Math.min(1,(maxBlock-lines.length*.4)/(total-lines.length*.4));
+ const fitted=lines.map(line=>{
+  const font=Math.max(4,line.font*factor);
+  return {...line,font,h:lineHeight(font)};
+ });
+ let y=(height-fitted.reduce((sum,line)=>sum+line.h,0))/2;
+ return fitted.map(line=>{const result={...line,y};y+=line.h;return result;});
 }
 
 // Layout calibrável em Central de impressão > Impressoras.

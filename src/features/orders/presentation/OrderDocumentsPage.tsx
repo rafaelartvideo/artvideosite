@@ -44,7 +44,7 @@ import { OrderChecklistMobileBridge } from "@/features/checklists/presentation/O
 import { OrderSignatureRequestsSection } from "./OrderSignatureRequestsSection";
 import type { useOrderSituationDocuments } from "../application/useOrderSituationDocuments";
 import {
-  situationDocumentMedia,
+  situationDocumentAttribution, situationDocumentMedia,
   situationDocumentType,
   type OrderSituation,
   type OrderSituationDocument,
@@ -90,7 +90,7 @@ function AttachmentCard({
 
   const openAttachment = () => {
     if (!url) return;
-    if (isImage) onView({ key: document.id, mediaId: document.media_id, name });
+    if (isImage || media?.mime_type?.startsWith("video/")) onView({ key: document.id, mediaId: document.media_id, name, mimeType: media?.mime_type, attribution: situationDocumentAttribution(document) });
     else if (isPdf) setPdfPreviewOpen(true);
     else window.open(url, "_blank", "noopener,noreferrer");
   };

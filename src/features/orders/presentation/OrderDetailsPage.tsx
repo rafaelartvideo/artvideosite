@@ -25,7 +25,7 @@ import { generatedFileName } from "@/shared/domain/generated-file-name";
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { useNavigate, useLocation } from "react-router";
 import { ChevronDown, Download, FileText, Link2, Mail, PackagePlus, Phone, Printer, Tag, Timer } from "lucide-react";
 import { AdminButton, AdminDialog, AdminIconButton, AdminPage, AdminStickyToolbar, BtnPrimary, BtnSecondary } from "@/shared/ui/admin/AdminLayout";
 import { StatusBadge } from "@/shared/ui/admin/AdminFeedback";
@@ -546,7 +546,9 @@ export function OrderDetailsPage(props: Props) {
     if(terminalOrderIdRef.current!==detail.id)return;
     openWhatsAppConversation({organizationId:detail.organization_id,source:{kind:"order",orderId:detail.id,customerId:detail.customer_id||undefined,phone:draft.phone,customerName:draft.name,initialMessage:draft.message,signatureLink:link,signatureRecipientPhone:draft.phone,documentOptions:getWhatsAppDocumentOptions(),loadDocumentOptions:loadWhatsAppDocumentOptions,prepareDocument:!pendingEquipment&&(canPrintDocuments||canSendFiscalFiles)?buildWhatsAppTemplateDocument:undefined}});
   };
-  const openOrderWhatsApp = () => {
+  const mobileWhatsAppLocation=useLocation();
+  const mobileWhatsAppOpened=useRef("");
+  const openOrderWhatsApp = (preferredConversationId?:string) => {
     if (!canUseWhatsAppModal || !detail) {
       void openCustomerWhatsApp();
       return;
@@ -556,6 +558,7 @@ export function OrderDetailsPage(props: Props) {
       source: {
         kind: "order",
         orderId: detail.id,
+        preferredConversationId,
         customerId: detail.customer_id || undefined,
         phone: String((detail.customer as any)?.whatsapp || (detail.customer as any)?.phone || ""),
         customerName: String((detail.customer as any)?.full_name || (detail.customer as any)?.trade_name || (detail.customer as any)?.legal_name || ""),
@@ -567,6 +570,14 @@ export function OrderDetailsPage(props: Props) {
     });
   };
 
+  useEffect(()=>{
+    const requested=new URLSearchParams(mobileWhatsAppLocation.search).get("mobileWhatsApp");
+    if(!visible||!detail?.id||!canUseWhatsAppModal||!requested||!/^([0-9a-f-]{36})$/i.test(requested))return;
+    const key=detail.id+":"+requested;
+    if(mobileWhatsAppOpened.current===key)return;
+    mobileWhatsAppOpened.current=key;
+    openOrderWhatsApp(requested);
+  },[mobileWhatsAppLocation.search,visible,detail?.id,canUseWhatsAppModal]);
   const openSolutionRecords = () => {
     if (detail?.id) void loadSolutionAttempts(detail.id, detail.organization_id);
     setSolutionRecordsOpen(true);
@@ -1001,7 +1012,7 @@ export function OrderDetailsPage(props: Props) {
                 hasPermission={hasPermission}
                 onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
                 onOpenQuote={()=>setDetailSection("products-services")}
-                 onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp) ? openOrderWhatsApp : undefined}
+                 onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp) ? ()=>openOrderWhatsApp() : undefined}
               />
               <OrderEquipmentDetailsSection detail={detail} hasPermission={hasPermission}
                 orderImages={orderImages} onViewImage={setViewImage} />
@@ -1077,7 +1088,7 @@ export function OrderDetailsPage(props: Props) {
             onSendSignature={!pendingEquipment && !monitorView && hasPermission("documents.signatures.send") ? () => {setSignaturePreferredDocType(null);setSignatureRequestOpen(true);} : undefined}
             onOpenQuote={()=>setDetailSection("products-services")}
                  onWhatsApp={!monitorView && (canUseWhatsAppModal || canOpenExternalWhatsApp)
-              ? openOrderWhatsApp
+              ? ()=>openOrderWhatsApp()
               : undefined}
           />
           {!pendingEquipment && !isDisposal && <OrderFinancialSummary detail={detail} formatCurrency={formatCurrency} />}

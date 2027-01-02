@@ -111,6 +111,16 @@ export function supabaseErrorMessage(error: unknown) {
   return systemErrorMessage(error, "Erro desconhecido.");
 }
 
+/** Resolve the actual stored uploader, never the currently viewing operator. */
+export async function getMediaUploadAttribution(mediaId: string) {
+  const { data, error } = await supabase.from("media")
+    .select("uploaded_by,created_at,uploader:profiles!media_uploaded_by_fkey(full_name)")
+    .eq("id", mediaId).maybeSingle();
+  if (error) throw error;
+  const profile = Array.isArray(data?.uploader) ? data.uploader[0] : data?.uploader;
+  return { name: profile?.full_name ?? null, actorId: data?.uploaded_by ?? null, createdAt: data?.created_at ?? null };
+}
+
 export async function getMediaById(mediaId: string) {
   const { data, error } = await supabase.from("media").select("*").eq("id", mediaId).maybeSingle();
   if (error) throw error;

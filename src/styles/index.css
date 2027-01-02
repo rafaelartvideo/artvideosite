@@ -1962,3 +1962,8 @@ button[data-pbx-number-key]:hover:not(:disabled) {
 @keyframes pbx-wait-reveal { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
 .pbx-wait-reveal { animation: pbx-wait-reveal 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .pbx-wait-reveal { animation: none; } }
+
+/* External windows are desktop-only, even in landscape tablet browsers. */
+@media (max-width: 1023px), (pointer: coarse) {
+  .admin-desktop-window-control { display: none !important; }
+}

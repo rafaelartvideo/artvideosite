@@ -36,3 +36,13 @@ test("garantia procedente ou cortesia: abatimento integral sem pagamento e com b
   assert.match(modal, /\{\(completion\.noCustomerCharge \|\| completion\.coverageFree\) \? null : <Section/);
   assert.match(modal, /completion\.coverageFree \? "Cobertura integral da garantia \/ cortesia"/);
 });
+
+test("Conclusão seleciona início da garantia antes de emitir inclusive garantia paga",()=>{
+  const hook=read("src/features/orders/application/useOrderCompletion.ts");
+  const modal=read("src/features/orders/presentation/OrderCompletionModal.tsx");
+  assert.match(hook,/selectWarrantyStart\(String\(organizationId\),String\(targetOrderId\)\)/);
+  assert.ok(hook.indexOf("await selectWarrantyStart(String(detail.organization_id)")<hook.indexOf("const response = (financeEnabled || noCustomerCharge)"));
+  assert.match(hook,/warrantyStart && !warrantyStart.locked/);
+  assert.match(modal,/Data de início da garantia/);
+  assert.match(modal,/completion.warrantyStart.locked\|\|!completion.warrantyStartEditing/);
+});
