@@ -20,7 +20,7 @@ export function DriverDeliveryLabel({org,jobId}:{org:string;jobId:string}){
   if(!item)return null;
   const urls=await evidenceUrls([item.path]);
   if(!urls[item.path])throw Error("Etiqueta indisponível");
-  return {key:item.path,name:"Foto da etiqueta",url:urls[item.path],kind:"label"};
+  return {key:item.path,attribution:{actorId:item.path.split("/")[2]},name:"Foto da etiqueta",url:urls[item.path],kind:"label"};
  }});
  const image=query.data;
  if(query.isPending)return <p className="text-xs text-muted-foreground" role="status">Consultando etiqueta…</p>;

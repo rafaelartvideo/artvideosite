@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/lib/supabase";
 import { createPortal } from "react-dom";
 import { UnionWhatsAppMediaViewer } from "@/features/whatsapp-channels/presentation/UnionWhatsAppMediaViewer";
 import { Camera, Download, MoreVertical, Play, Upload, Video, X } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useMediaUrl } from "@/shared/application/useMediaUrl";
-import { getMediaById, resolveMediaStorageUrl } from "@/shared/infrastructure/media.repository";
+import { getMediaById, getMediaUploadAttribution, resolveMediaStorageUrl } from "@/shared/infrastructure/media.repository";
 import { LoadingSpinner, notifyAdmin } from "@/shared/ui/admin/AdminFeedback";
 import { generatedFileName } from "@/shared/domain/generated-file-name";
 import { AdminButton, Section } from "@/shared/ui/admin/AdminLayout";
@@ -514,6 +516,31 @@ export function OrderImagesField({
 export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrientation, initialRotation, navigation, description = "Imagem vinculada à ordem de serviço." }: {
   image: OrderImage; onClose: () => void; onSaveRotation?: (file: File) => Promise<void> | void; onSaveOrientation?: (degrees: number) => Promise<void>; initialRotation?: number; navigation?: ReactNode; description?: string;
 }) {
+  const { activeOrganizationId, profile, user } = useAuth();
+  const known = image.attribution ?? (image.media?.uploaded_by_name ? {
+    name: image.media.uploaded_by_name, actorId: image.media.uploaded_by, createdAt: image.media.created_at,
+  } : undefined);
+  const authorQuery = useQuery({
+    queryKey: ["order-image-attribution", activeOrganizationId, user?.id, image.mediaId, known?.actorId],
+    enabled: !known?.name && Boolean(known?.actorId || (!image.attribution && image.mediaId)),
+    queryFn: async () => {
+      if (known?.actorId) {
+        const { data, error } = await supabase.from("profiles").select("full_name").eq("id", known.actorId).maybeSingle();
+        if (error) throw error;
+        return { ...known, name: data?.full_name ?? null };
+      }
+      return getMediaUploadAttribution(image.mediaId!);
+    },
+    staleTime: 60_000,
+  });
+  const draft = Boolean(image.file && !image.mediaId && !image.attribution);
+  const author = known?.name || authorQuery.data?.name;
+  const timestamp = known?.createdAt || authorQuery.data?.createdAt || image.media?.created_at;
+  const attribution = {
+    name: draft ? (profile?.full_name ? profile.full_name + " (pendente de salvar)" : "Pendente de salvar")
+      : author || (authorQuery.isFetching ? "Consultando…" : "Usuário não identificado"),
+    createdAt: draft ? undefined : timestamp,
+  };
   const isVideo = isOrderVideoImage(image);
   const { url: mediaUrl, loading } = useMediaUrl(image.url ? null : image.mediaId, image.media);
   const url = image.url || mediaUrl;
@@ -556,9 +583,9 @@ export function OrderImageLightbox({ image, onClose, onSaveRotation, onSaveOrien
   </div>;
   return createPortal(<div className="pointer-events-auto" onClick={event=>event.stopPropagation()} onPointerDown={event=>event.stopPropagation()}>
     {url&&isVideo?<UnionWhatsAppMediaViewer url={url} type="video" name={image.name||"Vídeo"} onClose={onClose}
-      navigation={navigation} onDocumentAction={async()=>{ await downloadOrderImage(image,"original",0); }}/>
+      navigation={navigation} attribution={attribution} onDocumentAction={async()=>{ await downloadOrderImage(image,"original",0); }}/>
       :url?<UnionWhatsAppMediaViewer url={url} type="image" name={image.name||"Imagem"} onClose={onClose}
-      initialRotation={baseRotation} onSaveRotation={saveRotation} navigation={navigation} imageDownloads={downloadActions}/>
+      initialRotation={baseRotation} onSaveRotation={saveRotation} navigation={navigation} attribution={attribution} imageDownloads={downloadActions}/>
       :<div role="dialog" aria-label={description} className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-3 bg-black/55 text-white">
         {loading?<LoadingSpinner size="sm"/>:<p>Imagem indisponível.</p>}
         <AdminButton variant="secondary" onClick={onClose}>Fechar</AdminButton>

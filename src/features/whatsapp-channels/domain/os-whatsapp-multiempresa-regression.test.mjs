@@ -79,7 +79,7 @@ test("WhatsApp da OS antecipa codigo sem antecipar consultas e revela a conversa
   // A conversa continua protegida pelo os_join; nao prefetch de mensagens/contatos.
   assert.match(modal, /"order_recipients"/);
   assert.match(modal, /"os_join"/);
-  assert.match(inbox, /if\(conversationOpeningError \|\| selected\?\.id===initialConversationId\)/);
+  assert.match(inbox, /if\(selected\?\.id===initialConversationId && !conversationOpening\)/);
   assert.match(inbox, /!conversationOpening && \(!embedded \|\| embeddedFullControls/);
   assert.match(inbox, /conversationOpening \? <div role="status"/);
   assert.match(inbox, /messagesResolvedId!==selectedId && !conversationOpeningError/);
@@ -112,7 +112,7 @@ test("WhatsApp e Nova OS usam modais moviveis sem duplicar fundo escuro", () => 
   assert.match(dialog, /ref=\{dragHeaderRef\}/);
   assert.match(dialog, /data-admin-dialog-drag-handle=\{draggable \? "true" : undefined\}/);
   assert.match(dialog, /showOverlay=\{floatingDesktop \? false : showOverlay\}/);
-  assert.match(modal, /hideHeader=\{state.status==="ready" && embeddedReady && !signatureLink\}/);
+  assert.match(modal, /hideHeader=\{compactWindow && conversationVisible && !signatureLink\}/);
   assert.match(modal, /Nova OS/);
   assert.match(modal, /<EmbeddedNewOrder/);
   assert.match(modal, /initialCustomerId=\{newOrder\.customerId\}/);
@@ -1174,15 +1174,16 @@ test("Abas usam cache curto, Não lidas consulta todas as páginas e não fecha 
 });
 
 
-test("OS abre WhatsApp sem destacamento; janela legada pode reintegrar sem expor telefone na URL",()=>{
+test("OS abre WhatsApp destacável apenas no desktop e reintegra sem expor telefone na URL",()=>{
   const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
   const popout=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppOrderPage.tsx");
   const app=read("src/app/App.tsx");
   const manager=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppWindowManager.ts");
-  assert.doesNotMatch(modal,/window\.open\(detachedWhatsAppOrderUrl/);
-  assert.match(modal,/floating modal=\{false\} hideHeader=/);
+  assert.match(modal,/window\.open\(detachedWhatsAppOrderUrl/);
+  assert.match(modal,/const canDetach=!compactWindow && source.kind==="order"/);
+  assert.match(modal,/draggable=\{!compactWindow\} floating=\{!compactWindow\} modal=\{!compactWindow\} hideHeader=/);
   assert.match(manager,/admin\/whatsapp-destacado/);
-  assert.doesNotMatch(modal,/aria-label="Destacar janela"/);
+  assert.match(modal,/className="admin-desktop-window-control hidden md:inline-flex" aria-label="Destacar janela"/);
   assert.match(modal,/data-whatsapp-detached-order=\{orderId\}/);
   assert.match(modal,/onReintegrate\(chosenRecipient,signatureLink\?currentSignatureDraft\(\):undefined\)/);
   assert.match(popout,/UnionWhatsAppActivityProvider/);
@@ -1224,7 +1225,7 @@ test("Janela WhatsApp destacada aplica o layout desktop do compositor em 768px s
 });
 
 
-test("WhatsApp mantém reintegração de janelas legadas sem abrir novos pop-ups",()=>{
+test("WhatsApp mantém reintegração e usa um único pop-up no desktop",()=>{
   const modal=read("src/features/whatsapp-channels/presentation/WhatsAppConversationModal.tsx");
   const manager=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppWindowManager.ts");
   const popup=read("src/features/whatsapp-channels/presentation/DetachedWhatsAppOrderPage.tsx");
@@ -1232,8 +1233,9 @@ test("WhatsApp mantém reintegração de janelas legadas sem abrir novos pop-ups
   assert.match(modal,/registerDetachedWhatsAppWindow\(popup,\{\.\.\.context,source:\{\.\.\.context.source,documentOptions:options\?\?context.source.documentOptions,initialMessage:context.source.signatureLink\?draft\?\?context.source.initialMessage:context.source.initialMessage\}\}\)/);
   assert.match(manager,/current\.context!==context/);
   assert.match(manager,/documentOptions:options/);
-  assert.doesNotMatch(modal,/detachedWhatsAppPopupName\(\)/);
-  assert.doesNotMatch(modal,/resizable=no/);
+  assert.match(modal,/detachedWhatsAppPopupName\(\)/);
+  assert.match(modal,/if\(!canDetach \|\| source.kind!=="order"\)return;/);
+  assert.match(modal,/popup=yes,width=1120,height=850,resizable=no/);
   assert.match(manager,/let session:Session\|null=null/);
   assert.match(manager,/const popupName="union_whatsapp_detached_"/);
   assert.match(manager,/current\.context=context/);
@@ -1985,4 +1987,41 @@ test("WhatsApp: menu de importação valida empresa, conversa, cliente e OS; bar
   assert.match(inbox,/navigator\.geolocation\.getCurrentPosition/);
   assert.match(inbox,/mobileWhatsApp:selected.id/);
   assert.ok((await transformWithEsbuild(media,"WhatsAppImportOrderMedia.tsx",{loader:"tsx"})).code);
+});
+
+
+test("modal mantém título durante consultas e só revela participação com o histórico inicial", async()=>{
+  const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+  assert.match(modal, /title="Atendimento WhatsApp"/);
+  assert.doesNotMatch(modal, /title=\{<span className="sr-only">Atendimento WhatsApp/);
+  assert.match(modal, /const conversationVisible = state.status === "ready" && embeddedReadiness === "conversation"/);
+  assert.match(modal, /conversationVisible && state.participating && <div role="status"/);
+  assert.match(modal, /hideHeader=\{compactWindow && conversationVisible && !signatureLink\}/);
+  assert.match(modal, /setEmbeddedReady\("loading"\)/);
+  assert.match(inbox, /if\(channelReady===false\)\{onEmbeddedReady\("fallback"\);return;\}/);
+  assert.match(inbox, /if\(conversationOpeningError\)\{onEmbeddedReady\("fallback"\);return;\}/);
+  assert.match(inbox, /if\(selected\?\.id===initialConversationId && !conversationOpening\)\s*onEmbeddedReady\("conversation"\)/);
+  assert.ok((await transformWithEsbuild(modal,"WhatsAppConversationModal.tsx",{loader:"tsx"})).code);
+  assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
+});
+
+test("Usar celular fica visível na barra, preservando bloqueio e destino da conversa",async()=>{
+ const inbox=read("src/features/whatsapp-channels/presentation/UnionWhatsAppInboxPage.tsx");
+ const hook=read("src/features/whatsapp-channels/presentation/useCompactWhatsAppLayout.ts");
+ assert.match(hook,/max-width: 1023px\), \(pointer: coarse\)/);
+ assert.match(hook,/useSyncExternalStore\(subscribe, snapshot/);
+ assert.match(modal,/minimizable=\{!compactWindow\}/);
+ const composer=inbox.slice(inbox.indexOf("  const renderConversationComposer="),inbox.indexOf("  const renderConversationComposer=")+30000);
+ assert.match(composer,/mobileAvailable && <button type="button" aria-label="Usar celular"/);
+ assert.ok(composer.indexOf('aria-label="Usar celular"')<composer.indexOf('aria-label="Mais opções da conversa"'));
+ assert.match(composer,/capture="environment" className="hidden" aria-label="Tirar foto para a conversa"/);
+ assert.match(composer,/capture="environment" className="hidden" aria-label="Gravar vídeo para a conversa"/);
+ assert.match(composer,/mobileWhatsApp:selected.id/);
+ assert.match(composer,/conversation:selected.id/);
+ assert.match(composer,/if\(restricted \|\| !navigator.geolocation \|\| busy\)return;/);
+ assert.match(composer,/const mobileAvailable=Boolean\(!compactConversation &&/);
+ assert.match(composer,/const localCaptureAvailable=Boolean\(compactConversation && !restricted && mediaEnabled\)/);
+ assert.match(composer,/restricted && <p[^>]*>Orçamento pendente/);
+ assert.match(composer,/onClick=\{insertLocation\}/);
+ assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
 });

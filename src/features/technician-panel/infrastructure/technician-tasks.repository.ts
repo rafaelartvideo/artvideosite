@@ -72,7 +72,7 @@ export type TechnicianOrderDetails = {
   customer_document?: string | null;
   customer_type?: string | null;
   customer_address?: TechnicianTask["service_address"];
-  equipment_photos?: Array<{ id: string; name: string | null; path: string; kind: "label" | "equipment" }>;
+  equipment_photos?: Array<{ media_id?: string; uploaded_by?: string | null; uploaded_by_name?: string | null; created_at?: string; id: string; name: string | null; path: string; kind: "label" | "equipment" }>;
   equipment_model?: string | null;
   technical_values?: Array<{ id: string; label: string; type: string; value: string | null }>;
   items: TechnicianOrderItem[];
@@ -191,6 +191,8 @@ export type GpsCapture = {
 };
 
 export type TechnicianPhoto = {
+  uploaded_by?: string | null;
+  uploaded_by_name?: string | null;
   id: string;
   path: string;
   created_at: string;
