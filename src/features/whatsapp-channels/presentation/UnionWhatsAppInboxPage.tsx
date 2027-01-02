@@ -666,6 +666,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
   const cameraPhotoRef = useRef<HTMLInputElement | null>(null);
   const cameraVideoRef = useRef<HTMLInputElement | null>(null);
   const compactConversation = useCompactWhatsAppLayout();
+  useEffect(()=>{if(compactConversation)setActionPanel(current=>current==="mobile"?null:current);},[compactConversation]);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const discardRecordingRef = useRef(false);
@@ -3062,7 +3063,8 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
     const osDraft=first&&!finished&&embedded?embeddedDraft:undefined;
     const busy=orderImagePreparing || (first&&(finished?sendingFinishedMessage:osDraft?osDraft.starting:starting));
     const mediaEnabled=!first || finished || Boolean(canSend && ((osDraft && (canAction("start") || shortcutToken)) || (newConversationDraft && canAction("start"))));
-    const mobileAvailable=Boolean(activeOrganizationId && mediaEnabled && selected && (!first || finished));
+    const mobileAvailable=Boolean(!compactConversation && activeOrganizationId && mediaEnabled && selected && (!first || finished));
+    const localCaptureAvailable=Boolean(compactConversation && !restricted && mediaEnabled);
     const insertLocation=()=>{
       if(restricted || !navigator.geolocation || busy)return;
       const org=activeOrganizationId, thread=selectedId, account=activeChannelPhone;
@@ -3136,7 +3138,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                     className={`attendance-composer-tools order-1 flex h-10 shrink-0 items-center justify-center gap-1.5 border-r border-border px-2 text-xs font-semibold text-foreground hover:bg-muted xl:order-none xl:h-12 ${detachedWindow ? "md:order-none md:h-12" : ""} ${actionPanel==="mobile"?"bg-primary-soft text-primary":""}`}>
                     <Smartphone size={18}/> <span>Usar celular</span>
                   </button>}
-                  {compactConversation && mobileAvailable && <>
+                  {localCaptureAvailable && <>
                     <input ref={cameraPhotoRef} type="file" accept="image/jpeg,image/png" capture="environment" className="hidden" aria-label="Tirar foto para a conversa"
                       onChange={event=>{const file=event.currentTarget.files?.[0]||null;event.currentTarget.value="";setActionPanel(null);void onChooseMedia(file);}}/>
                     <input ref={cameraVideoRef} type="file" accept="video/mp4,video/3gpp" capture="environment" className="hidden" aria-label="Gravar vídeo para a conversa"
@@ -3173,6 +3175,10 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                       className={`absolute inset-x-0 bottom-[calc(100%+8px)] z-[60] flex w-full max-w-[640px] flex-col overflow-hidden rounded-xl border border-border bg-card p-3 text-foreground shadow-xl ${actionPanel==="actions"?"max-h-[min(44dvh,320px)]":"h-[min(44dvh,320px)]"}`}>
                       {actionPanel==="actions" ? <div className="min-h-0 space-y-1 overflow-y-auto">
                         <p className="px-2 pb-1 text-xs font-bold text-muted-foreground">Opções da conversa</p>
+                        {localCaptureAvailable && <>
+                          <button type="button" role="menuitem" disabled={busy||Boolean(replyTarget)} onClick={()=>cameraPhotoRef.current?.click()} className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-40"><Camera size={17}/> Tirar foto</button>
+                              <button type="button" role="menuitem" disabled={busy||Boolean(replyTarget)} onClick={()=>cameraVideoRef.current?.click()} className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-40"><Video size={17}/> Gravar vídeo</button>
+                        </>}
                         {!restricted && selected && (!first||finished) && <button type="button" role="menuitem" disabled={!navigator.geolocation || busy}
                           onClick={insertLocation} className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-40"><MapPin size={17}/> Inserir minha localização</button>}
                         {!restricted && <button type="button" role="menuitem" onClick={()=>void openQuickReplies()}
@@ -3201,14 +3207,7 @@ export function UnionWhatsAppInboxPage({ onBack, onConfigure, onOpenSection, set
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto">
                         {actionPanel==="mobile" && mobileAvailable ? <div className="space-y-2">
-                          {compactConversation ? <>
-                            {restricted ? <p className="rounded-md bg-muted p-2 text-xs text-muted-foreground">Orçamento pendente. Só é permitido enviar documentos e mídias já vinculados à OS.</p> : <>
-                              <button type="button" role="menuitem" disabled={busy||Boolean(replyTarget)} onClick={()=>cameraPhotoRef.current?.click()} className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-40"><Camera size={17}/> Tirar foto</button>
-                              <button type="button" role="menuitem" disabled={busy||Boolean(replyTarget)} onClick={()=>cameraVideoRef.current?.click()} className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-40"><Video size={17}/> Gravar vídeo</button>
-                              <button type="button" role="menuitem" disabled={busy||Boolean(replyTarget)} onClick={()=>{setActionPanel(null);mediaInputRef.current?.click();}} className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-40"><Paperclip size={17}/> Selecionar arquivo</button>
-                              <button type="button" role="menuitem" disabled={!navigator.geolocation||busy} onClick={insertLocation} className="flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm hover:bg-muted disabled:opacity-40"><MapPin size={17}/> Inserir minha localização</button>
-                            </>}
-                          </> : activeOrganizationId && selected && <div className="space-y-2 text-center">
+                          {activeOrganizationId && selected && <div className="space-y-2 text-center">
                             <div className="mx-auto w-fit rounded-md bg-white p-2"><QRCodeSVG value={new URL((sourceOrderId?"/admin/orders/"+encodeURIComponent(sourceOrderId):"/admin/tools/union-whatsapp")+"?"+new URLSearchParams(sourceOrderId?{org:activeOrganizationId,mobileWhatsApp:selected.id}:{org:activeOrganizationId,conversation:selected.id}).toString(),window.location.origin).href} size={164} level="M" marginSize={2}/></div>
                             <p className="text-xs text-muted-foreground">Escaneie o QR Code e entre no CRM pelo celular para abrir esta conversa e enviar fotos, vídeos ou localização.</p>
                             {restricted && <p className="text-xs text-muted-foreground">Orçamento pendente: o bloqueio de envio continua valendo no celular.</p>}

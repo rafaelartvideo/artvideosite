@@ -2,6 +2,7 @@ import { buildOrderPrintDocumentHtml, getOrderPrintFooterMetadata, orderPrintSaf
 import { generatedFileName } from "@/shared/domain/generated-file-name";
 import {
   copyComputedStyle,
+  freezeContainedPrintImages,
   freezeRasterOptions,
   html2pdfMarginOrder,
   signatureSlotFromGeometry,
@@ -181,6 +182,7 @@ export async function freezeOrderPrintPdf(
     // computed rule inline first so grid, logo sizing, typography and break rules
     // survive that clone exactly as rendered in the print iframe.
     inlineComputedStyles(doc, doc.body);
+    freezeContainedPrintImages(doc);
     unlockCaptureRoot(doc.body);
     void doc.body.offsetHeight;
 

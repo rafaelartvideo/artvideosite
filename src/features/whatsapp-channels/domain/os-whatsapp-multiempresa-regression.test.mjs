@@ -2019,7 +2019,9 @@ test("Usar celular fica visível na barra, preservando bloqueio e destino da con
  assert.match(composer,/mobileWhatsApp:selected.id/);
  assert.match(composer,/conversation:selected.id/);
  assert.match(composer,/if\(restricted \|\| !navigator.geolocation \|\| busy\)return;/);
- assert.match(composer,/restricted \? <p[^>]*>Orçamento pendente/);
+ assert.match(composer,/const mobileAvailable=Boolean\(!compactConversation &&/);
+ assert.match(composer,/const localCaptureAvailable=Boolean\(compactConversation && !restricted && mediaEnabled\)/);
+ assert.match(composer,/restricted && <p[^>]*>Orçamento pendente/);
  assert.match(composer,/onClick=\{insertLocation\}/);
  assert.ok((await transformWithEsbuild(inbox,"UnionWhatsAppInboxPage.tsx",{loader:"tsx"})).code);
 });

@@ -73,3 +73,52 @@ export function signatureSlotFromGeometry({
     height_mm: rounded(Math.max(1, (slotBottomPx - slotTopPx) / mm)),
   };
 }
+
+/** The print layout uses object-fit: contain. html2canvas does not implement it.
+ * Calculate the same centered image rectangle without changing the photo frame.
+ */
+export function containPhotoGeometry(naturalWidth, naturalHeight, boxWidth, boxHeight) {
+  if (![naturalWidth,naturalHeight,boxWidth,boxHeight].every(value => Number.isFinite(value) && value > 0)) return null;
+  const scale = Math.min(boxWidth / naturalWidth, boxHeight / naturalHeight);
+  const width = naturalWidth * scale;
+  const height = naturalHeight * scale;
+  return { width, height, left: (boxWidth - width) / 2, top: (boxHeight - height) / 2 };
+}
+
+/** Freeze the existing rendered frame, but make the inner raster dimensions
+ * explicit. Unlike a canvas re-encode, this keeps private-storage sources and
+ * their CORS handling untouched. Never change the original print HTML.
+ */
+export function freezeContainedPrintImages(doc) {
+  const view = doc.defaultView;
+  if (!view) return;
+  const px = value => Number.parseFloat(value) || 0;
+  for (const image of Array.from(doc.images)) {
+    const style = view.getComputedStyle(image);
+    if (style.objectFit !== "contain") continue;
+    // All contained photos in the print template use the default centered
+    // position. The browser's natural dimensions already account for EXIF.
+    if (style.objectPosition !== "50% 50%") continue;
+    const rect = image.getBoundingClientRect();
+    const paddingLeft = px(style.paddingLeft), paddingTop = px(style.paddingTop);
+    const boxWidth = rect.width - px(style.borderLeftWidth) - px(style.borderRightWidth) - paddingLeft - px(style.paddingRight);
+    const boxHeight = rect.height - px(style.borderTopWidth) - px(style.borderBottomWidth) - paddingTop - px(style.paddingBottom);
+    const fit = containPhotoGeometry(image.naturalWidth, image.naturalHeight, boxWidth, boxHeight);
+    if (!fit || !image.parentNode) continue;
+    const frame = doc.createElement("div");
+    // All computed styles were inlined before entry. Preserve the border,
+    // background, outer size, margins, flex/grid role and page-break geometry.
+    frame.style.cssText = image.style.cssText;
+    Object.assign(frame.style, { position: "relative", boxSizing: "border-box", width: rect.width + "px", height: rect.height + "px", overflow: "hidden" });
+    image.parentNode.insertBefore(frame, image);
+    frame.appendChild(image);
+    image.style.cssText = "";
+    Object.assign(image.style, {
+      position: "absolute", display: "block", boxSizing: "border-box",
+      width: fit.width + "px", height: fit.height + "px",
+      left: (paddingLeft + fit.left) + "px", top: (paddingTop + fit.top) + "px",
+      maxWidth: "none", maxHeight: "none", margin: "0", padding: "0", border: "0",
+      objectFit: "fill", transform: "none", background: "transparent",
+    });
+  }
+}
