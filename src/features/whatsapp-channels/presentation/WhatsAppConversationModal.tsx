@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ClipboardCopy, PanelTop, QrCode, X, LockKeyhole } from "lucide-react";
+import { ClipboardCopy, ExternalLink, PanelTop, QrCode, X, LockKeyhole } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { useCompactWhatsAppLayout } from "./useCompactWhatsAppLayout";
 import { WhatsAppDraftConversation } from "./WhatsAppDraftConversation";
 import { adminPath } from "@/features/admin-shell/admin-routes";
 import { WhatsAppBrandIcon } from "@/shared/ui/icons/WhatsAppBrandIcon";
@@ -13,7 +14,7 @@ import { systemErrorMessage } from "@/shared/domain/error-message";
 import { operateUnionWhatsAppInbox, startUnionWhatsAppWithFirstAttachment, startUnionWhatsAppWithFirstMessage, type WhatsAppOrderAttachment } from "@/features/whatsapp-channels/infrastructure/union-whatsapp-inbox.repository";
 import { formatWhatsAppPhone, WhatsAppContactAvatar } from "./WhatsAppInboxVisuals";
 import {
-  addDetachedReattachListener,
+  addDetachedReattachListener, detachedWhatsAppOrderUrl, detachedWhatsAppPopupName,
   registerDetachedWhatsAppWindow, reuseDetachedWhatsAppWindow,
 } from "./DetachedWhatsAppWindowManager";
 
@@ -99,8 +100,9 @@ type Props = {
   onReintegrate?: (recipient: Recipient | null, draft?:string) => void;
 };
 
-export function WhatsAppConversationModal({ open, onClose, context, detached=false, onReintegrate }: Props) {
+export function WhatsAppConversationModal({ open, onClose, context, detached=false, onDetach, onReintegrate }: Props) {
   const { organizationId, source } = context;
+  const compactWindow = useCompactWhatsAppLayout();
   const documentLoader=source.kind==="order"?source.loadDocumentOptions:undefined;
   const [loadedDocumentOptions,setLoadedDocumentOptions]=useState<Array<{id:string;label:string}>|null>(null);
   const [documentsLoading,setDocumentsLoading]=useState(Boolean(documentLoader));
@@ -371,8 +373,32 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
     }
   };
 
+  const canDetach=!compactWindow && source.kind==="order" && !source.onNotificationSent && !signatureLink && !detached && Boolean(onDetach)
+    && organizationId===activeOrganizationId && canViewInbox;
+  const detachOrder=()=>{
+    if(!canDetach || source.kind!=="order")return;
+    // A stable window name prevents duplicate floating windows for each OS.
+    // Browsers can ignore "resizable=no" (an advisory feature, not a lock).
+    // The actual window is opened synchronously inside the operator's click.
+    const popup=window.open(detachedWhatsAppOrderUrl(context),
+      detachedWhatsAppPopupName(),
+      "popup=yes,width=1120,height=850,resizable=no,scrollbars=yes");
+    if(!popup){
+      notifyAdmin("O navegador bloqueou a janela. Permita pop-ups da Union World e tente novamente.","error");
+      return;
+    }
+    onDetach?.(popup,signatureLink?currentSignatureDraft():undefined,documentOptions);
+    popup.focus();
+    onClose();
+  };
   const headerActions=<>
     {signatureLink&&<><AdminButton variant="secondary" size="sm" onClick={()=>setShowSignatureQr(value=>!value)}><QrCode size={15}/> {showSignatureQr?"Ocultar QR":"Mostrar QR"}</AdminButton><AdminButton variant="secondary" size="sm" onClick={()=>void navigator.clipboard.writeText(signatureLink).then(()=>notifyAdmin("Link copiado.","success")).catch(()=>notifyAdmin("Não foi possível copiar o link.","error"))}><ClipboardCopy size={15}/> Copiar link</AdminButton></>}
+    {canDetach && <AdminButton variant="secondary" size="sm" className="admin-desktop-window-control hidden md:inline-flex" aria-label="Destacar janela"
+      title="Abrir o Atendimento WhatsApp em uma janela independente"
+      disabled={documentsLoading}
+      onClick={detachOrder}>
+      <ExternalLink size={15}/> <span>Destacar janela</span>
+    </AdminButton>}
     {detached && onReintegrate && <AdminButton variant="secondary" size="sm"
       title="Reintegrar o atendimento ao modal na OS"
       onClick={()=>onReintegrate(chosenRecipient,signatureLink?currentSignatureDraft():undefined)}>
@@ -554,7 +580,7 @@ export function WhatsAppConversationModal({ open, onClose, context, detached=fal
       </section>
     : <AdminDialog
         open={open} onClose={onClose} title="Atendimento WhatsApp"
-        floating modal={false} hideHeader={conversationVisible && !signatureLink} headerActions={headerActions} minimizable={false}
+        draggable={!compactWindow} floating={!compactWindow} modal={!compactWindow} hideHeader={compactWindow && conversationVisible && !signatureLink} headerActions={headerActions} minimizable={!compactWindow}
         className="!h-[min(80dvh,760px)] !min-h-0 !w-[calc(100vw-1rem)] !max-w-[1080px] sm:!w-[calc(100vw-2rem)] max-md:!left-0 max-md:!right-0 max-md:!top-[var(--admin-shell-header-height,4rem)] max-md:!bottom-0 max-md:!h-[calc(100dvh-var(--admin-shell-header-height,4rem))] max-md:!max-h-none max-md:!w-screen max-md:!max-w-none max-md:!translate-x-0 max-md:!translate-y-0 max-md:!rounded-none max-md:!border-0 max-md:!shadow-none"
         bodyClassName="!flex !min-h-0 !flex-col !overflow-hidden !p-0">
         {conversationBody}

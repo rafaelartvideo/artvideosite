@@ -430,7 +430,7 @@ test("atendimento de assinatura mantém somente ações necessárias, documentos
  assert.match(modal,/!signatureLink && canCreateOrder/);
  assert.match(modal,/signature_invite:true/);
  assert.match(modal,/found.signature_next_action==="assume".*operateUnionWhatsAppInbox/);
- assert.doesNotMatch(modal,/aria-label="Destacar janela"/);
+ assert.match(modal,/const canDetach=!compactWindow && source.kind==="order" && !source.onNotificationSent && !signatureLink/);
  assert.match(modal,/currentSignatureDraft/);
  assert.match(modal,/const conversationBody=signatureLink\?/);
  assert.match(modal,/showSignatureQr&&<aside/);
