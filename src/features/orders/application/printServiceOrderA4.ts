@@ -4,7 +4,8 @@ import { readSignatureEmployeeCpf } from "@/features/documents/infrastructure/si
 import { getOrderChecklist } from "@/features/checklists/infrastructure/checklists.repository";
 import { isOrderVideoMimeType } from "@/features/orders/domain/order-image";
 import type { PrintTemplate } from "@/features/documents/domain/print-template";
-import { openPrintWindow, renderOrderPrintDocument } from "@/features/documents/domain/order-print-document";
+import { freezeOrderPrintPdf } from "@/features/documents/domain/order-print-pdf-freeze";
+import { printPdfDirect } from "@/features/print-center/application/document-print-direct";
 import { listPrintTemplates, loadPrintTemplateEditorValue } from "@/features/documents/infrastructure/documents.repository";
 import { getCompanyPrintContext } from "@/features/settings/infrastructure/company-settings.repository";
 import { resolveMediaStorageUrl } from "@/shared/infrastructure/media.repository";
@@ -30,10 +31,6 @@ export async function printServiceOrderA4({
   printedBy?: string | null;
   canPrintChecklists: boolean;
 }) {
-  const popup = openPrintWindow();
-  if (!popup) throw new Error("O navegador bloqueou a janela de impressão. Permita pop-ups para este site.");
-
-  try {
     if (!order?.id || !order?.organization_id) throw new Error("A OS não possui empresa definida.");
 
     const templateResult = await listPrintTemplates();
@@ -87,7 +84,7 @@ export async function printServiceOrderA4({
       technical_values: technicalValuesResult.data || [],
     };
     const publicTracking = await loadPublicTrackingPrint(printOrder, configuredTemplate.selectedFields);
-    renderOrderPrintDocument(popup, configuredTemplate, {
+    const frozen=await freezeOrderPrintPdf(configuredTemplate, {
       order: printOrder,
       publicTracking,
       equipmentPhotos: await loadOrderPrintEquipmentPhotos(printOrder, configuredTemplate.selectedFields),
@@ -100,8 +97,5 @@ export async function printServiceOrderA4({
       printedBy,
       company,
     });
-  } catch (error) {
-    popup.close();
-    throw error;
-  }
+    await printPdfDirect({org:String(order.organization_id),name:"Ordem de serviço "+String(printOrder.os_number||""),blob:frozen.blob,kind:"a4"});
 }

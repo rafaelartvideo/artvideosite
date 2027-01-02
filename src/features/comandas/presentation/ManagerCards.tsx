@@ -1,3 +1,4 @@
+import { printHtmlDirect } from "@/features/print-center/application/document-print-direct";
 import { useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { AdminButton } from "@/shared/ui/admin/AdminLayout";
@@ -14,7 +15,7 @@ const PRINT_STYLE = "body{margin:0;font-family:Arial,sans-serif}main{display:fle
   + "align-items:center;justify-content:center;gap:3mm;break-inside:avoid;text-align:center}figure strong{font-size:30pt}figure span{font-size:9pt}";
 
 export function ManagerCards() {
-  const { board, repository, refresh } = useComandas();
+  const { board, repository, refresh, organizationId } = useComandas();
   const [cards, setCards] = useState(String(board.cards.length || 100));
   const [tables, setTables] = useState(String(board.tables.length || 20));
   const [from, setFrom] = useState("1");
@@ -40,13 +41,12 @@ export function ManagerCards() {
     }
   };
 
-  const print = () => {
-    const win = window.open("", "_blank");
-    if (!win || !printRef.current) return notifyAdmin("Libere a janela de impressão no navegador.", "error");
-    win.document.write("<!doctype html><title>Comandas</title><style>" + PRINT_STYLE + "</style><main>" + printRef.current.innerHTML + "</main>");
-    win.document.close();
-    win.focus();
-    win.print();
+  const print = async () => {
+    if (!printRef.current) return;
+    try{
+      await printHtmlDirect({org:organizationId,name:"Cartões de comandas "+from+" a "+to,kind:"a4",html:"<!doctype html><title>Comandas</title><style>"+PRINT_STYLE+"</style><main>"+printRef.current.innerHTML+"</main>"});
+      notifyAdmin("Cartões enviados à fila de impressão.","success");
+    }catch(error){notifyAdmin(errorText(error),"error");}
   };
 
   return <div className="flex max-w-3xl flex-col gap-4">

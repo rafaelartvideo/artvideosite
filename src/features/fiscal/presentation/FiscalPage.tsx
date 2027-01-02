@@ -1,10 +1,13 @@
+import {printPdfDirect} from "@/features/print-center/application/document-print-direct";
+import {notifyAdmin} from "@/shared/ui/admin/AdminFeedback";
+import {systemErrorMessage} from "@/shared/domain/error-message";
 import { AdminProgressiveTable } from "@/shared/ui/admin/AdminProgressiveTable";
 import { useProgressivePageQuery } from "@/shared/application/useProgressivePageQuery";
 import { FiscalManifestationDialog, ManifestationBadge, ManifestationMenu, canManifestKind, type ManifestationKind, type ManifestationRecord, type ManifestationTarget } from "./FiscalManifestationDialog";
 import {FiscalRemoteDraftEditor} from "./FiscalRemoteDraftEditor";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, FilePlus2, Settings, CodeXml, Eye, ExternalLink, ClipboardList, Loader2, FilePenLine, Trash2, Ban, History, AlertCircle } from "lucide-react";
+import { FileText, FilePlus2, Settings, CodeXml, Eye, ExternalLink, ClipboardList, Loader2, FilePenLine, Trash2, Ban, History, AlertCircle, Printer } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/shared/ui/primitives/popover";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
@@ -290,24 +293,28 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
       void queryClient.invalidateQueries({queryKey:["fiscal-workspace",organizationId]});
     }
   }
-  async function download(documentId:string,kind:"xml"|"pdf"="xml",operationId?:string|null,portalId?:string|null){
+  async function download(documentId:string,kind:"xml"|"pdf"="xml",operationId?:string|null,portalId?:string|null,print=false){
     if(downloading)return;
-    setDownloading(documentId+":"+kind);setError("");
+    setDownloading(documentId+":"+(print?"print":kind));setError("");
     try{
       if(operationId||portalId){
         const file=await fiscalWorkspaceCall<{contentBase64:string;filename:string;mime:string}>(operationId?"issued_crm_download":"portal_issued_download",organizationId,{...(operationId?{operationId}:{portalId}),kind:kind==="xml"?"authorized":"pdf"});
-        const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0))],{type:file.mime}));
+        const blob=new Blob([Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0))],{type:file.mime});
+        if(print){await printPdfDirect({org:organizationId,name:file.filename,blob});notifyAdmin("Documento fiscal enviado à fila de impressão.","success");return;}
+        const url=URL.createObjectURL(blob);
         try{const link=document.createElement("a");link.href=url;link.download=file.filename;link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
       }else if(kind==="pdf"){
         const result=await invoke<{data:{contentBase64:string;filename:string}}>({action:"download",organizationId,documentId,kind});
         const bytes=Uint8Array.from(atob(result.data.contentBase64),c=>c.charCodeAt(0));
-        const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+        const blob=new Blob([bytes],{type:"application/pdf"});
+        if(print){await printPdfDirect({org:organizationId,name:result.data.filename,blob});notifyAdmin("Documento fiscal enviado à fila de impressão.","success");return;}
+        const url=URL.createObjectURL(blob);
         try{const link=document.createElement("a");link.href=url;link.download=result.data.filename;link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
       }else{
         const result=await invoke<{data:{url:string}}>({action:"download",organizationId,documentId,kind});
         const link=document.createElement("a");link.href=result.data.url;link.rel="noopener noreferrer";link.click();
       }
-    }catch{setError(kind==="pdf"?"Não foi possível baixar o documento auxiliar. Verifique a disponibilidade no Fiscontrole.":"Não foi possível baixar o XML.");}finally{setDownloading(null);}
+    }catch(error){setError(print?systemErrorMessage(error,"Não foi possível imprimir o documento fiscal."):kind==="pdf"?"Não foi possível baixar o documento auxiliar. Verifique a disponibilidade no Fiscontrole.":"Não foi possível baixar o XML.");}finally{setDownloading(null);}
   }
 
   const eventAction=(doc:DocumentRow)=>activeTab==="issued"&&canEvents&&doc.operation_id&&<>{doc.crm_state!=="cancelled"&&hasPermission("fiscal.events.cancel")&&<AdminIconButton variant="quaternary" ariaLabel="Cancelar nota fiscal" title="Cancelar nota fiscal" onClick={()=>{setEventHint({model:doc.document_type==="nfse"?"NFSE":"55",number:doc.document_number});setEventMode("cancel");setEventOperation(doc.operation_id!);}}><Ban size={16}/></AdminIconButton>}{(doc.document_type==="nfe"||doc.crm_state==="cancelled")&&<AdminIconButton ariaLabel="Eventos fiscais" title="Consultar eventos fiscais" onClick={()=>{setEventHint({model:doc.document_type==="nfse"?"NFSE":"55",number:doc.document_number});setEventMode("events");setEventOperation(doc.operation_id!);}}><FilePenLine size={16}/></AdminIconButton>}</>;
@@ -319,7 +326,7 @@ function FiscalWorkspace({organizationId}:{organizationId:string}){
     const pdfOperationId=doc.crm_state==="authorized"?doc.operation_id:undefined;
     const portalId=doc.portal_state==="authorized"?doc.portal_id:undefined;
     const pdfAvailable=!!pdfOperationId||!!portalId||["nfe","cte"].includes(doc.document_type)&&/^\d{44}$/.test(doc.fiscal_key);
-    return <><AdminIconButton ariaLabel="Baixar XML" title="Baixar XML" disabled={downloading!==null} loading={downloading===doc.id+":xml"} onClick={()=>void download(doc.id,"xml",operationId,doc.portal_only?portalId:undefined)}><CodeXml size={16}/></AdminIconButton>{pdfAvailable&&<AdminIconButton ariaLabel="Baixar PDF" title="Baixar PDF" disabled={downloading!==null} loading={downloading===doc.id+":pdf"} onClick={()=>void download(doc.id,"pdf",pdfOperationId,portalId)}><FileText size={16}/></AdminIconButton>}</>;
+    return <><AdminIconButton ariaLabel="Baixar XML" title="Baixar XML" disabled={downloading!==null} loading={downloading===doc.id+":xml"} onClick={()=>void download(doc.id,"xml",operationId,doc.portal_only?portalId:undefined)}><CodeXml size={16}/></AdminIconButton>{pdfAvailable&&<AdminIconButton ariaLabel="Baixar PDF" title="Baixar PDF" disabled={downloading!==null} loading={downloading===doc.id+":pdf"} onClick={()=>void download(doc.id,"pdf",pdfOperationId,portalId)}><FileText size={16}/></AdminIconButton>}{pdfAvailable&&<AdminIconButton ariaLabel="Imprimir PDF" title="Imprimir PDF" disabled={downloading!==null} loading={downloading===doc.id+":print"} onClick={()=>void download(doc.id,"pdf",pdfOperationId,portalId,true)}><Printer size={16}/></AdminIconButton>}</>;
   };
   return <div className="min-w-0 space-y-4">
     <PageHeader title={<span className="inline-flex items-center gap-2">Fiscal {status.isSuccess&&hasPermission("fiscal.settings.manage")&&<button type="button" aria-label="Configurações fiscais" title="Configurações fiscais" onClick={()=>setSettingsOpen(true)} className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground transition hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><Settings size={20} strokeWidth={2}/></button>}</span>} subtitle="Documentos fiscais e integração da empresa." actions={status.isSuccess&&canStandalone&&<AdminButton onClick={()=>setStandaloneOpen(true)}><FilePlus2 size={17}/> Emitir nota</AdminButton>}/>

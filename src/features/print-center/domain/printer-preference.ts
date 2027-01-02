@@ -1,4 +1,4 @@
-export type SharedPrinterServer={id:string;workstation_id?:string|null;default_label_printer?:string|null;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
+export type SharedPrinterServer={id:string;workstation_id?:string|null;default_label_printer?:string|null;default_document_printer?:string|null;default_receipt_printer?:string|null;name:string;enabled:boolean;last_seen_at:string|null;printers:string[];printer_offsets?:Record<string,number>;printer_media?:Record<string,import("./adaptive-label").PrinterMedia>};
 export const serverOnline=(s:SharedPrinterServer)=>s.enabled&&!!s.last_seen_at&&Date.now()-new Date(s.last_seen_at).getTime()<7*60*1000;
 const key=(org:string,uid:string)=>"union-label-destination-v2:"+org+":"+uid;
 const stationKey=(org:string)=>"union-print-browser-station:"+org;
@@ -27,11 +27,19 @@ export function isDocumentPrinter(server:SharedPrinterServer,printer:string):boo
  const paper=server.printer_media?.[printer]?.paper;
  return /\bA4\b/i.test(printer)||!!(paper&&Number.isFinite(paper.width)&&Number.isFinite(paper.height)&&paper.width>=180&&paper.height>=250);
 }
+// Cupons precisam de um perfil térmico explícito (uma coluna, bobina 58/80 mm).
+export function receiptPaperWidth(server:SharedPrinterServer,printer:string):58|80|null{
+ const paper=server.printer_media?.[printer]?.paper;
+ return paper&&paper.columns===1&&paper.height>=100&&(paper.maxWidth===58||paper.maxWidth===80)?paper.maxWidth:null;
+}
+export function isReceiptPrinter(server:SharedPrinterServer,printer:string):boolean{
+ return printer===server.default_receipt_printer||receiptPaperWidth(server,printer)!==null;
+}
 export function isVirtualPrinter(printer:string):boolean{
  return /\b(?:anydesk|microsoft print to pdf|microsoft xps|onenote|fax|pdfcreator|virtual printer)\b/i.test(printer);
 }
 export function labelPrinterOptions(servers:SharedPrinterServer[]){
- return printerOptions(servers).filter(p=>{const [id,printer]=JSON.parse(p.value);const server=servers.find(s=>s.id===id);return !!server&&!isDocumentPrinter(server,printer)&&!isVirtualPrinter(printer);});
+ return printerOptions(servers).filter(p=>{const [id,printer]=JSON.parse(p.value);const server=servers.find(s=>s.id===id);return !!server&&!isDocumentPrinter(server,printer)&&!isReceiptPrinter(server,printer)&&server.default_document_printer!==printer&&!isVirtualPrinter(printer);});
 }
 export function availableLabelPrinter(servers:SharedPrinterServer[],destination:string):boolean{
  return labelPrinterOptions(servers).some(p=>p.online&&p.value===destination);
@@ -141,4 +149,3 @@ export function canRememberStationPrinter(destination:string,local:LocalPrintSta
  if(destination==="none"||destination==="browser")return false;
  try{const pair=JSON.parse(destination);return Array.isArray(pair)&&pair.length===2&&typeof pair[0]==="string"&&typeof pair[1]==="string"&&(mobile||!!local&&pair[0]===local.serverId);}catch{return false;}
 }
-

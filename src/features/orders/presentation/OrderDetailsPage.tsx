@@ -69,12 +69,13 @@ import { OrderQuoteStatusBadge, situationMatchesQuoteStatus, type OrderQuoteStat
 import { preloadEmbeddedWhatsAppConversation, useWhatsAppConversationModal } from "@/features/whatsapp-channels/presentation/WhatsAppConversationModal";
 import { notifyPhoneCallIntegration, phoneContactLinks } from "../domain/order-contact-actions";
 import { PRINT_TEMPLATE_TYPE_LABELS, type PrintTemplate } from "@/features/documents/domain/print-template";
-import { buildOrderPrintDocumentHtml, openPrintWindow, renderOrderPrintDocument } from "@/features/documents/domain/order-print-document";
+import { buildOrderPrintDocumentHtml, openPrintWindow } from "@/features/documents/domain/order-print-document";
 import { freezeOrderPrintPdf } from "@/features/documents/domain/order-print-pdf-freeze";
+import { printPdfDirect } from "@/features/print-center/application/document-print-direct";
 import { loadPublicTrackingPrint } from "@/features/service-tracking/application/public-tracking-print";
 import { buildServiceTrackingUrl } from "@/features/service-tracking/domain/service-tracking-link.mjs";
 import { orderLabelHeading } from "../domain/order-label-print";
-import { createWarrantyCertificatePdfFile, issueWarrantyCertificate, loadWarrantyCertificate, printWarrantyCertificate } from "../application/order-warranty";
+import { createWarrantyCertificatePdfFile, issueWarrantyCertificate, loadWarrantyCertificate } from "../application/order-warranty";
 import { loadPrintTemplateEditorValue } from "@/features/documents/infrastructure/documents.repository";
 import { sendOrderDocumentEmail } from "@/features/documents/infrastructure/order-document-email.repository";
 import { getCompanyPrintContext } from "@/features/settings/infrastructure/company-settings.repository";
@@ -405,15 +406,12 @@ export function OrderDetailsPage(props: Props) {
   };
   const printFiscalFile=async (draftId:string)=>{
     if(printingFiscalId||downloadingFiscalId)return;
-    const popup=openPrintWindow();
-    if(!popup){notifyAdmin("Permita pop-ups para imprimir a nota fiscal.","error");return;}
     setPrintingFiscalId(draftId);
     try{
       const file=await getFiscalFile(draftId,"print");
-      const url=URL.createObjectURL(file);
-      popup.location.replace(url);
-      window.setTimeout(()=>URL.revokeObjectURL(url),300000);
-    }catch(error){popup.close();notifyAdmin(systemErrorMessage(error,"Não foi possível abrir a nota fiscal."),"error");}
+      await printPdfDirect({org:String(detail?.organization_id||""),name:file.name,blob:file});
+      notifyAdmin("Nota fiscal enviada à fila de impressão.","success");
+    }catch(error){notifyAdmin(systemErrorMessage(error,"Não foi possível enviar a nota fiscal à impressora."),"error");}
     finally{setPrintingFiscalId(null);}
   };
   const downloadFiscalFile=async (draftId:string)=>{
@@ -676,19 +674,14 @@ export function OrderDetailsPage(props: Props) {
 
   const printTemplate = async (template: PrintTemplate) => {
     if (printingTemplateId) return;
-    const popup = openPrintWindow();
-    if (!popup) {
-      notifyAdmin("O navegador bloqueou a janela de impressão. Permita pop-ups para este site.", "error");
-      return;
-    }
-
     setPrintingTemplateId(template.id);
     try {
       const prepared = await prepareTemplateDocument(template);
-      renderOrderPrintDocument(popup, prepared.configuredTemplate, prepared.context);
+      const frozen=await freezeOrderPrintPdf(prepared.configuredTemplate,prepared.context);
+      await printPdfDirect({org:String(detail?.organization_id||""),name:generatedFileName(template.name||"Documento",detail?.os_number||"OS"),blob:frozen.blob,kind:"a4"});
+      notifyAdmin("Documento enviado à fila de impressão.","success");
     } catch (error) {
-      popup.close();
-      notifyAdmin(systemErrorMessage(error, "Não foi possível preparar o documento."), "error");
+      notifyAdmin(systemErrorMessage(error, "Não foi possível imprimir o documento."), "error");
     } finally {
       setPrintingTemplateId(null);
     }
@@ -735,11 +728,6 @@ export function OrderDetailsPage(props: Props) {
   const printWarranty = async () => {
     if (!generatesWarranty || !detail?.completed_at || printingWarranty || !canPrintDocuments) return;
     // A impressão nunca gera um certificado. Emissão é uma ação explícita.
-    const popup = openPrintWindow();
-    if (!popup) {
-      notifyAdmin("Permita pop-ups para imprimir o certificado de garantia.", "error");
-      return;
-    }
     setPrintingWarranty(true);
     try {
       const certificate = await loadWarrantyCertificate(detail.organization_id, detail.id);
@@ -748,9 +736,10 @@ export function OrderDetailsPage(props: Props) {
         throw new Error("Certificado não emitido. Use a ação Emitir certificado antes de imprimir.");
       }
       queryClient.setQueryData(["orders", "warranty-certificate", detail.organization_id, detail.id], certificate);
-      await printWarrantyCertificate(certificate, popup);
+      const file=await createWarrantyCertificatePdfFile(certificate,String(detail.os_number||"OS"));
+      await printPdfDirect({org:detail.organization_id,name:file.name,blob:file,kind:"a4"});
+      notifyAdmin("Certificado enviado à fila de impressão.","success");
     } catch (error) {
-      popup.close();
       notifyAdmin(systemErrorMessage(error, "Não foi possível imprimir o certificado de garantia."), "error");
     } finally { setPrintingWarranty(false); }
   };

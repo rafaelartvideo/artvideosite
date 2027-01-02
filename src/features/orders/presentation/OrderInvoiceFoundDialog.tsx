@@ -40,8 +40,9 @@ function Info2({ label, children, wide = false }: { label: string; children: Rea
 }
 
 export function OrderInvoiceFoundDialog({
-  open, result, warrantyMaxAgeDays, catalog, technicalFieldsForType, form, selectedCustomer, onCancel, onConfirm,
+  organizationId, open, result, warrantyMaxAgeDays, catalog, technicalFieldsForType, form, selectedCustomer, onCancel, onConfirm,
 }: {
+  organizationId: string;
   open: boolean;
   result: InvoiceLookupResult | null;
   warrantyMaxAgeDays: number;
@@ -224,7 +225,7 @@ export function OrderInvoiceFoundDialog({
         </Section>
       </div>
     </AdminDialog>
-    <PdfPreviewDialog open={pdfOpen && Boolean(pdfUrl)} source={pdfUrl || null} title="DANFE da nota fiscal" fileName={`danfe-${doc.number || doc.key}.pdf`} onClose={() => setPdfOpen(false)} />
+    <PdfPreviewDialog organizationId={organizationId} open={pdfOpen && Boolean(pdfUrl)} source={pdfUrl || null} title="DANFE da nota fiscal" fileName={`danfe-${doc.number || doc.key}.pdf`} onClose={() => setPdfOpen(false)} />
     </>
   );
 }

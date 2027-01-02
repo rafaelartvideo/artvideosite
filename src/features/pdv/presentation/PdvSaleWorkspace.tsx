@@ -257,12 +257,13 @@ export function PdvSaleWorkspace({
     enabled: Boolean(organizationId && saleResult?.id),
   });
 
-  const printCompleted = (mode: "a4" | "80mm") => {
+  const printCompleted = async (mode: "a4" | "80mm" | "pdf") => {
     if (!receiptQuery.data) return;
     try {
       const company = activeOrganization?.organization_name || "Empresa";
-      if (mode === "a4") printPdvA4Receipt(receiptQuery.data, company);
-      else printPdvReceipt(receiptQuery.data, company);
+      if (mode !== "80mm") await printPdvA4Receipt(receiptQuery.data, company, organizationId, mode==="pdf");
+      else await printPdvReceipt(receiptQuery.data, company, organizationId);
+      if(mode!=="pdf")setToast({msg:"Documento enviado à fila de impressão.",type:"success"});
     } catch (error) {
       setToast({ msg: systemErrorMessage(error, "Não foi possível emitir o documento."), type: "error" });
     }
@@ -1222,10 +1223,11 @@ export function PdvSaleWorkspace({
       className="max-w-lg"
       footer={<div className="flex flex-wrap items-center justify-end gap-2">
         <AdminButton variant="secondary" disabled={!receiptQuery.data} onClick={() => printCompleted("a4")}>
-          <ReceiptText size={15} /> Recibo A4 / PDF
+          <ReceiptText size={15} /> Recibo A4
         </AdminButton>
+        <AdminButton variant="secondary" disabled={!receiptQuery.data} onClick={()=>printCompleted("pdf")}>Baixar PDF</AdminButton>
         <AdminButton variant="secondary" disabled={!receiptQuery.data} onClick={() => printCompleted("80mm")}>
-          <Printer size={15} /> Comprovante 80mm
+          <Printer size={15} /> Comprovante térmico
         </AdminButton>
         <AdminButton variant="secondary" onClick={onBack}>Voltar ao PDV</AdminButton>
         <AdminButton onClick={newSale}><ShoppingCart size={15} /> Nova venda</AdminButton>

@@ -142,6 +142,7 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
         printedBy: profile?.full_name,
         canPrintChecklists: hasPermission("orders.section.checklists"),
       });
+      setActionToast({msg:"OS enviada à fila de impressão.",type:"success"});
     } catch (error) {
       setActionToast({ msg: systemErrorMessage(error, "Não foi possível imprimir a OS."), type: "error" });
     } finally {
@@ -397,4 +398,3 @@ export function OrdersTable({ loading, filteredOrders, pagedOrders, totalItems, 
     </AdminProgressiveTable>
   </>;
 }
-

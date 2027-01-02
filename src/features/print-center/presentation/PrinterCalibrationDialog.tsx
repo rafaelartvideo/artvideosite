@@ -10,7 +10,7 @@ import {fetchSharedPrinters,dispatchSharedLabel} from "../application/shared-lab
 import {buildOrderLabelJob,DEMO_LABEL_ORDER} from "../application/print-order-label-direct";
 import {alignmentTest,preparePrinterLabel,printerMedia,safePrintDesign,type PrinterMedia} from "../domain/adaptive-label";
 import {DEFAULT_PAPER,PAPER_A4,MAX_ROW_GAP,MAX_PAGE_HEIGHT,initialDesign,validPaper,paperWidth,type LabelDesign,type LabelPaper} from "../domain/label-design";
-import {serverOnline,isDocumentPrinter,isVirtualPrinter,type SharedPrinterServer} from "../domain/printer-preference";
+import {serverOnline,isDocumentPrinter,isReceiptPrinter,receiptPaperWidth,isVirtualPrinter,type SharedPrinterServer} from "../domain/printer-preference";
 import {LabelCanvas} from "./LabelCanvas";
 
 const db=supabase as any;
@@ -21,6 +21,8 @@ export const paperPresets:NamedPaper[]=[
  {id:"40x30",name:"40 × 30 mm · 1 coluna",paper:{width:40,height:30,columns:1,gap:0,margin:1,maxWidth:42,offset:0}},
  {id:"50x50",name:"50 × 50 mm · 1 coluna",paper:{width:50,height:50,columns:1,gap:0,margin:1,maxWidth:52,offset:0}},
  {id:"100x50",name:"100 × 50 mm · 1 coluna",paper:{width:100,height:50,columns:1,gap:0,margin:1,maxWidth:102,offset:0}},
+ {id:"receipt58",name:"Cupom térmico · 58 mm",paper:{width:58,height:100,columns:1,gap:0,margin:0,maxWidth:58,offset:0}},
+ {id:"receipt80",name:"Cupom térmico · 80 mm",paper:{width:80,height:100,columns:1,gap:0,margin:0,maxWidth:80,offset:0}},
  {id:"a4",name:"A4 · 210 × 297 mm",paper:PAPER_A4}
 ];
 
@@ -92,7 +94,8 @@ export function PrinterCalibrationDialog({org,server,printer,profiles,canEdit,on
  if(current.vertical===null)delete offsets[printer];else offsets[printer]=current.vertical;
  const draftServer:SharedPrinterServer={...server,printer_offsets:offsets,printer_media:{...(server.printer_media??{}),[printer]:draftMedia()}};
  const documentPrinter=isDocumentPrinter(draftServer,printer);
- const preview=!documentPrinter&&valid?(()=>{const job=buildOrderLabelJob({org,server:draftServer,printer,order:DEMO_LABEL_ORDER});return {design:preparePrinterLabel(job.design,draftServer,printer),quantity:job.quantity};})():null;
+ const receiptPrinter=isReceiptPrinter(draftServer,printer);
+ const preview=!documentPrinter&&!receiptPrinter&&valid?(()=>{const job=buildOrderLabelJob({org,server:draftServer,printer,order:DEMO_LABEL_ORDER});return {design:preparePrinterLabel(job.design,draftServer,printer),quantity:job.quantity};})():null;
 
  const save=async(reset=false)=>{
   if(!canEdit||saving||(!reset&&!valid))return;setSaving(true);
@@ -103,8 +106,8 @@ export function PrinterCalibrationDialog({org,server,printer,profiles,canEdit,on
   if(saving||draft||!serverOnline(server))return;setSaving(true);
   try{
    const destination=JSON.stringify([server.id,printer]),servers=await fetchSharedPrinters(org),fresh=servers.find(s=>s.id===server.id);
-   if(documentPrinter){
-    const design=initialDesign(stored?.paper??DEFAULT_PAPER);design.elements[0].value="TESTE DE IMPRESSÃO\n"+design.paper.width+" × "+design.paper.height+" mm";
+   if(documentPrinter||receiptPrinter){
+    const design=initialDesign(stored?.paper??PAPER_A4);design.elements[0].value="TESTE DE IMPRESSÃO\n"+design.paper.width+" × "+design.paper.height+" mm";
     await dispatchSharedLabel({org,destination,servers,design,quantity:1,start:1,name:"Teste de impressão",values:{},labelOnly:false});
    }else{
     // Mesmo caminho da impressão pela OS: só o conteúdo muda.
@@ -115,14 +118,19 @@ export function PrinterCalibrationDialog({org,server,printer,profiles,canEdit,on
    notifyAdmin("Teste enviado à impressora selecionada.","success");
   }catch(e){notifyAdmin(systemErrorMessage(e),"error");}finally{setSaving(false);}
  };
- const isDefault=server.default_label_printer===printer;
- const canSetDefault=!!stored?.paper&&!isDocumentPrinter(server,printer)&&!isVirtualPrinter(printer);
+ const savedRole=isDocumentPrinter(server,printer)?"a4":receiptPaperWidth(server,printer)?"receipt":"label";
+ const defaultKey=server.default_label_printer===printer?"default_label_printer":server.default_document_printer===printer?"default_document_printer":server.default_receipt_printer===printer?"default_receipt_printer":savedRole==="a4"?"default_document_printer":savedRole==="receipt"?"default_receipt_printer":"default_label_printer";
+ const isDefault=server[defaultKey]===printer;
+ const expectedKey=savedRole==="a4"?"default_document_printer":savedRole==="receipt"?"default_receipt_printer":"default_label_printer";
+ const roleLabel=defaultKey==="default_document_printer"?"documentos A4":defaultKey==="default_receipt_printer"?"cupons térmicos":"etiquetas";
+ const canSetDefault=!!stored?.paper&&!isVirtualPrinter(printer)&&defaultKey===expectedKey;
  const changeDefault=async()=>{
   if(!canEdit||saving||draft||(!isDefault&&!canSetDefault))return;
   setSaving(true);
   try{
-   let request=db.from("union_print_servers").update({default_label_printer:isDefault?null:printer}).eq("organization_id",org).eq("id",server.id).eq("archived",false);
-   if(!isDefault)request=request.contains("printers",[printer]);else request=request.eq("default_label_printer",printer);
+   const patch=defaultKey==="default_label_printer"?{default_label_printer:isDefault?null:printer}:{[defaultKey]:isDefault?null:printer};
+   let request=db.from("union_print_servers").update(patch).eq("organization_id",org).eq("id",server.id).eq("archived",false);
+   if(!isDefault)request=request.contains("printers",[printer]);else request=request.eq(defaultKey,printer);
    const {error}=await request.select("id").single();
    if(error)throw error;
    await onSaved();notifyAdmin(isDefault?"Padrão removido desta estação.":"Impressora padrão definida para esta estação.","success");
@@ -140,12 +148,12 @@ export function PrinterCalibrationDialog({org,server,printer,profiles,canEdit,on
  return <AdminDialog open onClose={()=>{if(!saving)onClose();}} closable={!saving} minimizable={false} showOverlay={false} modal={false} nestedScrollAssist title="Configurar impressora" description={server.name+" · "+printer} className="!max-w-[720px]" bodyClassName="space-y-4" footer={footer}>
   <section className="space-y-2 border-b border-border pb-4">
    <div className="flex flex-wrap items-center justify-between gap-2">
-    <div><p className="text-sm font-semibold">Destino desta estação</p><p className="text-xs text-muted-foreground">{isDefault&&!canSetDefault?"Padrão incompatível com o papel atual. Remova ou ajuste o papel.":isDefault?"Padrão para etiquetas da OS, estoque e impressão rápida.":isVirtualPrinter(printer)?"Impressora virtual — não disponível para impressão direta.":isDocumentPrinter(server,printer)?"Documentos A4":!stored?.paper?"Configure e salve o papel para definir o padrão de etiquetas.":"Não definida como padrão de etiquetas."}</p></div>
+    <div><p className="text-sm font-semibold">Destino desta estação</p><p className="text-xs text-muted-foreground">{isDefault&&!canSetDefault?"Padrão incompatível com o papel atual. Remova ou ajuste o papel.":isDefault?"Padrão para "+roleLabel+".":isVirtualPrinter(printer)?"Impressora virtual — não disponível para impressão direta.":!stored?.paper?"Configure e salve o papel para definir o padrão.":"Não definida como padrão de "+roleLabel+"."}</p></div>
     {canEdit&&(isDefault||canSetDefault)&&<AdminButton size="sm" variant="secondary" disabled={saving||!!draft} onClick={()=>void changeDefault()}><Star size={15} className={isDefault?"fill-current":""}/>{isDefault?"Remover padrão":"Definir como padrão"}</AdminButton>}
    </div>
   </section>
   <section className="space-y-3">
-   <h3 className="text-sm font-semibold">Etiqueta</h3>
+   <h3 className="text-sm font-semibold">Papel</h3>
    <Field label="Papel ativo" help="Modelo de papel desta impressora. Em “Usar papel do modelo”, valem as medidas salvas no navegador."><AdminSelect ariaLabel="Papel ativo" disabled={locked} value={selected} onValueChange={id=>change({paper:id==="model"?null:id==="custom"?cleanPaper(paper??DEFAULT_PAPER):cleanPaper(options.find(p=>p.id===id)?.paper??DEFAULT_PAPER)})} options={[{value:"model",label:"Usar papel do modelo"},{value:"custom",label:"Personalizado"},...options.map(p=>({value:p.id,label:p.name}))]}/></Field>
    {paper&&<div className={grid}>
     <NumberField label="Largura (mm)" help="Largura de uma etiqueta, sem o espaçamento." value={paper.width} min={10} max={200} error={errors.width} disabled={locked} onChange={n=>changePaper({width:n??NaN})}/>
@@ -156,27 +164,27 @@ export function PrinterCalibrationDialog({org,server,printer,profiles,canEdit,on
     <NumberField label="Largura útil máxima (mm)" help="Maior largura que a impressora consegue imprimir." value={paper.maxWidth} min={20} max={210} error={errors.maxWidth} disabled={locked} onChange={n=>changePaper({maxWidth:n??NaN})}/>
    </div>}
   </section>
-  {!documentPrinter&&<section className="space-y-3 border-t border-border pt-4">
+  {!documentPrinter&&!receiptPrinter&&<section className="space-y-3 border-t border-border pt-4">
    <h3 className="text-sm font-semibold">Avanço da bobina</h3>
    <div className={grid}>
     <div className="col-span-2"><Field label="Como a fileira avança" help="Com sensor, a impressora para em cada intervalo entre etiquetas (GAP). No avanço contínuo, o CRM envia a altura somada ao espaçamento vertical; use só em bobina sem intervalo detectável."><AdminSelect ariaLabel="Como a fileira avança" disabled={locked} value={feed} onValueChange={v=>change({feed:v==="continuous"?"continuous":"sensor"})} options={[{value:"sensor",label:"Sensor de intervalo (GAP)"},{value:"continuous",label:"Avanço contínuo"}]}/></Field></div>
     <NumberField label="Espaçamento vertical (mm)" help="Distância entre o fim de uma fileira e o começo da próxima. Com sensor, serve à prévia; no avanço contínuo, define o passo." value={media.rowGap} min={0} max={MAX_ROW_GAP} error={errors.rowGap} disabled={locked} onChange={n=>change({rowGap:n})}/>
    </div>
   </section>}
-  <section className="space-y-3 border-t border-border pt-4">
+  {!documentPrinter&&!receiptPrinter&&<section className="space-y-3 border-t border-border pt-4">
    <h3 className="text-sm font-semibold">Posicionamento</h3>
    <div className={grid}>
     <NumberField label="Ajuste horizontal (mm)" help="Move o conteúdo dentro da etiqueta. Positivo vai para a direita; negativo, para a esquerda." value={media.horizontalOffset} min={-5} max={5} error={errors.horizontal} disabled={locked} onChange={n=>change({horizontalOffset:n??NaN})}/>
     <NumberField label="Ajuste vertical (mm)" help="Move o conteúdo dentro da etiqueta, sem mudar o avanço. Positivo desce; negativo sobe." value={vertical} min={-5} max={5} error={errors.vertical} disabled={locked} onChange={n=>setDraft({...current,vertical:n??NaN})}/>
     <Field label="Resolução" help="Resolução real da impressora. A Elgin L42 padrão é de 203 dpi."><AdminSelect ariaLabel="Resolução" disabled={locked} value={String(media.dpi)} onValueChange={v=>change({dpi:Number(v)===300?300:203})} options={[{value:"203",label:"203 dpi"},{value:"300",label:"300 dpi"}]}/></Field>
    </div>
-  </section>
+  </section>}
   {preview&&<section className="space-y-2 border-t border-border pt-4">
    <h3 className="text-sm font-semibold">Pré-visualização</h3>
    <RollPreview design={preview.design} quantity={preview.quantity}/>
    <p className="text-center text-xs text-muted-foreground">Bobina de {paperWidth(preview.design.paper).toFixed(1)} mm · etiqueta de {preview.design.paper.width} × {preview.design.paper.height} mm</p>
   </section>}
-  {!documentPrinter&&!isVirtualPrinter(printer)&&<section className="space-y-2 border-t border-border pt-4">
+  {!documentPrinter&&!receiptPrinter&&!isVirtualPrinter(printer)&&<section className="space-y-2 border-t border-border pt-4">
    <h3 className="text-sm font-semibold">Teste de alinhamento</h3>
    <div className="flex flex-wrap items-end gap-2">
     <div className="w-40"><Field label="Fileiras" help="Imprime fileiras numeradas com uma moldura a 4 mm de cada borda. Compare a primeira com a última: a moldura não pode subir nem descer."><AdminSelect ariaLabel="Fileiras do teste" disabled={saving} value={String(rows)} onValueChange={v=>setRows(Number(v))} options={[1,5,10,20].map(n=>({value:String(n),label:n===1?"1 fileira":n+" fileiras"}))}/></Field></div>
@@ -184,7 +192,7 @@ export function PrinterCalibrationDialog({org,server,printer,profiles,canEdit,on
    </div>
    {!!draft&&<p className="text-xs text-muted-foreground">Salve as alterações para imprimir os testes.</p>}
   </section>}
-  {!documentPrinter&&/L-?42/i.test(printer)&&<section className="space-y-2 border-t border-border pt-4">
+  {!documentPrinter&&!receiptPrinter&&/L-?42/i.test(printer)&&<section className="space-y-2 border-t border-border pt-4">
    <div className="flex flex-wrap items-center justify-between gap-2">
     <h3 className="text-sm font-semibold">Calibração do sensor (na impressora)</h3>
     <AdminButton size="sm" variant="tertiary" aria-expanded={showSteps} onClick={()=>setShowSteps(v=>!v)}><CircleHelp size={14}/> {showSteps?"Ocultar instruções":"Ver instruções"}</AdminButton>

@@ -1,3 +1,4 @@
+import { printHtmlDirect } from "@/features/print-center/application/document-print-direct";
 import { formatCurrency } from "@/shared/domain/formatters";
 import type { PdvCashSessionReport } from "../infrastructure/pdv.repository";
 
@@ -15,11 +16,7 @@ function dateTime(value?: string | null) {
   return new Date(value).toLocaleString("pt-BR");
 }
 
-export function printPdvCashReport(report: PdvCashSessionReport, organizationName: string) {
-  const popup = window.open("", "_blank", "width=560,height=820");
-  if (!popup) throw new Error("O navegador bloqueou a janela de impressão.");
-  try { popup.opener = null; } catch { /* isolamento quando suportado */ }
-
+export function buildPdvCashReportHtml(report: PdvCashSessionReport, organizationName: string) {
   const session = report.session;
   const payments = report.payment_breakdown.map(payment => `
     <div class="row">
@@ -41,8 +38,7 @@ export function printPdvCashReport(report: PdvCashSessionReport, organizationNam
       </div>
     `).join("");
 
-  popup.document.open();
-  popup.document.write(`<!doctype html>
+  return `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
@@ -110,12 +106,10 @@ export function printPdvCashReport(report: PdvCashSessionReport, organizationNam
 
   <div class="rule"></div>
   <div class="center muted">Relatório operacional do PDV.</div>
-  <script>
-    window.addEventListener("load", function () {
-      setTimeout(function () { window.focus(); window.print(); }, 250);
-    });
-  <\/script>
 </body>
-</html>`);
-  popup.document.close();
+</html>`;
+}
+
+export async function printPdvCashReport(report:PdvCashSessionReport,organizationName:string,org:string){
+ return printHtmlDirect({org,name:"Relatório de caixa",html:buildPdvCashReportHtml(report,organizationName),kind:"receipt"});
 }

@@ -1,0 +1,60 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {build} from "esbuild";
+const root="src/features/print-center/";
+const bundle=await build({stdin:{contents:`export * from "./${root}domain/document-print-routing";export {labelPrinterOptions} from "./${root}domain/printer-preference";`,resolveDir:process.cwd()},bundle:true,write:false,format:"esm",platform:"node"});
+const m=await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].text).toString("base64"));
+const a4={width:190,height:277,columns:1,gap:0,margin:10,offset:0,maxWidth:210};
+const roll={width:80,height:100,columns:1,gap:0,margin:0,offset:0,maxWidth:80};
+const media=paper=>({paper,horizontalOffset:0,dpi:203});
+const station=(id,overrides={})=>({id,name:id,enabled:true,last_seen_at:new Date().toISOString(),printers:["L42","Office","Cupom","Microsoft Print to PDF"],default_label_printer:"L42",default_document_printer:"Office",default_receipt_printer:"Cupom",printer_media:{Office:media(a4),Cupom:media(roll)},...overrides});
+const local={serverId:"recepcao",printer:"L42"};
+test("documentos e cupons selecionam a finalidade na própria estação, nunca a impressora padrão do Windows",()=>{
+ const servers=[station("recepcao"),station("oficina")];
+ assert.equal(m.chooseDocumentDestination(servers,local,"oficina","a4").printer,"Office");
+ assert.equal(m.chooseDocumentDestination(servers,local,"oficina","a4").server.id,"recepcao");
+ assert.equal(m.chooseDocumentDestination(servers,local,null,"receipt").width,80);
+ assert.equal(m.chooseDocumentDestination(servers,null,"oficina","receipt").server.id,"oficina");
+ assert.deepEqual(m.labelPrinterOptions([servers[0]]).map(p=>JSON.parse(p.value)[1]),["L42"]);
+});
+test("não envia para estação remota, fila virtual, offline ou papel incompatível",()=>{
+ const servers=[station("recepcao"),station("oficina")];
+ assert.throws(()=>m.chooseDocumentDestination(servers,null,null,"a4"),/Identifique/);
+ assert.throws(()=>m.chooseDocumentDestination([station("recepcao",{enabled:false}),servers[1]],local,"oficina","a4"),/offline/);
+ assert.throws(()=>m.chooseDocumentDestination([station("recepcao",{default_document_printer:"L42"})],local,null,"a4"),/padrão/);
+ assert.throws(()=>m.chooseDocumentDestination([station("recepcao",{default_document_printer:"Microsoft Print to PDF"})],local,null,"a4"),/padrão/);
+ assert.throws(()=>m.chooseDocumentDestination([station("recepcao",{default_receipt_printer:"Office"})],local,null,"receipt"),/cupons/);
+});
+test("único perfil compatível local pode ser usado; múltiplos pedem configuração",()=>{
+ const single=station("recepcao",{default_document_printer:null});
+ assert.equal(m.chooseDocumentDestination([single],local,null,"a4").printer,"Office");
+ const double=station("recepcao",{default_document_printer:null,printers:[...single.printers,"Office 2"],printer_media:{...single.printer_media,"Office 2":media(a4)}});
+ assert.throws(()=>m.chooseDocumentDestination([double],local,null,"a4"),/padrão/);
+ const r58=station("recepcao",{printer_media:{Office:media(a4),Cupom:media({...roll,width:58,maxWidth:58})}});
+ assert.equal(m.chooseDocumentDestination([r58],local,null,"receipt").width,58);
+});
+test("limites da fila são verificados antes de enviar qualquer parte do documento",()=>{
+ assert.ok(m.validDocumentPayload(["AAAA"]));
+ assert.ok(!m.validDocumentPayload([]));
+ assert.ok(!m.validDocumentPayload(Array(31).fill("AAAA")));
+ assert.ok(!m.validDocumentPayload(["A".repeat(m.MAX_DOCUMENT_PAYLOAD)]));
+ const direct=readFileSync(root+"application/document-print-direct.ts","utf8");
+ assert.match(direct,/validDocumentPayload\(pages\)/);
+ assert.match(direct,/queue_union_print_dispatch/);
+ assert.match(direct,/document_kind:kind/);
+ assert.doesNotMatch(direct,/window\.print\(|window\.open\(/);
+ assert.match(direct,/task\.destroy\(\)/);
+});
+test("todos os principais pontos de impressão usam o pipeline compartilhado e downloads continuam separados",()=>{
+ const exists=(p,pattern)=>assert.match(readFileSync(p,"utf8"),pattern,p);
+ exists("src/features/orders/application/printServiceOrderA4.ts",/await printPdfDirect\(/);
+ exists("src/features/orders/presentation/OrderDetailsPage.tsx",/await printPdfDirect\([^\n]*blob:file/);
+ exists("src/features/orders/application/useOrderCompletion.ts",/await printPdfDirect\(/);
+ exists("src/shared/ui/admin/PdfPreviewDialog.tsx",/await printPdfDirect\(/);
+ exists("src/features/fiscal/presentation/FiscalPage.tsx",/printPdfDirect\(/);
+ for(const name of ["pdv-a4-receipt","pdv-receipt-print","pdv-cash-report-print"])exists("src/features/pdv/domain/"+name+".ts",/printHtmlDirect\(/);
+ exists("src/features/comandas/presentation/ManagerCards.tsx",/await printHtmlDirect\(/);
+ exists("src/features/print-center/presentation/PrintCenterPage.tsx",/Reimprima pelo módulo de origem/);
+ exists("src/features/pdv/domain/pdv-a4-receipt.ts",/downloadA4HtmlPdf\(/);
+});

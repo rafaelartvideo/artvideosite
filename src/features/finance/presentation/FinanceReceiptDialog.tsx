@@ -183,8 +183,6 @@ export function FinanceReceiptDialog({ open, onClose }: { open: boolean; onClose
     setItemErrors(nextItemErrors);
     if (Object.keys(nextErrors).length || Object.keys(nextItemErrors).length) return;
 
-    // Abre a janela no clique; após aguardar a emissão, navegadores bloqueiam pop-ups.
-    const printWindow = window.open("", "_blank", "width=960,height=830");
     setSaving(true);
     try {
       const { data, error } = await supabase.rpc("issue_financial_receipt_v1", {
@@ -204,11 +202,10 @@ export function FinanceReceiptDialog({ open, onClose }: { open: boolean; onClose
       if (error) throw error;
       const receipt = data as GeneralReceiptA4;
       notifyAdmin("Recibo emitido com sucesso.", "success");
-      try { printGeneralFinancialReceipt(receipt, printWindow); }
-      catch (printError) { notifyAdmin(systemErrorMessage(printError, "Recibo emitido, mas não foi possível abrir a impressão."), "error"); }
+      try { await printGeneralFinancialReceipt(receipt, organizationId); notifyAdmin("Recibo enviado à fila de impressão.","success"); }
+      catch (printError) { notifyAdmin(systemErrorMessage(printError, "Recibo emitido, mas não foi possível enviá-lo à impressora."), "error"); }
       reset();
     } catch (error) {
-      try { printWindow?.close(); } catch { /* Navegador pode bloquear o fechamento */ }
       const message = systemErrorMessage(error, "Não foi possível emitir o recibo.");
       if (/\bOS\b|ordem de serviço/i.test(message)) setErrors(current => ({ ...current, order: message }));
       else if (/cliente|cadastro|funcionário|pessoa/i.test(message)) setErrors(current => ({ ...current, registration: message }));
