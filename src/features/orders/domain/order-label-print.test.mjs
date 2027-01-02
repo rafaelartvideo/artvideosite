@@ -110,3 +110,33 @@ test("etiqueta da OS não faz fallback automático para a impressora do Windows"
  const manual=readFileSync("src/features/print-center/presentation/PrintServersPanel.tsx","utf8");
  assert.match(manual,/localPrintProbeMessage\(/);
 });
+
+test("retorno, descarte e devolução destacam a OS como na etiqueta normal e preservam a externa",async()=>{
+ const compiled=await transformWithEsbuild(source,"order-label-print.ts",{loader:"ts",format:"esm"});
+ const m=await import("data:text/javascript;base64,"+Buffer.from(compiled.code).toString("base64"));
+ for(const fields of [{return_root_id:"root"},{service_type:{is_disposal:true}},{closure_outcome:"returned_unrepaired"}]){
+  for(const external of [null,"EXT-123"]){
+   const order={os_number:"549R1",external_os_number:external,...fields};
+   const lines=m.specialOrderLabelLines(order,32,23);
+   assert.equal(lines[1].font,17);
+   assert.ok(lines[0].font<lines[1].font);
+   assert.equal(lines[1].value,"OS 549R1");
+   if(external)assert.equal(lines[2].value,external);
+   assert.ok(lines[0].y>=4-1e-9);
+   assert.ok(Math.abs(lines[0].y+lines.at(-1).y+lines.at(-1).h-23)<1e-9);
+   for(const line of lines)assert.ok(line.h>=line.font*25.4/72*1.22+.35);
+   const html=await render(order,"external-only");
+   assert.match(html,/font-size:17pt;height:[^"]+font-weight:900">OS 549R1/);
+   assert.match(html,/class="sheet" id="sheet"/);
+  }
+  const long=m.specialOrderLabelLines({os_number:"123456789012345R12",...fields},32,23);
+  assert.ok(long[1].font<17);
+  assert.equal(long[1].value,"OS 123456789012345R12");
+  const narrow=m.specialOrderLabelLines({os_number:"549R1",external_os_number:"EXT-123",...fields},15,15);
+  assert.ok(narrow[1].font<17);
+  assert.ok(narrow.every(l=>l.y>=0&&l.y+l.h<=15+1e-9&&l.font>=4));
+ }
+ const normal=await render({os_number:"549"});
+ assert.match(normal,/font-size: 17pt">OS 549/);
+
+});
