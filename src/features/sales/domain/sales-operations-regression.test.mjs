@@ -82,7 +82,7 @@ test("entrega exige PIN ou comprovante e imagem passa pelo compressor",()=>{
   assert.match(sql,/complete_sales_order_delivery_v1/);
   assert.match(sql,/proof_media_id/);
   const ui=read("src/features/sales/presentation/SalesDeliveryDialog.tsx");
-  assert.match(ui,/uploadMediaFile\("service-images"/);
+  assert.match(ui,/uploadSalesDeliveryProofFile\(organizationId,orderId,proofFile/);
   assert.match(ui,/Confirmar recebimento/);
   assert.match(ui,/confirm/);
 });
@@ -147,4 +147,14 @@ test("troca equivalente preserva receita, comissões e captura custo de substitu
   assert.match(metrics,/invoiced_amount-paid_amount/);
   const commissions=read("supabase/migrations-archive/20261108234500_sales_commission_refund_only_adjustments.sql");
   assert.match(commissions,/r\.request_type='refund'/);
+});
+
+test("comprovante de entrega fica em bucket privado e mídia só registra caminho da própria empresa",()=>{
+  const dialog=read("src/features/sales/presentation/SalesDeliveryDialog.tsx");
+  assert.ok(dialog.includes("mediaId=await uploadSalesDeliveryProofFile(organizationId,orderId,proofFile)"));
+  assert.ok(!dialog.includes('"service-images"'));
+  const sql=read("supabase/migrations/20270102211000_media_record_path_isolation.sql");
+  assert.ok(sql.includes("'sales-delivery-proofs', 'sales-delivery-proofs', false"));
+  assert.ok(sql.includes("if coalesce(v_folders[1], '') <> p_organization_id::text then return false; end if;"));
+  assert.ok(sql.includes("and m.organization_id::text=split_part(p_name,'/',1)"));
 });

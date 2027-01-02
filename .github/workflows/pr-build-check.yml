@@ -65,6 +65,7 @@ jobs:
       - name: Disposable Uni database checks
         run: |
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/workstations-health-fixture.sql
+          pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/financial-documents-storage-fixture.sql
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-agent-fixture.sql
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-activation-fixture.sql
           pg_virtualenv psql -v ON_ERROR_STOP=1 -f supabase/tests/uni-decoupling-fixture.sql
